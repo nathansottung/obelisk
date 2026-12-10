@@ -1,4 +1,4 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Scope: space-map
 
@@ -58,5 +58,8 @@ Duplicate IDs, stale evidence, and excluded files can inflate protection. Aggreg
 - What does **Seen before** mean across renamed paths? Recommend same content identity when it is known, with path-only history labeled separately.
 - Does an export contain raw file paths by default? Recommend aggregate only, with an explicit detail option carrying a privacy label.
 
+## 9. Size and prompts
 
-Steps 9 through 9: NOT DONE.
+**L.** Four prompts. First benchmark and share deterministic verified-coverage aggregation. Second build paged map layers and accessible controls. Third add read-only favorites ingestion and provenance. Fourth add saved dashboard views and matching exports. Prove existing and new aggregations on both catalog engines, with fast-scan parity measured on Windows.
+
+Scope-only review. Tests above are proposed acceptance tests. Destination-write integration tests: not run here; proven by CI. Completed 2026-12-09T22:07:33-05:00 Eastern.
