@@ -25,5 +25,13 @@ Reuse archive paths, copy verification and scan observations. Derive map totals 
 
 Add optional per-file ratings/flag data with provenance and observed date, and versioned saved view definitions with layer, scope and filters. Schema work should preserve older archives and portable JSON. A separate derived index over common grouping and scan membership is optional after measured query plans. Keep path and rating fields out of aggregate export unless detail export is explicitly selected.
 
+## 5. Code entry points
 
-Steps 5 through 9: NOT DONE.
+- `treemap.go:129` groups one folder level. `treemap.go:399` emits map data and `treemap.go:476` serves the paged folder tree.
+- `snapshot.go:419` builds a snapshot map. `scanhistory.go:187` streams earlier scans, and `main.go:715` routes Home overview.
+- `home.go:114` assembles health and coverage. `datamap.go:43` builds the location view. Share verified coverage facts with map layers rather than duplicating policy calculations.
+- `exports.go:105` creates a structure export, and `exports.go:263` shapes CSV. Existing export authorization remains in use.
+- `catalogdb.go:397` offers transactional reads. `catalogdb_migrate.go:150` is relevant for schema and engine parity.
+
+
+Steps 6 through 9: NOT DONE.
