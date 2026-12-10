@@ -37,4 +37,14 @@ Obelisk stays usable on a Mac and can watch a read-only TrueNAS source for chang
 - Future remote and library adapters may need additive volume and copy-backend identity fields. Keep an existing copy ID and media-format contract. Do not reuse a local path as a remote-object identifier. Keep remote configuration and slot observations live until a concrete need for persistence is proven.
 - Start with runtime capability and notification prototypes that require no database bump. If new tables land, use an additive schema migration for SQLite and append-only portable JSON fields with absent defaults. Preserve D57–D61 and exercise both engines. Design the actual version only once this proposal is approved.
 
-NOT DONE: sections 5 through 9.
+## 5. Code touchpoints
+
+| Capability | Current entry points | Proposed seam |
+| --- | --- | --- |
+| macOS | [destpolicy_other.go:19](../../destpolicy_other.go#L19), [restore_guard.go:227](../../restore_guard.go#L227), [.github/workflows/release.yml:84](../../.github/workflows/release.yml#L84) | Native filesystem capability and identity checks. Native CI and documented real-device evidence precede support claims. |
+| TrueNAS | [Dockerfile:24](../../Dockerfile#L24), [docker-compose.yml:29](../../docker-compose.yml#L29), [dock.go:606](../../dock.go#L606), [scanhistory.go:85](../../scanhistory.go#L85) | Keep catalog and staging out of source mounts. Feed validated changed paths to the existing scanner and persist a completed-scan checkpoint. |
+| rclone | [writer.go:300](../../writer.go#L300), [writer.go:596](../../writer.go#L596) | A distinct backend contract with explicit upload and read-back, avoiding writable FUSE mounts as local authority. |
+| TL2000 | [tape.go:144](../../tape.go#L144), [main.go:3131](../../main.go#L3131) | Keep diagnostics separate from an opt-in changer adapter and model inventory before movement. |
+| ntfy | [drift.go:66](../../drift.go#L66), [main.go:596](../../main.go#L596), [store.go:953](../../store.go#L953) | Emit a bounded event after persistence. Send through a narrowly scoped notifier. Apply existing migration conventions to any durable delivery state. |
+
+NOT DONE: sections 6 through 9.
