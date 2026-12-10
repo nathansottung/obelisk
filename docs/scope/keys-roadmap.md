@@ -45,5 +45,9 @@ Start with failing, deterministic contract tests and a real hardware acceptance 
 | TestReencryptRetainsOlderCopies | Source packages and old recipients still restore after failure or success. Failed read-back grants no new copy credit. |
 | TestNewFormatPolicyDoesNotBlockExistingRestores | Policy blocks only new encryption choices and leaves legacy restore and verify usable. |
 
+## 7. Risks
 
-Steps 7 through 9: NOT DONE.
+Lost cards, lockout and forgotten passphrases can make data unrecoverable. Prove daily, spare and recovery recipients before writes and rehearse recovery without Obelisk. Exported secrets can leak to logs or clipboard. Keep display explicit and transient, use fingerprint proof, avoid CLI arguments, and explain limits of clipboard clearing. Re-encrypt from a verified copy using a safe destination and no replacement, with space checks, a private scratch location or bounded stream, and independent read-back. Avoid implying a format is post-quantum secure before measured interoperability and documented policy exist.
+
+
+Steps 8 through 9: NOT DONE.
