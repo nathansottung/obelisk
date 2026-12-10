@@ -47,5 +47,9 @@ Introduce each failing assertion before implementation.
 | TestSpaceMapDashboardExportMatchesView | JSON and CSV totals and timestamps match the selected generation and filter. |
 | TestSpaceMapFastWalkParity | Windows test on a supported NTFS device compares fast scan with a parallel walk of the same files. |
 
+## 7. Risks
 
-Steps 7 through 9: NOT DONE.
+Duplicate IDs, stale evidence, and excluded files can inflate protection. Aggregate via the same copy-credit rules as Home and report incomplete evidence. Metadata import reads files and sidecars only. Export can disclose locations or favorites, so default to scoped authorized aggregate data. Corrupt or slow metadata affects only optional annotations and surfaces per-file exclusions. Keep jobs cancellable and avoid retaining a full tree in memory.
+
+
+Steps 8 through 9: NOT DONE.
