@@ -25,5 +25,13 @@ Reuse reference selection, scan IDs, scope, and existing comparison records wher
 
 Add map generation records keyed by reference identity, catalog generation, and target volume. Keep artifact version, digest, publish time and error state. Store a small copy-missing plan and per-item status keyed by source identity, digest and destination path. Revalidate the plan on apply. Schema additions should be additive and migrate in both SQLite and portable JSON. Export and backup metadata must preserve records without exposing keys.
 
+## 5. Code entry points
 
-Steps 5 through 9: NOT DONE.
+- `compare.go:124` creates a comparison from a reference and scan. `classify.go:104` classifies results and `scanhistory.go:187` streams scan files.
+- `adopt.go:226` and `adopt.go:391` cover packaged media and ordinary folders.
+- `datamap.go:43` builds the existing catalog view. `xdrive_lists.go:56` builds cross-drive lists and `mirror.go:591` writes a drive inventory.
+- `mirror.go:425` is the existing no-replace verified copy primitive. Copy-missing needs its own no-replace plan and must never call mirror overwrite behavior.
+- `ui/index.html:4766` loads compare inputs and `ui/index.html:4802` saves a comparison.
+
+
+Steps 6 through 9: NOT DONE.
