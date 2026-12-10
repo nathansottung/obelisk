@@ -162,3 +162,20 @@ The following statements conflict with the reviewed code or need a narrower desc
 | Low | [Data locations guide](../handbook/10-where-your-data-lives.md#L72) names a single guard for every write path. | That helper is pathname preflight. Restore uses descriptor-based authorization through the destination guard. See [store.go:2460](../../store.go#L2460) and [restore_guard.go:227](../../restore_guard.go#L227). | Document both stages with existing real-location regression evidence. |
 | Low | [README build guide](../../README.md#L1369) specifies Go 1.25+. | Module minimum is Go 1.26.0 and pinned toolchain is 1.27.0. See [go.mod:3](../../go.mod#L3) and [go.mod:9](../../go.mod#L9). | A doc check compares the build guide with the module minimum and toolchain. |
 | Low | Handbook setup and troubleshooting describe the app as never sending anything over the internet. | User-triggered escrow fetch opens outbound requests for tool downloads. This is distinct from uploading archive contents. See [main.go:2705](../../main.go#L2705) and [escrow.go:454](../../escrow.go#L454). | Test the ordinary offline path and verify that fetch asks for a user action and requests only the documented artifacts. |
+
+## Step 3. Test sensitivity and timing
+
+A scratch Go overlay replaced five isolated behaviors together. The selected baseline used the unmodified source and JSON engine, then the same command ran against the overlay. All five baseline tests passed. All five overlay tests failed with the expected assertions. No source change or fixture was committed.
+
+| Test | Scratch change | Failure observed |
+| --- | --- | --- |
+| `TestCardCheck_UnhashableFileMakesItIncomplete` | Force the incomplete flag false. | The unreadable file must make the result incomplete. |
+| `TestCatalogLegacyMigratesAndBacksUp` | Place the migration copy under an unexpected scratch prefix. | The test finds no required pre-schema backup. |
+| `TestParseSmart_AtaBadSectorsAdvises` | Clear the SMART advisory flag. | Reallocated or pending sectors must raise the advisory. |
+| `TestParseTapeinfo` | Clear the cleaning recommendation. | Clean Now flag must set the cleaning recommendation. |
+| `TestFolderTreePaginationWindow` | Remove the upper page-size clamp. | An oversized request returns 450 rows instead of 200. |
+
+- [Compare UI wiring](../../compare_test.go#L202) tests source substring presence. It can pass when the live event-handler path is broken. Exercise the view and verify a rendered difference row and export result under a browser harness.
+- [Batch commit interval](../../store_engine_test.go#L108) sleeps 400 ms to cross a 300 ms threshold. An injected clock would make the timing boundary deterministic and faster.
+- [Windows database-open hold tests](../../catalogdb_open_windows_test.go#L43) release their lock after a fixed 400 ms delay. Add an explicit signal that the opener entered the blocked state before allowing release.
+- [Seeing what happened wait helper](../../seeing_what_happened_test.go#L70) uses bounded polling with explicit job states. Its sleep is a polling interval and is not evidence of a weak assertion.
