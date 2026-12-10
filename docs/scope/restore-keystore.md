@@ -53,3 +53,7 @@ Store keystore disk enrollment as an optional config record linked to the valida
  
 The scope does not run destination-write integration tests on the cloud overlay. Prove the cases in matching Linux and Windows CI and validate disk recognition with approved physical devices.
 
+## 7. User-data risks
+
+Insufficient space could leave partial output or make an archive unavailable. Keep the source untouched, reserve conservative scratch, publish only verified output and record the partial result honestly. Path aliases and mount swaps require rechecking the opened destination. Multiple partitions on one disk never count as separate custody. Device serials can be missing, reused or supplied by an enclosure, so use only approved stable identity evidence. Never equate offline placement evidence with decryption availability, and never discard the only known good keystore or expose its secrets to the catalog.
+
