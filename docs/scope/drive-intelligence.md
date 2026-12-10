@@ -12,5 +12,12 @@ Select a reference archive and compare a drive scan against it. Obelisk shows fi
 
 D17 makes adoption read-only and credits content verified by hash. D25 and D99 keep comparison reference-based and report-only. D21 and D22 require an encrypted whole-NAS map and accurate missing-file reporting. D23 sorts orphans. D19, D35, D01 and D96 govern one-way copy-missing and destination approval. D02, D18 and D100 govern credit. D40 forbids compression in package payloads. The roadmap proposes compression for the auxiliary NAS map, so use a separate named artifact and leave the exact portable encoding to Nathan's ruling.
 
+## 3. User flow
 
-Steps 3 through 9: NOT DONE.
+1. Open **Compare drives**, choose **Reference archive** and **Drive scan**, and review each scan's date, covered folder, and unreadable count. Select **Compare**. Results show **Matches**, **Different contents**, **Only on this drive**, **Missing from drive**, and **Could not check**. CSV and JSON export preserve these distinctions.
+2. From an **Only on this drive** result, select **Review for adoption**. Preview **Unique file**, **Older version**, **Duplicate**, and **Unknown**. Show **Obelisk reads this drive without changing it**. Select **Verify and adopt** to record only eligible copies.
+3. Open **Copy missing files** and select the destination. Preview queued bytes, free space, conflicts, and exclusions. Choose **Leave this file alone** or **Copy under a new name** for a conflict. Select **Copy and verify**. Keep successes visible and offer **Retry remaining** on failure or disconnect.
+4. Open **Recovery map**. On eligible connected backup drives show **Map current**, **Map is older than the scan**, or **Map could not be refreshed**. Allow **View recovery coverage** from gathered drives and distinguish **Missing** from **Could not check**.
+
+
+Steps 4 through 9: NOT DONE.
