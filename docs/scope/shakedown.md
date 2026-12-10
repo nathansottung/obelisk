@@ -27,3 +27,15 @@ The pilot lets an operator use scratch data to prove that a write-once Blu-ray d
 
 The pilot uses existing Volume, Copy, Segment and verification results. Record tool versions, cleanup notes and hashes in a pilot evidence report outside the catalog. No migration is needed for the pilot runbook. A future whole-set verification feature may need append-only evidence associated with the exact ordered set and per-segment copy identity. Keep the historical absence of whole-set evidence as “not qualified” and preserve legacy fields.
 
+## 5. Existing code
+
+| Area | Current entry point |
+| --- | --- |
+| Optical device queue and next operation | `burner.go:99`, `burner.go:137`, `main.go:2591` |
+| User-visible burn queue | `ui/index.html:2419`, `ui/index.html:2471` |
+| Generated hand-restore notes and runbook | `pipeline.go:1906`, `docs/RESTORE_RUNBOOK.md:44` |
+| LTFS discovery and drive diagnostics | `ltfs_windows.go:14`, `ltfs_unix.go:14`, `tape.go:214`, `main.go:3137` |
+| Segment planning, writes and reconstruction | `span.go:84`, `span.go:112`, `span.go:374`, `span.go:514` |
+| Per-copy and per-volume model | `store.go:265`, `store.go:295`, `store.go:393` |
+| Current proof sequence | `docs/ROADMAP.md:229` |
+
