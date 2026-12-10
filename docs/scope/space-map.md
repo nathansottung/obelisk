@@ -51,5 +51,12 @@ Introduce each failing assertion before implementation.
 
 Duplicate IDs, stale evidence, and excluded files can inflate protection. Aggregate via the same copy-credit rules as Home and report incomplete evidence. Metadata import reads files and sidecars only. Export can disclose locations or favorites, so default to scoped authorized aggregate data. Corrupt or slow metadata affects only optional annotations and surfaces per-file exclusions. Keep jobs cancellable and avoid retaining a full tree in memory.
 
+## 8. Questions for Nathan
 
-Steps 8 through 9: NOT DONE.
+- What does “WizTree-fast” promise? Recommend measuring first paint, folder navigation and scan throughput separately and naming the supported reference hardware before promising a number.
+- How should favorites from Lightroom/XMP conflict? Recommend preserve both source values and give an explicit selection to choose display priority. Explain that the source remains unchanged.
+- What does **Seen before** mean across renamed paths? Recommend same content identity when it is known, with path-only history labeled separately.
+- Does an export contain raw file paths by default? Recommend aggregate only, with an explicit detail option carrying a privacy label.
+
+
+Steps 9 through 9: NOT DONE.
