@@ -24,5 +24,13 @@ Add a versioned encryption descriptor per build and copy. Record mode, actual ci
 
 Add enrollment metadata and proof state for each recipient, plus non-secret offsite export confirmation time and benchmark/documentation identifiers when relevant. Plan additive migration, SQLite/JSON parity, and portable manifests. Read older descriptors without guessing from current configuration. The decrypt pipeline must retain support for legacy media.
 
+## 5. Code entry points
 
-Steps 5 through 9: NOT DONE.
+- `pipeline.go:401` creates keys and `keystore_lock.go:188` publishes keystore updates. `keystore_rules.go:105` validates participants and `key_placement.go:91` guards writes near keystores.
+- `gpgpin.go:57` sets symmetric encryption command arguments. Public-key profiles and measured output metadata should use a bounded, validated interface.
+- `pipeline.go:1240` builds a package. `writer.go:300` writes it and `writer.go:847` restores it. `per_copy.go:50` locates the per-copy values, so keep format dispatch with the actual copy.
+- `main.go:2555` routes key operations and `main.go:2648` verifies key sheets. `ui/index.html:2968` loads the Keys page and `ui/index.html:3005` checks a sheet.
+- `catalogdb_copy_values.go:211` backs up before copy-value migration. `recoverykit.go:487` generates hand-restore instructions.
+
+
+Steps 6 through 9: NOT DONE.
