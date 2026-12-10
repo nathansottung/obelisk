@@ -6,7 +6,7 @@ Source: main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Rules and decisions 
 
 Started: 2026-12-09T22:04:44-05:00
 
-Steps 3 through 5: NOT DONE. The Step 2 mutation run is in progress.
+Steps 4 and 5: NOT DONE. The Step 2 mutation run is in progress.
 
 ## Rule grades
 
@@ -188,3 +188,9 @@ The Linux archive copy passed `TestRemovals_OnlyTheHelperAndTheGateRemoveFiles`,
 An uncalled synthetic removal reference and an uncalled assignment to a synthetic folder-list field were placed in the archive copy only. They exercise the static tests without performing a filesystem write or deletion. The rerun is pending at this checkpoint.
 
 The removal rule resolves typed references and checks exact operation symbols and callers. The folder-list rule checks text for direct assignments and the internal append method. Neither alone proves authority for all writable opens, nor does it establish the identity of data passed into an allowed wrapper. The remaining confidence comes from the real-object, source-generation and destination integration tests.
+
+## 3. Windows grants and catalog destinations
+
+- `destpolicy_windows.go:149–181,196–245` refuses mutation grants for Everyone, Guests and untrusted principals with rights outside the admitted cases. Matching built-in Users and Authenticated Users grants become findings. The system's narrow drive-root default becomes a separate finding. The policy distinguishes an inherited grant from a direct one and refuses untrusted ownership and a NULL DACL.
+- `destchoice.go:136–151,395` converts findings into a destination decision. `TestDestChoice_NoWriteBeforeChoice`, `TestDestChoice_UseAnywayNeedsTypedWord` and `TestDestChoice_ReaskWhenPermissionsChange` exercise that behavior on Windows and require Windows CI.
+- `catalogdb.go:123–205,380` checks locality, exclusively publishes newly created catalogs and opens a newer catalog through the SQLite read-only DSN. Writable opens use WAL, which propagates an error if the filesystem refuses the required operation. `catalogdb_fs_linux.go:37` and `catalogdb_fs_windows.go:17` check platform filesystem locality. Existing tests check the newer-schema and network decisions. A clean refusal on ACLs or a read-only mount needs an explicit platform test to distinguish write denial from a fallback or sidecar creation.
