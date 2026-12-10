@@ -58,4 +58,13 @@ Write each test to fail against the current behavior, then use it to qualify the
 - **TestRemoteUploadRequiresIndependentReadback** is conditional on approval of D36 changes. Fake backend reports write success and read-back mismatch. Expected result is a visible failed or unverified copy and no protection credit.
 - **TestLibraryUncertainBarcodeStopsBeforeWrite** is conditional on D36 changes. Fake changer transcript returns an unknown or duplicate barcode. It must not request a writer action. Release requires scripted-inventory evidence plus an owner-run scratch-tape drill.
 
-NOT DONE: sections 7 through 9.
+## 7. Data risks and controls
+
+- A Mac alias or mount remap can lead to source overwrite. Validate the live destination before each guarded commit and fail closed when filesystem guarantees are absent.
+- TrueNAS source metadata can go stale or refer to another dataset. Bind the exact dataset/checkpoint and reconcile with a complete scan when provenance breaks. Keep source mounts read-only even when the connector reports stale state.
+- An upload may be incomplete or received at a different target. Publish only a fresh copy ID, retain existing copies and count the remote copy only after reading matching bytes back from the identified endpoint.
+- A changer can load the wrong tape. Require a stable identity and explicit operator action, keep valuable tapes out of drills, and stop before sending write operations if status is uncertain.
+- Notifications can expose private filenames, credentials or a user's activity. Use a generic event by default, redact all diagnostic output, bound retries, require explicit opt-in and disclose the destination.
+- The connector's control plane must not mount remote write access or inherit broad NAS credentials. Prefer narrow capabilities and separate local jobs for configuration and publication.
+
+NOT DONE: sections 8 through 9.
