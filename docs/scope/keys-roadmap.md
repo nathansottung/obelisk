@@ -32,5 +32,18 @@ Add enrollment metadata and proof state for each recipient, plus non-secret offs
 - `main.go:2555` routes key operations and `main.go:2648` verifies key sheets. `ui/index.html:2968` loads the Keys page and `ui/index.html:3005` checks a sheet.
 - `catalogdb_copy_values.go:211` backs up before copy-value migration. `recoverykit.go:487` generates hand-restore instructions.
 
+## 6. Acceptance tests
 
-Steps 6 through 9: NOT DONE.
+Start with failing, deterministic contract tests and a real hardware acceptance drill.
+
+| Test | Expected result |
+| --- | --- |
+| TestKeyProfileRequiresDistinctProvenRecipients | Missing or duplicate slots prevent hardware-mode publication. Existing passphrase setup still works. |
+| TestHardwareRestoreEachRecipient | Each enrolled key independently restores a complete copy with stock tools on a separate restore machine. |
+| TestKeyExportProofNoPersistence | Sentinel material never reaches logs, process arguments, catalog, job records, backups, or browser storage, and bad fingerprint proof fails. |
+| TestCopyEncryptionDescriptorMatchesBytes | Cipher fields match actual output under each mode and older unspecified formats remain unknown. |
+| TestReencryptRetainsOlderCopies | Source packages and old recipients still restore after failure or success. Failed read-back grants no new copy credit. |
+| TestNewFormatPolicyDoesNotBlockExistingRestores | Policy blocks only new encryption choices and leaves legacy restore and verify usable. |
+
+
+Steps 7 through 9: NOT DONE.
