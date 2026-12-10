@@ -271,6 +271,8 @@ The production Go calls to `exec.Command` and `exec.CommandContext` are centrali
 
 ## 5. Dependency scan
 
-The first source run of govulncheck v1.1.4 panicked inside its older Go SSA analyzer. A retry with v1.10.0 was launched. NOT DONE — a completed dependency scan is still required.
+The first govulncheck v1.1.4 run panicked in its older Go SSA analyzer. The source-mode retry with govulncheck v1.10.0 completed and reported 13 standard-library advisory matches in Go 1.27.0, zero additional matches in imported packages, and two advisories in required modules without detected calls.
+
+**High priority toolchain update.** The scan flagged GO-2026-6859 (fixed in Go 1.27.4), GO-2026-6809 (fixed in 1.27.3), and GO-2026-6603, 6604, 6605, 6607, 6608, 6609, 6610, 6611, 6612, 6613, and 6617 (fixed in 1.27.2). Update the toolchain pin and matching release inputs to the latest supported 1.27 patch, rebuild release artifacts, and rerun govulncheck on each supported platform. Scanner reachability reflects static analysis and does not by itself establish exposure in a particular deployment.
 
 **NOT DONE** — a separate OS account and supported-destination destructive fixture were unavailable. The dynamic authentication tests did run against loopback. Per-handler state classification is still open for action and check routes.
