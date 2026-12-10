@@ -1,6 +1,7 @@
+Status: IN PROGRESS
+
 # Tests and documentation review
 
-Status: IN PROGRESS
 
 Product checkout at main `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Shared task rules and decision IDs were read from branch `obk-p001-ledger` at `009deeb`. Go 1.27.0, PAR2 0.8.1 and GnuPG 2.4.7. All test instrumentation and outputs are confined to scratch copies. The report is the only branch diff.
 
@@ -93,7 +94,7 @@ An entry identifies an existing test in the sampled checkout. A nearby test may 
 | D71 | See note | Session test suite covers access behavior, trust model is policy. |
 | D72 | See note | No browser click/download contract identified in this review. |
 | D73 | [TestCardCheck_ReportsCopiesAndTheirOldestDate](../../cardcheck_copies_test.go#L101), [TestCardCheckUI_ReportsCopiesNotAVerdict](../../cardcheck_ui_test.go#L97) | Direct. |
-| D74 | See note | Owner end-to-end suite exists, see owner_e2e_test.go. |
+| D74 | [TestOwner_TwoInstancesOneDataFolder](../../owner_e2e_test.go#L163) | Direct representative owner check. |
 | D75 | [TestBurn_TrailingSeparatorStillMovesTheManifestOut](../../burn_manifest_test.go#L105) | Partial optical filtering; check direct and spanned writes too. |
 | D76 | [TestRebuild_SpannedPackageStaysPrivateWithNoCopyRecorded](../../private_sidecar_test.go#L131), [TestRecoveryGuides_DescribeThePrivateManifest](../../private_restore_test.go#L317) | Partial privacy and notes tests. |
 | D77 | [TestKeystoreLock_KeyInOneKeystoreIsNotIssued](../../keystore_lock_more_test.go#L465) | Direct for publication. |
@@ -121,7 +122,7 @@ An entry identifies an existing test in the sampled checkout. A nearby test may 
 | D99 | [TestScanHistory_RecordsEachScanWithRetention](../../scan_history_test.go#L17), [TestScanFolder_CollectsProblemsAndExcludesFromCount](../../scan_problems_test.go#L18) | Direct scan history and errors; report-only comparison separate. |
 | D100 | [TestVerify_CreditsOnlyTheCopyItRead](../../verify_credit_test.go#L21), [TestSidecars_RequiredAndChecked](../../build_staging_test.go#L54), [TestWriteChunk_FailedFinalFlushRecordsNoCopy](../../writer_flush_test.go#L88) | Direct partials for identity, sidecars and durable write. |
 | D101 | [TestCreditCopyCheck_NeverCrossesPartitions](../../partition_identity_test.go#L51), [TestHandRestore_FromRESTORE_txt](../../hand_restore_test.go#L245) | Direct for partition credit and hand-restore fixture. |
-| D102 | See note | Durable completion tests, see durable_completion_test.go. |
+| D102 | [TestDurableCompletion_A_FailedFlushJobIsNotCompleted](../../durable_completion_test.go#L161) | Direct failure-to-complete proof. |
 | D103 | [TestDBBackup_ACopyThatFailsItsCheckIsNotPublished](../../catalogdb_backup_test.go#L142), [TestAppBackupDB_AnOldWALNeverMeetsTheRestoredDatabase](../../appbackup_db_test.go#L401) | Partial two boundaries; rotation and swap exclusion have separate cases. |
 | D104 | [TestCardCheck_UnhashableFileMakesItIncomplete](../../cardcheck_test.go#L108), [TestCardCheck_CopyOnTheCardCountsZero](../../cardcheck_copies_test.go#L229) | Direct. |
 | D105 | See note | Owner end-to-end tests, see owner_e2e_test.go. |
@@ -155,6 +156,9 @@ The following statements conflict with the reviewed code or need a narrower desc
 | Medium | [Handbook restore guidance](../handbook/08-getting-files-back.md#L151) says each medium carries a catalog snapshot. | Finalization writes this snapshot as an optional seal sidecar. Adoption does not add it. See [finalize.go:388](../../finalize.go#L388) and [dock.go:553](../../dock.go#L553). | Recover on fresh installation from a medium with only its package artifacts, then from a sealed medium. |
 | Medium | [Handbook new-computer guide](../handbook/12-moving-to-a-new-computer.md#L80) says settings return automatically. | Restore can hold program settings until subsequent confirmation and preserve current key path selections. See [appbackup.go:633](../../appbackup.go#L633). | New-machine app backup import with unavailable saved paths shows the staged settings and preserves current settings until confirmed. |
 | Medium | [Known issues](../KNOWN_ISSUES.md#L73) says a written package cannot be rebuilt and places spanned parity on the last tape only. | Rebuild can publish a new staged generation while old copies remain unchanged. Spanning can place parity alongside final data or on its own final medium. See [pipeline.go:1230](../../pipeline.go#L1230) and [span.go:81](../../span.go#L81). | Rebuild with an earlier readable copy, plus a restore drill with a dedicated parity tape. |
+| High | [Handbook incremental retry](../handbook/11-keeping-a-backup-current.md#L32) promises checking what reached the drive. | Hash selection comes from non-superseded copy records for the volume, without re-reading the bytes or checking the copy verification status. See [incremental.go:90](../../incremental.go#L90). | A cataloged failed copy and a later-deleted file each need a retry fixture that checks the promised behavior. |
+| Medium | [Handbook restore guidance](../handbook/08-getting-files-back.md#L17) requires an empty output folder in all cases. | Guarded systems allow existing output with noncolliding paths, while unguarded systems require a new folder. See [restore_guard.go:227](../../restore_guard.go#L227). | Check empty, existing noncolliding and existing colliding outputs on both path types. |
+| Medium | [Handbook new-computer guide](../handbook/12-moving-to-a-new-computer.md#L76) says backups from a newer app build are always refused. | The refusal checks a newer backup schema number. See [appbackup.go:457](../../appbackup.go#L457). | Future app version with current schema and future schema with current version should exercise both sides. |
 | Low | [Data locations guide](../handbook/10-where-your-data-lives.md#L72) names a single guard for every write path. | That helper is pathname preflight. Restore uses descriptor-based authorization through the destination guard. See [store.go:2460](../../store.go#L2460) and [restore_guard.go:227](../../restore_guard.go#L227). | Document both stages with existing real-location regression evidence. |
 | Low | [README build guide](../../README.md#L1369) specifies Go 1.25+. | Module minimum is Go 1.26.0 and pinned toolchain is 1.27.0. See [go.mod:3](../../go.mod#L3) and [go.mod:9](../../go.mod#L9). | A doc check compares the build guide with the module minimum and toolchain. |
 | Low | Handbook setup and troubleshooting describe the app as never sending anything over the internet. | User-triggered escrow fetch opens outbound requests for tool downloads. This is distinct from uploading archive contents. See [main.go:2705](../../main.go#L2705) and [escrow.go:454](../../escrow.go#L454). | Test the ordinary offline path and verify that fetch asks for a user action and requests only the documented artifacts. |
