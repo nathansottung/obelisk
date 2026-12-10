@@ -1,4 +1,4 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Restore and integrity review
 
@@ -18,7 +18,7 @@ Reviewed main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Ruling IDs come fro
 
 ## 2. Stock-tool restore in system temp
 
-Go 1.27.0, PAR2 0.8.1, GnuPG 2.4.7 and GNU tar. The normal `TestHandRestore_*` run built the fixtures and stopped at the real destination writer for public, encrypted and spanned output. The cloud overlay root is refused by the write guard. Destination-write integration checks are not run here; proven by CI when green.
+Go 1.27.0, PAR2 0.8.1, GnuPG 2.4.7 and GNU tar 1.35. The normal `TestHandRestore_*` run built the fixtures and stopped at the real destination writer for public, encrypted and spanned output. The cloud overlay root is refused by the write guard. Destination-write integration checks are not run here; proven by CI when green.
 
 For the proof below, a scratch Go overlay invoked `BuildChunk` on a six-file fixture with nested and Unicode names, once unencrypted and once encrypted with a private manifest. The harness copied staged artifacts into disposable folders using the writer's staging-only filter. This exercises actual build output and generated notes. It does not test destination publication, burning or a physical span. The private passphrase went to an isolated GnuPG process on standard input. Tar extracted into an empty sibling directory with `-C` so package files stayed separate.
 
@@ -38,6 +38,8 @@ For the proof below, a scratch Go overlay invoked `BuildChunk` on a six-file fix
 | `sha256sum PRIVATE.tar.gpg` | `beb990f5717ef776768001b374691114ca136e9f519632886c47a64952209b40`, matched the printed ciphertext hash after repair. |
 | `tar -xf PRIVATE.tar -C ../restored` | Exit 0. |
 | `diff -r --exclude=manifest-sha256.txt ../source ../restored` | Exit 0. |
+| `gpg -d PRIVATE.manifest.json.gpg` with batch loopback input | Exit 0. The decrypted JSON parsed with 19 top-level fields. |
+| `tar -xf PUBLIC.tar -C ../one 'sub/notes.txt'` and `cmp` with the source member | Exit 0 for both commands. |
 
 ## 3. Restore instructions and sizing
 
@@ -68,6 +70,6 @@ Normal write credit follows a digest check against bytes read back from the dest
 
 The findings describe data integrity and recovery coverage. No High finding was confirmed in this bounded review.
 
-## Validation checkpoint
+## Validation
 
-`go vet -mod=readonly ./...` passed. Prose lint passed on this report. Full SQLite and JSON suites and known-failure gates are NOT DONE at this checkpoint. Both commands were started against the review base and are still running.
+`go vet -mod=readonly ./...` passed. Prose lint passed on this report. Both local suites and the known-failure gates exited 1. SQLite finished with 198 top-level passes, 72 failures and 15 skips. JSON finished with 206 passes, 73 failures and 6 skips. Both streams stopped at a destination-test error-reporting panic after overlay refusals. Each gate reported seven required tests that did not run. These runs confer no destination-write credit.
