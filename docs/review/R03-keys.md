@@ -1,10 +1,9 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Keys and encryption review
 
 Source: main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Rules and decisions were read from `obk-p001-ledger` at `009deebed96f1a9f41658b48855a622a0320230e`.
 
-Step 5: NOT DONE. The Step 2 package build and hand restore are in progress.
 
 ## 1. Rule grades
 
@@ -16,7 +15,7 @@ Step 5: NOT DONE. The Step 2 package build and hand restore are in progress.
 | D80, D81 | yes | Keystore validation and interruption tests | KNOWN_ISSUES | Current and previous generations are read for recovery, conflicting material is rejected, and sync writes the union. | None established | `keystore_lock.go:139–166,188–274`, `keystore_validation.go:131–162`, `pipeline.go:603` |
 | D75, D76, D107 | yes in inspected emit paths | `TestRebuild_StaysPrivateWithOnlyASupersededCopy`, `TestAdopt_PrivateMediumStaysPrivateWhenSealed` | KNOWN_ISSUES | Media writers filter local intermediate tar and file listings. Build keeps a previous private flag; adoption reads an existing manifest and preserves observed privacy. | None established | `pipeline.go:1582–1597`, `burn_manifest.go:20–33`, `adopt.go:336`, `finalize.go:355–365` |
 | D18, D33, D66 and adoption non-mutation | yes by inspected paths | `TestPerCopy_RestoreUsesEachCopysOwnKey`, private restore tests | ROADMAP, CONTRIBUTING | An encrypted package can be inspected and adopted in its existing form. Adoption does not add encryption to existing plaintext files. | None established | `adopt.go:75–105,167–336`, `writer.go:596–662` |
-| D98 | partly | GPG pinning and redaction tests | STATUS | Normal no-secret surfaces and intentionally secret-bearing artifacts are traced in step 3. | Pending | `gpgpin.go:49–103`, `recoverykit.go:164–204` |
+| D98 | partly | GPG pinning and redaction tests | STATUS | Normal no-secret surfaces and intentionally secret-bearing artifacts are traced in step 3. | Medium | `gpgpin.go:49–103`, `recoverykit.go:164–204` |
 
 ## 2. First-use API, offline copy and restore
 
@@ -36,9 +35,11 @@ guards. A full production HTTP session was outside this handler probe.
 - The Keys page offers sync, QR printing for existing keys and a sheet verifier.
   No page action calls the first-use generation endpoint. The build calls generation
   itself and consumes the returned key without an intervening paper-copy proof.
-- The encrypted staging and stock-tool restore portion is pending at this checkpoint.
-  Native destination-write tests require an admitted filesystem. They are not run
-  here; proven by CI.
+- A subsequent private build issued a distinct key without an offline-proof state.
+  Stock GnuPG decrypted the staged payload and stock tar extracted every source
+  file byte-for-byte (Linux, 82.2 seconds including key creation and parity).
+  This was a hand restore from staging, so native destination-write tests are
+  not run here; proven by CI.
 
 ## 3. Where secret material is handled
 
@@ -50,9 +51,9 @@ guards. A full production HTTP session was outside this handler probe.
 | Paper sheet, kit QR and printable HTML | An intentional copy of the secret; card metadata text without the passphrase is separate. | `recoverykit.go:164–205`, `paperkey.go:106–138`. A safe storage warning is shown. |
 | App backup and pre-restore | Application token is removed from exported config. Default backup excludes keystores. Opt-in archives carry their bytes verbatim. A pre-restore safety copy of configured stores is sensitive. | `appbackup.go:150–196,972–1030`. Archive export to native destination was not proved here. |
 | Finalized media and snapshots | Private package names are withheld from file lists. Secret key bytes are not added to manifest metadata. | `finalize.go:350–376`, `pipeline.go:1788–1835`. This does not establish that user notes omit sensitive input. |
-| Local staging and temporary GPG home | Plain tar exists before encryption and private file listing is present in local stage. GPG home is isolated and cleaned by identity; cache is disabled. | `pipeline.go:1455–1541,1582–1597`, `gpgpin.go:34–85`. Raw-marker check of the completed stage is still running. Crash-time artifacts were not measured. |
+| Local staging and temporary GPG home | Plain tar exists before encryption and private file listing is present in local stage. GPG home is isolated and cleaned by identity; cache is disabled. | `pipeline.go:1455–1541,1582–1597`, `gpgpin.go:34–85`. The completed stage scan found neither raw marker. Crash-time artifacts were not measured. |
 | Process arguments, environment and helper output | GPG receives the passphrase through stdin. Helper environment is allowlisted, and app-specific prefixes are withheld. Error output is returned as a bounded tool-output excerpt. | `gpgpin.go:49–65`, `hardening.go:77–120,167`, `pipeline.go:1723–1732`. A runtime crash or hostile helper was not exercised. |
-| Sheet-verify responses and logs | Verification returns line results and a SHA-256 fingerprint rather than raw input. | `main.go:2648–2674`. All exercised sheet response bodies lacked the marker. Catalog and stage scan results remain pending. |
+| Sheet-verify responses and logs | Verification returns line results and a SHA-256 fingerprint rather than raw input. | `main.go:2648–2674`. All exercised sheet response bodies lacked the marker. The data-directory and stage scans found neither raw marker. |
 
 ## 4. Cipher, media metadata and public-key proposal
 
@@ -68,3 +69,64 @@ guards. A full production HTTP session was outside this handler probe.
 - Distributed package encryption is symmetric in the inspected paths. The
   post-beta public-key and YubiKey material in `docs/ROADMAP.md:245–273` is a
   proposal. It is not an implemented public-key or post-quantum policy.
+
+## 5. Paper copy and shell history
+
+The generated sheet provides per-line CRC and a whole-key SHA-256 fingerprint.
+The parser validates the submitted lines and does not require their original
+count or sequence. The handler requires the full fingerprint only if a supplied
+reference matches a catalog key. The UI renders the resulting pass as a complete
+success even in a line-only check. The fixture probe reproduced all three
+reference cases without printing any key material.
+
+`paperkey.go:129–132` documents a shell hash check by substituting the secret into
+a command line. In an interactive shell that records input, substituting the
+secret can retain it in history. That concern applies to the documented manual
+path and is separate from Obelisk's GPG subprocess, which receives the secret on
+stdin. The report includes no command containing a passphrase.
+
+## Findings, highest severity first
+
+**High — an incomplete paper copy can read as verified.** With a synthetic
+generated sheet and one whole line omitted, the in-process key-sheet API returned
+success with no reference and with an unknown reference. The known reference
+correctly failed on fingerprint mismatch. The positive UI text does not make
+this distinction. An incomplete copy cannot restore the package if the
+keystores are lost. Add `TestKeySheetProof_RejectsMissingLineOrUnknownReference`
+that checks the real handler and the distinction between line checks and proof
+against a known fingerprint.
+
+**High — the prompt's offline proof is absent from the build lifecycle.**
+The synthetic first-use run created both logical replicas, then the build
+generated and used a different key. The build carries no durable evidence of a
+typable offline copy for that key, and the Keys page cannot initiate first-use
+generation. Add `TestEncryptedBuild_WaitsForReadBackOfflineProof` once the exact
+required workflow is recorded in the decision ledger. Review the result
+alongside the separate key readiness PR.
+
+**Medium — the manual fingerprint line can leave a secret in shell history.**
+Replace the instruction with a compatible manual flow using non-echoed input or
+an explicitly protected file. Add `TestPaperKeyGuide_KeepsSecretOutOfInvocation`
+to keep the printed instruction free of a command with a secret placeholder in
+its argument text.
+
+**Medium — a volume fallback cannot prove physical separation.** Configured
+stores with an unreported disk can be compared by separate volumes at in-use
+validation and surface a warning. Brand-new unknown-device placements are
+stricter. Add `TestKeystorePlacement_UnknownPhysicalDiskNeedsDecision` for an
+in-use set to fix the expected behavior at the physical-disk boundary after the
+owner decides how to handle legacy deployments.
+
+## Validation and handoff
+
+The only changed repository file is this report. The synthetic handler and
+stock-tool restore probe passed with the observed missing-line findings, and
+reported no raw markers in the data/stage files, key metadata list or sheet
+responses. Explicit secret exports, native destination writes and crash-time
+memory were outside the dynamic probe. No secret, test fixture or generated
+artifact was committed. Full platform CI remains required. Destination-write
+tests are not run here; proven by CI.
+
+Next prompt: OBK-R04, catalog and scale. Consolidate findings separately in OBK-R09.
+
+Completed: 2026-12-09T22:12:26-05:00
