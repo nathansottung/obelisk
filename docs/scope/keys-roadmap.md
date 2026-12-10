@@ -49,5 +49,13 @@ Start with failing, deterministic contract tests and a real hardware acceptance 
 
 Lost cards, lockout and forgotten passphrases can make data unrecoverable. Prove daily, spare and recovery recipients before writes and rehearse recovery without Obelisk. Exported secrets can leak to logs or clipboard. Keep display explicit and transient, use fingerprint proof, avoid CLI arguments, and explain limits of clipboard clearing. Re-encrypt from a verified copy using a safe destination and no replacement, with space checks, a private scratch location or bounded stream, and independent read-back. Avoid implying a format is post-quantum secure before measured interoperability and documented policy exist.
 
+## 8. Questions for Nathan
 
-Steps 8 through 9: NOT DONE.
+- Separate key pairs on two hardware keys or one pair on both? Recommend separate recipients and independent offline recovery, with each proven before use.
+- Does a vault copy count as one of the two keystores? Recommend third offsite copy only, and optional manual secure-note workflow before any Bitwarden integration.
+- Should a revoked key trigger automatic rewrite of past media? Recommend a user-planned new copy with an unchanged old copy and a visible retirement decision.
+- Should the future policy require particular algorithms now or begin by recording evidence and qualification criteria? Recommend record cipher and recipient details first, then adopt a policy only once approved interoperable options restore with stock tools.
+- Should the format close unattended verification when touch is required? Recommend payload read-back remain unattended while clearly labeling separate decrypt proof as interactive.
+
+
+Steps 9 through 9: NOT DONE.
