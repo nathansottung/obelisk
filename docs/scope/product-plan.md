@@ -1,0 +1,57 @@
+# Obelisk product plan
+
+Scope against main `dd271ca` and the open review and scope branches. This proposal records decisions for review and does not change the decision ledger.
+
+## Release promise
+
+Write verified archive copies to HDD, SSD and supported tape drives. Show where each verified copy lives, what rule it satisfies and what it takes to restore. Keep sources read-only and preserve independent, hand-restorable packages.
+
+## Coverage of the handwritten plan
+
+| Request | Starting point | Proposed scope and proof |
+| --- | --- | --- |
+| Year in review | The catalog already records jobs, scans and verification. | After beta, generate a local report with coverage gained or lost, checks, restores and unprotected files. Show unavailable history explicitly and export CSV or JSON. Reconcile reported totals against a dated fixture. |
+| Search on metadata and rapid search across files and backups | Search already supports capture dates. Obelisk reads some media metadata. | First index existing capture time, file kind, extension, size and modification time. Return current and historical matches with verified copy locations and availability. Add camera and XMP or EXIF filters only after measuring coverage and indexing cost. Keep unknown metadata distinct from empty values. |
+| Settings and ease of use | Settings and profiles exist. Several workflows span different screens. | Group settings by Sources, Protection, Devices, Keys, Restore and Advanced. Add search, effective-value explanations, and change previews. Keep configuration compatibility. Test new-user setup, existing settings migration and recovery from invalid settings. |
+| WizTree-style storage view | Tree and treemap exist with lazy paging. | Expand the existing map with type, protection, copy count, location and last-seen filters. Measure cold scan separately from cached navigation at target scale. See [S05](https://github.com/nathansottung/obelisk/pull/52). |
+| FreeFileSync-style drive workflows | Compare and mirror exist. | Preview one-way differences and offer verified copy-missing. Show conflicts and retain earlier versions. Test nested sources, offline drives, case differences and interrupted copies. See [S04](https://github.com/nathansottung/obelisk/pull/50). |
+| Canister-style tape UX and HDD/SSD output | Folder writer, tape/LTFS workflows, ring copy and spanned packages exist. | Qualify each device class with the release criteria below. Add a tape operator view for expected volume, barcode, write progress and resume. |
+| Backup asset management and barcodes | Registered volumes, Code128 label printing and catalog copy locations exist. | Add barcode-driven locate, mount, verify and restore flows. A label is a lookup key. Verify media identity independently before granting copy credit. Test reprints, duplicates and a swapped drive. |
+| Hashing, orchestration, validation and hashes on the device | Packages carry SHA-256 and restore material. Jobs coordinate build and write. | Keep three separate results for source hash validation, package verification and medium read-back. Offer format validation separately with format-specific evidence. Tie each result to the exact source snapshot and copy. |
+| Encryption and decryption | Encrypted and private packages completed a stock-tool restore in the review. | Keep a verified offline recovery path and prove hand restore across supported targets. Assess key readiness and privacy in [PR #45](https://github.com/nathansottung/obelisk/pull/45) and the [keys review](https://github.com/nathansottung/obelisk/pull/60). |
+| YubiKeys | Hardware-key design is scoped. | After beta, pilot multiple OpenPGP recipients and an independently tested offline recovery key. Test device loss and restore without the original hardware. See [S06](https://github.com/nathansottung/obelisk/pull/51). |
+| Deduplication | File hashes and portable packages exist. | Start with duplicate reports and avoiding redundant work where policy allows. Preserve independently restorable copies. Storage-level deduplication needs a separate design before introducing cross-package dependencies. |
+| Digital legacy | Recovery Kits and escrow provide building blocks. | Add a succession drill with an inventory, locations, instructions and separately held credentials. Have a second person locate and restore a sample without Obelisk. See [S08](https://github.com/nathansottung/obelisk/pull/54). |
+| Enforce 3-2-1 and custom rules | Protection profiles already evaluate copy counts, media kinds and offsite coverage. | Show partial, stale and unknown proof separately. Identity rules count distinct physical devices. Initially enforce rules by withholding coverage credit and proposing remedies. Preserve explicit control over write and overwrite actions. |
+| Flag rules by file type | Existing profiles and file kind classification provide a foundation. | Add file-kind overrides with an explanation of the effective rule for a file. Define precedence among file, folder, file kind and archive defaults before implementation. Test conflicting rules and older catalogs. |
+| Per-drive free-space rules | Space advice and a free-space buffer exist. A review found an oversized parity-only plan. | Set reserved bytes or percentage per volume and estimate peak scratch for restore. Show the smallest acceptable target and recheck before writing. Test full, unknown and changing capacity. See [S03](https://github.com/nathansottung/obelisk/pull/53) and [R01](https://github.com/nathansottung/obelisk/pull/55). |
+| All backups rebuild the whole array | Package manifests, version locators and recovery kits provide local evidence. A refreshed array-wide map is scoped. | Put a portable inventory on each eligible writable drive. Any one inventory can reconstruct the catalog view. Recover file bytes from the available media set where verified copies cover them. To make any one disk recover the entire payload, budget a full replica on each such disk. Test recovery from a partial set and list exact gaps. |
+| Old drives resync full array details and a full database sync each time | Drive inventories and catalog backup exist. | Compare inventory generations on reconnect and scan old drives read-only. Publish a new full portable snapshot only to an approved writable destination. Use a consistent export and disclose its date, including on write-once media. Avoid copying live SQLite files or keys to backup media. Test interrupted publication and stale drives. |
+| File versioning | Version locators and selected-version restore exist. | Show current and prior versions with copy availability, hash and date. Generate an as-of restore plan for a tree and explain missing versions before writing. Prove output for changed, renamed and deleted files. |
+| Journaled file formats | The catalog uses SQLite WAL. Packages use uncompressed tar and optional GnuPG with PAR2. | Treat database journaling, crash-safe publication and media filesystem choice as distinct requirements. Qualify each supported filesystem and LTFS through crash and reconnect drills. Preserve tar interoperability. |
+
+## First delivery slice — write and verify across tape, HDD and SSD
+
+Reuse `ringCopyTo` in `writer.go` and the span writer in `span.go`. Stage on a source-safe fast disk, then keep a bounded RAM ring ahead of the tape writer. Measure goodput, ring occupancy, low-water events, read and write stalls, and peak memory. Use the actual drive model, interface, filesystem and package size to choose a sustained-throughput threshold. Report build, write and verification speeds separately. A RAM buffer can smooth short stalls. Sustained speed still depends on the slower side.
+
+Require two proofs for the release label **Verified against source**:
+
+1. Bind the package to the scanned source file set and compare every staged tar member's SHA-256 against its source record. If an encrypted package is used, validate that ciphertext decrypts to that tar. Flag a source that changes after the scan and require a fresh scan for current coverage. Existing optional build verification modes in `pipeline.go:1446–1557` need clear labels.
+2. Flush and independently read back the destination, compare payload and required recovery artifacts, and bind the result to the physical copy. For spans, require every correctly identified segment and the recombined payload hash before awarding whole-set credit. An unverifiable medium stays pending and gets no verified-copy credit. See `outfolder.go:260`, `writer.go:596` and `span.go:265`.
+
+| Acceptance gate | Evidence |
+| --- | --- |
+| HDD and SSD | Run a large write and independent read-back on named physical drives. Record filesystem, capacity, SHA-256, throughput, errors and restored-file comparison. Cover disconnect, full destination and altered source. |
+| Tape sustained throughput | Use an actual supported LTO drive and a package substantially larger than the ring. Calibrate transfer against the measured drive baseline. Capture ring stats, verify underruns and confirm no unbounded memory growth. Repeat with induced reader stalls and a multi-tape package. |
+| Tape protection credit | Swap a barcode or medium, omit a segment or damage a recovery artifact. Whole-set verification refuses credit. Rejoin a valid complete set and hand-restore using verified parity and the offline key. |
+| Restore and sizing | Predict peak space for normal, repaired and spanned restores. Exercise a smaller destination with split placement or an explicit space refusal. Confirm all restored source hashes match and an aborted run leaves existing files intact. |
+
+The cloud overlay prevents valid destination-write evidence. The existing cloud restore drills prove that material already staged can restore. Physical HDD, SSD and tape qualification requires a supported host and devices. See [S02](https://github.com/nathansottung/obelisk/pull/49).
+
+## Implementation order and decisions
+
+1. **Beta recovery baseline.** Resolve the open catalog durability and test-gate findings, finish key readiness, implement restore and parity capacity preflight, then execute the physical-media release gates above. See [R04](https://github.com/nathansottung/obelisk/pull/56), [R07](https://github.com/nathansottung/obelisk/pull/61) and [S01](https://github.com/nathansottung/obelisk/pull/47).
+2. **Operator workflow.** Add barcode-guided media verification, per-volume reserves, a clearer settings layout and reports that explain file protection. Decide whether warnings alone or a user-selected policy can block a job once Obelisk knows coverage will fall short.
+3. **Browse and recovery discovery.** Expand metadata search, version restore and the coverage map. Specify the first supported metadata fields and validate queries on both catalog engines. Measure 3 million file scale before promising interactive performance.
+4. **Portability and succession.** Validate the portable inventory, old-drive refresh and partial-array recovery. Agree whether each drive must hold the full payload or only the reconstruction inventory. Keep key custody separate.
+5. **Post-beta.** Pilot hardware keys and digital legacy, then add an optional year-in-review report. Decide whether the selected tape scope is LTFS first or includes raw tape formats and autoloaders. An LTFS-first beta uses code that already exists and makes the first physical media proof smaller.
