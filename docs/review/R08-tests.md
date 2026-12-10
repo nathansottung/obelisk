@@ -13,28 +13,49 @@ Product checkout at main `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Shared task
 
 ## Step 1. Coverage and outcomes
 
-Full-suite cloud validation is in progress. Destination-write tests hit the overlay refusal and cannot be counted as valid on this host. An earlier unpinned attempt for each engine was stopped before completion when PAR2 contention impeded progress. The measured repeats use a single allowed CPU per engine. Results come from terminal JSON events only.
+Full-suite cloud validation is in progress. Destination-write tests hit the overlay refusal and cannot be counted as valid on this host. An earlier unpinned attempt for each engine was stopped before completion when PAR2 contention impeded progress. The measured repeats use a single allowed CPU per engine. Results come from terminal JSON events only. The matching first failures were an overlay-root refusal followed by a nil dereference in `TestDestAuth_SidecarAndCleanupObeyAuthority`; neither engine flushed a complete coverage profile. See [destauth_test.go](../../destauth_test.go). The five scratch mutation baselines and the read-only sample are independent from those aborts.
 
 <!-- coverage-start -->
 ### Outcome counts through the last completed run
 
 | Engine | Attempt | Exit | Top-level pass | Top-level fail | Top-level skip | Coverage blocks |
 | --- | --- | --- | --- | --- | --- | --- |
-| sqlite | 1 | NOT DONE | — | — | — | — |
+| sqlite | 1 | 1 | 198 | 72 | 15 | 0 files |
 | sqlite | 2 | NOT DONE | — | — | — | — |
 | sqlite | 3 | NOT DONE | — | — | — | — |
-| json | 1 | NOT DONE | — | — | — | — |
-| json | 2 | NOT DONE | — | — | — | — |
+| json | 1 | 1 | 206 | 73 | 6 | 0 files |
+| json | 2 | 1 | 206 | 73 | 6 | 0 files |
 | json | 3 | NOT DONE | — | — | — | — |
 
 ### Skip reasons (union of completed attempts)
 
 | Engine | Test | Reason |
 | --- | --- | --- |
+| sqlite | `TestCatalogDBEngineScale` | catalogdb_scale_test.go:28: set OBELISK_SCALE=1 to run the SQLite engine benchmark |
+| sqlite | `TestCatalogDBRoundTrip1M` | catalogdb_migrate_test.go:586: set OBELISK_SCALE=1 to run the million-file move |
+| sqlite | `TestCatalogScale` | catalog_scale_test.go:22: set OBELISK_SCALE=1 to run the large-catalog benchmark |
+| sqlite | `TestDestVolume_AuthorizeWithOfflineRecordedSource` | destauth_decision_test.go:118: this filesystem has no readable volume identity |
+| sqlite | `TestDestVolume_RecordsSourceVolume` | destauth_decision_test.go:150: this filesystem has no readable volume identity |
+| sqlite | `TestOpenStore_ExistingCatalogReopensIntact` | catalog_open_test.go:759: catalog.json behaviour; on the database engine: the database's own open, fault and retry tests are in catalogdb_open_test.go |
+| sqlite | `TestOpenStore_FreshDirectoryStillInitializes` | catalog_open_test.go:708: catalog.json behaviour; on the database engine: the database's own open, fault and retry tests are in catalogdb_open_test.go |
+| sqlite | `TestOpenStore_NewerSchemaStillOpensReadOnly` | catalog_open_test.go:674: catalog.json behaviour; on the database engine: the database's own open, fault and retry tests are in catalogdb_open_test.go |
+| sqlite | `TestOpenStore_NotExistShapesAllInitialize` | catalog_open_test.go:734: catalog.json behaviour; on the database engine: the database's own open, fault and retry tests are in catalogdb_open_test.go |
+| sqlite | `TestOpenStore_UnreadableCatalogFailsClosed` | catalog_open_test.go:521: catalog.json behaviour; on the database engine: the database's own open, fault and retry tests are in catalogdb_open_test.go |
+| sqlite | `TestOpenStore_ZeroLengthCatalogIsDamagedNotNew` | catalog_open_test.go:601: catalog.json behaviour; on the database engine: the database's own open, fault and retry tests are in catalogdb_open_test.go |
+| sqlite | `TestPathAtOrUnder_BareDriveLetter` | cardcheck_copies_test.go:509: drive letters are a Windows path form |
+| sqlite | `TestPersistObserver_SeesBackupPrune` | catalog_open_test.go:431: catalog.json behaviour; on the database engine: the database's own open, fault and retry tests are in catalogdb_open_test.go |
+| sqlite | `TestPersistObserver_SeesRealMutations` | catalog_open_test.go:330: catalog.json behaviour; on the database engine: the database's own open, fault and retry tests are in catalogdb_open_test.go |
+| sqlite | `TestRestoreAppBackup_FailedPublishPreservesExistingFile` | atomic_replace_test.go:245: catalog.json behaviour; on the database engine: the catalog database is swapped in by one rename; the TestAppBackupDB_ tests cover a refused swap |
+| json | `TestCatalogDBEngineScale` | catalogdb_scale_test.go:28: set OBELISK_SCALE=1 to run the SQLite engine benchmark |
+| json | `TestCatalogDBRoundTrip1M` | catalogdb_migrate_test.go:586: set OBELISK_SCALE=1 to run the million-file move |
+| json | `TestCatalogScale` | catalog_scale_test.go:22: set OBELISK_SCALE=1 to run the large-catalog benchmark |
+| json | `TestDestVolume_AuthorizeWithOfflineRecordedSource` | destauth_decision_test.go:118: this filesystem has no readable volume identity |
+| json | `TestDestVolume_RecordsSourceVolume` | destauth_decision_test.go:150: this filesystem has no readable volume identity |
+| json | `TestPathAtOrUnder_BareDriveLetter` | cardcheck_copies_test.go:509: drive letters are a Windows path form |
 
 ### Sampled statement coverage
 
-Full coverage is unavailable if the test binary panics before writing its profile. The sampled profile below covers only the explicitly selected read-only, catalog, tree, card, SMART and tape parsing cases. The figures are useful for evidence about those cases and should not serve as a repository-wide CI floor.
+Full coverage is unavailable if the test binary panics before writing its profile. The sampled profile below covers only the explicitly selected read-only, catalog, tree, card, SMART and tape parsing cases. The sample passed 42 tests on each engine and covered 16.3% of SQLite and 16.0% of JSON statements. The figures are evidence for those cases only.
 
 <details><summary>Per-file sampled percentages</summary>
 
@@ -404,7 +425,7 @@ A scratch Go overlay replaced five isolated behaviors together. The selected bas
 ## Step 4. Repeated-run comparison
 
 <!-- repeats-start -->
-
-- sqlite: 0 of three attempts completed and wrote an exit status. Remaining attempts are NOT DONE.
-- json: 0 of three attempts completed and wrote an exit status. Remaining attempts are NOT DONE.
+- sqlite: 1 of three attempts completed and wrote an exit status. Remaining attempts are NOT DONE.
+- json: 2 of three attempts completed and wrote an exit status. Remaining attempts are NOT DONE.
+- json: No terminal status changes for 421 cases with a result in every available attempt. Cases absent after a suite abort are unobserved.
 <!-- repeats-end -->
