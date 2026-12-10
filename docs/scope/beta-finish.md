@@ -55,3 +55,12 @@ Real exFAT destination-write integration tests were not run here. Qualification 
 
 exFAT may lack permissions and hard-link support, so skip only the checks the filesystem cannot prove and never fall back to overwriting an unowned path. Recheck space and destination identity immediately before restore and retain sources as read-only. Keep submitted keys out of UI history, logs, catalog exports and error payloads. Detect incomplete keystore publication and keep previous recoverable records. Avoid false protection from planned work or extrapolated benchmarks by exposing those states separately.
 
+## 8. Questions for Nathan
+
+| Question | Options and recommendation |
+| --- | --- |
+| What capability qualifies exFAT for beta? | Mark mirror-only as qualified now, or require native package/restore proof. Recommend requiring package and restore proof before advertising them. |
+| How much scale to claim? | Target the roadmap maximum or ship with a measured ceiling. Recommend reporting the completed ceiling and keeping the roadmap target open. |
+| Which import inputs ship first? | Existing supported keystore files, printed recovery entries, or both. Recommend file/entry preview with exact matches, and keep additional import formats out of the first slice. |
+| What to do when restore space is unknown? | Allow an explicit reviewed trial or require trustworthy bounds. Recommend require bounds for the guided beta flow and preserve the separate hand-restore path. |
+
