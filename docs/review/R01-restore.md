@@ -73,3 +73,15 @@ The findings describe data integrity and recovery coverage. No High finding was 
 ## Validation
 
 `go vet -mod=readonly ./...` passed. Prose lint passed on this report. Both local suites and the known-failure gates exited 1. SQLite finished with 198 top-level passes, 72 failures and 15 skips. JSON finished with 206 passes, 73 failures and 6 skips. Both streams stopped at a destination-test error-reporting panic after overlay refusals. Each gate reported seven required tests that did not run. These runs confer no destination-write credit.
+
+## Follow-up — encrypted spans and missing media
+
+A scratch harness built two private encrypted packages with the actual `BuildChunk` and span planner. It materialized the planned ciphertext byte ranges and staged sidecars in separate folders, leaving guarded destination publication to CI. The stock PAR2, GnuPG and tar commands in the generated notes restored all six source files byte-for-byte. Both ciphertext SHA-256 hashes matched their restore notes.
+
+| Layout | Planned volumes | Incomplete set | Complete set |
+| --- | --- | --- | --- |
+| Parity alongside the last segment | Two data volumes, with PAR2 on volume 2 | Omit the first segment and PAR2 exits 2 | Rejoin, verify, decrypt and extract passed |
+| Dedicated parity volume | Two data volumes plus parity on volume 3 | Omit the first segment and PAR2 exits 2 | Rejoin, verify, decrypt and extract passed |
+
+- **Medium — A parity-only volume can exceed the custom target.** A 262,144-byte target produced a planned dedicated parity segment of 512,380 bytes before its restore note and manifest. The planner appends it without checking that it fits. The Plan entry point accepts a positive custom target. Add a boundary test requiring the planner to report the minimum needed capacity before writing any volumes. See `pipeline.go:879–892` and `span.go:84–97`.
+- **Low — The heading counts data volumes as all media.** The dedicated case says “SPANNED across 2 media,” then correctly points to tape 3-of-3. The rejoin commands correctly need two segments. Add a generated-note test requiring distinct data and total media counts. See `pipeline.go:2009–2032`.
