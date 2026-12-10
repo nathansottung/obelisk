@@ -55,3 +55,12 @@ Real hardware and destination writes were not run here. Record a manual test cas
 
 Writing to the wrong device, restoring on top of a source, recording a secret in the transcript and treating partial scans as qualified are the main risks. Keep the source media read-only, allocate dedicated scratch blanks, confirm the selected physical device immediately before writes, restore into new scratch directories and record only redacted evidence. Record the difference between tape drive encryption and application encryption, and prove access to the actual key material on a second machine.
 
+## 8. Questions for Nathan
+
+| Question | Options and recommendation |
+| --- | --- |
+| Which fixtures qualify the pilot? | Small public only, or public and private with Unicode names. Recommend the second set with an offline recovery path and a separate repair exercise. |
+| Which drives and hosts may be used? | Reuse the daily setup or reserve approved drive, blank media and an independent restore host. Recommend explicit approval of the reserved hardware. |
+| Which tape check permits release? | One tape, every segment, or both single and spanned sets. Recommend both before advertising an LTO span capability. |
+| What should be published? | Raw transcripts or a sanitized evidence summary with selected logs. Recommend sanitized evidence, tool and hardware versions, and hashes of the test artifacts. |
+
