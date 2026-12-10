@@ -1,4 +1,4 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Scope: product-launch
 
@@ -71,4 +71,8 @@ Start with checks that fail on the missing site or on a fixture with inconsisten
 | Support surface | GitHub issues only, mailing list, or hosted help | Start with issues and a redaction template. Document that support cannot accept archive contents or keys. |
 | Release authenticity | Checksums, signed attestations, or platform signing | Keep checksums, choose a provenance plan per platform, and disclose what verification evidence each release actually provides. |
 
-NOT DONE: sections 9 through 9.
+## 9. Size and prompt sequence
+
+**M** for the site and launch materials, excluding qualification fixes and any paid edition. Proposed prompts: P-L1 evidence matrix and exact release checklist; P-L2 static site and independent restore path; P-L3 publication rehearsal, link and accessibility checks; P-L4 funding and announcement copy for owner approval. Any paid edition is a separate scope with its own maintenance and recovery contract.
+
+Completed: 2026-12-09T22:09:35-05:00
