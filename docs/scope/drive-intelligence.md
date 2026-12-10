@@ -46,5 +46,9 @@ Introduce each test with a failing fixture before implementing its behavior.
 | TestCopyMissingCollisionAndSwap | A live destination collision or device swap stops publication or leaves a conflict. Existing bytes and source remain unchanged. |
 | TestCopyMissingCreditAfterReadBack | Injected corruption receives zero copy credit, and retry only considers still-missing items. |
 
+## 7. Risks
 
-Steps 7 through 9: NOT DONE.
+An incomplete scan can look like loss. Scope and read failures travel with every result and map. A matching name or timestamp can misclassify a live file, so use proven content plus version lineage. A device can be remounted after preview, so recheck source and destination identities before publication. Map refresh writes only to eligible backup targets after validation, never to a read-only adopted disk without explicit opt-in. Keep previous valid map generations if a refresh fails. Avoid pathname exposure with encrypted map contents and omit recovery secrets from the artifact.
+
+
+Steps 8 through 9: NOT DONE.
