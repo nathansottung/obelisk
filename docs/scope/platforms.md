@@ -47,4 +47,15 @@ Obelisk stays usable on a Mac and can watch a read-only TrueNAS source for chang
 | TL2000 | [tape.go:144](../../tape.go#L144), [main.go:3131](../../main.go#L3131) | Keep diagnostics separate from an opt-in changer adapter and model inventory before movement. |
 | ntfy | [drift.go:66](../../drift.go#L66), [main.go:596](../../main.go#L596), [store.go:953](../../store.go#L953) | Emit a bounded event after persistence. Send through a narrowly scoped notifier. Apply existing migration conventions to any durable delivery state. |
 
-NOT DONE: sections 6 through 9.
+## 6. Acceptance tests
+
+Write each test to fail against the current behavior, then use it to qualify the feature.
+
+- **TestDarwinDestinationGuardRejectsSourceAlias** exercises a real APFS fixture with case variants, a symlink and distinct volumes. It proves allowed writes and read-back alongside rejected source aliases. Add a real-Mac restore smoke test and exercise the fallback on an unsupported filesystem.
+- **TestTrueNASSourceMountRemainsReadOnly** runs in an integration container with read-only sources and separately writable data/staging, then compares source fingerprints.
+- **TestTrueNASDiffCheckpointSurvivesInterruptedScan** uses saved difference records, including rename and delete. Killing the scan before transaction commit must leave the old checkpoint. A missing base snapshot must cause a full-scan choice. Compare the final catalog with a full baseline.
+- **TestAlertDeliveryRedactsAndDeduplicates** uses a loopback fake receiver and a private sentinel filename. It expects one logical event across retries and restart, a separate transport status, and no path, filename or credential in messages or logs.
+- **TestRemoteUploadRequiresIndependentReadback** is conditional on approval of D36 changes. Fake backend reports write success and read-back mismatch. Expected result is a visible failed or unverified copy and no protection credit.
+- **TestLibraryUncertainBarcodeStopsBeforeWrite** is conditional on D36 changes. Fake changer transcript returns an unknown or duplicate barcode. It must not request a writer action. Release requires scripted-inventory evidence plus an owner-run scratch-tape drill.
+
+NOT DONE: sections 7 through 9.
