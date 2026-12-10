@@ -22,7 +22,15 @@ The default opens the SQLite backend and loads metadata without materializing th
 
 ## 2. Million-file scale
 
-NOT DONE. Benchmarks running on both engine selections.
+Both named benchmarks completed under each engine selection with 1,000,000 files and `GOMAXPROCS=2`. `TestCatalogScale` hand-seeds memory and exercises the selected backend. On SQLite its direct seed does not insert the million rows through the database file API. Its 0.3 MB JSON, 3 ms open and 411.6 MB heap figures therefore cannot characterize a million-file SQLite Store. `TestCatalogDBEngineScale` always opens its own raw SQL database, regardless of the selected Store engine.
+
+| Measurement | 1M result | Conditional 3M estimate |
+| --- | --- | --- |
+| JSON Store with 500k mirror references | 415.3 MB JSON, 841.2 MB heap after load, 4.677 s load, 5.253 s save, 411 ms path search | About 1.25 GB JSON, 2.52 GB loaded heap, 14 s load and 16 s save at a proportional record mix |
+| Raw SQLite with 1M copy rows | 329.1 MB database, 25.85–59.39 s suite, 312 ms–1.141 s substring scan, 4.086–12.414 s backup, 1.261–6.991 s quick check | About 0.99 GB database, 0.9–3.4 s substring scan, 12–37 s backup assuming linear work |
+| SQLite heap | Raw SQL test does not report process RSS or heap, so no memory estimate | Unmeasured |
+
+These are arithmetic projections from one file count, not a fitted curve. The SQLite run configurations saw substantial contention variance. The JSON full-file reserialization and heap pressure would likely bind first, while SQLite's broad substring scans and backup maintenance need direct 3M timing. Physical 115 TB throughput was not measured.
 
 ## 3. Frozen fixture integrity and schema coverage
 
