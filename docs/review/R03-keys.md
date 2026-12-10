@@ -4,7 +4,7 @@ Status: IN PROGRESS
 
 Source: main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Rules and decisions were read from `obk-p001-ledger` at `009deebed96f1a9f41658b48855a622a0320230e`.
 
-Steps 2 through 5: NOT DONE.
+Steps 3 through 5: NOT DONE. The Step 2 package build and hand restore are in progress.
 
 ## 1. Rule grades
 
@@ -17,3 +17,25 @@ Steps 2 through 5: NOT DONE.
 | D75, D76, D107 | yes in inspected emit paths | `TestRebuild_StaysPrivateWithOnlyASupersededCopy`, `TestAdopt_PrivateMediumStaysPrivateWhenSealed` | KNOWN_ISSUES | Media writers filter local intermediate tar and file listings. Build keeps a previous private flag; adoption reads an existing manifest and preserves observed privacy. | None established | `pipeline.go:1582–1597`, `burn_manifest.go:20–33`, `adopt.go:336`, `finalize.go:355–365` |
 | D18, D33, D66 and adoption non-mutation | yes by inspected paths | `TestPerCopy_RestoreUsesEachCopysOwnKey`, private restore tests | ROADMAP, CONTRIBUTING | An encrypted package can be inspected and adopted in its existing form. Adoption does not add encryption to existing plaintext files. | None established | `adopt.go:75–105,167–336`, `writer.go:596–662` |
 | D98 | partly | GPG pinning and redaction tests | STATUS | Normal no-secret surfaces and intentionally secret-bearing artifacts are traced in step 3. | Pending | `gpgpin.go:49–103`, `recoverykit.go:164–204` |
+
+## 2. First-use API, offline copy and restore
+
+An in-process API route test used a disposable catalog and an isolated source tree.
+The test assigned each fixture folder a distinct logical device through the existing
+test seam. It did not prove placement on two physical disks or bypass destination
+guards. A full production HTTP session was outside this handler probe.
+
+- With two configured, missing fixture stores, `POST /api/keys` returned HTTP 200,
+  and both newly created stores held the same generated key. The response exposed
+  the generated secret only to the authorized key creation flow by design.
+- The metadata list contained no raw key material. `GET /api/keys/{ref}/qr.png`
+  returned PNG bytes. The QR output is a deliberate key copy, so treat it as a secret.
+- A generated sheet passed `POST /api/keysheet/verify` with its known reference.
+  Removing a full line failed with the known reference. The same incomplete sheet
+  passed without a reference and with an unknown reference.
+- The Keys page offers sync, QR printing for existing keys and a sheet verifier.
+  No page action calls the first-use generation endpoint. The build calls generation
+  itself and consumes the returned key without an intervening paper-copy proof.
+- The encrypted staging and stock-tool restore portion is pending at this checkpoint.
+  Native destination-write tests require an admitted filesystem. They are not run
+  here; proven by CI.
