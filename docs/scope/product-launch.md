@@ -10,4 +10,11 @@ Based on main at `dd271ca`. Decision IDs refer to the [ledger on the open workfl
 
 A small public site helps someone decide whether Obelisk is ready for their archive. It explains the tested platforms, shows how to try it on copies, links to the official release and explains how to get files back with standard tools. People can support maintenance through a donation or a separately approved paid offering. The announcement invites bounded beta feedback and says which checks remain open.
 
-NOT DONE: sections 2 through 9.
+## 2. Rulings and tensions
+
+- **D02, D05, D11–D13, D32, D40–D41, D67, D69–D70, D95, D109, D119.** Describe evidence for the exact published build. Report cross-builds, automated tests and real hardware drills distinctly. Blu-ray, LTO and originals follow their gates in order. A checksum without a trusted provenance decision does not establish who produced an artifact.
+- **D33–D36, D45, D59, D75–D81, D98, D107.** Keep core restore independent of subscriptions, sites and accounts. Preserve existing license commitments and formats. Payment or promotion cannot require archive upload, key disclosure, or activating a parked capability.
+- **D53–D54, D62–D65, D118.** Use plain instructions with visible expected results and current UI labels. State what a user can safely try, which systems are supported and how to report a problem without exposing filenames, paths or keys.
+- A paid edition, donations, domain ownership and message timing are proposed. Nathan must approve the model, copy and timing before any public action.
+
+NOT DONE: sections 3 through 9.
