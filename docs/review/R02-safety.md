@@ -6,7 +6,7 @@ Source: main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Rules and decisions 
 
 Started: 2026-12-09T22:04:44-05:00
 
-Steps 2 through 5: NOT DONE.
+Steps 3 through 5: NOT DONE. The Step 2 mutation run is in progress.
 
 ## Rule grades
 
@@ -180,3 +180,11 @@ This inventory covers Go production call sites found through the OS entry points
 | `writer.go:433` | Media payload, generic helper destination or copy stage | Current package write or helper caller | Output handle and publish with digest; generic helper depends on caller |
 | `writer.go:1079` | Media payload, generic helper destination or copy stage | Current package write or helper caller | Output handle and publish with digest; generic helper depends on caller |
 | `writer.go:1086` | Media payload, generic helper destination or copy stage | Current package write or helper caller | Output handle and publish with digest; generic helper depends on caller |
+
+## 2. Rule-test baseline and scratch mutations
+
+The Linux archive copy passed `TestRemovals_OnlyTheHelperAndTheGateRemoveFiles`, `TestSourcePaths_EveryAdditionGoesThroughTheGate` and `TestAuthorize_SeesASourceRegisteredSinceItsCheck` (24.4 seconds in the package). The archive needed `GOFLAGS=-buildvcs=false` for the subprocesses that collect Go export data. An attempted live-output integration case stopped at the cloud overlay destination check. Destination-write integration checks that require a supported filesystem are not run here; proven by CI.
+
+An uncalled synthetic removal reference and an uncalled assignment to a synthetic folder-list field were placed in the archive copy only. They exercise the static tests without performing a filesystem write or deletion. The rerun is pending at this checkpoint.
+
+The removal rule resolves typed references and checks exact operation symbols and callers. The folder-list rule checks text for direct assignments and the internal append method. Neither alone proves authority for all writable opens, nor does it establish the identity of data passed into an allowed wrapper. The remaining confidence comes from the real-object, source-generation and destination integration tests.
