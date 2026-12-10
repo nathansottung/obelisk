@@ -27,3 +27,15 @@ The beta should help someone pick a tested copy destination, bring back an exist
 
 Keep exFAT compatibility and space advice transient. Count “planned” from the existing package lifecycle with a read-only aggregate. Eligible protection continues to come from per-copy verification records. Persist no restore path guesses or raw recovery key input. Store import results in existing keystore records with the same locking and read-back behavior, and record operation outcome without keys. Store measurement traces as versioned release evidence outside the catalog. No catalog migration is anticipated. Any new optional API fields must default safely for older clients.
 
+## 5. Existing code
+
+| Area | Current entry point |
+| --- | --- |
+| exFAT classification and skipped checks | `destpolicy_windows.go:333`, `destpolicy_windows.go:362`, `destpolicy_linux.go:42` |
+| Existing real exFAT CI scope | `.github/workflows/ci.yml:279`, `mirror_exfat_windows_test.go:16` |
+| Keystore validation and durable write | `keystore_validation.go:18`, `keystore_lock.go:71`, `keystore_lock.go:188` |
+| Keys UI and endpoints | `ui/index.html:2987`, `main.go:2555`, `main.go:2648` |
+| Space and guarded restore | `space.go:75`, `writer.go:847`, `restore_guard.go:227` |
+| Packages and protection navigation | `home.go:110`, `home.go:253`, `ui/index.html:2213` |
+| Scale qualification goal | `docs/ROADMAP.md:51`, `docs/ROADMAP.md:87` |
+
