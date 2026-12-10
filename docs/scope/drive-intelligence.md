@@ -33,5 +33,18 @@ Add map generation records keyed by reference identity, catalog generation, and 
 - `mirror.go:425` is the existing no-replace verified copy primitive. Copy-missing needs its own no-replace plan and must never call mirror overwrite behavior.
 - `ui/index.html:4766` loads compare inputs and `ui/index.html:4802` saves a comparison.
 
+## 6. Acceptance tests
 
-Steps 6 through 9: NOT DONE.
+Introduce each test with a failing fixture before implementing its behavior.
+
+| Test | Expected result |
+| --- | --- |
+| TestDriveCompareScopesUnknown | Unreadable and out-of-scope paths appear as unknown and never count as missing. |
+| TestAdoptOrphanEvidence | Exact digest matches are duplicates, known historical versions are older, and ambiguous files stay unknown. Drive bytes and metadata are unchanged. |
+| TestRecoveryMapPortableSubset | A fresh reader with three of five drives opens the current map and distinguishes absent files from unobserved drives. |
+| TestRecoveryMapUsesLastGoodGeneration | Interrupted refresh leaves the last verified generation readable. |
+| TestCopyMissingCollisionAndSwap | A live destination collision or device swap stops publication or leaves a conflict. Existing bytes and source remain unchanged. |
+| TestCopyMissingCreditAfterReadBack | Injected corruption receives zero copy credit, and retry only considers still-missing items. |
+
+
+Steps 7 through 9: NOT DONE.
