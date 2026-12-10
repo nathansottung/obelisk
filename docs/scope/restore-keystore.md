@@ -57,3 +57,12 @@ The scope does not run destination-write integration tests on the cloud overlay.
 
 Insufficient space could leave partial output or make an archive unavailable. Keep the source untouched, reserve conservative scratch, publish only verified output and record the partial result honestly. Path aliases and mount swaps require rechecking the opened destination. Multiple partitions on one disk never count as separate custody. Device serials can be missing, reused or supplied by an enclosure, so use only approved stable identity evidence. Never equate offline placement evidence with decryption availability, and never discard the only known good keystore or expose its secrets to the catalog.
 
+## 8. Questions for Nathan
+
+| Question | Options and recommendation |
+| --- | --- |
+| What restore selection ships first? | Explicit files/packages or automatic optimization across drives. Recommend explicit selections with a preview and a reserve, then evaluate a multi-drive planner. |
+| May a run resume after restart? | Report what completed and let the operator rerun selections, or persist exact receipts. Recommend same-version resumable plans only when receipt identity and verified bytes can be proved. |
+| What disk evidence warrants offline trust? | Disk serial alone, multiple matching stable signals, or approved hardware identifiers with strict conflict handling. Recommend the last option and keep refusal when there is any ambiguity. |
+| Which operation may use the offline check? | Existing encrypted package placement only, or builds and key changes too. Recommend placement only. Keep missing-key generation/sync limits and expose the remaining restriction in UI. |
+
