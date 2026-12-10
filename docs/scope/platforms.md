@@ -1,4 +1,4 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Scope: platforms
 
@@ -77,4 +77,8 @@ Write each test to fail against the current behavior, then use it to qualify the
 | ntfy deployment | Self-hosted, generic remote service, or both | Self-hosted first with a test endpoint and record-free message. Permit a remote endpoint only by explicit opt-in. |
 | Release order | Bundle all platforms or publish one qualified capability at a time | One capability at a time with its own DoD and evidence. |
 
-NOT DONE: sections 9 through 9.
+## 9. Size and prompt sequence
+
+**L.** Proposed prompts: P-A1 macOS capability and qualification; P-A2 container read-only proof and TrueNAS installation; P-A3 incremental scan and scrub status; P-A4 local event journal and ntfy adapter. After a ruling changes D36, add separate prompts for remote write/read-back and for TL2000 inventory and hardware proof. Keep every platform marked experimental until its acceptance criteria pass.
+
+Completed: 2026-12-09T22:07:05-05:00
