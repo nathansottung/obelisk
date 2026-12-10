@@ -1,4 +1,4 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Scope: resilience
 
@@ -75,4 +75,8 @@ Write each test to fail first against its proposed invariant.
 | Proof scope | Sample restore, or full-media rehearsal | Label a sample as such and require full coverage for whole-handover claims. |
 | Trust transfer | Independent digest or signature | Start with an independent digest. Settle signing authority before adding signatures. |
 
-NOT DONE: sections 9 through 9.
+## 9. Size and prompt sequence
+
+**L.** Proposed prompts: P-R1 baseline and read-only signals; P-R2 event persistence and alert UI; P-R3 standalone succession plan and validation; P-R4 guarded bundle and privacy; P-R5 independent copies-only rehearsal. P-R3 through P-R5 need Nathan's ruling on D36 and the required proof threshold.
+
+Completed: 2026-12-09T22:08:48-05:00
