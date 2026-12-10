@@ -258,7 +258,16 @@ The production Go calls to `exec.Command` and `exec.CommandContext` are centrali
 
 ## 4. Regression links
 
-NOT DONE.
+| Earlier concern | Existing regression |
+| --- | --- |
+| Destination substituted after authorization | `TestDestAuth_PublicationSubstitution` in destauth_repair_test.go:135 |
+| Registry changes after source authorization | `TestAuthorize_SeesASourceRegisteredSinceItsCheck` in source_gate_test.go:315 |
+| Whole-drive source / filesystem-root aliasing | `TestDestAuth_FilesystemRootOverlap` in destauth_repair_test.go:15 |
+| Host and Origin policy | `TestAPIGuard_NonLoopbackHostRefused` in hardening_test.go:171 and `TestAPIGuard_ForeignOriginForbidden` in apiguard_test.go:109 |
+| Helper environment and recorded output | `TestHelperEnv_SentinelNeverReachesHelperOrRecords` in hardening_test.go:317 |
+| One-use download credential | `TestDownloadTicket_WorksOnceForOneURLAndOneSession` in session_review_test.go:83 |
+
+**Medium coverage gap.** Keep a CI scenario with independent OS accounts and a real authenticated server to verify the owner reentry file and authorization boundary on every supported platform. The review found no unauthenticated normal application route in the dynamic session test. Destination-write safeguards still require their supported-filesystem runners.
 
 ## 5. Dependency scan
 
