@@ -18,4 +18,15 @@ Obelisk warns when a scan sees unusual changes, such as many files suddenly beco
 - **D07–D09, D39, D45, D57–D61, D84.** Use a portable snapshot and a newly named bundle. Preserve schema and migration contracts. Use the catalog for workflow state and a versioned manifest for standalone reading.
 - **D36.** Succession is parked. Keep it as a design for discussion. The tripwire can proceed independently under D24.
 
-NOT DONE: sections 3 through 9.
+## 3. User flow and screen text
+
+| Step | Copy and behavior |
+| --- | --- |
+| Archive → Change alerts | “Watch for unexpected changes.” Start off. Show the last completed scan, what the trigger measures and the chosen known-good baseline. |
+| Review warning | “More files changed than expected.” Give counts, both scan dates and “See scan results.” Give unreadable files a separate count and explain that the check cannot identify the cause. |
+| Protect a baseline | “Keep previous scan for comparison.” Acknowledge the warning without replacing evidence. “Use this scan as the new baseline” is a separate action, unavailable during an incomplete scan. |
+| Succession → Start | “Choose an archive to hand over.” Choose a guarded output folder and review needed space, format, versions and volumes. List what will go into the bundle before writing. |
+| Succession → Verify | “Check the handover.” Present bundle checksums, missing media and a sample restore with separately held keys. Report “Bundle checks passed,” “Restore sample passed,” and “Still missing” independently. |
+| Succession → Finish | “Open handover bundle.” Show the path, date and format, and offer the separately delivered digest. If a key or the last good copy changes, show that the handover needs review. |
+
+NOT DONE: sections 4 through 9.
