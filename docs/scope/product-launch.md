@@ -42,4 +42,15 @@ The site, funding page and announcement require no catalog change, account data 
 | Rights and funding | [LICENSE:1](../../LICENSE#L1), [README.md:1411](../../README.md#L1411), [escrow_manifest.json:1](../../escrow_manifest.json#L1) | Preserve MIT notice and third-party terms. Establish the owner and payment model before adding site links or commercial copy. |
 | Site and announcement | No site repository or publication workflow identified in this scope | Separate deploy and approval. Use source-controlled public copy and only a verified canonical GitHub release link. |
 
-NOT DONE: sections 6 through 9.
+## 6. Acceptance tests
+
+Start with checks that fail on the missing site or on a fixture with inconsistent evidence.
+
+- **TestLaunchManifestMatchesReleaseCommit** reads a candidate site's manifest and release metadata. It fails if an artifact, embedded version or checksum does not match, if a tag is missing, or if a pre-release is marked stable.
+- **TestLaunchClaimsMatchEvidence** fails if the site calls an untested cross-build supported, if a hardware feature has no qualifying drill, or if its tested limits differ from the published qualification matrix.
+- **TestLaunchQuickStartRestoresWithoutAccount** follows the published instructions on a qualified scratch system, then restores a fixture using the runbook and verifies file hashes without an account, network or purchase.
+- **TestLaunchLinksAndAccessibility** checks release, source, license, known issues, handbook and restore links on a staging build. Keyboard and screen-reader smoke checks must convey release state and link purpose.
+- **TestLaunchSiteDoesNotCollectArchiveData** checks the public pages and support flow for upload prompts, seeded private diagnostics or third-party tracking before the user selects an external payment link.
+- **TestLaunchAnnouncementGate** uses an unpublished draft against a checklist for release proof, attribution, limits, license, community rules and written owner approval. An incomplete gate must keep it in draft.
+
+NOT DONE: sections 7 through 9.
