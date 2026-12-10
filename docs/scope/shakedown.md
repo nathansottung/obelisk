@@ -1,4 +1,4 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Scope: shakedown
 
@@ -64,3 +64,9 @@ Writing to the wrong device, restoring on top of a source, recording a secret in
 | Which tape check permits release? | One tape, every segment, or both single and spanned sets. Recommend both before advertising an LTO span capability. |
 | What should be published? | Raw transcripts or a sanitized evidence summary with selected logs. Recommend sanitized evidence, tool and hardware versions, and hashes of the test artifacts. |
 
+## 9. Size and prompts
+
+L, split into four prompts. Draft the scratch-media runbook and evidence fixture, execute the Blu-ray pilot, close the whole-set verification gate, then commission and run the second-host LTO drill. The final two prompts depend on approved hardware and the required verification capability. This PR adds the spec only. No product or test code changes.
+
+
+Started 2026-12-09T22:05:02-05:00. Completed 2026-12-09T22:07:18-05:00.
