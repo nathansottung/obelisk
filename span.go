@@ -203,6 +203,9 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 			return nil, wo
 		}
 	}
+	if err := checkSpanFreeSpace(c, seg, out); err != nil {
+		return nil, err
+	}
 	if err := out.MkdirAll(c.Name); err != nil {
 		return nil, err
 	}
@@ -398,6 +401,43 @@ func spanSetMatches(c *Chunk, payload string) error {
 	}
 	if got := hex.EncodeToString(whole.Sum(nil)); got != c.EncHash {
 		return fmt.Errorf("the staged payload no longer hashes to the package's hash")
+	}
+	return nil
+}
+
+// checkSpanFreeSpace checks the actual mounted volume before the first write.
+// This includes the full parity set whenever it travels with this segment.
+func checkSpanFreeSpace(c *Chunk, seg Segment, out *outFolder) error {
+	free, err := destFree(out.Join("."))
+	if err != nil {
+		return nil // like the single-medium writer, let I/O report an unknown capacity
+	}
+	need := seg.Bytes
+	if seg.Par2 {
+		need = 0 // use the current staged size rather than the planned size
+	}
+	var files []string
+	for _, name := range requiredSidecars(c) {
+		files = append(files, filepath.Join(c.StagedDir, name))
+	}
+	last := c.Segments[len(c.Segments)-1]
+	if seg.Par2 || seg.Index == last.Index && !last.Par2 {
+		parity := par2SetFiles(c.StagedDir, c)
+		if len(parity) == 0 {
+			return fmt.Errorf("no par2 files found in staged dir for %s", c.Name)
+		}
+		files = append(files, parity...)
+	}
+	for _, path := range files {
+		info, err := os.Stat(path)
+		if err != nil {
+			return fmt.Errorf("checking the size of %s: %w", filepath.Base(path), err)
+		}
+		need += info.Size()
+	}
+	need += int64(len(copyIDContent(strings.Repeat("0", 32))))
+	if free < need {
+		return fmt.Errorf("destination too small for segment %d: need %d bytes, free %d bytes", seg.Index, need, free)
 	}
 	return nil
 }
