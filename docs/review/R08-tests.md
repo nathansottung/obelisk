@@ -13,7 +13,228 @@ Product checkout at main `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Shared task
 
 ## Step 1. Coverage and outcomes
 
-In progress. Results are recorded from terminal JSON events only. Coverage from a failed run is incomplete and is unsuitable as a CI floor.
+Full-suite cloud validation is in progress. Destination-write tests hit the overlay refusal and cannot be counted as valid on this host. An earlier unpinned attempt for each engine was stopped before completion when PAR2 contention impeded progress. The measured repeats use a single allowed CPU per engine. Results come from terminal JSON events only.
+
+<!-- coverage-start -->
+### Outcome counts through the last completed run
+
+| Engine | Attempt | Exit | Top-level pass | Top-level fail | Top-level skip | Coverage blocks |
+| --- | --- | --- | --- | --- | --- | --- |
+| sqlite | 1 | NOT DONE | — | — | — | — |
+| sqlite | 2 | NOT DONE | — | — | — | — |
+| sqlite | 3 | NOT DONE | — | — | — | — |
+| json | 1 | NOT DONE | — | — | — | — |
+| json | 2 | NOT DONE | — | — | — | — |
+| json | 3 | NOT DONE | — | — | — | — |
+
+### Skip reasons (union of completed attempts)
+
+| Engine | Test | Reason |
+| --- | --- | --- |
+
+### Sampled statement coverage
+
+Full coverage is unavailable if the test binary panics before writing its profile. The sampled profile below covers only the explicitly selected read-only, catalog, tree, card, SMART and tape parsing cases. The figures are useful for evidence about those cases and should not serve as a repository-wide CI floor.
+
+<details><summary>Per-file sampled percentages</summary>
+
+| File | SQLite | JSON |
+| --- | --- | --- |
+| [adopt.go](../../adopt.go) | 0.0% (0/318) | 0.0% (0/318) |
+| [app_helpers.go](../../app_helpers.go) | 19.2% (5/26) | 19.2% (5/26) |
+| [app_shutdown.go](../../app_shutdown.go) | 0.0% (0/6) | 0.0% (0/6) |
+| [appbackup.go](../../appbackup.go) | 0.0% (0/554) | 0.0% (0/554) |
+| [bagit.go](../../bagit.go) | 1.1% (2/185) | 1.1% (2/185) |
+| [browse.go](../../browse.go) | 4.7% (3/64) | 4.7% (3/64) |
+| [burn_manifest.go](../../burn_manifest.go) | 0.0% (0/69) | 0.0% (0/69) |
+| [burnargs.go](../../burnargs.go) | 0.7% (1/144) | 0.7% (1/144) |
+| [burncmd.go](../../burncmd.go) | 0.0% (0/48) | 0.0% (0/48) |
+| [burner.go](../../burner.go) | 0.0% (0/230) | 0.0% (0/230) |
+| [cardcheck.go](../../cardcheck.go) | 89.1% (294/330) | 89.1% (294/330) |
+| [catalog_export.go](../../catalog_export.go) | 0.0% (0/41) | 0.0% (0/41) |
+| [catalog_lost.go](../../catalog_lost.go) | 0.0% (0/2) | 0.0% (0/2) |
+| [catalog_upgrade.go](../../catalog_upgrade.go) | 0.0% (0/60) | 0.0% (0/60) |
+| [catalogdb.go](../../catalogdb.go) | 68.7% (134/195) | 68.7% (134/195) |
+| [catalogdb_backup.go](../../catalogdb_backup.go) | 42.7% (122/286) | 42.7% (122/286) |
+| [catalogdb_chunks.go](../../catalogdb_chunks.go) | 39.3% (46/117) | 17.1% (20/117) |
+| [catalogdb_copy_values.go](../../catalogdb_copy_values.go) | 11.5% (14/122) | 11.5% (14/122) |
+| [catalogdb_drives.go](../../catalogdb_drives.go) | 17.9% (24/134) | 7.5% (10/134) |
+| [catalogdb_files.go](../../catalogdb_files.go) | 70.3% (211/300) | 56.7% (170/300) |
+| [catalogdb_fs_linux.go](../../catalogdb_fs_linux.go) | 75.0% (6/8) | 75.0% (6/8) |
+| [catalogdb_jobs.go](../../catalogdb_jobs.go) | 49.2% (31/63) | 49.2% (31/63) |
+| [catalogdb_lock_unix.go](../../catalogdb_lock_unix.go) | 66.7% (2/3) | 66.7% (2/3) |
+| [catalogdb_migrate.go](../../catalogdb_migrate.go) | 9.8% (44/448) | 9.8% (44/448) |
+| [catalogdb_rows.go](../../catalogdb_rows.go) | 56.6% (443/782) | 55.9% (437/782) |
+| [catalogdb_store.go](../../catalogdb_store.go) | 66.3% (110/166) | 66.3% (110/166) |
+| [classify.go](../../classify.go) | 77.0% (87/113) | 77.0% (87/113) |
+| [compare.go](../../compare.go) | 72.2% (104/144) | 72.2% (104/144) |
+| [compare_routes.go](../../compare_routes.go) | 70.9% (90/127) | 70.9% (90/127) |
+| [config.go](../../config.go) | 35.6% (89/250) | 35.6% (89/250) |
+| [conflicts.go](../../conflicts.go) | 0.0% (0/229) | 0.0% (0/229) |
+| [copy_id.go](../../copy_id.go) | 0.0% (0/24) | 0.0% (0/24) |
+| [datamap.go](../../datamap.go) | 0.0% (0/121) | 0.0% (0/121) |
+| [dataowner.go](../../dataowner.go) | 58.5% (38/65) | 58.5% (38/65) |
+| [destauth.go](../../destauth.go) | 12.1% (59/487) | 12.1% (59/487) |
+| [destauth_linux.go](../../destauth_linux.go) | 52.0% (13/25) | 52.0% (13/25) |
+| [destchoice.go](../../destchoice.go) | 0.0% (0/276) | 0.0% (0/276) |
+| [destpolicy_linux.go](../../destpolicy_linux.go) | 0.0% (0/79) | 0.0% (0/79) |
+| [destprivate_other.go](../../destprivate_other.go) | 0.0% (0/2) | 0.0% (0/2) |
+| [destroot_stage.go](../../destroot_stage.go) | 0.0% (0/122) | 0.0% (0/122) |
+| [destructive.go](../../destructive.go) | 1.2% (2/171) | 1.2% (2/171) |
+| [destructive_ops.go](../../destructive_ops.go) | 3.3% (7/209) | 3.3% (7/209) |
+| [deststage_noreplace_linux.go](../../deststage_noreplace_linux.go) | 0.0% (0/4) | 0.0% (0/4) |
+| [deststage_noreplace_unix.go](../../deststage_noreplace_unix.go) | 0.0% (0/4) | 0.0% (0/4) |
+| [deststage_unix.go](../../deststage_unix.go) | 0.0% (0/93) | 0.0% (0/93) |
+| [deviceid.go](../../deviceid.go) | 0.0% (0/35) | 0.0% (0/35) |
+| [deviceid_parse.go](../../deviceid_parse.go) | 4.4% (6/136) | 4.4% (6/136) |
+| [deviceid_unix.go](../../deviceid_unix.go) | 0.0% (0/74) | 0.0% (0/74) |
+| [dirsync_unix.go](../../dirsync_unix.go) | 80.0% (4/5) | 80.0% (4/5) |
+| [diskfree_unix.go](../../diskfree_unix.go) | 0.0% (0/6) | 0.0% (0/6) |
+| [dock.go](../../dock.go) | 32.9% (183/556) | 32.9% (183/556) |
+| [dock_mounts_unix.go](../../dock_mounts_unix.go) | 55.6% (15/27) | 55.6% (15/27) |
+| [drift.go](../../drift.go) | 0.0% (0/206) | 0.0% (0/206) |
+| [dvdisaster.go](../../dvdisaster.go) | 0.0% (0/71) | 0.0% (0/71) |
+| [escrow.go](../../escrow.go) | 0.0% (0/322) | 0.0% (0/322) |
+| [escrow_docs.go](../../escrow_docs.go) | 0.0% (0/254) | 0.0% (0/254) |
+| [events.go](../../events.go) | 0.0% (0/172) | 0.0% (0/172) |
+| [exif.go](../../exif.go) | 18.0% (20/111) | 18.0% (20/111) |
+| [export_gate.go](../../export_gate.go) | 5.0% (2/40) | 5.0% (2/40) |
+| [export_names.go](../../export_names.go) | 0.0% (0/130) | 0.0% (0/130) |
+| [exports.go](../../exports.go) | 0.0% (0/324) | 0.0% (0/324) |
+| [finalize.go](../../finalize.go) | 0.0% (0/317) | 0.0% (0/317) |
+| [formats.go](../../formats.go) | 20.8% (20/96) | 20.8% (20/96) |
+| [gpgpin.go](../../gpgpin.go) | 0.0% (0/25) | 0.0% (0/25) |
+| [gui_catalog.go](../../gui_catalog.go) | 0.0% (0/240) | 0.0% (0/240) |
+| [gui_encoding.go](../../gui_encoding.go) | 0.0% (0/24) | 0.0% (0/24) |
+| [gui_inventory.go](../../gui_inventory.go) | 0.0% (0/289) | 0.0% (0/289) |
+| [gui_inventory_other.go](../../gui_inventory_other.go) | 0.0% (0/3) | 0.0% (0/3) |
+| [gui_inventory_scope.go](../../gui_inventory_scope.go) | 0.0% (0/79) | 0.0% (0/79) |
+| [hardening.go](../../hardening.go) | 0.0% (0/90) | 0.0% (0/90) |
+| [hashing.go](../../hashing.go) | 61.1% (11/18) | 61.1% (11/18) |
+| [heldsettings.go](../../heldsettings.go) | 0.0% (0/54) | 0.0% (0/54) |
+| [home.go](../../home.go) | 0.0% (0/309) | 0.0% (0/309) |
+| [incremental.go](../../incremental.go) | 0.0% (0/394) | 0.0% (0/394) |
+| [inference.go](../../inference.go) | 0.0% (0/159) | 0.0% (0/159) |
+| [integrity.go](../../integrity.go) | 0.0% (0/75) | 0.0% (0/75) |
+| [job_load.go](../../job_load.go) | 18.1% (15/83) | 18.1% (15/83) |
+| [key_placement.go](../../key_placement.go) | 0.0% (0/63) | 0.0% (0/63) |
+| [keystore_lock.go](../../keystore_lock.go) | 0.0% (0/186) | 0.0% (0/186) |
+| [keystore_rules.go](../../keystore_rules.go) | 0.0% (0/77) | 0.0% (0/77) |
+| [keystore_validation.go](../../keystore_validation.go) | 18.8% (25/133) | 18.8% (25/133) |
+| [label.go](../../label.go) | 2.2% (2/91) | 2.2% (2/91) |
+| [leftovers.go](../../leftovers.go) | 3.6% (2/56) | 3.6% (2/56) |
+| [ltfs_unix.go](../../ltfs_unix.go) | 0.0% (0/38) | 0.0% (0/38) |
+| [main.go](../../main.go) | 9.1% (198/2180) | 9.1% (198/2180) |
+| [meminfo.go](../../meminfo.go) | 0.0% (0/1) | 0.0% (0/1) |
+| [meminfo_linux.go](../../meminfo_linux.go) | 0.0% (0/17) | 0.0% (0/17) |
+| [metadata.go](../../metadata.go) | 16.3% (7/43) | 16.3% (7/43) |
+| [migrate.go](../../migrate.go) | 0.0% (0/118) | 0.0% (0/118) |
+| [mirror.go](../../mirror.go) | 0.0% (0/375) | 0.0% (0/375) |
+| [mirror_previous.go](../../mirror_previous.go) | 0.0% (0/170) | 0.0% (0/170) |
+| [mirror_previous_gate.go](../../mirror_previous_gate.go) | 3.5% (2/57) | 3.5% (2/57) |
+| [optical.go](../../optical.go) | 0.0% (0/6) | 0.0% (0/6) |
+| [outfolder.go](../../outfolder.go) | 0.0% (0/254) | 0.0% (0/254) |
+| [ownerfile_other.go](../../ownerfile_other.go) | 55.6% (5/9) | 55.6% (5/9) |
+| [paperkey.go](../../paperkey.go) | 0.0% (0/110) | 0.0% (0/110) |
+| [per_copy.go](../../per_copy.go) | 0.0% (0/270) | 0.0% (0/270) |
+| [perf.go](../../perf.go) | 0.0% (0/101) | 0.0% (0/101) |
+| [physdisk_leaves.go](../../physdisk_leaves.go) | 0.0% (0/61) | 0.0% (0/61) |
+| [physdisk_linux.go](../../physdisk_linux.go) | 0.0% (0/69) | 0.0% (0/69) |
+| [pipeline.go](../../pipeline.go) | 7.1% (71/1004) | 7.1% (71/1004) |
+| [plans.go](../../plans.go) | 0.0% (0/633) | 0.0% (0/633) |
+| [privacy.go](../../privacy.go) | 0.0% (0/52) | 0.0% (0/52) |
+| [proccpu_linux.go](../../proccpu_linux.go) | 0.0% (0/15) | 0.0% (0/15) |
+| [profiles.go](../../profiles.go) | 7.5% (27/361) | 7.5% (27/361) |
+| [progpath.go](../../progpath.go) | 0.0% (0/6) | 0.0% (0/6) |
+| [publish_absent_other.go](../../publish_absent_other.go) | 100.0% (1/1) | 100.0% (1/1) |
+| [quarantine.go](../../quarantine.go) | 3.1% (15/485) | 3.1% (15/485) |
+| [recoverykit.go](../../recoverykit.go) | 0.0% (0/296) | 0.0% (0/296) |
+| [removal.go](../../removal.go) | 0.0% (0/42) | 0.0% (0/42) |
+| [rename_retry.go](../../rename_retry.go) | 52.5% (31/59) | 52.5% (31/59) |
+| [rename_retry_other.go](../../rename_retry_other.go) | 100.0% (1/1) | 100.0% (1/1) |
+| [restore_guard.go](../../restore_guard.go) | 0.0% (0/227) | 0.0% (0/227) |
+| [retention.go](../../retention.go) | 7.4% (2/27) | 7.4% (2/27) |
+| [scanhistory.go](../../scanhistory.go) | 58.8% (80/136) | 58.8% (80/136) |
+| [scratch.go](../../scratch.go) | 31.9% (110/345) | 31.9% (110/345) |
+| [scratch_unix.go](../../scratch_unix.go) | 0.0% (0/1) | 0.0% (0/1) |
+| [session_auth.go](../../session_auth.go) | 0.0% (0/272) | 0.0% (0/272) |
+| [session_private_unix.go](../../session_private_unix.go) | 0.0% (0/25) | 0.0% (0/25) |
+| [session_signin.go](../../session_signin.go) | 0.0% (0/196) | 0.0% (0/196) |
+| [setup.go](../../setup.go) | 0.0% (0/82) | 0.0% (0/82) |
+| [smart.go](../../smart.go) | 60.2% (59/98) | 60.2% (59/98) |
+| [smart_unix.go](../../smart_unix.go) | 0.0% (0/32) | 0.0% (0/32) |
+| [snapshot.go](../../snapshot.go) | 44.1% (128/290) | 44.1% (128/290) |
+| [source_gate.go](../../source_gate.go) | 30.7% (84/274) | 30.7% (84/274) |
+| [source_lookup.go](../../source_lookup.go) | 7.1% (7/99) | 7.1% (7/99) |
+| [source_unavailable_other.go](../../source_unavailable_other.go) | 0.0% (0/2) | 0.0% (0/2) |
+| [space.go](../../space.go) | 0.0% (0/81) | 0.0% (0/81) |
+| [span.go](../../span.go) | 0.0% (0/356) | 0.0% (0/356) |
+| [staged_swap.go](../../staged_swap.go) | 3.7% (3/81) | 3.7% (3/81) |
+| [stenc.go](../../stenc.go) | 0.0% (0/159) | 0.0% (0/159) |
+| [store.go](../../store.go) | 38.5% (625/1625) | 38.4% (624/1625) |
+| [store_backup.go](../../store_backup.go) | 16.7% (19/114) | 16.7% (19/114) |
+| [store_chunks.go](../../store_chunks.go) | 18.0% (55/306) | 18.3% (56/306) |
+| [store_copies.go](../../store_copies.go) | 0.0% (0/348) | 0.0% (0/348) |
+| [store_drives.go](../../store_drives.go) | 55.9% (176/315) | 57.1% (180/315) |
+| [store_files.go](../../store_files.go) | 57.6% (152/264) | 58.7% (155/264) |
+| [store_jobs.go](../../store_jobs.go) | 27.1% (45/166) | 27.1% (45/166) |
+| [store_plans.go](../../store_plans.go) | 0.0% (0/163) | 0.0% (0/163) |
+| [swapgate.go](../../swapgate.go) | 0.0% (0/85) | 0.0% (0/85) |
+| [swapgate_http.go](../../swapgate_http.go) | 0.0% (0/18) | 0.0% (0/18) |
+| [tape.go](../../tape.go) | 14.4% (15/104) | 14.4% (15/104) |
+| [tape_parsers.go](../../tape_parsers.go) | 21.0% (35/167) | 21.0% (35/167) |
+| [tarpkg.go](../../tarpkg.go) | 0.0% (0/133) | 0.0% (0/133) |
+| [templates.go](../../templates.go) | 0.0% (0/123) | 0.0% (0/123) |
+| [toolconfig.go](../../toolconfig.go) | 0.0% (0/47) | 0.0% (0/47) |
+| [tools.go](../../tools.go) | 0.0% (0/44) | 0.0% (0/44) |
+| [treemap.go](../../treemap.go) | 49.9% (185/371) | 48.5% (180/371) |
+| [verify_levels.go](../../verify_levels.go) | 0.0% (0/132) | 0.0% (0/132) |
+| [versions.go](../../versions.go) | 0.0% (0/196) | 0.0% (0/196) |
+| [write_over.go](../../write_over.go) | 0.0% (0/69) | 0.0% (0/69) |
+| [writecheck.go](../../writecheck.go) | 46.2% (79/171) | 46.2% (79/171) |
+| [writecheck_unix.go](../../writecheck_unix.go) | 42.9% (3/7) | 42.9% (3/7) |
+| [writer.go](../../writer.go) | 0.2% (1/652) | 0.2% (1/652) |
+| [xdrive_lists.go](../../xdrive_lists.go) | 81.4% (35/43) | 81.4% (35/43) |
+
+</details>
+
+#### Lowest covered files with direct filesystem calls
+
+Ranking uses the mean SQLite/JSON statement percentage from the sampled commands. A source scan selects files with direct filesystem calls, so helpers that touch user data only through a wrapper are outside this screen. T01 needs a broader production complete-suite inventory.
+
+| File | SQLite | JSON |
+| --- | --- | --- |
+| [adopt.go](../../adopt.go) | 0.0% (0/318) | 0.0% (0/318) |
+| [appbackup.go](../../appbackup.go) | 0.0% (0/554) | 0.0% (0/554) |
+| [burn_manifest.go](../../burn_manifest.go) | 0.0% (0/69) | 0.0% (0/69) |
+| [burner.go](../../burner.go) | 0.0% (0/230) | 0.0% (0/230) |
+| [catalog_export.go](../../catalog_export.go) | 0.0% (0/41) | 0.0% (0/41) |
+| [catalog_upgrade.go](../../catalog_upgrade.go) | 0.0% (0/60) | 0.0% (0/60) |
+| [copy_id.go](../../copy_id.go) | 0.0% (0/24) | 0.0% (0/24) |
+| [destpolicy_linux.go](../../destpolicy_linux.go) | 0.0% (0/79) | 0.0% (0/79) |
+| [deviceid.go](../../deviceid.go) | 0.0% (0/35) | 0.0% (0/35) |
+| [escrow.go](../../escrow.go) | 0.0% (0/322) | 0.0% (0/322) |
+| [gpgpin.go](../../gpgpin.go) | 0.0% (0/25) | 0.0% (0/25) |
+| [gui_catalog.go](../../gui_catalog.go) | 0.0% (0/240) | 0.0% (0/240) |
+| [gui_inventory.go](../../gui_inventory.go) | 0.0% (0/289) | 0.0% (0/289) |
+| [heldsettings.go](../../heldsettings.go) | 0.0% (0/54) | 0.0% (0/54) |
+| [inference.go](../../inference.go) | 0.0% (0/159) | 0.0% (0/159) |
+| [key_placement.go](../../key_placement.go) | 0.0% (0/63) | 0.0% (0/63) |
+| [keystore_lock.go](../../keystore_lock.go) | 0.0% (0/186) | 0.0% (0/186) |
+| [keystore_rules.go](../../keystore_rules.go) | 0.0% (0/77) | 0.0% (0/77) |
+| [ltfs_unix.go](../../ltfs_unix.go) | 0.0% (0/38) | 0.0% (0/38) |
+| [meminfo_linux.go](../../meminfo_linux.go) | 0.0% (0/17) | 0.0% (0/17) |
+| [migrate.go](../../migrate.go) | 0.0% (0/118) | 0.0% (0/118) |
+| [mirror.go](../../mirror.go) | 0.0% (0/375) | 0.0% (0/375) |
+| [outfolder.go](../../outfolder.go) | 0.0% (0/254) | 0.0% (0/254) |
+| [per_copy.go](../../per_copy.go) | 0.0% (0/270) | 0.0% (0/270) |
+| [physdisk_leaves.go](../../physdisk_leaves.go) | 0.0% (0/61) | 0.0% (0/61) |
+| [physdisk_linux.go](../../physdisk_linux.go) | 0.0% (0/69) | 0.0% (0/69) |
+| [plans.go](../../plans.go) | 0.0% (0/633) | 0.0% (0/633) |
+| [privacy.go](../../privacy.go) | 0.0% (0/52) | 0.0% (0/52) |
+| [proccpu_linux.go](../../proccpu_linux.go) | 0.0% (0/15) | 0.0% (0/15) |
+| [restore_guard.go](../../restore_guard.go) | 0.0% (0/227) | 0.0% (0/227) |
+<!-- coverage-end -->
 
 ## Step 2. Decision-to-evidence map
 
@@ -179,3 +400,11 @@ A scratch Go overlay replaced five isolated behaviors together. The selected bas
 - [Batch commit interval](../../store_engine_test.go#L108) sleeps 400 ms to cross a 300 ms threshold. An injected clock would make the timing boundary deterministic and faster.
 - [Windows database-open hold tests](../../catalogdb_open_windows_test.go#L43) release their lock after a fixed 400 ms delay. Add an explicit signal that the opener entered the blocked state before allowing release.
 - [Seeing what happened wait helper](../../seeing_what_happened_test.go#L70) uses bounded polling with explicit job states. Its sleep is a polling interval and is not evidence of a weak assertion.
+
+## Step 4. Repeated-run comparison
+
+<!-- repeats-start -->
+
+- sqlite: 0 of three attempts completed and wrote an exit status. Remaining attempts are NOT DONE.
+- json: 0 of three attempts completed and wrote an exit status. Remaining attempts are NOT DONE.
+<!-- repeats-end -->
