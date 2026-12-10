@@ -32,4 +32,14 @@ A small public site helps someone decide whether Obelisk is ready for their arch
 
 The site, funding page and announcement require no catalog change, account data or local phone-home behavior. Build a static release manifest outside the catalog with version, commit, qualification matrix, artifact URLs and checksums, and links to relevant hand-restore evidence. If a hosted donation uses a third-party provider, keep payment identity at the provider. Any future paid-edition state needs its own design and privacy review. Core archive and recovery data remain readable under the existing license and format contract.
 
-NOT DONE: sections 5 through 9.
+## 5. Code and publication touchpoints
+
+| Area | Current entry points | Proposed seam |
+| --- | --- | --- |
+| Versioned binaries and checksums | [.github/workflows/release.yml:31](../../.github/workflows/release.yml#L31), [.github/workflows/release.yml:76](../../.github/workflows/release.yml#L76) | Export exact tag/commit and artifact manifest. Resolve signing/provenance as a release task and keep prereleases off stable/latest. |
+| Platform evidence | [README.md:138](../../README.md#L138), [.github/workflows/ci.yml:20](../../.github/workflows/ci.yml#L20), [RELEASE_CHECKLIST.md:62](../../RELEASE_CHECKLIST.md#L62) | Maintain a release-specific matrix where a successful cross-build never implies runtime qualification. Refresh historical qualifications before launch. |
+| Evidence and instructions | [docs/ROADMAP.md:230](../ROADMAP.md#L230), [docs/RESTORE_RUNBOOK.md:44](../RESTORE_RUNBOOK.md#L44), [docs/handbook/01-install-and-first-run.md:1](../handbook/01-install-and-first-run.md#L1), [docs/KNOWN_ISSUES.md:1](../KNOWN_ISSUES.md#L1) | Publish a copies-only quick start, recovery and problem report link alongside each qualified build. |
+| Rights and funding | [LICENSE:1](../../LICENSE#L1), [README.md:1411](../../README.md#L1411), [escrow_manifest.json:1](../../escrow_manifest.json#L1) | Preserve MIT notice and third-party terms. Establish the owner and payment model before adding site links or commercial copy. |
+| Site and announcement | No site repository or publication workflow identified in this scope | Separate deploy and approval. Use source-controlled public copy and only a verified canonical GitHub release link. |
+
+NOT DONE: sections 6 through 9.
