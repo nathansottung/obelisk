@@ -4,7 +4,7 @@ Status: IN PROGRESS
 
 Source: main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Rules and decisions were read from `obk-p001-ledger` at `009deebed96f1a9f41658b48855a622a0320230e`.
 
-Steps 3 through 5: NOT DONE. The Step 2 package build and hand restore are in progress.
+Steps 4 and 5: NOT DONE. The Step 2 package build and hand restore are in progress.
 
 ## 1. Rule grades
 
@@ -39,3 +39,17 @@ guards. A full production HTTP session was outside this handler probe.
 - The encrypted staging and stock-tool restore portion is pending at this checkpoint.
   Native destination-write tests require an admitted filesystem. They are not run
   here; proven by CI.
+
+## 3. Where secret material is handled
+
+| Surface | Expected contents | Evidence and limits |
+| --- | --- | --- |
+| Configured keystores and previous generations | Raw passphrases. Lock, owner-restricted publication and read-back are part of the save. | `pipeline.go:401–499`, `keystore_lock.go:188–274`. |
+| Catalog and normal key-list response | Key reference, fingerprint, note and time. | `store.go:767–775`, `main.go:2555`. The key-list probe did not contain the synthetic passphrase. |
+| Key generation response and QR download | Raw passphrase in the generation response and encoded in the QR. | `main.go:2558–2587`. Deliberately sensitive responses. The generic key-list response has a different contract. |
+| Paper sheet, kit QR and printable HTML | An intentional copy of the secret; card metadata text without the passphrase is separate. | `recoverykit.go:164–205`, `paperkey.go:106–138`. A safe storage warning is shown. |
+| App backup and pre-restore | Application token is removed from exported config. Default backup excludes keystores. Opt-in archives carry their bytes verbatim. A pre-restore safety copy of configured stores is sensitive. | `appbackup.go:150–196,972–1030`. Archive export to native destination was not proved here. |
+| Finalized media and snapshots | Private package names are withheld from file lists. Secret key bytes are not added to manifest metadata. | `finalize.go:350–376`, `pipeline.go:1788–1835`. This does not establish that user notes omit sensitive input. |
+| Local staging and temporary GPG home | Plain tar exists before encryption and private file listing is present in local stage. GPG home is isolated and cleaned by identity; cache is disabled. | `pipeline.go:1455–1541,1582–1597`, `gpgpin.go:34–85`. Raw-marker check of the completed stage is still running. Crash-time artifacts were not measured. |
+| Process arguments, environment and helper output | GPG receives the passphrase through stdin. Helper environment is allowlisted, and app-specific prefixes are withheld. Error output is returned as a bounded tool-output excerpt. | `gpgpin.go:49–65`, `hardening.go:77–120,167`, `pipeline.go:1723–1732`. A runtime crash or hostile helper was not exercised. |
+| Sheet-verify responses and logs | Verification returns line results and a SHA-256 fingerprint rather than raw input. | `main.go:2648–2674`. All exercised sheet response bodies lacked the marker. Catalog and stage scan results remain pending. |
