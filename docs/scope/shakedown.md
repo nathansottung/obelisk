@@ -51,3 +51,7 @@ The pilot uses existing Volume, Copy, Segment and verification results. Record t
 
 Real hardware and destination writes were not run here. Record a manual test case, result, and hardware identity for each approved pilot, and use CI for automated regressions.
 
+## 7. User-data risks
+
+Writing to the wrong device, restoring on top of a source, recording a secret in the transcript and treating partial scans as qualified are the main risks. Keep the source media read-only, allocate dedicated scratch blanks, confirm the selected physical device immediately before writes, restore into new scratch directories and record only redacted evidence. Record the difference between tape drive encryption and application encryption, and prove access to the actual key material on a second machine.
+
