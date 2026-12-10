@@ -50,7 +50,7 @@ Store keystore disk enrollment as an optional config record linked to the valida
 | `TestRestoreRetryReusesOnlyMatchingPublishedReceipts` | Interrupt after publishing one group. The next confirmed run hashes matching planned output and refuses mismatched or unowned files, without counting either twice. |
 | `TestKnownOfflineKeystoreDoesNotFollowDriveLetter` | Enroll a disk, then change its disk number/drive letter and give its old letter to another disk. Writes sharing any member of the enrolled physical set still refuse; writes to a fully proven separate disk may pass placement for an existing encrypted package. |
 | `TestKeystoreEnrollmentRejectsCollisionAndDoesNotAuthorizeKeyChange` | Reuse an identifier, clone the registered partition and attempt a generated-key write while one participant is absent. Refuse ambiguous placement and keep key change blocked. |
- 
+
 The scope does not run destination-write integration tests on the cloud overlay. Prove the cases in matching Linux and Windows CI and validate disk recognition with approved physical devices.
 
 ## 7. User-data risks
