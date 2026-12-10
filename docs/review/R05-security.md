@@ -13,14 +13,14 @@ Reviewed main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`; mapped rulings usin
 
 ## 1. Route inventory
 
-The recording mux returned 226 patterns, including aliases and the UI entry point. `newAppMux` records the actual runtime registrations rather than a fixture list. A private session, the configured bearer credential, or an operation-specific download ticket authorizes ordinary app routes. A download ticket applies only to its bound GET resource. In the table, “Potential” denotes a non-read route that needs handler-level classification. It does not assert that read-only POST queries write to disk. The legacy destructive endpoints register but refuse protected operations and point callers to the gate. The prepared destructive token is required only at that gate's execute endpoint.
+The recording mux returned 226 patterns, including aliases and the UI entry point. `newAppMux` records the actual runtime registrations rather than a fixture list. A private session, the configured bearer credential, or an operation-specific download ticket authorizes ordinary app routes. A download ticket applies only to its bound GET resource. In the table, “Action” means a stateful operation, job, or output-producing request. A POST can read user media while recording a job, as Card Check does. “Gated” denotes a route that refuses direct use and points callers to the gate. Full per-handler state classification remains open for routes tagged Action or check. The prepared destructive token is required only at that gate's execute endpoint.
 
 | Method | Path | Auth | State | Delete token |
 | --- | --- | --- | --- | --- |
 | GET/HEAD | `/` and embedded UI assets | Public | Read | — |
-| DELETE | `/api/archives/{id}` | Required | Potential | — |
-| DELETE | `/api/collections/{id}` | Required | Potential | — |
-| DELETE | `/api/profiles/{id}` | Required | Potential | — |
+| DELETE | `/api/archives/{id}` | Required | Gated | Via execute |
+| DELETE | `/api/collections/{id}` | Required | Gated | Via execute |
+| DELETE | `/api/profiles/{id}` | Required | Gated | Via execute |
 | GET | `/api/archives` | Required | Read | — |
 | GET | `/api/archives/{id}/backup-history` | Required | Read | — |
 | GET | `/api/archives/{id}/census` | Required | Read | — |
@@ -115,134 +115,134 @@ The recording mux returned 226 patterns, including aliases and the UI entry poin
 | GET | `/api/volumes/{id}/treemap` | Required | Read | — |
 | GET | `/api/xdrive/lists` | Required | Read | — |
 | GET | `/api/xdrive/lists/export` | Required | Read | — |
-| POST | `/api/adopt` | Required | Potential | — |
-| POST | `/api/appbackup/export` | Required | Potential | — |
+| POST | `/api/adopt` | Required | Action | — |
+| POST | `/api/appbackup/export` | Required | Action | — |
 | POST | `/api/appbackup/inspect` | Required | Read | — |
-| POST | `/api/appbackup/restore` | Required | Potential | — |
-| POST | `/api/archives` | Required | Potential | — |
-| POST | `/api/archives/{id}/adopt-folder` | Required | Potential | — |
-| POST | `/api/archives/{id}/assign` | Required | Potential | — |
-| POST | `/api/archives/{id}/backup-changes` | Required | Potential | — |
-| POST | `/api/archives/{id}/backup-delta` | Required | Potential | — |
-| POST | `/api/archives/{id}/bagit-export` | Required | Potential | — |
-| POST | `/api/archives/{id}/reconcile` | Required | Potential | — |
-| POST | `/api/archives/{id}/retire` | Required | Potential | — |
-| POST | `/api/archives/{id}/scan` | Required | Potential | — |
-| POST | `/api/archives/{id}/structure-export-save` | Required | Potential | — |
-| POST | `/api/archives/{id}/unretire` | Required | Potential | — |
-| POST | `/api/burnqueues` | Required | Potential | — |
-| POST | `/api/burnqueues/{id}/next` | Required | Potential | — |
-| POST | `/api/burnqueues/{id}/reset` | Required | Potential | — |
+| POST | `/api/appbackup/restore` | Required | Gated | Via execute |
+| POST | `/api/archives` | Required | Action | — |
+| POST | `/api/archives/{id}/adopt-folder` | Required | Action | — |
+| POST | `/api/archives/{id}/assign` | Required | Action | — |
+| POST | `/api/archives/{id}/backup-changes` | Required | Action | — |
+| POST | `/api/archives/{id}/backup-delta` | Required | Action | — |
+| POST | `/api/archives/{id}/bagit-export` | Required | Action | — |
+| POST | `/api/archives/{id}/reconcile` | Required | Action | — |
+| POST | `/api/archives/{id}/retire` | Required | Action | — |
+| POST | `/api/archives/{id}/scan` | Required | Action | — |
+| POST | `/api/archives/{id}/structure-export-save` | Required | Action | — |
+| POST | `/api/archives/{id}/unretire` | Required | Action | — |
+| POST | `/api/burnqueues` | Required | Action | — |
+| POST | `/api/burnqueues/{id}/next` | Required | Action | — |
+| POST | `/api/burnqueues/{id}/reset` | Required | Action | — |
 | POST | `/api/card-check` | Required | Read | — |
-| POST | `/api/catalog/export` | Required | Potential | — |
-| POST | `/api/chunks/{id}/bagit-export` | Required | Potential | — |
-| POST | `/api/chunks/{id}/build` | Required | Potential | — |
-| POST | `/api/chunks/{id}/copies/settle` | Required | Potential | — |
-| POST | `/api/chunks/{id}/read-medium-manifest` | Required | Potential | — |
-| POST | `/api/chunks/{id}/refill` | Required | Potential | — |
-| POST | `/api/chunks/{id}/restore` | Required | Potential | — |
-| POST | `/api/chunks/{id}/rewrite-copy` | Required | Potential | — |
-| POST | `/api/chunks/{id}/span-write` | Required | Potential | — |
-| POST | `/api/chunks/{id}/verify` | Required | Potential | — |
-| POST | `/api/chunks/{id}/write` | Required | Potential | — |
-| POST | `/api/collections` | Required | Potential | — |
-| POST | `/api/collections/{id}/adopt-folder` | Required | Potential | — |
-| POST | `/api/collections/{id}/assign` | Required | Potential | — |
-| POST | `/api/collections/{id}/backup-changes` | Required | Potential | — |
-| POST | `/api/collections/{id}/backup-delta` | Required | Potential | — |
-| POST | `/api/collections/{id}/bagit-export` | Required | Potential | — |
-| POST | `/api/collections/{id}/reconcile` | Required | Potential | — |
-| POST | `/api/collections/{id}/retire` | Required | Potential | — |
-| POST | `/api/collections/{id}/scan` | Required | Potential | — |
-| POST | `/api/collections/{id}/structure-export-save` | Required | Potential | — |
-| POST | `/api/collections/{id}/unretire` | Required | Potential | — |
-| POST | `/api/compare` | Required | Potential | — |
-| POST | `/api/config/held-settings/apply` | Required | Potential | — |
-| POST | `/api/config/held-settings/discard` | Required | Potential | — |
-| POST | `/api/config/remove-token` | Required | Potential | — |
-| POST | `/api/conflicts/detect` | Required | Potential | — |
-| POST | `/api/conflicts/{id}/resolve` | Required | Potential | — |
-| POST | `/api/data-migration` | Required | Potential | — |
+| POST | `/api/catalog/export` | Required | Action | — |
+| POST | `/api/chunks/{id}/bagit-export` | Required | Action | — |
+| POST | `/api/chunks/{id}/build` | Required | Action | — |
+| POST | `/api/chunks/{id}/copies/settle` | Required | Action | — |
+| POST | `/api/chunks/{id}/read-medium-manifest` | Required | Read/check | — |
+| POST | `/api/chunks/{id}/refill` | Required | Action | — |
+| POST | `/api/chunks/{id}/restore` | Required | Action | — |
+| POST | `/api/chunks/{id}/rewrite-copy` | Required | Gated | Via execute |
+| POST | `/api/chunks/{id}/span-write` | Required | Action | — |
+| POST | `/api/chunks/{id}/verify` | Required | Action | — |
+| POST | `/api/chunks/{id}/write` | Required | Action | — |
+| POST | `/api/collections` | Required | Action | — |
+| POST | `/api/collections/{id}/adopt-folder` | Required | Action | — |
+| POST | `/api/collections/{id}/assign` | Required | Action | — |
+| POST | `/api/collections/{id}/backup-changes` | Required | Action | — |
+| POST | `/api/collections/{id}/backup-delta` | Required | Action | — |
+| POST | `/api/collections/{id}/bagit-export` | Required | Action | — |
+| POST | `/api/collections/{id}/reconcile` | Required | Action | — |
+| POST | `/api/collections/{id}/retire` | Required | Action | — |
+| POST | `/api/collections/{id}/scan` | Required | Action | — |
+| POST | `/api/collections/{id}/structure-export-save` | Required | Action | — |
+| POST | `/api/collections/{id}/unretire` | Required | Action | — |
+| POST | `/api/compare` | Required | Action | — |
+| POST | `/api/config/held-settings/apply` | Required | Action | — |
+| POST | `/api/config/held-settings/discard` | Required | Action | — |
+| POST | `/api/config/remove-token` | Required | Action | — |
+| POST | `/api/conflicts/detect` | Required | Action | — |
+| POST | `/api/conflicts/{id}/resolve` | Required | Action | — |
+| POST | `/api/data-migration` | Required | Action | — |
 | POST | `/api/destinations/check` | Required | Read | — |
-| POST | `/api/destinations/create` | Required | Potential | — |
-| POST | `/api/destinations/make-private/apply` | Required | Potential | — |
+| POST | `/api/destinations/create` | Required | Action | — |
+| POST | `/api/destinations/make-private/apply` | Required | Action | — |
 | POST | `/api/destinations/make-private/preview` | Required | Read | — |
-| POST | `/api/destinations/use-anyway` | Required | Potential | — |
-| POST | `/api/destructive/execute` | Required | Potential | Required |
-| POST | `/api/destructive/prepare` | Required | Potential | Issues token |
-| POST | `/api/dock/session/{id}/close` | Required | Potential | — |
-| POST | `/api/dock/session/{id}/ingest` | Required | Potential | — |
-| POST | `/api/dock/sessions` | Required | Potential | — |
-| POST | `/api/escrow/fetch` | Required | Potential | — |
-| POST | `/api/events` | Required | Potential | — |
-| POST | `/api/events/batch` | Required | Potential | — |
-| POST | `/api/events/cluster` | Required | Potential | — |
-| POST | `/api/events/{id}/assign` | Required | Potential | — |
-| POST | `/api/events/{id}/delete` | Required | Potential | — |
-| POST | `/api/events/{id}/unassign` | Required | Potential | — |
-| POST | `/api/events/{id}/update` | Required | Potential | — |
-| POST | `/api/files/{id}/restore` | Required | Potential | — |
-| POST | `/api/import/plan` | Required | Potential | — |
-| POST | `/api/import/structure` | Required | Potential | — |
-| POST | `/api/infer-structure` | Required | Potential | — |
-| POST | `/api/keys` | Required | Potential | — |
-| POST | `/api/keys/sync` | Required | Potential | — |
-| POST | `/api/keysheet/verify` | Required | Potential | — |
-| POST | `/api/locations` | Required | Potential | — |
-| POST | `/api/locations/{id}` | Required | Potential | — |
-| POST | `/api/mirror` | Required | Potential | — |
-| POST | `/api/packages/{id}/bagit-export` | Required | Potential | — |
-| POST | `/api/packages/{id}/build` | Required | Potential | — |
-| POST | `/api/packages/{id}/copies/settle` | Required | Potential | — |
-| POST | `/api/packages/{id}/read-medium-manifest` | Required | Potential | — |
-| POST | `/api/packages/{id}/refill` | Required | Potential | — |
-| POST | `/api/packages/{id}/restore` | Required | Potential | — |
-| POST | `/api/packages/{id}/rewrite-copy` | Required | Potential | — |
-| POST | `/api/packages/{id}/span-write` | Required | Potential | — |
-| POST | `/api/packages/{id}/verify` | Required | Potential | — |
-| POST | `/api/packages/{id}/write` | Required | Potential | — |
-| POST | `/api/plan` | Required | Potential | — |
-| POST | `/api/plans` | Required | Potential | — |
-| POST | `/api/plans/{id}/adopt-destination` | Required | Potential | — |
-| POST | `/api/plans/{id}/close` | Required | Potential | — |
-| POST | `/api/plans/{id}/compile` | Required | Potential | — |
-| POST | `/api/plans/{id}/delete` | Required | Potential | — |
-| POST | `/api/plans/{id}/execute` | Required | Potential | — |
-| POST | `/api/plans/{id}/move-folder` | Required | Potential | — |
-| POST | `/api/plans/{id}/override` | Required | Potential | — |
-| POST | `/api/plans/{id}/park` | Required | Potential | — |
-| POST | `/api/plans/{id}/update` | Required | Potential | — |
-| POST | `/api/profiles` | Required | Potential | — |
-| POST | `/api/profiles/{id}/duplicate` | Required | Potential | — |
-| POST | `/api/protection/recompute` | Required | Potential | — |
-| POST | `/api/quarantine` | Required | Potential | — |
-| POST | `/api/quarantine/reconcile` | Required | Potential | — |
-| POST | `/api/quarantine/{id}/restore` | Required | Potential | — |
-| POST | `/api/recoverykit` | Required | Potential | — |
-| POST | `/api/reference` | Required | Potential | — |
-| POST | `/api/setup` | Required | Potential | — |
-| POST | `/api/tape/check` | Required | Potential | — |
-| POST | `/api/tape/drive-key` | Required | Potential | — |
-| POST | `/api/templates` | Required | Potential | — |
-| POST | `/api/templates/preview` | Required | Potential | — |
-| POST | `/api/templates/{id}/delete` | Required | Potential | — |
-| POST | `/api/templates/{id}/update` | Required | Potential | — |
-| POST | `/api/verify-campaign` | Required | Potential | — |
-| POST | `/api/volumes` | Required | Potential | — |
-| POST | `/api/volumes/{id}/assign-barcode` | Required | Potential | — |
-| POST | `/api/volumes/{id}/drive-encryption` | Required | Potential | — |
-| POST | `/api/volumes/{id}/finalize` | Required | Potential | — |
-| POST | `/api/volumes/{id}/health` | Required | Potential | — |
-| POST | `/api/volumes/{id}/identify` | Required | Potential | — |
-| POST | `/api/volumes/{id}/location` | Required | Potential | — |
-| POST | `/api/volumes/{id}/offsite` | Required | Potential | — |
-| POST | `/api/volumes/{id}/unseal` | Required | Potential | — |
-| POST | `/api/volumes/{id}/verify-mirror` | Required | Potential | — |
-| PUT | `/api/archives/{id}/integrity` | Required | Potential | — |
-| PUT | `/api/collections/{id}/integrity` | Required | Potential | — |
-| PUT | `/api/config` | Required | Potential | — |
-| PUT | `/api/integrity` | Required | Potential | — |
-| PUT | `/api/profiles/{id}` | Required | Potential | — |
+| POST | `/api/destinations/use-anyway` | Required | Action | — |
+| POST | `/api/destructive/execute` | Required | Action | Required |
+| POST | `/api/destructive/prepare` | Required | Action | Issues token |
+| POST | `/api/dock/session/{id}/close` | Required | Action | — |
+| POST | `/api/dock/session/{id}/ingest` | Required | Action | — |
+| POST | `/api/dock/sessions` | Required | Action | — |
+| POST | `/api/escrow/fetch` | Required | Action | — |
+| POST | `/api/events` | Required | Action | — |
+| POST | `/api/events/batch` | Required | Action | — |
+| POST | `/api/events/cluster` | Required | Action | — |
+| POST | `/api/events/{id}/assign` | Required | Action | — |
+| POST | `/api/events/{id}/delete` | Required | Gated | Via execute |
+| POST | `/api/events/{id}/unassign` | Required | Action | — |
+| POST | `/api/events/{id}/update` | Required | Action | — |
+| POST | `/api/files/{id}/restore` | Required | Action | — |
+| POST | `/api/import/plan` | Required | Action | — |
+| POST | `/api/import/structure` | Required | Action | — |
+| POST | `/api/infer-structure` | Required | Read/check | — |
+| POST | `/api/keys` | Required | Action | — |
+| POST | `/api/keys/sync` | Required | Action | — |
+| POST | `/api/keysheet/verify` | Required | Read/check | — |
+| POST | `/api/locations` | Required | Action | — |
+| POST | `/api/locations/{id}` | Required | Action | — |
+| POST | `/api/mirror` | Required | Action | — |
+| POST | `/api/packages/{id}/bagit-export` | Required | Action | — |
+| POST | `/api/packages/{id}/build` | Required | Action | — |
+| POST | `/api/packages/{id}/copies/settle` | Required | Action | — |
+| POST | `/api/packages/{id}/read-medium-manifest` | Required | Read/check | — |
+| POST | `/api/packages/{id}/refill` | Required | Action | — |
+| POST | `/api/packages/{id}/restore` | Required | Action | — |
+| POST | `/api/packages/{id}/rewrite-copy` | Required | Gated | Via execute |
+| POST | `/api/packages/{id}/span-write` | Required | Action | — |
+| POST | `/api/packages/{id}/verify` | Required | Action | — |
+| POST | `/api/packages/{id}/write` | Required | Action | — |
+| POST | `/api/plan` | Required | Action | — |
+| POST | `/api/plans` | Required | Action | — |
+| POST | `/api/plans/{id}/adopt-destination` | Required | Action | — |
+| POST | `/api/plans/{id}/close` | Required | Action | — |
+| POST | `/api/plans/{id}/compile` | Required | Action | — |
+| POST | `/api/plans/{id}/delete` | Required | Gated | Via execute |
+| POST | `/api/plans/{id}/execute` | Required | Action | — |
+| POST | `/api/plans/{id}/move-folder` | Required | Action | — |
+| POST | `/api/plans/{id}/override` | Required | Action | — |
+| POST | `/api/plans/{id}/park` | Required | Action | — |
+| POST | `/api/plans/{id}/update` | Required | Action | — |
+| POST | `/api/profiles` | Required | Action | — |
+| POST | `/api/profiles/{id}/duplicate` | Required | Action | — |
+| POST | `/api/protection/recompute` | Required | Action | — |
+| POST | `/api/quarantine` | Required | Gated | Via execute |
+| POST | `/api/quarantine/reconcile` | Required | Action | — |
+| POST | `/api/quarantine/{id}/restore` | Required | Action | — |
+| POST | `/api/recoverykit` | Required | Action | — |
+| POST | `/api/reference` | Required | Action | — |
+| POST | `/api/setup` | Required | Action | — |
+| POST | `/api/tape/check` | Required | Action | — |
+| POST | `/api/tape/drive-key` | Required | Action | — |
+| POST | `/api/templates` | Required | Action | — |
+| POST | `/api/templates/preview` | Required | Read/check | — |
+| POST | `/api/templates/{id}/delete` | Required | Gated | Via execute |
+| POST | `/api/templates/{id}/update` | Required | Action | — |
+| POST | `/api/verify-campaign` | Required | Action | — |
+| POST | `/api/volumes` | Required | Action | — |
+| POST | `/api/volumes/{id}/assign-barcode` | Required | Action | — |
+| POST | `/api/volumes/{id}/drive-encryption` | Required | Action | — |
+| POST | `/api/volumes/{id}/finalize` | Required | Action | — |
+| POST | `/api/volumes/{id}/health` | Required | Action | — |
+| POST | `/api/volumes/{id}/identify` | Required | Action | — |
+| POST | `/api/volumes/{id}/location` | Required | Action | — |
+| POST | `/api/volumes/{id}/offsite` | Required | Action | — |
+| POST | `/api/volumes/{id}/unseal` | Required | Action | — |
+| POST | `/api/volumes/{id}/verify-mirror` | Required | Action | — |
+| PUT | `/api/archives/{id}/integrity` | Required | Action | — |
+| PUT | `/api/collections/{id}/integrity` | Required | Action | — |
+| PUT | `/api/config` | Required | Action | — |
+| PUT | `/api/integrity` | Required | Action | — |
+| PUT | `/api/profiles/{id}` | Required | Action | — |
 | GET | `/auth/signin` | Single-use sign-in link | Creates session | — |
 | POST | `/api/session/reenter` | Owner-only credential proof | Issues sign-in link | — |
 | POST | `/api/session/exchange` | Bearer credential | Issues sign-in link | — |
@@ -271,4 +271,6 @@ The production Go calls to `exec.Command` and `exec.CommandContext` are centrali
 
 ## 5. Dependency scan
 
-NOT DONE.
+The first source run of govulncheck v1.1.4 panicked inside its older Go SSA analyzer. A retry with v1.10.0 was launched. NOT DONE — a completed dependency scan is still required.
+
+**NOT DONE** — a separate OS account and supported-destination destructive fixture were unavailable. The dynamic authentication tests did run against loopback. Per-handler state classification is still open for action and check routes.
