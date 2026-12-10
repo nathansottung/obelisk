@@ -61,4 +61,14 @@ Start with checks that fail on the missing site or on a fixture with inconsisten
 - Payment or domain failure must not impair archive access. Keep the local recovery path operational without hosted services or a license server. Link source and runbook from the official repository too.
 - Selling or posting before startup, filesystem and recovery gates pass would increase exposure. Use a private staging run and a named owner gate before activating the domain, checkout or community post.
 
-NOT DONE: sections 8 through 9.
+## 8. Questions for Nathan
+
+| Question | Options | Recommendation |
+| --- | --- | --- |
+| Funding model | Donations, paid support, or paid edition | Start with optional donations once proof and operations are ready. Evaluate paid support before splitting features. |
+| Domain ownership | Existing owner, project org, or alternative | Verify ownership and renewal responsibility. Keep the canonical repository and release independent of the domain. |
+| Announcement timing | Invite a small copies-only beta, or wait for a public launch | Run a bounded invitation after beta evidence. Reserve broad promotion until the Blu-ray, LTO and originals sequence passes. |
+| Support surface | GitHub issues only, mailing list, or hosted help | Start with issues and a redaction template. Document that support cannot accept archive contents or keys. |
+| Release authenticity | Checksums, signed attestations, or platform signing | Keep checksums, choose a provenance plan per platform, and disclose what verification evidence each release actually provides. |
+
+NOT DONE: sections 9 through 9.
