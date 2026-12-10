@@ -1,5 +1,12 @@
 # Status
 
+## Current work
+
+- **Phase** — Workflow and decision ledger
+- **Last prompt** — OBK-P001
+- **Next prompt** — OBK-P002, finish PR #45
+- **Waiting on Nathan** — commit FIX_PLAN.md
+
 Work done and open, item by item. Phases match [ROADMAP.md](ROADMAP.md). Known defects are
 tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS.md).
 

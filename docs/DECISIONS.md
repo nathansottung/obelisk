@@ -1,0 +1,131 @@
+# Decision ledger
+
+Dates are the last recorded edits to the source files in the main snapshot used for this draft. The original fix plan is pending and has no entries in this ledger.
+
+| ID | Rule | Date | Source |
+| --- | --- | --- | --- |
+| D01 | Check every writer against source locations and refuse writes through aliases of a source. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D02 | Credit verification only when Obelisk reads matching bytes from the medium and records the result. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D03 | Preserve Unicode filenames in tar across supported platforms. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D04 | Pin and record GnuPG and prove decryption with other OpenPGP tools. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D05 | Prove hand restore from the written runbook using stock tools. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D06 | Prove cataloging, packaging and verification at 3 million files and 115 TB with responsive UI. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D07 | Use embedded pure-Go SQLite by default and retain portable JSON export. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D08 | Migrate by proving record equality and keep the catalog stable during restore or move. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D09 | Resume interrupted scans without rehashing files already scanned. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D10 | Reread stored copies on a schedule and record each result against its copy. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D11 | Report version and commit consistently in the CLI, UI and package metadata. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D12 | Qualify macOS with a destination guard, CI and real backup, verify and restore runs. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D13 | Publish versioned Docker images and prove read-only source mounts stay unchanged. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D14 | Mount TrueNAS datasets read-only and use ZFS differences and scrub results. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D15 | Show one catalog-backed coverage map with file type, copy, drive and offsite filters. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D16 | Prove the fast NTFS scan matches the parallel file walk. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D17 | Adopt copies from any backup tool by reading and verifying each file without modifying the backup. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D18 | Count an encrypted copy after it verifies and remove its credit when it fails a check. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D19 | Copy missing files one way, verify each copy, and surface clashes without replacing or removing files. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D20 | Fill protection gaps with new packages and count the copies after verification. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D21 | Keep a refreshed, encrypted map of NAS paths, sizes and SHA-256 hashes on each drive. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D22 | Report exactly which files are missing when only some drives are recovered. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D23 | Classify orphaned files as unique, older versions or duplicates. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D24 | Alert when files change unexpectedly or protection falls below profile requirements. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D25 | Compare archives against a designated reference set. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D26 | Export dashboard views to CSV and JSON. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D27 | Show SMART, disc and tape health together. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D28 | Report which files meet the three-copy, two-media, one-offsite rule. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D29 | Report duplicate files and their space use. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D30 | Flag file formats at risk of becoming hard to open. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D31 | Use Lightroom and XMP ratings and flags for favorites. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D32 | Prove recovery in sequence on copies, Blu-ray and LTO before using originals and announcing. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D33 | Keep passphrase keystores supported after beta. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D34 | Keep hardware-key design and password-manager export work after beta. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D35 | Copy one way and leave source files intact. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D36 | Park cloud destinations, TL2000 library support and archive succession tools. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D37 | Use the repository-pinned Go version and the documented build and check commands. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D38 | Run tests on both catalog engines and use the known-failure gate. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D39 | Use Store accessors for catalog data and changes, and leave direct mutation to the Store. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D40 | Keep media restorable by hand with PAR2, GnuPG and tar, with parity over the payload and no payload compression. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D41 | Keep RESTORE.txt accurate when build, write or restore behavior changes. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D42 | Require a typed confirmation through the delete gate before removing or overwriting user data. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D43 | Remove Obelisk scratch by identity through the scratch helper and follow no links. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D44 | List leftovers from earlier runs for the user. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D45 | Preserve persisted JSON tags and API routes and add compatible fields or aliases. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D46 | Keep the UI in one vanilla JavaScript HTML file without a build step. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D47 | Show or open each artifact when the action that produced it finishes. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D48 | Give every filesystem path input a folder picker and keep the field editable. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D49 | Show protection status with the fixed color, CSS shape and text label. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D50 | Use only check and cross pictographs and use amber text and shape for warnings. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D51 | Normalize line endings with .gitattributes. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D52 | Load one level of navigation at a time and page wide folders within the payload and compute limits. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D53 | Use plain, short, active wording in functional prose and gloss necessary technical terms. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D54 | State what happened, what it means and what the user can do in an error message. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D55 | Pair each setting label with one plain help sentence. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D56 | Give each navigation item a one-line description on hover and narrow-screen tap hold. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D57 | Give persisted files a schema version and allow read-only viewing of newer versions. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D58 | Make exact-byte backups before replaying ordered idempotent migrations from the central registry. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D59 | Keep persisted fields append-only and document safe defaults for absent fields. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D60 | Use a migration and major schema bump to remove a field or change its meaning. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D61 | Add round-trip fixture coverage for schema changes. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D62 | Update the task-based handbook when a user-facing flow changes. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D63 | Define terms at first use and in the handbook glossary. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D64 | State expected results for handbook steps and include the prescribed check and troubleshooting sections. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D65 | List screenshot placeholders and verify handbook controls against current UI labels. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D66 | Show byte-identical restore evidence for pipeline changes and exercise affected encryption, spanning or privacy paths. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D67 | Use the release workflow for cross-built binaries, release archives and SHA-256 checksums. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D68 | Keep each PR focused, explain why, and report the relevant build, vet, formatting and smoke checks. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D69 | Keep behavior changes visible in PRs and update affected documentation, including the runbook for media layout changes. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D70 | Use copies for pre-release testing until a beta is published. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D71 | Require a signed-in local session and recognize that the current OS account and administrators remain trusted. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D72 | Open download links by clicking them. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D73 | Have Card Check report counts and dates for verified copies without a format verdict. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D74 | Allow only one Obelisk process to own each data folder. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D75 | Keep plaintext payloads and filelist.txt off encrypted media. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D76 | Keep private filenames off private media and name only present files in restore notes. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D77 | Create keystores through key generation, and issue a key only when every keystore holds it. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D78 | Require present and readable keystores for encrypted builds and track disconnected-drive recognition as a beta prerequisite. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D79 | Treat partitions on one disk as one drive and require a logged override before writing near a keystore or to an unknown disk. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D80 | Keep the previous keystore generation next to the current one. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D81 | Sync the union of keys and report each keystore's missing keys. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D82 | Preserve replaced mirror versions in _obelisk-previous and exclude them from copy credit. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D83 | Offer verification before asking for a typed overwrite on existing package copies. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D84 | Use new timestamped export folders with EXPORT-INFO.txt and leave older exports intact. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D85 | Ask users to remove untracked stale escrow cache files and leave leftovers alone during jobs. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D86 | Check older media read-only for plain payloads and filenames, and keep exposed media physically secure. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D87 | Verify and decrypt a clean replacement by hand before deciding what to do with older media. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D88 | Keep key and hash records per copy so rebuilds leave earlier copies usable. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D89 | Restore formerly superseded copies by hand using the key named on their medium. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D90 | Refill staging from a verified copy using its own hash and show repairable copies separately. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D91 | Write a format version and random copy ID to each new medium and leave existing media unchanged. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D92 | Restore copy credit for older media only after a full verification. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D93 | Rewrite older spanned sets to recover credit until whole-set verification is available. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D94 | Withhold credit for duplicate copy IDs until the user resolves the conflict. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D95 | Require whole-set verification before qualifying tape and stable disk identification before beta. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+
+| D96 | Guard writers using the actual opened folder and live source and device identity. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D97 | Prepare destructive actions, require typed confirmation and recount before changing files. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D98 | Validate tools and keystores, run burn commands without a shell and protect secrets with owner-only access. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D99 | Record what each scan could not read, retain scan history and make cross-drive comparison report-only. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D100 | Credit checks only to the copy read and require clean builds, sidecars and durable job results. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D101 | Use on-media identities to avoid credit between partitions, and prove portable hand restore in CI. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D102 | Commit job completion and its pending catalog changes in one transaction. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D103 | Check and rotate SQLite backups and hold the catalog closed to writes during restore or data-folder move. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D104 | Mark Card Check incomplete when items cannot be read and count only verified copies on another physical device. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D105 | Take an operating-system lock before opening a data folder and keep it until exit. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D106 | Bind sessions to a host and port, and use single-use download tickets with no token in URLs. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D107 | Hide private file names in manifests and inventories, and list only present artifacts in restore notes. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D108 | Publish Windows settings and database files atomically without replacing an unexpected existing name. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D109 | Require both Linux CI jobs to pass and give Windows test jobs time to finish on slow runners. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D110 | Keep per-copy keys, hashes and tapes so older copies remain verifiable after a rebuild. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D111 | Protect the newest good copy and copies made within the last day from retention. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D112 | Keep an earlier build until the replacement is recorded. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D113 | Serialize keystore changes with an operating-system lock and flush and read back each write. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D114 | Require stable identity for put-away keystore drives before beta. | 2026-11-26 | [STATUS.md](STATUS.md) |
+| D115 | Prefer the standard library and justify each dependency while keeping release targets free of CGO. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D116 | Keep Go code flat and match the surrounding naming and comment style. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D117 | Build with a Go version that contains the Unix os.Root symlink-handling fix. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D118 | Keep the handbook grounded in current controls and flag mismatches in the PR. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| D119 | Prove restore before relying on a copy and keep recovery instructions current. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+
+## Proposed
+
+- Define a post-quantum rule.
+- Require a cipher on every package.
