@@ -254,7 +254,7 @@ The existing loopback HTTP tests passed the recorded-route session requirement, 
 
 ## 3. Child processes
 
-NOT DONE.
+The production Go calls to `exec.Command` and `exec.CommandContext` are centralized in three wrappers at `hardening.go:167–188`. Standard tools, GnuPG and tape helpers use explicit argument vectors and a restricted environment. The burner validates and tokenizes the configured command before substituting the source and label into their arguments. Its wrapper preserves a limited search path where needed. The GnuPG wrapper supplies the passphrase via standard input and uses a private home (`gpgpin.go:37–89`). Helper-output filtering caps text and redacts known protected values (`hardening.go:202–252`). The source scan found no shell call through these wrappers. This establishes the calling conventions, while actual helper-specific parsing depends on the installed executable.
 
 ## 4. Regression links
 
