@@ -49,6 +49,23 @@ Use the drive's last successful full snapshot as the baseline. Compare it with t
 
 Acceptance: disconnect a drive, change the archive and the drive independently, then reconnect. Cover archive-only additions, drive-only files, identical edits, divergent edits, renames, missing copies, and a second sync with no changes. Verify that an interrupted sync resumes without losing previous versions or granting unearned copy credit.
 
+## Confirmed — find, retrieve and offload files across drives
+
+**Search and file history.** Keep a searchable logical file record with original and previous paths, version timestamps, hashes, and separate physical copy records. Show current versions by default and let users include older versions, renamed files and offline-only files. For each match, show the exact version and where it can be retrieved, with online, offline, missing and last-verified state. Identical hashes can identify duplicate bytes without merging distinct logical files. Test search with the original volume disconnected and across rename, replacement and path reuse.
+
+**Multi-file retrieval.** Select files and versions across search results and create one persistent restore plan. Pick available verified copies where possible and group remaining requests by drive or tape barcode. Use plain files or package members as available. Show needed media, keys, peak workspace and name conflicts before writing. Resume as the requested media arrive in any order, verify the mounted identity and each restored file hash, and record waiting, failed and completed items separately. Test mixed direct and packaged copies, wrong media, no usable copy, duplicate filenames, one disconnected volume, and restart mid-job.
+
+**Offline-only storage.** Provide an explicit “Free up array space” workflow with a preview of bytes reclaimed and the retained versions and copies. First verify the exact version against independent destination media and check the offline retention policy, key availability and recovery catalog. Recheck the source identity and hash immediately before a separately confirmed removal. Leave a searchable catalog record and version history marked “Offline only.” Treat a later source scan as evidence of intentional offload, so it cannot silently drop the record or report data loss. Proposed default: require at least two verified copies on distinct physical devices before offload, with no automatic removal as part of sync. Test a changed source, two partitions on one disk, an unavailable key, and a canceled removal. Prove the full archive-and-restore cycle before enabling actual removal.
+
+**Inventory and sync across drives.** Reuse the compare and adoption paths. Start by inventorying each drive read-only, retain provenance and last-seen timestamps, and report unreadable or only partially scanned areas. Preview matches, changed versions, missing files, duplicates and conflicts. Let the user adopt verified existing copies or choose a direction for copying missing files. Leave divergent copies available for review. Treat a disconnected drive as offline and distinguish it from an observed missing file. Test multiple drives with overlapping names, multiple mount paths, conflicting versions and interruptions.
+
+### Recommended additions and delivery order
+
+- Add saved searches and a “Where is my file?” view with shelf location, media barcode, copy health and last proof. Make stale or inaccessible copies easy to spot.
+- Add a clean-machine recovery drill with an encrypted full-catalog snapshot and independently held credentials. Show the gaps when only part of the media set is available.
+- Add an audit trail for why a copy was adopted, moved, superseded or removed. Support a preview and export of the offload plan so bulk operations are reviewable.
+- Implement in separate loops: offline search and version history, multi-file retrieval, read-only inventory and adoption, then offload preview and policy. Enable removal only after the restore drill and physical-media checks pass.
+
 ## First delivery slice — write and verify across tape, HDD and SSD
 
 Reuse `ringCopyTo` in `writer.go` and the span writer in `span.go`. Stage on a source-safe fast disk, then keep a bounded RAM ring ahead of the tape writer. Measure goodput, ring occupancy, low-water events, read and write stalls, and peak memory. Use the actual drive model, interface, filesystem and package size to choose a sustained-throughput threshold. Report build, write and verification speeds separately. A RAM buffer can smooth short stalls. Sustained speed still depends on the slower side.
