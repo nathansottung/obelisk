@@ -241,3 +241,13 @@ docs/development/reviews/OBX-004-CONFIG-READ-SAFETY-IMPLEMENTATION-2026-09-19.md
 docs/development/reviews/OBX-004-CONFIG-READ-SAFETY-IMPLEMENTATION-2026-09-19.md:52: \bwill be [a-z]+ed\b
 docs/development/reviews/OBX-006-WINDOWS-UNICODE-IMPLEMENTATION-2026-09-07.md:13: \bwill be [a-z]+ed\b
 ```
+
+## Follow-up — feature regressions on both catalog engines
+
+**34 tests passed per engine, with zero failures and zero skips.** The selection covers Card Check including incomplete results and device identity, Home for NAS and removable volumes, treemap rollups, folder pagination and saved comparisons, routes and export. The wording findings above remain open.
+
+Command for each of `sqlite` and `json`:
+
+```sh
+OBELISK_CATALOG_ENGINE=<engine> go test -mod=readonly -count=1 -json -run '^(TestCardCheck|TestHome_|TestTreemap|TestFolderTree|TestCompare_)' .
+```
