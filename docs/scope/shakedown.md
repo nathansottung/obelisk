@@ -15,3 +15,11 @@ The pilot lets an operator use scratch data to prove that a write-once Blu-ray d
 - D03–D05, D40, D41, D66 and D119 require portable hand restore with current instructions, including verification of the restored bytes and names.
 - D75, D76, D79 and D107 cover private media and key separation. D01, D42, D96 and D97 guard the chosen scratch and write destinations.
 
+## 3. User flow and screen copy
+
+1. **Prepare pilot**. Show “Choose a scratch copy of your files.” Record tool versions, fixture manifest, drive model, available space and blank-media IDs. Leave device selection explicit. Confirm that the restore target is separate from the sources.
+2. **Blu-ray pilot**. Plan, build and verify a package with the production configuration. In **Burn**, select the approved device and a blank scratch disc. Eject and remount the disc read-only, confirm the physical label and read-back the package. Show “Disc read-back matched” only after the verifier has run.
+3. **Restore by hand** on another machine from the Blu-ray. Start from the exact on-media `RESTORE.txt` and the pilot’s recovery key. Use the printed verify/repair command, decrypt if needed, then extract to an empty scratch folder. Compare names and SHA-256 to the source fixture. If testing repair, damage a working copy of the payload only. Record stdout and exit status with key material removed. Show “Hand restore matched the source” only after all intended files match.
+4. **Commission LTO**. Record the exact drive, firmware, LTFS version, cleaning status, drive-level encryption status and approved writable scratch tapes. Start with read-only drive health. Refuse the run if the drive is ambiguous, the write media cannot be distinguished from production media, or the whole-set verifier is unavailable. Show “Tape qualification pending” while any proof is missing.
+5. **Verify tape set and restore**. Exercise the largest practical pilot fixture and a deliberately spanned fixture. On a second machine, mount each tape read-only, gather every identified segment and the parity set, and check the rejoined payload and restore bytes. Record wrong-media, missing-segment and duplicate-ID checks. Keep a single-medium restore result distinct from set-level qualification.
+
