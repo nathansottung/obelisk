@@ -39,3 +39,15 @@ Keep exFAT compatibility and space advice transient. Count “planned” from th
 | Packages and protection navigation | `home.go:110`, `home.go:253`, `ui/index.html:2213` |
 | Scale qualification goal | `docs/ROADMAP.md:51`, `docs/ROADMAP.md:87` |
 
+## 6. Acceptance tests
+
+| Proposed test | Failing-first case |
+| --- | --- |
+| `TestBetaExFATWriteRestoreEvidence` | Real Windows exFAT writes must honor source guards and warnings, preserve prior files on failure and restore byte-for-byte after read-back. Exercise an output file greater than 4 GiB to distinguish FAT32 behavior. |
+| `TestBetaReleaseOnlyClaimsMeasuredScale` | Feed an interrupted 3-million-file fixture and a completed smaller run. Only the completed run may supply the reported ceiling. |
+| `TestGuidedKeyImportConflictOrPartialCommit` | A conflicting fingerprint or failure during the second write cannot make the key usable. The previous generations survive, and submitted key bytes never appear in output or logs. |
+| `TestRestoreSizingCountsPeakScratchSpace` | A destination that fits final files but cannot fit the selected restore path’s peak temporary bytes is refused before mutation. Include missing input size and a post-confirmation free-space drop. |
+| `TestPlannedPackageNeverCreditsProtection` | A newly saved plan changes the planned count and no verified counts. Failed writes and staged-only packages earn no copy credit. Verify against both catalog engines. |
+ 
+Real exFAT destination-write integration tests were not run here. Qualification requires the matching Windows CI or approved hardware evidence.
+
