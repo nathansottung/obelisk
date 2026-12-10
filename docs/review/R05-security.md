@@ -250,7 +250,7 @@ The recording mux returned 226 patterns, including aliases and the UI entry poin
 
 ## 2. Local server checks
 
-NOT DONE.
+The existing loopback HTTP tests passed the recorded-route session requirement, same-origin and foreign-origin decisions, host checks, mandatory UI header, one-time bearer exchange, token exclusion from the config API, and single-use download tickets. The destructive legacy-route test stopped during setup when the cloud rejected an overlay destination. These results cover the in-process server wired by the production handler and no new attack harness. A dedicated second local OS account was not available or tested. The production sign-in reentry path has process-owner checks, which need regular cross-account coverage.
 
 ## 3. Child processes
 
