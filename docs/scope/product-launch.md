@@ -53,4 +53,12 @@ Start with checks that fail on the missing site or on a fixture with inconsisten
 - **TestLaunchSiteDoesNotCollectArchiveData** checks the public pages and support flow for upload prompts, seeded private diagnostics or third-party tracking before the user selects an external payment link.
 - **TestLaunchAnnouncementGate** uses an unpublished draft against a checklist for release proof, attribution, limits, license, community rules and written owner approval. An incomplete gate must keep it in draft.
 
-NOT DONE: sections 7 through 9.
+## 7. Data risks and controls
+
+- Promotional wording can encourage use on sole copies. Make the copies-only beta limit visible above the download, and keep public claims tied to current evidence.
+- Lookalike links or stale artifacts can lead to unexpected binaries. Use canonical HTTPS links and fingerprints for the exact build. Keep checksum transport and signing claims distinct.
+- Public issue reports can expose paths and keys. Provide a redaction template and describe what can safely be shared. Keep any uploaded diagnostic out of a marketing site.
+- Payment or domain failure must not impair archive access. Keep the local recovery path operational without hosted services or a license server. Link source and runbook from the official repository too.
+- Selling or posting before startup, filesystem and recovery gates pass would increase exposure. Use a private staging run and a named owner gate before activating the domain, checkout or community post.
+
+NOT DONE: sections 8 through 9.
