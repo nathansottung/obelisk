@@ -4,7 +4,7 @@ Status: IN PROGRESS
 
 Source: main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Rules and decisions were read from `obk-p001-ledger` at `009deebed96f1a9f41658b48855a622a0320230e`.
 
-Steps 4 and 5: NOT DONE. The Step 2 package build and hand restore are in progress.
+Step 5: NOT DONE. The Step 2 package build and hand restore are in progress.
 
 ## 1. Rule grades
 
@@ -53,3 +53,18 @@ guards. A full production HTTP session was outside this handler probe.
 | Local staging and temporary GPG home | Plain tar exists before encryption and private file listing is present in local stage. GPG home is isolated and cleaned by identity; cache is disabled. | `pipeline.go:1455–1541,1582–1597`, `gpgpin.go:34–85`. Raw-marker check of the completed stage is still running. Crash-time artifacts were not measured. |
 | Process arguments, environment and helper output | GPG receives the passphrase through stdin. Helper environment is allowlisted, and app-specific prefixes are withheld. Error output is returned as a bounded tool-output excerpt. | `gpgpin.go:49–65`, `hardening.go:77–120,167`, `pipeline.go:1723–1732`. A runtime crash or hostile helper was not exercised. |
 | Sheet-verify responses and logs | Verification returns line results and a SHA-256 fingerprint rather than raw input. | `main.go:2648–2674`. All exercised sheet response bodies lacked the marker. Catalog and stage scan results remain pending. |
+
+## 4. Cipher, media metadata and public-key proposal
+
+- `gpgpin.go:25,49–65` sets symmetric AES-256; S2K is iterated salted mode 3,
+  AES-256 with SHA-512 and a count of 65,011,712. Compression is disabled. A
+  temporary home, no options file, no symmetric-key caching and loopback stdin
+  keep caller settings and command-line passphrases out of the invocation.
+- `pipeline.go:1811–1817` sets a `cipher` field on both newly generated manifest
+  formats. Encrypted manifests say GnuPG symmetric AES-256 with no compression,
+  and plaintext manifests say the payload is a plain POSIX tar. That description
+  records the build policy rather than an independent packet inspection. It
+  does not add metadata to an existing package adopted from another writer.
+- Distributed package encryption is symmetric in the inspected paths. The
+  post-beta public-key and YubiKey material in `docs/ROADMAP.md:245–273` is a
+  proposal. It is not an implemented public-key or post-quantum policy.
