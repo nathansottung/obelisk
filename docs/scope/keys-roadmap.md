@@ -1,4 +1,4 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Scope: keys-roadmap
 
@@ -57,5 +57,8 @@ Lost cards, lockout and forgotten passphrases can make data unrecoverable. Prove
 - Should the future policy require particular algorithms now or begin by recording evidence and qualification criteria? Recommend record cipher and recipient details first, then adopt a policy only once approved interoperable options restore with stock tools.
 - Should the format close unattended verification when touch is required? Recommend payload read-back remain unattended while clearly labeling separate decrypt proof as interactive.
 
+## 9. Size and prompts
 
-Steps 9 through 9: NOT DONE.
+**L.** Four prompts scoped after beta. First record per-copy encryption descriptors and migration. Second prove hardware enrollment and restores with each recipient. Third deliver secure-note export and proof. Fourth add verified re-encrypt and policy controls after Nathan rules on approved formats. Validate both catalog engines and preserve stock-tool hand restore and legacy compatibility.
+
+Scope-only review. Tests above are proposed acceptance tests. Destination-write integration tests: not run here; proven by CI. Completed 2026-12-09T22:07:33-05:00 Eastern.
