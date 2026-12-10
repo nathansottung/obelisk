@@ -39,4 +39,10 @@ For the proof below, a scratch Go overlay invoked `BuildChunk` on a six-file fix
 | `tar -xf PRIVATE.tar -C ../restored` | Exit 0. |
 | `diff -r --exclude=manifest-sha256.txt ../source ../restored` | Exit 0. |
 
-Steps 3–4: NOT DONE
+## 3. Restore instructions and sizing
+
+- The package-specific note chooses plaintext or encrypted payload commands and names the actual manifest. The span note calls out where to gather the parity set and gives Windows and Unix rejoin commands. The generic runbook illustrates only the encrypted single-medium sequence, omits the span example, and says media may record BLAKE3 even though package plans use SHA-256. See D03–D05, D40–D41 and D95.
+- The hand steps extract into the current directory. A reader must gather files into a writable scratch area before running them. The in-app restore authorizes a destination and stages there before publishing without replacing files. Neither the note nor this in-app entry point checks the destination's available space against the expected output plus scratch requirements. The runbook offers a streaming option to avoid storing the decrypted tar. Its implicit tar stdin worked on this GNU tar; spell it out with `tar -xf -` for portability.
+- Windows filename handling is documented in the generated note. The existing Windows hand test allows explicit rejection of names the platform tar cannot represent. This run demonstrated Linux filenames only. It did not demonstrate the Windows fallback or another OpenPGP implementation.
+
+Step 4: NOT DONE
