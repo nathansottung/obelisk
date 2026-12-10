@@ -19,5 +19,11 @@ D17 makes adoption read-only and credits content verified by hash. D25 and D99 k
 3. Open **Copy missing files** and select the destination. Preview queued bytes, free space, conflicts, and exclusions. Choose **Leave this file alone** or **Copy under a new name** for a conflict. Select **Copy and verify**. Keep successes visible and offer **Retry remaining** on failure or disconnect.
 4. Open **Recovery map**. On eligible connected backup drives show **Map current**, **Map is older than the scan**, or **Map could not be refreshed**. Allow **View recovery coverage** from gathered drives and distinguish **Missing** from **Could not check**.
 
+## 4. Catalog
 
-Steps 4 through 9: NOT DONE.
+Reuse reference selection, scan IDs, scope, and existing comparison records where possible. Extend comparison result metadata with evidence for orphan classifications. Match duplicates by verified digest and size. Classify an older version only with known version history for the same catalog file. Use unknown for incomplete evidence.
+
+Add map generation records keyed by reference identity, catalog generation, and target volume. Keep artifact version, digest, publish time and error state. Store a small copy-missing plan and per-item status keyed by source identity, digest and destination path. Revalidate the plan on apply. Schema additions should be additive and migrate in both SQLite and portable JSON. Export and backup metadata must preserve records without exposing keys.
+
+
+Steps 5 through 9: NOT DONE.
