@@ -1,4 +1,4 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Safety and deletion review
 
@@ -6,15 +6,14 @@ Source: main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Rules and decisions 
 
 Started: 2026-12-09T22:04:44-05:00
 
-Step 5: NOT DONE. The Step 2 mutation run is in progress.
 
 ## Rule grades
 
 | ID | Implemented | Test | Docs | Gaps | Severity | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| D01, D96 | partly | `TestSourcePaths_EveryAdditionGoesThroughTheGate` | ROADMAP, STATUS | Source and destination paths require a separate review of opened-object checks and changed reservations. | Pending | `source_gate.go:92,183,339,387` |
-| D41, D42, D97 | partly | `TestRemovals_OnlyTheHelperAndTheGateRemoveFiles` | CONTRIBUTING, STATUS | A static list of removal and replacement operations checks call placement. Review of call-specific authority is in progress. | Pending | `removal_rule_test.go:140` |
-| D82, D83, D84 | partly | `TestMirrorKeep_KeepsTheOlderVersion` | KNOWN_ISSUES | Mirror preservation, exports and typed overwrite are covered in step 4. | Pending | `mirror_previous.go:7`, `destructive_ops.go:17` |
+| D01, D96 | partly | `TestSourcePaths_EveryAdditionGoesThroughTheGate` | ROADMAP, STATUS | Opened-object and source-generation checks are present. Combined platform alias coverage is incomplete. | Low | `source_gate.go:92,183,339,387` |
+| D42, D43, D97 | partly | `TestRemovals_OnlyTheHelperAndTheGateRemoveFiles` | CONTRIBUTING, STATUS | A static list of removal and replacement operations checks call placement. It does not prove all writable opens and wrapper inputs. | Low | `removal_rule_test.go:140` |
+| D82, D83, D84 | partly | `TestMirrorKeep_KeepsTheOlderVersion` | KNOWN_ISSUES | Runtime mirror, export and overwrite publication still require supported destinations. | Low | `mirror_previous.go:7`, `destructive_ops.go:17` |
 
 ## 1. File mutation call sites
 
@@ -185,7 +184,7 @@ This inventory covers Go production call sites found through the OS entry points
 
 The Linux archive copy passed `TestRemovals_OnlyTheHelperAndTheGateRemoveFiles`, `TestSourcePaths_EveryAdditionGoesThroughTheGate` and `TestAuthorize_SeesASourceRegisteredSinceItsCheck` (24.4 seconds in the package). The archive needed `GOFLAGS=-buildvcs=false` for the subprocesses that collect Go export data. An attempted live-output integration case stopped at the cloud overlay destination check. Destination-write integration checks that require a supported filesystem are not run here; proven by CI.
 
-An uncalled synthetic removal reference and an uncalled assignment to a synthetic folder-list field were placed in the archive copy only. They exercise the static tests without performing a filesystem write or deletion. The rerun is pending at this checkpoint.
+An uncalled synthetic removal reference and an uncalled assignment to a synthetic folder-list field were placed in the archive copy only. They exercise the static tests without performing a filesystem write or deletion. Both tests rejected their synthetic mutation and the test process exited 1. The removal test reported the uncalled OS reference and the folder-list test reported the new assignment. The fixture was removed from the archive source after the run.
 
 The removal rule resolves typed references and checks exact operation symbols and callers. The folder-list rule checks text for direct assignments and the internal append method. Neither alone proves authority for all writable opens, nor does it establish the identity of data passed into an allowed wrapper. The remaining confidence comes from the real-object, source-generation and destination integration tests.
 
@@ -202,3 +201,43 @@ The removal rule resolves typed references and checks exact operation symbols an
 `export_names.go:44–57` chooses a timestamped unused name and adds a numeric suffix on a collision. Individual export writers use exclusive creation/guarded publication. `TestExports_OrderedByWhenMade` and `TestExports_BagNames` cover sorting and format, alongside dedicated export writer tests.
 
 `destructive.go:187` binds execution to the prepared action, checks the typed word and compares the checked target again. `destructive_ops.go:17,85,340,407` declares the Overwrite operations. `outfolder.go:58` selects replacement publication only for called overwrite flows. The basic gate is covered by `TestDestructive_PrepareThenExecute`; medium publication and overwrite recovery need native destination CI.
+
+## 5. Alias and concurrent-source coverage
+
+| Path feature | Reviewed behavior | Test or remaining evidence |
+| --- | --- | --- |
+| Symlinks and junctions | Destination and source comparison uses opened handles and registered ancestry. Nested reparse points are a separate Windows destination case. | `TestDestAuth_SymlinkAliasOfSourceRefused`, `TestDestAuth_JunctionAliasOfSourceRefused`, `TestDestAuth_NestedJunctionLeafRefused`. |
+| Windows short names | The destination uses the object reached by the handle; lookup does not depend only on the typed folder string. | `TestDestAuth_ShortNameSpellingRefused`, `TestQuarantine_ShortNamesAreTheSameFolder`. |
+| Unicode normalization and case | Mirror classification normalizes Unicode for collision keys. Source comparison cleans paths and folds Windows case, then checks canonical/object ancestry. A mirror collision test is not evidence for the source-boundary policy under every mounted filesystem. | `classify.go:76–99,257`, `store.go:33`, `source_gate.go:92–175`. Add a platform case that exercises a real equivalent spelling where the file system supports it. |
+| Trailing dots, blanks and device names | Windows rejects ambiguous names before destination-relative publication. Linux's policy and exact whitespace handling differ. | `destpolicy_windows.go:29–57`, `TestDestRel_RejectsDeviceNames`, `TestDestAuth_ExactWhitespaceNames`. |
+| Source added during a job | Generation checks detect sources added while permission is decided. A live reservation then blocks overlapping registrations until the writer releases it. | `TestAuthorize_SeesASourceRegisteredSinceItsCheck` passed in all four cases. `TestLiveOutput_RefusedSourceAddsNothingAndWorksAfterRelease` reached the overlay refusal locally. |
+
+## Findings, highest severity first
+
+**Medium — writable-open coverage exceeds the static guard's symbol list.**
+The inventory includes write-capable descriptor opens in addition to truncation and
+rename operations. The AST test identifies named destructive primitives and selected
+wrapper callers, but an allowed helper's ownership assumptions and write-capable
+descriptor lifetime still need review. The audit did not establish an unguarded
+write to existing user data. Proposed test `TestWritableFileOpensRequireOwnership`
+should cover write-capable opens and delegate each admitted case to an ownership
+or destination-gate test. A harmless, uncalled fixture can prove the analyzer
+notices unsupported work without touching user data.
+
+**Low — native alias and read-only catalog combinations lack local evidence.**
+Add `TestSourceBoundary_EquivalentNamesAndLiveRegistration` on native Windows
+and `TestCatalogOpen_ReadOnlyFolderLeavesNoSidecars` with a supported read-only
+folder. Assert an unchanged source tree and an actionable refusal. The Linux
+overlay run cannot prove native acceptance cases.
+
+## Validation and handoff
+
+The report is the only repository file changed by this review. Baseline static
+tests passed and the synthetic checks failed as intended. Native Windows checks,
+supported-media tests and the full Linux/Windows matrix remain to be verified on
+this branch. Destination-write checks are not run here; proven by CI. No code
+change, merge, tag or push to main was performed.
+
+Next prompt: OBK-R03 for keys and encryption. Consolidate findings separately in OBK-R09.
+
+Completed: 2026-12-09T22:10:39-05:00
