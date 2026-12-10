@@ -40,7 +40,7 @@ Both engine runs passed `TestFrozenFixtures_BytesUnchanged` and all three checks
 
 ## 4. Import and portable export round trip
 
-NOT DONE.
+`TestCatalogMove_RoundTripsEveryField`, `TestCatalogMove_Fixtures`, and the migration's row/section guard cases passed in the focused run. Migration writes a candidate database and compares record equality before replacing the original JSON with a forwarding stub. The matching end-to-end export test did not finish in this cloud environment because its export target is on overlayfs. SQLite-to-JSON losslessness is partial evidence here and requires the guarded end-to-end path on Linux and Windows CI. See `catalogdb_migrate.go:150–226` and `catalog_upgrade_test.go:301`.
 
 ## 5. Crash persistence
 
