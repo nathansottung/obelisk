@@ -18,5 +18,11 @@ D33 retains passphrase keystores, and D34 schedules hardware keys and password-m
 2. Select **Export for password manager**. Show an explicit secret-reveal confirmation and **Copy for secure note** in a signed-in session with no persistent browser cache. Select **Check saved copy**, paste back the note, and show **Fingerprint matches** or **Saved copy did not match**. For a hardware profile export only material that can actually restore, never a non-exportable hardware private key.
 3. Open a package copy and view **Encryption**, **Recovery keys** and **Format policy**. For unknown older media show **Encryption details not recorded**. Select **Make a new encrypted copy**, choose a profile and independent destination, and review the no-overwrite plan. Show success only after read-back and a documented restore proof.
 
+## 4. Catalog
 
-Steps 4 through 9: NOT DONE.
+Add a versioned encryption descriptor per build and copy. Record mode, actual cipher or `none`, format/tool version, public recipient fingerprints, and policy generation. Use `unknown` for historical copies without evidence. Keep old copy descriptors immutable and add provenance links to re-encrypted copies. Manifest and catalog share the descriptor, keeping public recipient information subject to privacy review. Never store passphrases, PINs, or exported secure notes in the catalog.
+
+Add enrollment metadata and proof state for each recipient, plus non-secret offsite export confirmation time and benchmark/documentation identifiers when relevant. Plan additive migration, SQLite/JSON parity, and portable manifests. Read older descriptors without guessing from current configuration. The decrypt pipeline must retain support for legacy media.
+
+
+Steps 5 through 9: NOT DONE.
