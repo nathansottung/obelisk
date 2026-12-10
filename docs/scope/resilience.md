@@ -29,4 +29,10 @@ Obelisk warns when a scan sees unusual changes, such as many files suddenly beco
 | Succession → Verify | “Check the handover.” Present bundle checksums, missing media and a sample restore with separately held keys. Report “Bundle checks passed,” “Restore sample passed,” and “Still missing” independently. |
 | Succession → Finish | “Open handover bundle.” Show the path, date and format, and offer the separately delivered digest. If a key or the last good copy changes, show that the handover needs review. |
 
-NOT DONE: sections 4 through 9.
+## 4. Catalog and schema
+
+Tripwire state needs a baseline per archive and an event journal. Keep baseline and current scan IDs, rule version, counts, state, timestamp and acknowledgement in the event. Item details stay in the referenced scan record. Pin explicit baselines and disclose expiry. Commit the event and reference together. SQLite can add an indexed unique key on archive, baseline, observed scan and rule version. Portable JSON can add optional records. Existing catalogs start disabled. Prove migration and matching results on both engines.
+
+A succession init plan can start as a versioned file outside the catalog with archive IDs, output, selected copy IDs, key references and pending evidence. Verify checks plan, evidence and capacity. Bundle records a manifest, portable catalog export or safe selection, encrypted inventory when needed, named checksums, restore steps and proof reports. Exclude raw settings, key files, credentials and local home paths. Version the standalone format before any catalog schema bump.
+
+NOT DONE: sections 5 through 9.
