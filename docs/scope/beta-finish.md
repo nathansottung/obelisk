@@ -15,3 +15,11 @@ The beta should help someone pick a tested copy destination, bring back an exist
 - D77–D81 and D113 govern guided key import. A conflict or incomplete publication blocks use of that key. Retain D75 and D76 privacy guarantees and keep known keystore placement limits visible under D114.
 - D05, D40, D41 and D119 require restore guidance grounded in evidence. D18 and D20 allow credit only for verified copies. D45, D48 and D53–D55 apply to the interface.
 
+## 3. User flow and screen copy
+
+1. **Choose a destination** → **Browse…**. On exFAT show “This drive cannot store folder permissions or hard links. Obelisk will still check where files go and read the copy back.” Keep the destination decision unselected and use the existing acknowledgement.
+2. **Import an existing key** → **Choose a key file or enter a recovery key**. Show only the key reference and fingerprint for confirmation. If paths or existing key records conflict, show “These keystores disagree. No keys were changed.” At completion show “Saved and read back from both keystores,” only after both reads succeed.
+3. **Restore** → **Choose a folder**. Show free bytes, output bytes and temporary bytes. Label any unknown figure. Show “Choose a folder with more space” when the conservative estimate exceeds the available space. See the smaller-array scope for resumable placement.
+4. **Packages** shows “Planned packages” separately. Each planned card says “This package is a plan. Its files do not have another copy yet.” Existing verified counts remain tied to actual verifications.
+5. **About / Release notes** lists the tested release, platform, workload, largest completed run and result. Use “Tested with …” and link the benchmark report. The current numeric beta limit stays open until measured.
+
