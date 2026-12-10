@@ -57,4 +57,12 @@ Write each test to fail first against its proposed invariant.
 - **TestSuccessionVerificationDistinguishesDigestAndRestore** provides a validly checksummed bundle with missing media, then a complete fixture. Only a real independent sample restore clears sample status.
 - **TestSuccessionVerifyRejectsUnknownVersionAndChangedBundle** tampers with an artifact and uses an unsupported manifest version. Verification stops without overwriting or adopting media.
 
-NOT DONE: sections 7 through 9.
+## 7. Data risks and controls
+
+- Local malware can suppress alerts or falsify local evidence. Report observed change, use independently held media and evidence, and keep alarms advisory.
+- Partial scans and legitimate imports can resemble an incident. Require complete evidence for baseline changes, show raw counts and retain earlier evidence when acknowledging.
+- Retention can remove baselines or restore evidence. Add explicit pinning and capacity visibility, preserve existing known-good copy rules, and require operator approval for deletion.
+- A bundle can expose paths or usable keys. Encrypt private inventory and keep secrets separate from media. An independent digest or trusted signature establishes different evidence from checksums stored inside the bundle.
+- A destination may alias a source. Apply the existing guard, stage privately, and publish a new name only after verifying the manifest. Leave interrupted output visible as a leftover.
+
+NOT DONE: sections 8 through 9.
