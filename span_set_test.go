@@ -61,3 +61,37 @@ func TestSpanWrite_WholeSetIsChecked(t *testing.T) {
 		t.Errorf("a set written from a damaged payload: err %v, status %s, %d verified copies; want refused", last, c.Status, c.VerifiedCopyCount())
 	}
 }
+
+func TestSpanFreeSpaceIncludesParityAndSidecars(t *testing.T) {
+	staging := t.TempDir()
+	c := &Chunk{Name: "SPAN", StagedDir: staging, Segments: []Segment{
+		{Index: 1, Bytes: 100},
+		{Index: 2, Bytes: 100, Par2: true},
+	}}
+	for _, name := range requiredSidecars(c) {
+		mustWrite(t, filepath.Join(staging, name), "note")
+	}
+	mustWrite(t, filepath.Join(staging, "SPAN.tar.par2"), "index")
+	mustWrite(t, filepath.Join(staging, "SPAN.tar.vol000+1.par2"), strings.Repeat("p", 200))
+
+	oldFree := destFree
+	t.Cleanup(func() { destFree = oldFree })
+	needed := int64(205 + 8 + len(copyIDContent(strings.Repeat("0", 32))))
+	destFree = func(string) (int64, error) { return needed - 1, nil }
+	out := &outFolder{path: t.TempDir()}
+	if err := checkSpanFreeSpace(c, c.Segments[1], out); err == nil || !strings.Contains(err.Error(), "destination too small") {
+		t.Fatalf("one byte short: got %v", err)
+	}
+	destFree = func(string) (int64, error) { return needed, nil }
+	if err := checkSpanFreeSpace(c, c.Segments[1], out); err != nil {
+		t.Fatalf("exact fit: %v", err)
+	}
+}
+
+func TestSpannedRestoreNoteCountsDedicatedParityMedium(t *testing.T) {
+	c := &Chunk{Name: "SPAN", Segments: []Segment{{Index: 1}, {Index: 2}, {Index: 3, Par2: true}}}
+	note := spannedRestoreTxt(c)
+	if !strings.Contains(note, "across 3 media") || !strings.Contains(note, "across 2 data volumes") {
+		t.Fatalf("note does not distinguish total media from data volumes:\n%s", note)
+	}
+}

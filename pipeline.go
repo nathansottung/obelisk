@@ -2018,9 +2018,9 @@ func spannedRestoreTxt(c *Chunk) string {
 		decrypt = "2) DECRYPT (prompts for the passphrase of key " + c.KeyRef + "):\n     gpg -d -o " + c.Name + ".tar " + pl + "\n" +
 			"3) EXTRACT:\n     tar -xf " + c.Name + ".tar"
 	}
-	return fmt.Sprintf(`HOW TO RESTORE %[1]s   (SPANNED across %[2]d media)
+	return fmt.Sprintf(`HOW TO RESTORE %[1]s   (SPANNED across %[14]d media)
 ==========================================================
-This package's payload was byte-split across %[2]d tapes/drives as
+This package's payload was byte-split across %[2]d data volumes as
 %[1]s.seg001 … %[1]s.seg%03[3]d. Every tape also carries this file
 and %[12]s. The par2 set is %[4]s.
 
@@ -2044,5 +2044,5 @@ per-segment hashes (manifest / catalog) link every tape to the originals.
 Full file list: %[13]s
 No compression anywhere — extracted bytes are the originals.
 ==========================================================
-`, c.Name, n, n, par2Home, segJoinList(c), decrypt, c.HashAlg, c.EncHash, c.TarHash, pl, pl, mediumManifestName(c), fileListNote(c))
+`, c.Name, n, n, par2Home, segJoinList(c), decrypt, c.HashAlg, c.EncHash, c.TarHash, pl, pl, mediumManifestName(c), fileListNote(c), len(c.Segments))
 }
