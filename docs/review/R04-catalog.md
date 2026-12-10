@@ -22,6 +22,8 @@ The default opens the SQLite backend and loads metadata without materializing th
 
 **Medium — confirmed retention loss after a refused SQLite save.** A scratch test saved a comparison record aged 48 hours and then tried to replace it using `keep=1` and a replacement time outside the documented representable range. Both backends refused the replacement and kept the prior comparison in memory. A durable read before flush found zero comparisons on SQLite and one on JSON. SQLite committed the prior-record deletion before reporting that the replacement could not be encoded. Closing or saving can mask the mismatch by replaying memory. The analogous scan-record path needs its own test. The eventual regression should assert an all-old state in memory and on disk after the rejected replacement. See `store_drives.go:235–275,400–428` and `catalogdb_store.go:240–305`.
 
+**Medium — refused event deletion can publish later without clearing assignments.** A scratch test seeded one event and one assigned file. The existing SQLite file-write failure seam refused the assignment update during `DeleteEvent`, and the method returned the error, but its in-memory event header had already been removed. After clearing the seam and flushing pending state, a durable read found no event and one file reference to that event. The regression should require the original header and file assignment to survive both error and subsequent flush. See `store.go:3196–3221` and `catalogdb_files.go:467–472`.
+
 ## 2. Million-file scale
 
 Both named benchmarks completed under each engine selection with 1,000,000 files and `GOMAXPROCS=2`. `TestCatalogScale` hand-seeds memory and exercises the selected backend. On SQLite its direct seed does not insert the million rows through the database file API. Its 0.3 MB JSON, 3 ms open and 411.6 MB heap figures therefore cannot characterize a million-file SQLite Store. `TestCatalogDBEngineScale` always opens its own raw SQL database, regardless of the selected Store engine.
@@ -74,6 +76,18 @@ AddCompareRun computes the retention deletes and replacement, then calls writeCa
 ### Additional review lead: event header and file references
 
 DeleteEvent removes the event from the in-memory list before calling the SQLite-only fileClearEvent (store.go:3196–3221; catalogdb_files.go:467–472). If the SQL write fails, the method returns an error but leaves the removed header dirty in memory; a later unrelated save can persist it. The file.event_id column is not a foreign key into event (catalogdb_schema.go:63–83). A targeted fault seam should leave the event and assignments intact after a subsequent FlushPending. JSON updates both in-memory sets before its whole-document publication, so it has no equivalent early-return branch for the direct SQL error.
+
+### Migration inventory
+
+- JSON 0→1 stamps version on the identical pre-versioned structure. 1→2 constructs Location rows from former label/offsite pairs and preserves the legacy volume offsite flag. 2→3 introduces optional snapshots. 3→4 introduces optional events/templates and file-role metadata. 4→5 introduces conflict rows. 5→6 introduces plans. 6→7 introduces quarantine history. 7→8 remaps legacy file roles, snapshot roles and template route keys. 8→9 stamps previously missing per-copy keys, hashes and active tape metadata, retaining verification time while removing credit for copies missing identity. See store.go:972–1035 and the migration functions that follow. Missing additive fields are safe defaults and newer JSON opens read-only.
+- SQLite 1→2 adds per-copy provenance columns with defaults and backfills copies in one migration transaction, updating db schema_version in that transaction. This is separate from catalog JSON schema 8→9. See catalogdb_copy_values.go:20–104. Newer SQLite schema opens read-only (catalogdb.go:321–325).
+- JSON→SQLite import has its own migration registry replay, source hash/row/section checks, staged database publication, pre-SQLite exact-byte backup and legacy stub transition. It is not equivalent to reopening an already-migrated SQLite file. See catalogdb_migrate.go:149 onward. TestCatalogMove_RoundTripsEveryField, TestCatalogMove_IDSequencesContinue, TestCatalogMove_Fixtures, TestCatalogMove_RefusesFaults, TestCatalogMove_ResumesAfterStop and TestFrozenFixtures_BytesUnchanged cover distinct aspects.
+
+### Scratch probe outcomes
+
+Using a test overlay from /tmp on otherwise unchanged production source, TestR04ScratchCompareRetentionFault seeded an old comparison (48 hours), then tried to replace it with keep=1 and an unencodable year 10000. Both engines returned the intended timestamp error and exposed one live comparison. SQLite's durable comparison count was zero, while JSON's was one. The SQLite case failed the preservation invariant and the JSON case passed. Inspect durable state before close since later re-saving can replay the live state.
+
+TestR04ScratchEventDeleteFault seeded a file assigned to one event, used the existing failFileWrite seam only around DeleteEvent, then removed the seam and called FlushPending. The refusal was reported. After flush SQLite had zero durable events and one durable file reference to the deleted event. The expected invariant is one event and one file assignment both before and after the later flush.
 
 ## Store method index (317 methods)
 
