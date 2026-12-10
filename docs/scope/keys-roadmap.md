@@ -8,5 +8,9 @@ Prompt OBK-S06. Based on main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Dec
 
 After beta, people can protect a new package with everyday and spare hardware keys plus an offline recovery key, or keep using passphrases. Obelisk shows what each package needs to restore, verifies a saved offsite recovery copy, and can make a newly encrypted copy without disturbing older media. A proposed future encryption policy would say which formats may be used for new packages and how older readable copies remain recoverable.
 
+## 2. Rulings
 
-Steps 2 through 9: NOT DONE.
+D33 retains passphrase keystores, and D34 schedules hardware keys and password-manager features after beta. D77–D81 and D113 govern durable distinct-keystore custody for passphrase mode. D79, D98 and D114 apply placement, secret handling and stable device identity. D02, D40, D41, D75, D76, D88, D91 and D110 govern hand restore, privacy, read-back proof and per-copy cryptographic facts. Cipher-on-every-package and a post-quantum rule remain proposals. Hardware enrollment must meet a custody rule Nathan approves. A password-manager copy or paper copy does not silently replace a required local keystore.
+
+
+Steps 3 through 9: NOT DONE.
