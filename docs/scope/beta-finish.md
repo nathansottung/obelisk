@@ -48,7 +48,7 @@ Keep exFAT compatibility and space advice transient. Count “planned” from th
 | `TestGuidedKeyImportConflictOrPartialCommit` | A conflicting fingerprint or failure during the second write cannot make the key usable. The previous generations survive, and submitted key bytes never appear in output or logs. |
 | `TestRestoreSizingCountsPeakScratchSpace` | A destination that fits final files but cannot fit the selected restore path’s peak temporary bytes is refused before mutation. Include missing input size and a post-confirmation free-space drop. |
 | `TestPlannedPackageNeverCreditsProtection` | A newly saved plan changes the planned count and no verified counts. Failed writes and staged-only packages earn no copy credit. Verify against both catalog engines. |
- 
+
 Real exFAT destination-write integration tests were not run here. Qualification requires the matching Windows CI or approved hardware evidence.
 
 ## 7. User-data risks
