@@ -12,7 +12,7 @@ Reviewed main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Ruling IDs come fro
 | Single-medium write | Package directory with `NAME.tar` or `NAME.tar.gpg`, PAR2 index and recovery volumes, `RESTORE.txt`, one public or encrypted manifest, `COPY-ID.txt`, and any public BagIt tags present in staging. An encrypted write excludes the intermediate plaintext tar and staging-only listings. | `writer.go:450–526`, `burn_manifest.go:20` |
 | Optical burn | Burn program receives staging with intermediate and staging-only files held aside and a temporary copy ID. Read-back is conditional on the configured verification mount. | `burner.go:209–310`, `burn_manifest.go:41` |
 | Spanned media | One numbered byte-range file per data medium. PAR2 goes on the last data medium or its own final medium. Each medium carries its manifest, restore note and set ID. | `span.go:245–323,405–450` |
-| Volume seal | Optional seal files include `FINALIZATION.json`, `catalog_snapshot.json`, `INVENTORY.md`, checksum list and optional escrow. Private entries omit plaintext file listings. | `finalize.go:325–478` |
+| Volume seal | Optional seal files include `FINALIZATION.json`, `catalog_snapshot.json`, `INVENTORY.md`, and optional escrow. Private entries omit plaintext file listings. | `finalize.go:325–478` |
 | Recovery Kit export | Separate export with inventory, recovery README, runbook, format census, structure reports and optional key cards/sheets. Kit output is separate from package media. | `recoverykit.go:31–203` |
 | Escrow export or seal attachment | Selected source, binaries, tools and reader components, with `ESCROW_README.md`, `LICENSES.md`, `MANIFEST.json` and `SHA-256SUMS`. Available components depend on the plan and cache. | `escrow.go:298–442` |
 
@@ -45,4 +45,29 @@ For the proof below, a scratch Go overlay invoked `BuildChunk` on a six-file fix
 - The hand steps extract into the current directory. A reader must gather files into a writable scratch area before running them. The in-app restore authorizes a destination and stages there before publishing without replacing files. Neither the note nor this in-app entry point checks the destination's available space against the expected output plus scratch requirements. The runbook offers a streaming option to avoid storing the decrypted tar. Its implicit tar stdin worked on this GNU tar; spell it out with `tar -xf -` for portability.
 - Windows filename handling is documented in the generated note. The existing Windows hand test allows explicit rejection of names the platform tar cannot represent. This run demonstrated Linux filenames only. It did not demonstrate the Windows fallback or another OpenPGP implementation.
 
-Step 4: NOT DONE
+## 4. Ruling grades and verification paths
+
+| ID | Implemented | Test | Docs | Gaps | Severity | file:line |
+| --- | --- | --- | --- | --- | --- | --- |
+| D02 — verification belongs to the copy read | partly | `TestVerify_CreditsOnlyTheCopyItRead`, `TestSidecars_RequiredAndChecked` | ROADMAP, KNOWN_ISSUES | Read-back hashes the payload, but some credited copies have incomplete recovery-artifact checks. | Medium | `writer.go:596`, `per_copy.go:27`, `burner.go:270` |
+| D03 — preserve Unicode names | partly | Linux scratch restore passed. `TestHandRestore_FromRESTORE_txt` allows refusal of names outside the Windows ANSI code page. | Package note describes the limitation. | Stock Windows tar still cannot extract all names. | Medium | `tarpkg.go:74`, `hand_restore_test.go:103`, `pipeline.go:1974` |
+| D04 — pinned GnuPG and cross-tool decrypt proof | partly | Encrypted scratch fixture decrypted on stock GnuPG 2.4.7. | RESTORE_RUNBOOK | Other OpenPGP implementations were not tested in this review. | Low | `gpgpin.go:29` |
+| D05, D40 — stock restore, parity over payload, no payload compression | yes | Both scratch restores and one-block ciphertext repair passed. | RESTORE.txt and RESTORE_RUNBOOK | Physical-media and other-platform validation are outside this cloud run. | — | `tarpkg.go:31`, `gpgpin.go:61`, `pipeline.go:1564` |
+| D41 — accurate media restore notes | partly | Public and private command sequences worked in temp. Existing span test reached the cloud write guard. | RESTORE.txt, RESTORE_RUNBOOK | Generic instructions omit span collection and leave workspace sizes unclear. BLAKE3 is listed as an alternative despite new packages specifying SHA-256. | Medium | `pipeline.go:1906,2009`, `docs/RESTORE_RUNBOOK.md:44,78` |
+| D75, D76 — plaintext excluded as required | yes | Staged-output filter issued only an encrypted manifest for the private fixture. | KNOWN_ISSUES | End-to-end burn and physical-media output were not exercised here. | — | `pipeline.go:1586`, `burn_manifest.go:20`, `writer.go:493` |
+| D95 — whole-set check before qualifying tape | no | Span write and hand-restore coverage exists, but reads each segment or restores a gathered set. | KNOWN_ISSUES links #38. | Reading back each new segment proves that segment at write time. There is no independent whole-set recheck that renews verification for an existing set. | Medium | `span.go:277–323`, `docs/KNOWN_ISSUES.md:100` |
+
+Normal write credit follows a digest check against bytes read back from the destination's staged file. Manual Verify hashes the payload, applies identity and recorded copy values, and logs an advisory when it cannot credit a copy. Campaign checks use a full content hash for package payloads. Mirror levels A and C do not grant COMPLETE credit. Optical burning without a verification mount records the disc as written without granting verification, and configured read-back matches both payload hash and freshly issued ID. Span writing checks each written range before marking that segment verified.
+
+### Findings
+
+1. **Medium — A copy with missing recovery data can still receive verification credit.** Required sidecar hashes cover the manifest and note, but omit PAR2 volumes. The optical verification path checks payload and copy ID without checking the manifest or note, and ordinary Verify skips sidecar validation for flat copies. On a supported test filesystem, verify a built copy with a missing recovery volume and observe whether it still counts as a verified full package. Add `TestVerifyCopy_DistinguishesPayloadMatchFromRecoverablePackage`, covering a missing recovery volume, bad manifest and optical/flat copies.
+2. **Medium — Restore starts without a space estimate for the chosen destination.** A reader can follow the note without knowing how much free space is needed for the copied payload, plaintext tar, repair workspace and output. In-app restore opens the target and creates scratch before any sizing check. Exercise a restore whose output fits but whose repair working set does not. Add `TestRestore_ReportsPeakWorkspaceBeforeExtraction` for plain, encrypted and repaired restores. See `writer.go:847–929`.
+3. **Medium — Whole-set verification remains an open tape prerequisite.** Build and write a multi-medium set and check that there is no supported operation to reverify all original media as one set. Add `TestSpanVerify_RequiresEverySegmentAndOriginalPayloadHash` with an omitted and a corrupted segment. See `span.go:303–323` and issue #38.
+4. **Low — Generic runbook drifts from package notes.** Compare a plaintext or spanned package note with the generic commands and verify the actual hash field. Add `TestRestoreRunbook_MatchesMediaFormats` for SHA-256, the plaintext path, span gathering, and an explicit scratch-directory example. See `docs/RESTORE_RUNBOOK.md:44–90`.
+
+The findings describe data integrity and recovery coverage. No High finding was confirmed in this bounded review.
+
+## Validation checkpoint
+
+`go vet -mod=readonly ./...` passed. Prose lint passed on this report. Full SQLite and JSON suites and known-failure gates are NOT DONE at this checkpoint. Both commands were started against the review base and are still running.
