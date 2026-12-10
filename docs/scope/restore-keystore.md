@@ -40,3 +40,16 @@ Store keystore disk enrollment as an optional config record linked to the valida
 | Physical disk and partition discovery | `deviceid_windows.go:19`, `deviceid_windows.go:45`, `physdisk_windows.go:52`, `physdisk_linux.go:52` |
 | Valid keystore sets and config publication | `keystore_rules.go:105`, `keystore_validation.go:18`, `keystore_lock.go:71`, `config.go:167`, `config.go:338` |
 
+## 6. Acceptance tests
+
+| Proposed test | Failing-first case |
+| --- | --- |
+| `TestRestoreLowerBudgetRefusesWithoutMutation` | Free bytes suffice, but the user-selected available budget cannot hold the selected payload plus peak scratch bytes. Assert that nothing is published or removed. |
+| `TestRestoreRecheckChangedDestinationOrAvailableSpace` | Swap the destination identity or lower live free bytes after preview. Confirmation and retry must revalidate and fail safely. |
+| `TestRestoreSelectedFilesReportsExcludedAndUnknown` | Supply mixed availability, sparse members and incomplete sizes. The preview distinguishes selected, excluded and unavailable, uses conservative bounds and never silently drops a file. |
+| `TestRestoreRetryReusesOnlyMatchingPublishedReceipts` | Interrupt after publishing one group. The next confirmed run hashes matching planned output and refuses mismatched or unowned files, without counting either twice. |
+| `TestKnownOfflineKeystoreDoesNotFollowDriveLetter` | Enroll a disk, then change its disk number/drive letter and give its old letter to another disk. Writes sharing any member of the enrolled physical set still refuse; writes to a fully proven separate disk may pass placement for an existing encrypted package. |
+| `TestKeystoreEnrollmentRejectsCollisionAndDoesNotAuthorizeKeyChange` | Reuse an identifier, clone the registered partition and attempt a generated-key write while one participant is absent. Refuse ambiguous placement and keep key change blocked. |
+ 
+The scope does not run destination-write integration tests on the cloud overlay. Prove the cases in matching Linux and Windows CI and validate disk recognition with approved physical devices.
+
