@@ -1,20 +1,38 @@
+Status: IN PROGRESS
+
 # Build, CI and release review
 
-Status: IN PROGRESS
 
 Reviewed main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. The decision ledger and run instructions came from `obk-p001-ledger` at `009deeb`, separate from the review branch base. No code or workflow files changed.
 
 | ID | Implemented | Test | Docs | Gaps | Severity | file:line |
 | --- | --- | --- | --- | --- | --- | --- |
-| D11 | partly | Release-version build matrix in progress | Roadmap version command | CLI lacks a dedicated version path. Version is set by the linker and surfaced in the startup log and health response. | Medium | main.go:37, main.go:59, main.go:706 |
+| D11 | partly | Six release targets built; native server reports injected version | Roadmap version command | CLI lacks a dedicated version path. Version is set by the linker and surfaced in the startup log and health response. | Medium | main.go:37, main.go:59, main.go:706 |
 | D37, D115, D117 | yes | CI validates Go version and builds six CGO-disabled targets | Contributing build and check | Regular release binaries use CGO disabled. The separate race test needs CGO enabled. | — | go.mod:3, .github/workflows/ci.yml:26, .github/workflows/ci.yml:58, .github/workflows/ci.yml:141 |
 | D38 | partly | Linux and Windows run the catalog database and JSON suites. Truncated-stream probe exits 0. | Workflow and contributor guidance | An interrupted test stream can pass. The race job and dedicated scale checks cover only the default engine. | High | .github/workflows/ci.yml:67, .github/workflows/ci.yml:97, .github/workflows/ci.yml:141, .github/workflows/ci.yml:163, .github/workflows/ci.yml:327 |
-| D67 | partly | Release-flag reproducibility check in progress | Contributing release steps | Release upload includes binary ZIPs, source archive and checksums. Downloads and the container lack artifact signatures. | Medium | .github/workflows/release.yml:76 |
+| D67 | partly | Native Linux comparison matched; remaining pairs in progress | Contributing release steps | Release upload includes binary ZIPs, source archive and checksums. Downloads and the container lack artifact signatures. | Medium | .github/workflows/release.yml:76 |
 | D109 | yes | Linux aggregate job runs even after failure or cancellation. Windows test jobs allow 60 minutes. | Workflow comments | Could verify the repository rule comment but branch-protection API access returned HTTP 403. | — | .github/workflows/ci.yml:151, .github/workflows/ci.yml:166, .github/workflows/ci.yml:330 |
 
-## Step 1 and 2. Release builds and reproducibility
+## Step 1. Release builds
 
-In progress. Builds use two scratch clones of the same commit, the release script’s source-archive input, `-trimpath`, `CGO_ENABLED=0` and `-ldflags "-s -w -X main.appVersion=v0.0.0-review.7"`. Bitwise comparison uses the native Linux AMD64 artifact from both directories.
+All six builds succeeded with Go 1.27.0 from a scratch copy of the pinned commit, using the same embedded source-archive preparation as release CI, plus its `-trimpath`, `CGO_ENABLED=0` and `-ldflags "-s -w -X main.appVersion=v0.0.0-review.7"` settings. All artifacts contain the injected version string and their Go build metadata reports CGO disabled and the requested architecture. Runtime verification ran on Linux AMD64. An authenticated loopback GET to `/api/health` returned `{"ok":true,"schema_version":9,"version":"v0.0.0-review.7"}`, and the server was stopped. Foreign target version evidence is static because this machine cannot run the Windows/macOS binaries natively.
+
+| Target | Format | Version evidence |
+| --- | --- | --- |
+| Linux AMD64 | ELF x86-64, static | Startup and health response |
+| Linux ARM64 | ELF AArch64, static | Embedded string |
+| Windows AMD64 | PE32+ x86-64 | Embedded string |
+| Windows ARM64 | PE32+ ARM64 | Embedded string |
+| macOS AMD64 | Mach-O x86-64 | Embedded string |
+| macOS ARM64 | Mach-O ARM64 | Embedded string |
+
+No `version` command dispatch exists in the current CLI. See [main.go:59](../../main.go#L59). The Roadmap requirement remains open.
+
+## Step 2. Reproducibility
+
+Both source archives made by `git archive` were identical. Linux AMD64 from two separate folders matched byte for byte at SHA-256 `daf2cb9a5dd3918abc3531baa23e0dac0bc2204610fc68afd3915aa3a06224bb`. The other five binary pairs are in progress.
+
+A controlled packaging check kept all four Linux ZIP input files byte-identical and set their timestamps one minute apart. Using the same `zip -q -r` form as release CI produced different archive hashes. Entry CRCs, compressed sizes and extracted content all matched. ZIP timestamps and extra fields changed. See [.github/workflows/release.yml:95](../../.github/workflows/release.yml#L95).
 
 ## Step 3. Workflow jobs and gaps
 
