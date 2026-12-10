@@ -9,7 +9,7 @@ Reviewed main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. The decision ledger
 | D11 | partly | Release-version build matrix in progress | Roadmap version command | CLI lacks a dedicated version path. Version is set by the linker and surfaced in the startup log and health response. | Medium | main.go:37, main.go:59, main.go:706 |
 | D37, D115, D117 | yes | CI validates Go version and builds six CGO-disabled targets | Contributing build and check | Regular release binaries use CGO disabled. The separate race test needs CGO enabled. | — | go.mod:3, .github/workflows/ci.yml:26, .github/workflows/ci.yml:58, .github/workflows/ci.yml:141 |
 | D38 | partly | Linux and Windows run the catalog database and JSON suites. Truncated-stream probe exits 0. | Workflow and contributor guidance | An interrupted test stream can pass. The race job and dedicated scale checks cover only the default engine. | High | .github/workflows/ci.yml:67, .github/workflows/ci.yml:97, .github/workflows/ci.yml:141, .github/workflows/ci.yml:163, .github/workflows/ci.yml:327 |
-| D67 | partly | Release-flag reproducibility check in progress | Contributing release steps | Release upload includes binary ZIPs, source archive and checksums. Signing review pending. | Medium | .github/workflows/release.yml:76 |
+| D67 | partly | Release-flag reproducibility check in progress | Contributing release steps | Release upload includes binary ZIPs, source archive and checksums. Downloads and the container lack artifact signatures. | Medium | .github/workflows/release.yml:76 |
 | D109 | yes | Linux aggregate job runs even after failure or cancellation. Windows test jobs allow 60 minutes. | Workflow comments | Could verify the repository rule comment but branch-protection API access returned HTTP 403. | — | .github/workflows/ci.yml:151, .github/workflows/ci.yml:166, .github/workflows/ci.yml:330 |
 
 ## Step 1 and 2. Release builds and reproducibility
@@ -44,3 +44,11 @@ The allowlist at `scripts/ci/go-known-failures.mjs:14` is empty, so there are no
 A synthetic JSONL stream supplied a package start, all seven must-pass results, then a run event for a final test with no terminal event for either that test or the package. The checked-in gate returned exit 0 and printed `packages: none reported` and `Gate passed`. The same probe with a must-pass result removed returned exit 1. The gate discards all nonterminal events at lines 30–34, so an unfinished log can look green once the required tests have passed. The Windows workflows deliberately ignore the original process exit as the final check at `.github/workflows/ci.yml:258` and `:423`.
 
 A regression test should feed a complete passing stream and a copy ending after a final test starts. It should expect success only for the complete stream and require explicit terminal package records.
+
+## Step 5. Release authenticity and checksums
+
+### Medium. Release downloads and image have no artifact signature
+
+The upload step uses the GitHub release token and the image push uses the job’s `GITHUB_TOKEN`. The workflow has no signing step, OIDC permissions or artifact-attestation step. Thus the same publishing account can replace binaries and their checksums without leaving an independently verifiable signature. `SHA-256SUMS.txt` includes every file uploaded by the ZIP and source-tarball globs. The checksum file does not hash itself. The image is a separate artifact from those downloads.
+
+A release dry-run should inventory source and binary downloads, fail on a missing checksum, and independently verify keyless signatures or attestations for the checksum manifest and the published container digest. No release or tag was created.
