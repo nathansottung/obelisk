@@ -17,4 +17,15 @@ A small public site helps someone decide whether Obelisk is ready for their arch
 - **D53–D54, D62–D65, D118.** Use plain instructions with visible expected results and current UI labels. State what a user can safely try, which systems are supported and how to report a problem without exposing filenames, paths or keys.
 - A paid edition, donations, domain ownership and message timing are proposed. Nathan must approve the model, copy and timing before any public action.
 
-NOT DONE: sections 3 through 9.
+## 3. User flow and screen text
+
+| Step | Proposed copy and behavior |
+| --- | --- |
+| obeliskarchive.net home | “Check and restore your own backups.” Explain the evidence scope, supported systems and present release status using the exact qualified build. At pre-release, display “Try it on copies. Keep your originals and another backup.” |
+| Download | “Download the tested beta.” Show exact version and commit, platform, build status and verified download instructions. Link to the canonical release and current known issues. If there is no qualified beta, display “Beta is still being tested” and link to source and test notes. |
+| Try it | “Try your first backup on copies.” Send users to the handbook steps with a disposable test archive, scratch destination, verified copy and short restore drill. Provide a help route that asks only for redacted diagnostics. |
+| Get files back | “Restore without Obelisk.” Link to the runbook and what to gather before starting. Keep this path available independently of payment or site accounts. |
+| Support maintenance | “Support development.” If donations are approved, display provider, purpose and fee information on an optional page. If paid support or a paid edition is approved, publish a plain comparison and state which version the instructions refer to. |
+| r/DataHoarder | Draft an owner-reviewed post titled “Obelisk beta: testing long-term backup and restore on copies.” State maintainer affiliation, tested limits, known gaps, exact release and a request for useful and redacted feedback. Check community posting rules at send time. Nathan decides whether and when to post. |
+
+NOT DONE: sections 4 through 9.
