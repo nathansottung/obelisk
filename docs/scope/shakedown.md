@@ -39,3 +39,15 @@ The pilot uses existing Volume, Copy, Segment and verification results. Record t
 | Per-copy and per-volume model | `store.go:265`, `store.go:295`, `store.go:393` |
 | Current proof sequence | `docs/ROADMAP.md:229` |
 
+## 6. Acceptance tests
+
+| Proposed test | Failing-first case |
+| --- | --- |
+| `TestPilotRequiresReadableDiscAndHandRestore` | Give the milestone evaluator a successful burner exit with missing read-back or failed hash comparison. It must leave the disc unqualified. |
+| `TestPilotMediaMismatchStopsBeforeWrite` | Offer a device/media record that differs from the confirmed scratch target. No writes may begin. |
+| `TestTapeQualificationRequiresAllSegmentsOnSecondHost` | Provide all but one segment, or a duplicate ID with matching file names. The set earns no verification credit. |
+| `TestPilotRepairDoesNotMutateOriginalMedium` | Supply a damaged scratch payload and read-only media. The only changed bytes are in the working copy, and the clean repair matches its expected hash. |
+| `TestPilotEvidenceRedactsKeysAndReflectsToolVersion` | Include recovery material in a synthetic subprocess event. The recorded evidence shows tool version and exit status without that material. |
+
+Real hardware and destination writes were not run here. Record a manual test case, result, and hardware identity for each approved pilot, and use CI for automated regressions.
+
