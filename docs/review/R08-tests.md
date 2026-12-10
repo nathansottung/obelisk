@@ -2,18 +2,17 @@ Status: IN PROGRESS
 
 # Tests and documentation review
 
-
 Product checkout at main `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Shared task rules and decision IDs were read from branch `obk-p001-ledger` at `009deeb`. Go 1.27.0, PAR2 0.8.1 and GnuPG 2.4.7. All test instrumentation and outputs are confined to scratch copies. The report is the only branch diff.
 
 | ID | Implemented | Test | Docs | Gaps | Severity | file:line |
 | --- | --- | --- | --- | --- | --- | --- |
-| D38 | partly | Running three uncached coverage attempts on both engines | Both engine CI jobs documented | Cloud overlay blocks valid destination-write results. | Medium | .github/workflows/ci.yml:67, .github/workflows/ci.yml:163, .github/workflows/ci.yml:327 |
+| D38 | partly | Three uncached coverage attempts per engine stopped at the same test panic | Both engine CI jobs documented | Cloud overlay blocks valid destination-write results. | Medium | .github/workflows/ci.yml:67, .github/workflows/ci.yml:163, .github/workflows/ci.yml:327 |
 | D61 | partly | Current JSON round-trip and frozen compatibility cases tracked | Fixture policy in AGENTS and CONTRIBUTING | Release-specific fixture completeness needs a format-by-format inventory. | Medium | schema_test.go:18, frozen_fixture_test.go:1 |
-| D118 | partly | Comparing handbook claims against current code | User-facing docs | Some broad safety/privacy claims need narrower wording. | Medium | docs/handbook/00-what-is-this.md:49 |
+| D118 | partly | Reviewed handbook, README, Roadmap, Status and Known Issues | User-facing docs | Some broad safety/privacy claims need narrower wording. | Medium | docs/handbook/00-what-is-this.md:49 |
 
 ## Step 1. Coverage and outcomes
 
-Full-suite cloud validation is in progress. Destination-write tests hit the overlay refusal and cannot be counted as valid on this host. An earlier unpinned attempt for each engine was stopped before completion when PAR2 contention impeded progress. The measured repeats use a single allowed CPU per engine. Results come from terminal JSON events only. The matching first failures were an overlay-root refusal followed by a nil dereference in `TestDestAuth_SidecarAndCleanupObeyAuthority`; neither engine flushed a complete coverage profile. See [destauth_test.go](../../destauth_test.go). The five scratch mutation baselines and the read-only sample are independent from those aborts.
+Three uncached full-suite commands ran per engine. All six stopped at the same destination test panic. Destination-write tests hit the overlay refusal and cannot be counted as valid on this host. An earlier unpinned attempt for each engine was stopped before completion when PAR2 contention impeded progress. The measured repeats use a single allowed CPU per engine. Results come from terminal JSON events only. The matching first failures were an overlay-root refusal followed by a nil dereference in `TestDestAuth_SidecarAndCleanupObeyAuthority`; neither engine flushed a complete coverage profile. See [destauth_test.go](../../destauth_test.go). The five scratch mutation baselines and the read-only sample ran independently. Go vet passed. The known-failure gate exited 1 after each attempt, reporting 72 failures with SQLite, 73 with JSON and seven must-pass tests that did not run after each abort.
 
 <!-- coverage-start -->
 ### Outcome counts through the last completed run
@@ -21,11 +20,11 @@ Full-suite cloud validation is in progress. Destination-write tests hit the over
 | Engine | Attempt | Exit | Top-level pass | Top-level fail | Top-level skip | Coverage blocks |
 | --- | --- | --- | --- | --- | --- | --- |
 | sqlite | 1 | 1 | 198 | 72 | 15 | 0 files |
-| sqlite | 2 | NOT DONE | — | — | — | — |
-| sqlite | 3 | NOT DONE | — | — | — | — |
+| sqlite | 2 | 1 | 198 | 72 | 15 | 0 files |
+| sqlite | 3 | 1 | 198 | 72 | 15 | 0 files |
 | json | 1 | 1 | 206 | 73 | 6 | 0 files |
 | json | 2 | 1 | 206 | 73 | 6 | 0 files |
-| json | 3 | NOT DONE | — | — | — | — |
+| json | 3 | 1 | 206 | 73 | 6 | 0 files |
 
 ### Skip reasons (union of completed attempts)
 
@@ -55,7 +54,7 @@ Full-suite cloud validation is in progress. Destination-write tests hit the over
 
 ### Sampled statement coverage
 
-Full coverage is unavailable if the test binary panics before writing its profile. The sampled profile below covers only the explicitly selected read-only, catalog, tree, card, SMART and tape parsing cases. The sample passed 42 tests on each engine and covered 16.3% of SQLite and 16.0% of JSON statements. The figures are evidence for those cases only.
+Full coverage is unavailable if the test binary panics before writing its profile. The sampled profile below covers only the explicitly selected read-only, catalog, tree, card, SMART and tape parsing cases. The figures are useful for evidence about those cases and should not serve as a repository-wide CI floor.
 
 <details><summary>Per-file sampled percentages</summary>
 
@@ -383,6 +382,29 @@ An entry identifies an existing test in the sampled checkout. A nearby test may 
 | D118 | [TestCompareScreenWiredInUI](../../compare_test.go#L202) | Partial UI presence only, handbook/code audit still needed. |
 | D119 | [TestHandRestore_FromRESTORE_txt](../../hand_restore_test.go#L245), [TestRecoveryGuides_DescribeThePrivateManifest](../../private_restore_test.go#L317) | Direct representative restore and notes. |
 
+## Step 3. Test sensitivity and timing
+
+A scratch Go overlay replaced five isolated behaviors together. The selected baseline used the unmodified source and JSON engine, then the same command ran against the overlay. All five baseline tests passed. All five overlay tests failed with the expected assertions. No source change or fixture was committed.
+
+| Test | Scratch change | Failure observed |
+| --- | --- | --- |
+| `TestCardCheck_UnhashableFileMakesItIncomplete` | Force the incomplete flag false. | The unreadable file must make the result incomplete. |
+| `TestCatalogLegacyMigratesAndBacksUp` | Place the migration copy under an unexpected scratch prefix. | The test finds no required pre-schema backup. |
+| `TestParseSmart_AtaBadSectorsAdvises` | Clear the SMART advisory flag. | Reallocated or pending sectors must raise the advisory. |
+| `TestParseTapeinfo` | Clear the cleaning recommendation. | Clean Now flag must set the cleaning recommendation. |
+| `TestFolderTreePaginationWindow` | Remove the upper page-size clamp. | An oversized request returns 450 rows instead of 200. |
+
+- [Compare UI wiring](../../compare_test.go#L202) tests source substring presence. It can pass when the live event-handler path is broken. Exercise the view and verify a rendered difference row and export result under a browser harness.
+- [Batch commit interval](../../store_engine_test.go#L108) sleeps 400 ms to cross a 300 ms threshold. An injected clock would make the timing boundary deterministic and faster.
+- [Windows database-open hold tests](../../catalogdb_open_windows_test.go#L43) release their lock after a fixed 400 ms delay. Add an explicit signal that the opener entered the blocked state before allowing release.
+- [Seeing what happened wait helper](../../seeing_what_happened_test.go#L70) uses bounded polling with explicit job states. Its sleep is a polling interval and is not evidence of a weak assertion.
+
+## Step 4. Repeated-run comparison
+
+<!-- repeats-start -->
+- sqlite: No terminal status changes for 415 cases with a result in every available attempt. Cases absent after a suite abort are unobserved.
+- json: No terminal status changes for 421 cases with a result in every available attempt. Cases absent after a suite abort are unobserved.
+<!-- repeats-end -->
 ## Step 5. Documentation findings
 
 The following statements conflict with the reviewed code or need a narrower description. Roadmap items explicitly framed as goals, including 3M/115 TB, are future checks rather than claims of completed proof.
@@ -405,27 +427,8 @@ The following statements conflict with the reviewed code or need a narrower desc
 | Low | [README build guide](../../README.md#L1369) specifies Go 1.25+. | Module minimum is Go 1.26.0 and pinned toolchain is 1.27.0. See [go.mod:3](../../go.mod#L3) and [go.mod:9](../../go.mod#L9). | A doc check compares the build guide with the module minimum and toolchain. |
 | Low | Handbook setup and troubleshooting describe the app as never sending anything over the internet. | User-triggered escrow fetch opens outbound requests for tool downloads. This is distinct from uploading archive contents. See [main.go:2705](../../main.go#L2705) and [escrow.go:454](../../escrow.go#L454). | Test the ordinary offline path and verify that fetch asks for a user action and requests only the documented artifacts. |
 
-## Step 3. Test sensitivity and timing
 
-A scratch Go overlay replaced five isolated behaviors together. The selected baseline used the unmodified source and JSON engine, then the same command ran against the overlay. All five baseline tests passed. All five overlay tests failed with the expected assertions. No source change or fixture was committed.
+## Remaining work
 
-| Test | Scratch change | Failure observed |
-| --- | --- | --- |
-| `TestCardCheck_UnhashableFileMakesItIncomplete` | Force the incomplete flag false. | The unreadable file must make the result incomplete. |
-| `TestCatalogLegacyMigratesAndBacksUp` | Place the migration copy under an unexpected scratch prefix. | The test finds no required pre-schema backup. |
-| `TestParseSmart_AtaBadSectorsAdvises` | Clear the SMART advisory flag. | Reallocated or pending sectors must raise the advisory. |
-| `TestParseTapeinfo` | Clear the cleaning recommendation. | Clean Now flag must set the cleaning recommendation. |
-| `TestFolderTreePaginationWindow` | Remove the upper page-size clamp. | An oversized request returns 450 rows instead of 200. |
-
-- [Compare UI wiring](../../compare_test.go#L202) tests source substring presence. It can pass when the live event-handler path is broken. Exercise the view and verify a rendered difference row and export result under a browser harness.
-- [Batch commit interval](../../store_engine_test.go#L108) sleeps 400 ms to cross a 300 ms threshold. An injected clock would make the timing boundary deterministic and faster.
-- [Windows database-open hold tests](../../catalogdb_open_windows_test.go#L43) release their lock after a fixed 400 ms delay. Add an explicit signal that the opener entered the blocked state before allowing release.
-- [Seeing what happened wait helper](../../seeing_what_happened_test.go#L70) uses bounded polling with explicit job states. Its sleep is a polling interval and is not evidence of a weak assertion.
-
-## Step 4. Repeated-run comparison
-
-<!-- repeats-start -->
-- sqlite: 1 of three attempts completed and wrote an exit status. Remaining attempts are NOT DONE.
-- json: 2 of three attempts completed and wrote an exit status. Remaining attempts are NOT DONE.
-- json: No terminal status changes for 421 cases with a result in every available attempt. Cases absent after a suite abort are unobserved.
-<!-- repeats-end -->
+- **NOT DONE:** Complete both engine coverage suites on a compatible CI filesystem, then capture full per-file coverage and the true lowest thirty user-data files. The sampled percentages are not coverage floors.
+- **NOT DONE:** Compare results for tests after the destination test panic across three compatible-runner repetitions. The six cloud attempts were consistent only up to the abort.
