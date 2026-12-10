@@ -29,4 +29,12 @@ Obelisk stays usable on a Mac and can watch a read-only TrueNAS source for chang
 | Future Volumes → Remote | “Check remote destination.” Offer a read-only connection test first. If later approved, use explicit “Upload new copy” and separate “Verify uploaded copy.” Display “Uploaded. Verification has not run.” |
 | Future Tape → Library | “Read library inventory.” Show slots, barcodes and the drive after the operator confirms the map. Separate “Load selected tape” from package write, and require a deliberate physical-media check before writing. An uncertain barcode or drive stops the job. |
 
-NOT DONE: sections 4 through 9.
+## 4. Catalog and schema
+
+- macOS needs no catalog change. Track capabilities at runtime and preserve existing file, volume and package representations.
+- TrueNAS needs a per-source connector record with dataset identifier, snapshot identifier, last completed scan ID, and observed scrub timestamp/status. Commit the checkpoint in the same transaction as the completed scan. Older catalogs get no connector binding by default.
+- Alerts need a bounded delivery journal and a durable idempotency key per event/endpoint. Store connector settings and an opaque credential reference outside exported catalog secrets. Persist a retry result without embedding endpoint credentials or payload bodies.
+- Future remote and library adapters may need additive volume and copy-backend identity fields. Keep an existing copy ID and media-format contract. Do not reuse a local path as a remote-object identifier. Keep remote configuration and slot observations live until a concrete need for persistence is proven.
+- Start with runtime capability and notification prototypes that require no database bump. If new tables land, use an additive schema migration for SQLite and append-only portable JSON fields with absent defaults. Preserve D57–D61 and exercise both engines. Design the actual version only once this proposal is approved.
+
+NOT DONE: sections 5 through 9.
