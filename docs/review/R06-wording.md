@@ -17,6 +17,8 @@ Status: IN PROGRESS
 
 | D28/D53 | Partly | In-process API fixture on SQLite and JSON | Home and package guidance describe different units | The same archive can show files under-protected in Home and zero packages below the global copy target, with no inline explanation on the two package summaries. | Medium | `home.go:266`; `dock.go:921`; `ui/index.html:1540`; `ui/index.html:2247` |
 
+| Package planning requirement | Partly | Ran the actual count predicates in Node with threshold two and three | Handbook describes PLANNED rows | Planned-only packages stay out of both under-protected counts and are labeled in their own lifecycle rows. There is no separate planned-only summary total. | Low | `ui/index.html:1540`; `ui/index.html:2247`; `ui/index.html:2263` |
+
 ## Step 1. Wording search
 
 Searched UI, README, handbook, and non-test Go for literal and nearby variants such as “safe to format,” “ready to erase,” “can safely reuse,” and archive followed by an object. `Archive to adopt into` labels a destination and uses Archive as a noun. The README phrase above is an actual imperative. User-facing Archive, Package, Volume and Copy appear throughout, but “Go to Vault,” “Back to Vault,” and guidance such as “Vault → Create archive” disagree with the canonical Archives screen.
@@ -46,6 +48,10 @@ Both SQLite and JSON produced the same responses. Home returned three known and 
 
 Card Check and Packages retain the actual dates from the same copy records. The Card summary selects the oldest proof. Dock is a presence count and returns no aggregate verified date. Home checks protection policy and does not give that count a proof-as-of date. The differences in counts can be valid, but a package reaching its copy target does not mean its files meet the Home policy. Use the count units and policy names together in navigation and status text.
 
-## Steps 4–5
+## Step 4. Planned-only packages
 
-NOT DONE. Pending planned-only UI and lint inventory.
+The API preserves the planned row with zero current copies. Both browser counts require at least one current copy before comparing against the global target. In Node the extracted UI expressions returned zero under-protected packages at a threshold of two and one at a threshold of three, with a two-copy existing package plus the planned-only package. The planned row never enters either under-protected count. It is listed under its lifecycle but neither summary displays a separate planned-only aggregate.
+
+## Step 5
+
+NOT DONE. Pending prose lint inventory.
