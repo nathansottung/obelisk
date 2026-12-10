@@ -29,3 +29,14 @@ Use the existing copy hashes and package listings to calculate conservative outp
 
 Store keystore disk enrollment as an optional config record linked to the validated keystore entry. Include identity kind, normalized physical identity set, enrollment generation, and state; preserve `keystore_paths`. Older configs have no trusted enrollment. Use existing configuration replacement and keystore locks. Never infer enrollment from a copied configuration, model/size alone, serial of a USB bridge without independent evidence, partition ID alone, removable drive letter, or Windows disk number. Reject inconsistent duplicate IDs. If enrollment is moved to catalog tables, require a safe additive schema change on both engines, with portable JSON round-trip and restore equivalence tests.
 
+## 5. Existing code
+
+| Area | Current entry point |
+| --- | --- |
+| Package and file restore routes | `main.go:2463`, `main.go:2519` |
+| Guarded package and version restore | `writer.go:847`, `restore_guard.go:227`, `restore_guard.go:255`, `versions.go:351` |
+| Existing advisory/preflight sizes | `space.go:75`, `pipeline.go:1377`, `writer.go:1110` |
+| Current placement policy and disk comparison | `key_placement.go:91`, `key_placement.go:139`, `key_placement.go:150` |
+| Physical disk and partition discovery | `deviceid_windows.go:19`, `deviceid_windows.go:45`, `physdisk_windows.go:52`, `physdisk_linux.go:52` |
+| Valid keystore sets and config publication | `keystore_rules.go:105`, `keystore_validation.go:18`, `keystore_lock.go:71`, `config.go:167`, `config.go:338` |
+
