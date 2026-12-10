@@ -1,4 +1,4 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Scope: beta-finish
 
@@ -64,3 +64,9 @@ exFAT may lack permissions and hard-link support, so skip only the checks the fi
 | Which import inputs ship first? | Existing supported keystore files, printed recovery entries, or both. Recommend file/entry preview with exact matches, and keep additional import formats out of the first slice. |
 | What to do when restore space is unknown? | Allow an explicit reviewed trial or require trustworthy bounds. Recommend require bounds for the guided beta flow and preserve the separate hand-restore path. |
 
+## 9. Size and prompts
+
+L, split into five prompts. Prove exFAT on real Windows first, collect a signed release measurement report, then implement guided import, read-only restore sizing, and planned-only status separately. The sizing API is shared with the smaller-array scope. Each implementation prompt starts with the named failing test and a current baseline from main. The PR adds this spec only. All acceptance tests above are proposed.
+
+
+Started 2026-12-09T22:05:02-05:00. Completed 2026-12-09T22:06:34-05:00.
