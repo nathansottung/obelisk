@@ -83,6 +83,23 @@ integrity without touching a key, using the hash in `RESTORE.txt`:
 sha256sum PHOTOS-C0003.tar.gpg     # compare to "ciphertext" in RESTORE.txt
 ```
 
+## Recovering the catalog on a clean machine
+
+If you have an **Export the portable catalog** JSON file and the SHA-256
+recorded by the export job, use a new data folder on a local drive:
+
+```sh
+obelisk recover-catalog -from /path/to/obelisk-catalog.json -sha256 YOUR_EXPORT_SHA256 -data /path/to/new-data
+obelisk -data /path/to/new-data -init-config
+```
+
+The first command checks the file against the recorded digest before creating
+the folder. The second opens the catalog or imports it into SQLite and starts
+Obelisk with fresh settings. The catalog tells you which media held your file
+copies when you exported it. Connect those media and use the original keys
+for encrypted packages. Keep the export and its digest somewhere you can reach
+during recovery.
+
 ## Media-specific notes
 
 - **LTO/LTFS tape**: mount with any LTFS implementation (IBM Storage
