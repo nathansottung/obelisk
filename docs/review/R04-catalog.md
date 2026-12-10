@@ -44,4 +44,8 @@ Both engine runs passed `TestFrozenFixtures_BytesUnchanged` and all three checks
 
 ## 5. Crash persistence
 
-NOT DONE.
+The real-binary v8 upgrade test passed after exporting `GOFLAGS=-buildvcs=false` to build from the immutable source archive. Two live-process ownership tests passed. That establishes that the upgraded catalog reopens once and that competing processes cannot acquire the live data directory. The existing `TestOwner_KilledOwnerRestarts` passed an actual kill/restart. The move fault tests and database backup refusal, quick-check and retention tests passed in the focused run. Restore's guard refused the cloud overlay before a usable restore could exercise a crash boundary.
+
+**NOT DONE — kill at every open, upgrade, backup and restore transition.** Existing before-stub and pre-publish failure seams are useful evidence but are not an exhaustive process-kill matrix. The suggested runner should snapshot a scratch directory, arm a deterministic named hook, stop the child process at the hook, then reopen and assert ownership, catalog bytes, backup integrity and job status. Run on both engines and a destination filesystem accepted by Obelisk.
+
+**NOT DONE — method-by-method patch verification.** This review traced the central Store entry points, transaction commits, job durability, schema migrations, and tested benchmarks. It did not individually verify all Store methods. Confirm the operation-level transaction contract on both backends before choosing whether a legacy partial commit is an acknowledged consequence or an error to fix.
