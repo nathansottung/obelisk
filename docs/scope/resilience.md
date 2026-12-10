@@ -65,4 +65,14 @@ Write each test to fail first against its proposed invariant.
 - A bundle can expose paths or usable keys. Encrypt private inventory and keep secrets separate from media. An independent digest or trusted signature establishes different evidence from checksums stored inside the bundle.
 - A destination may alias a source. Apply the existing guard, stage privately, and publish a new name only after verifying the manifest. Leave interrupted output visible as a leftover.
 
-NOT DONE: sections 8 through 9.
+## 8. Questions for Nathan
+
+| Question | Options | Recommendation |
+| --- | --- | --- |
+| Trigger thresholds | Fixed, learned or operator-defined | Named conservative defaults and visible counts first. Tune after local rehearsal. |
+| Notice behavior | Advisory, or optional job pause | Advisory first. Treat any pause as a separate ruling. |
+| Succession status | Park under D36, or approve a pilot | Keep production parked. Run an explicitly authorized copies-only drill for design evidence. |
+| Proof scope | Sample restore, or full-media rehearsal | Label a sample as such and require full coverage for whole-handover claims. |
+| Trust transfer | Independent digest or signature | Start with an independent digest. Settle signing authority before adding signatures. |
+
+NOT DONE: sections 9 through 9.
