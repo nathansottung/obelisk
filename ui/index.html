@@ -2382,7 +2382,7 @@ function writeOverOffer(wo,id,op,body){
     <div class="row" style="margin-top:12px">${wo.state==='intact'?'<button class="btn" id="dwoverify">Verify it</button> ':''}<button class="btn ghost" id="dwoover" style="color:var(--bad)">Overwrite…</button> <button class="btn ghost" id="dwono">Cancel</button></div>`;
   d.querySelector('#dwono').onclick=()=>d.close();
   const v=d.querySelector('#dwoverify');
-  if(v)v.onclick=async()=>{d.close();try{const r=await api('POST',`/api/chunks/${id}/verify`,{dest_dir:body.dest_dir});toast(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — medium does not match catalog',!r.verify_ok);vChunks()}catch(e){toast(e.message,1)}};
+  if(v)v.onclick=async()=>{d.close();try{const r=await api('POST',`/api/chunks/${id}/verify`,{dest_dir:body.dest_dir});showCopyVerification(r);vChunks()}catch(e){toast(e.message,1)}};
   d.querySelector('#dwoover').onclick=async()=>{d.close();
     try{let r;if(!(await keyDriveRetry(Object.assign({id},body),async b=>{r=await confirmDestructive(op,b)})))return;if(r){toast('Write started — see Jobs');loc('jobs')}}catch(e){toast(e.message,1)}};
   d.showModal();
@@ -2395,8 +2395,14 @@ let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
       +(d.verdict==='red'?`<div style="color:var(--bad);font-size:12px">Not enough room on the destination — free space, or pick another drive.</div>`:'');
   }catch(e){el.innerHTML=''}
 },300)}
+function showCopyVerification(result){
+  if(!result.verify_ok){toast('Verify failed. The medium does not match the catalog.',true);return}
+  if(result.credited>0){toast('Medium verified ✓');return}
+  const reason=result.not_credited?' '+result.not_credited:'';
+  toast('Bytes match. No backup copy was credited.'+reason)
+}
 async function doVerify(id){try{const r=await api('POST',`/api/chunks/${id}/verify`,{});
-  toast(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — medium does not match catalog',!r.verify_ok);vChunks()}catch(e){toast(e.message,1)}}
+  showCopyVerification(r);vChunks()}catch(e){toast(e.message,1)}}
 function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
   <label>Source (package folder on the medium; blank = recorded location)</label><input id="d1" class="full">
   <label>Restore into</label><input id="d2" class="full" placeholder="D:\\restore">${browseBtn('d2')}
