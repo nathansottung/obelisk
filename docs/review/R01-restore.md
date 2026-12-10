@@ -16,4 +16,27 @@ Reviewed main at `dd271ca66b47b0b0284de2241aa24b193dcd2274`. Ruling IDs come fro
 | Recovery Kit export | Separate export with inventory, recovery README, runbook, format census, structure reports and optional key cards/sheets. Kit output is separate from package media. | `recoverykit.go:31–203` |
 | Escrow export or seal attachment | Selected source, binaries, tools and reader components, with `ESCROW_README.md`, `LICENSES.md`, `MANIFEST.json` and `SHA-256SUMS`. Available components depend on the plan and cache. | `escrow.go:298–442` |
 
-Steps 2–4: NOT DONE
+## 2. Stock-tool restore in system temp
+
+Go 1.27.0, PAR2 0.8.1, GnuPG 2.4.7 and GNU tar. The normal `TestHandRestore_*` run built the fixtures and stopped at the real destination writer for public, encrypted and spanned output. The cloud overlay root is refused by the write guard. Destination-write integration checks are not run here; proven by CI when green.
+
+For the proof below, a scratch Go overlay invoked `BuildChunk` on a six-file fixture with nested and Unicode names, once unencrypted and once encrypted with a private manifest. The harness copied staged artifacts into disposable folders using the writer's staging-only filter. This exercises actual build output and generated notes. It does not test destination publication, burning or a physical span. The private passphrase went to an isolated GnuPG process on standard input. Tar extracted into an empty sibling directory with `-C` so package files stayed separate.
+
+| Command or operation | Output |
+| --- | --- |
+| `go test -vet=off -mod=readonly -overlay … -run '^TestR01ScratchFixture$' -count=1 -v .` | PUBLIC and PRIVATE subtests passed. Only the encrypted manifest shipped in the private fixture. |
+| `par2 verify PUBLIC.tar.par2` | All files are correct, repair is not required. |
+| `sha256sum PUBLIC.tar` | `612bd3f1406365b92b8600c7da64ceb0f9c398930ce4938474a3e06295446e55`, matched the printed payload hash. |
+| `tar -xf PUBLIC.tar -C ../restored` | Exit 0. |
+| `diff -r --exclude=manifest-sha256.txt ../source ../restored` | Exit 0. The excluded file is the expected embedded package metadata. |
+| `par2 verify PRIVATE.tar.gpg.par2` | All files are correct, repair is not required. |
+| Flip one byte at offset 4096 of the disposable `PRIVATE.tar.gpg`. | One data block damaged. |
+| `par2 verify PRIVATE.tar.gpg.par2` | Exit 1. 1828 of 1829 data blocks and 183 recovery blocks available. Repair is possible. |
+| `par2 repair PRIVATE.tar.gpg.par2` | Repair complete. |
+| `par2 verify PRIVATE.tar.gpg.par2` | All files are correct, repair is not required. |
+| `gpg -d -o PRIVATE.tar PRIVATE.tar.gpg` with batch loopback input | Exit 0. AES256.CFB encrypted data. |
+| `sha256sum PRIVATE.tar.gpg` | `beb990f5717ef776768001b374691114ca136e9f519632886c47a64952209b40`, matched the printed ciphertext hash after repair. |
+| `tar -xf PRIVATE.tar -C ../restored` | Exit 0. |
+| `diff -r --exclude=manifest-sha256.txt ../source ../restored` | Exit 0. |
+
+Steps 3–4: NOT DONE
