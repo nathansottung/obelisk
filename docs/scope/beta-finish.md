@@ -51,3 +51,7 @@ Keep exFAT compatibility and space advice transient. Count “planned” from th
  
 Real exFAT destination-write integration tests were not run here. Qualification requires the matching Windows CI or approved hardware evidence.
 
+## 7. User-data risks
+
+exFAT may lack permissions and hard-link support, so skip only the checks the filesystem cannot prove and never fall back to overwriting an unowned path. Recheck space and destination identity immediately before restore and retain sources as read-only. Keep submitted keys out of UI history, logs, catalog exports and error payloads. Detect incomplete keystore publication and keep previous recoverable records. Avoid false protection from planned work or extrapolated benchmarks by exposing those states separately.
+
