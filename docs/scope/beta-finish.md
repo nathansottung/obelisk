@@ -23,3 +23,7 @@ The beta should help someone pick a tested copy destination, bring back an exist
 4. **Packages** shows “Planned packages” separately. Each planned card says “This package is a plan. Its files do not have another copy yet.” Existing verified counts remain tied to actual verifications.
 5. **About / Release notes** lists the tested release, platform, workload, largest completed run and result. Use “Tested with …” and link the benchmark report. The current numeric beta limit stays open until measured.
 
+## 4. Catalog and schema
+
+Keep exFAT compatibility and space advice transient. Count “planned” from the existing package lifecycle with a read-only aggregate. Eligible protection continues to come from per-copy verification records. Persist no restore path guesses or raw recovery key input. Store import results in existing keystore records with the same locking and read-back behavior, and record operation outcome without keys. Store measurement traces as versioned release evidence outside the catalog. No catalog migration is anticipated. Any new optional API fields must default safely for older clients.
+
