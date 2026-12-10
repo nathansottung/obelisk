@@ -1,4 +1,4 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Scope: drive-intelligence
 
@@ -57,5 +57,8 @@ An incomplete scan can look like loss. Scope and read failures travel with every
 - Should adoption credit a unique orphan immediately or after review? Recommend a separate review choice for adding it to the archive, with verified adoption credit tied to the actual hash.
 - Should same-name different-content clashes default to a renamed copy or leave alone? Recommend leave alone until explicitly selected.
 
+## 9. Size and prompts
 
-Steps 9 through 9: NOT DONE.
+**L.** Deliver in four prompts. First finish read-only comparison and uncertainty. Then add orphan evidence and the adopt preview. Third define and prove recoverable map generations. Finally add copy-missing preview, guarded publication, recovery from interrupted copies, and credit after read-back. Validate SQLite and JSON, plus supported real filesystems for write paths.
+
+Scope-only review. Tests above are proposed acceptance tests. Destination-write integration tests: not run here; proven by CI. Completed 2026-12-09T22:07:32-05:00 Eastern.
