@@ -3199,6 +3199,14 @@ func (s *Store) DeleteEvent(id int) error {
 	if err := s.heldLocked(); err != nil {
 		return err
 	}
+	// Keep the event header intact until the file assignments can be cleared.
+	// A later flush must not publish an event deletion this call refused.
+	if s.be != nil {
+		if err := s.be.fileClearEvent(id); err != nil {
+			return err
+		}
+		s.changedLocked()
+	}
 	out := s.c.Events[:0]
 	for _, e := range s.c.Events {
 		if e.ID != id {
@@ -3206,12 +3214,7 @@ func (s *Store) DeleteEvent(id int) error {
 		}
 	}
 	s.c.Events = out
-	if s.be != nil {
-		s.changedLocked()
-		if err := s.be.fileClearEvent(id); err != nil {
-			return err
-		}
-	} else {
+	if s.be == nil {
 		for _, f := range s.c.Files {
 			if f.EventID == id {
 				f.EventID = 0
