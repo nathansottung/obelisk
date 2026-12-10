@@ -28,4 +28,8 @@ A small public site helps someone decide whether Obelisk is ready for their arch
 | Support maintenance | “Support development.” If donations are approved, display provider, purpose and fee information on an optional page. If paid support or a paid edition is approved, publish a plain comparison and state which version the instructions refer to. |
 | r/DataHoarder | Draft an owner-reviewed post titled “Obelisk beta: testing long-term backup and restore on copies.” State maintainer affiliation, tested limits, known gaps, exact release and a request for useful and redacted feedback. Check community posting rules at send time. Nathan decides whether and when to post. |
 
-NOT DONE: sections 4 through 9.
+## 4. Catalog and schema
+
+The site, funding page and announcement require no catalog change, account data or local phone-home behavior. Build a static release manifest outside the catalog with version, commit, qualification matrix, artifact URLs and checksums, and links to relevant hand-restore evidence. If a hosted donation uses a third-party provider, keep payment identity at the provider. Any future paid-edition state needs its own design and privacy review. Core archive and recovery data remain readable under the existing license and format contract.
+
+NOT DONE: sections 5 through 9.
