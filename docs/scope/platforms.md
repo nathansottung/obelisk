@@ -67,4 +67,14 @@ Write each test to fail against the current behavior, then use it to qualify the
 - Notifications can expose private filenames, credentials or a user's activity. Use a generic event by default, redact all diagnostic output, bound retries, require explicit opt-in and disclose the destination.
 - The connector's control plane must not mount remote write access or inherit broad NAS credentials. Prefer narrow capabilities and separate local jobs for configuration and publication.
 
-NOT DONE: sections 8 through 9.
+## 8. Questions for Nathan
+
+| Question | Options | Recommendation |
+| --- | --- | --- |
+| Mac support floor | Current and previous macOS releases, or one current OS first | One current release on Apple Silicon first. Add Intel and older versions only with hardware or credible native CI evidence. |
+| TrueNAS data source | Narrow read-only snapshot provider, or privileged in-container ZFS commands | Narrow read-only provider. Avoid privileged containers and keep changed-path fallback. |
+| Cloud and TL2000 roadmap | Continue parking both, or commission specific adapters | Keep parked until tape and three-copy workflows are independently qualified. Scope any later pilot to one backend/model. |
+| ntfy deployment | Self-hosted, generic remote service, or both | Self-hosted first with a test endpoint and record-free message. Permit a remote endpoint only by explicit opt-in. |
+| Release order | Bundle all platforms or publish one qualified capability at a time | One capability at a time with its own DoD and evidence. |
+
+NOT DONE: sections 9 through 9.
