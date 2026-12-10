@@ -38,6 +38,17 @@ Publish a consistent, versioned snapshot with its generation, timestamp and chec
 
 Acceptance: sync drive A, change the catalog, then sync drive B. Import each snapshot on a clean system and compare the complete recovered inventory against its expected generation, including copies on absent drives. Interrupt sync between publication steps and confirm the last valid snapshot still imports. Reconnect drive A and confirm an approved sync brings it forward without treating the older snapshot as live catalog state.
 
+## Confirmed — reconcile changes when a drive reconnects
+
+Use the drive's last successful full snapshot as the baseline. Compare it with the current live catalog and a fresh read-only inventory of the reconnected drive. Match the archive and drive identities before planning changes. The live catalog remains authoritative for archive-wide records. A drive's inventory contributes evidence about the copies it actually holds.
+
+- Apply non-conflicting catalog changes and transfer only payload changes that the user-approved one-way policy requires. The resulting snapshot is still a full catalog.
+- If both sides changed to identical content, record the match once. If both changed differently, preserve both versions and show the conflict for resolution. Unexpected drive-only files or changes can be reviewed for adoption. Keep deletion and overwrite subject to the existing confirmation rules.
+- Mark missing and changed copies accurately. Renew verification credit only after the required media check.
+- Show what will change before writing. Recheck the catalog generation and drive identity before applying the plan. Publish and read back the new snapshot after resolving or explicitly deferring conflicts and recording the completed changes. An interruption leaves the last valid baseline recoverable. Retrying must converge without duplicating versions, copies or conflict records.
+
+Acceptance: disconnect a drive, change the archive and the drive independently, then reconnect. Cover archive-only additions, drive-only files, identical edits, divergent edits, renames, missing copies, and a second sync with no changes. Verify that an interrupted sync resumes without losing previous versions or granting unearned copy credit.
+
 ## First delivery slice — write and verify across tape, HDD and SSD
 
 Reuse `ringCopyTo` in `writer.go` and the span writer in `span.go`. Stage on a source-safe fast disk, then keep a bounded RAM ring ahead of the tape writer. Measure goodput, ring occupancy, low-water events, read and write stalls, and peak memory. Use the actual drive model, interface, filesystem and package size to choose a sustained-throughput threshold. Report build, write and verification speeds separately. A RAM buffer can smooth short stalls. Sustained speed still depends on the slower side.
