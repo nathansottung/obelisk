@@ -50,5 +50,12 @@ Introduce each test with a failing fixture before implementing its behavior.
 
 An incomplete scan can look like loss. Scope and read failures travel with every result and map. A matching name or timestamp can misclassify a live file, so use proven content plus version lineage. A device can be remounted after preview, so recheck source and destination identities before publication. Map refresh writes only to eligible backup targets after validation, never to a read-only adopted disk without explicit opt-in. Keep previous valid map generations if a refresh fails. Avoid pathname exposure with encrypted map contents and omit recovery secrets from the artifact.
 
+## 8. Questions for Nathan
 
-Steps 8 through 9: NOT DONE.
+- Should the map refresh on every completed reference scan or only when connected targets are selected? Recommend schedule on scan, publish only to eligible, explicitly enrolled targets, and show stale offline drives.
+- Should NAS map use an independently documented compressed format or uncompressed encrypted JSON? Recommend encrypted JSON first, then measure whether a separate compression profile is needed. Preserve D40 for all package payloads.
+- Should adoption credit a unique orphan immediately or after review? Recommend a separate review choice for adding it to the archive, with verified adoption credit tied to the actual hash.
+- Should same-name different-content clashes default to a renamed copy or leave alone? Recommend leave alone until explicitly selected.
+
+
+Steps 9 through 9: NOT DONE.
