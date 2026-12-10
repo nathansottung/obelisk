@@ -19,5 +19,11 @@ D15 defines one catalog-backed map and its five layers. D16 calls for fast NTFS 
 3. Open **Favorites** and choose **Show ratings** or **Show flags**. Show provenance and values, allow a saved filter, and display **No rating recorded** when unknown.
 4. Open **Dashboards**, choose a saved view, and see **Export CSV** and **Export JSON**. Show **Export reflects catalog state at ...**. Use an authorized export download and preserve filter, ordering, totals and timestamps.
 
+## 4. Catalog
 
-Steps 4 through 9: NOT DONE.
+Reuse archive paths, copy verification and scan observations. Derive map totals at a read generation and cache keyed by generation, scope and layer. A filter snapshot must use one consistent read transaction. Reuse paged immediate-child aggregation, with a cap and deterministic sort at every level. Do not persist a full duplicate file tree.
+
+Add optional per-file ratings/flag data with provenance and observed date, and versioned saved view definitions with layer, scope and filters. Schema work should preserve older archives and portable JSON. A separate derived index over common grouping and scan membership is optional after measured query plans. Keep path and rating fields out of aggregate export unless detail export is explicitly selected.
+
+
+Steps 5 through 9: NOT DONE.
