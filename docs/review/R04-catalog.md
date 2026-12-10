@@ -34,7 +34,9 @@ These are arithmetic projections from one file count, not a fitted curve. The SQ
 
 ## 3. Frozen fixture integrity and schema coverage
 
-NOT DONE.
+Both engine runs passed `TestFrozenFixtures_BytesUnchanged` and all three checksum sensitivity cases. The list verifies missing, changed and unlisted files. The README records the actual legacy DB, package, backup and upgrade fixtures. The ordered JSON registry runs versions 0 through 9, with steps 3–7 additive. Individual prior releases are not all represented by independent historical JSON fixtures. The stored v1 SQLite fixture upgrades with a retained backup, and its JSON-engine read behavior is covered. Mnemosyne-era key, manifest, destination-sidecar, plan/structure and encrypted-payload compatibility tests passed. App-backup and older-medium restore cases did not reach the destination assertions because the cloud overlay refuses guarded writes.
+
+**Medium — individual historical JSON fixture coverage is incomplete.** Add historical on-disk inputs for materially different schemas, then compare reopened records and restored bytes on compatible runners. Never rebuild an existing golden artifact.
 
 ## 4. Import and portable export round trip
 
