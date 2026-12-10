@@ -1,4 +1,4 @@
-Status: IN PROGRESS
+Status: COMPLETE
 
 # Scope: restore-keystore
 
@@ -66,3 +66,9 @@ Insufficient space could leave partial output or make an archive unavailable. Ke
 | What disk evidence warrants offline trust? | Disk serial alone, multiple matching stable signals, or approved hardware identifiers with strict conflict handling. Recommend the last option and keep refusal when there is any ambiguity. |
 | Which operation may use the offline check? | Existing encrypted package placement only, or builds and key changes too. Recommend placement only. Keep missing-key generation/sync limits and expose the remaining restriction in UI. |
 
+## 9. Size and prompts
+
+L, split into five prompts: shared restore estimator, selected restore and storage reserve checks, restart receipts if approved, stable disk enrollment and remount qualification, then guarded offline placement for existing packages. Coordinate the estimator with the beta-finish scope. Each prompt should start with failing tests for both engines or the relevant physical-device CI. This PR adds the proposed scope only.
+
+
+Started 2026-12-09T22:05:02-05:00. Completed 2026-12-09T22:08:12-05:00.
