@@ -35,4 +35,14 @@ Tripwire state needs a baseline per archive and an event journal. Keep baseline 
 
 A succession init plan can start as a versioned file outside the catalog with archive IDs, output, selected copy IDs, key references and pending evidence. Verify checks plan, evidence and capacity. Bundle records a manifest, portable catalog export or safe selection, encrypted inventory when needed, named checksums, restore steps and proof reports. Exclude raw settings, key files, credentials and local home paths. Version the standalone format before any catalog schema bump.
 
-NOT DONE: sections 5 through 9.
+## 5. Code touchpoints
+
+| Capability | Current entry points | Proposed seam |
+| --- | --- | --- |
+| Baseline and drift | [drift.go:66](../../drift.go#L66), [scanhistory.go:85](../../scanhistory.go#L85), [compare.go:124](../../compare.go#L124) | Attach a read-only classifier to a completed observation and retain pinned evidence. |
+| Persistence and UI | [store.go:953](../../store.go#L953), [main.go:596](../../main.go#L596), [main.go:700](../../main.go#L700) | Use durable job completion and the existing signed-in router. Add evidence views through current UI. |
+| Copy evidence | [writer.go:669](../../writer.go#L669), [writer.go:847](../../writer.go#L847), [finalize.go:84](../../finalize.go#L84) | Reuse copy-specific proof and guarded restore targets without updating seal state on a bundle-only check. |
+| Portable artifacts | [catalog_export.go:31](../../catalog_export.go#L31), [recoverykit.go:31](../../recoverykit.go#L31), [escrow.go:375](../../escrow.go#L375) | Reuse safe export helpers. Recovery kit key output has a different custody policy from a media-adjacent bundle. |
+| Independent drill | [docs/RESTORE_RUNBOOK.md:44](../RESTORE_RUNBOOK.md#L44), [tarpkg.go:153](../../tarpkg.go#L153) | Verify known file hashes in a fresh output directory with the documented tools. |
+
+NOT DONE: sections 6 through 9.
