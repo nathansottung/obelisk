@@ -12,5 +12,11 @@ After beta, people can protect a new package with everyday and spare hardware ke
 
 D33 retains passphrase keystores, and D34 schedules hardware keys and password-manager features after beta. D77–D81 and D113 govern durable distinct-keystore custody for passphrase mode. D79, D98 and D114 apply placement, secret handling and stable device identity. D02, D40, D41, D75, D76, D88, D91 and D110 govern hand restore, privacy, read-back proof and per-copy cryptographic facts. Cipher-on-every-package and a post-quantum rule remain proposals. Hardware enrollment must meet a custody rule Nathan approves. A password-manager copy or paper copy does not silently replace a required local keystore.
 
+## 3. User flow
 
-Steps 3 through 9: NOT DONE.
+1. In **Keys**, select **Add hardware keys**. Enroll **Daily key**, **Spare key**, and **Offline recovery key**. Show each recipient fingerprint and **Prove this key**. Explain how to recover after a failed PIN without retrying automatically. Before enabling the profile, show **Test a hand restore from every enrolled key**.
+2. Select **Export for password manager**. Show an explicit secret-reveal confirmation and **Copy for secure note** in a signed-in session with no persistent browser cache. Select **Check saved copy**, paste back the note, and show **Fingerprint matches** or **Saved copy did not match**. For a hardware profile export only material that can actually restore, never a non-exportable hardware private key.
+3. Open a package copy and view **Encryption**, **Recovery keys** and **Format policy**. For unknown older media show **Encryption details not recorded**. Select **Make a new encrypted copy**, choose a profile and independent destination, and review the no-overwrite plan. Show success only after read-back and a documented restore proof.
+
+
+Steps 4 through 9: NOT DONE.
