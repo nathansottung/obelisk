@@ -30,6 +30,14 @@ Write verified archive copies to HDD, SSD and supported tape drives. Show where 
 | File versioning | Version locators and selected-version restore exist. | Show current and prior versions with copy availability, hash and date. Generate an as-of restore plan for a tree and explain missing versions before writing. Prove output for changed, renamed and deleted files. |
 | Journaled file formats | The catalog uses SQLite WAL. Packages use uncompressed tar and optional GnuPG with PAR2. | Treat database journaling, crash-safe publication and media filesystem choice as distinct requirements. Qualify each supported filesystem and LTFS through crash and reconnect drills. Preserve tar interoperability. |
 
+## Confirmed — full catalog on each synced drive
+
+Nathan confirmed on 2026-12-10 that each eligible drive carries the complete archive catalog as of that drive's last successful sync. The full catalog includes the files, versions, packages, hashes and copy locations known at that time, including records for other drives. File contents remain on their recorded media. A recovered catalog must show its snapshot date and which media are needed to restore the selected files.
+
+Publish a consistent, versioned snapshot with its generation, timestamp and checksum. Read it back before marking the sync successful. Retain the previous valid snapshot until the new one is complete. Use a portable export or a consistent SQLite backup, with format, encryption, and access details to be designed. Keep credentials and raw keys outside the shipped catalog.
+
+Acceptance: sync drive A, change the catalog, then sync drive B. Import each snapshot on a clean system and compare the complete recovered inventory against its expected generation, including copies on absent drives. Interrupt sync between publication steps and confirm the last valid snapshot still imports. Reconnect drive A and confirm an approved sync brings it forward without treating the older snapshot as live catalog state.
+
 ## First delivery slice — write and verify across tape, HDD and SSD
 
 Reuse `ringCopyTo` in `writer.go` and the span writer in `span.go`. Stage on a source-safe fast disk, then keep a bounded RAM ring ahead of the tape writer. Measure goodput, ring occupancy, low-water events, read and write stalls, and peak memory. Use the actual drive model, interface, filesystem and package size to choose a sustained-throughput threshold. Report build, write and verification speeds separately. A RAM buffer can smooth short stalls. Sustained speed still depends on the slower side.
@@ -53,5 +61,5 @@ The cloud overlay prevents valid destination-write evidence. The existing cloud 
 1. **Beta recovery baseline.** Resolve the open catalog durability and test-gate findings, finish key readiness, implement restore and parity capacity preflight, then execute the physical-media release gates above. See [R04](https://github.com/nathansottung/obelisk/pull/56), [R07](https://github.com/nathansottung/obelisk/pull/61) and [S01](https://github.com/nathansottung/obelisk/pull/47).
 2. **Operator workflow.** Add barcode-guided media verification, per-volume reserves, a clearer settings layout and reports that explain file protection. Decide whether warnings alone or a user-selected policy can block a job once Obelisk knows coverage will fall short.
 3. **Browse and recovery discovery.** Expand metadata search, version restore and the coverage map. Specify the first supported metadata fields and validate queries on both catalog engines. Measure 3 million file scale before promising interactive performance.
-4. **Portability and succession.** Validate the portable inventory, old-drive refresh and partial-array recovery. Agree whether each drive must hold the full payload or only the reconstruction inventory. Keep key custody separate.
+4. **Portability and succession.** Validate the portable inventory, old-drive refresh and partial-array recovery. Implement the confirmed full-catalog snapshot on each eligible synced drive. Keep key custody separate.
 5. **Post-beta.** Pilot hardware keys and digital legacy, then add an optional year-in-review report. Decide whether the selected tape scope is LTFS first or includes raw tape formats and autoloaders. An LTFS-first beta uses code that already exists and makes the first physical media proof smaller.
