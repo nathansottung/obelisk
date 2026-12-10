@@ -33,5 +33,19 @@ Add optional per-file ratings/flag data with provenance and observed date, and v
 - `exports.go:105` creates a structure export, and `exports.go:263` shapes CSV. Existing export authorization remains in use.
 - `catalogdb.go:397` offers transactional reads. `catalogdb_migrate.go:150` is relevant for schema and engine parity.
 
+## 6. Acceptance tests
 
-Steps 6 through 9: NOT DONE.
+Introduce each failing assertion before implementation.
+
+| Test | Expected result |
+| --- | --- |
+| TestSpaceMapLayersAgreeWithCoverage | All layers equal expected fixture totals and distinguish a failed copy, disconnected volume, and unknown history. |
+| TestSpaceMapNoDoubleCountOfCopies | Duplicate copy IDs and repeated paths on one physical drive do not inflate evidence. |
+| TestSpaceMapWideFolderBudget | A real-scale wide root pages within the existing payload cap and meets a measured response budget. |
+| TestSpaceMapStableSnapshotDuringScan | A concurrent catalog update does not mix page or layer generations. |
+| TestSpaceMapFavoritesKeepProvenance | Imported ratings and flags preserve source and timestamp, and absent metadata stays unknown. |
+| TestSpaceMapDashboardExportMatchesView | JSON and CSV totals and timestamps match the selected generation and filter. |
+| TestSpaceMapFastWalkParity | Windows test on a supported NTFS device compares fast scan with a parallel walk of the same files. |
+
+
+Steps 7 through 9: NOT DONE.
