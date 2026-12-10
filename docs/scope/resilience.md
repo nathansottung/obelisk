@@ -45,4 +45,16 @@ A succession init plan can start as a versioned file outside the catalog with ar
 | Portable artifacts | [catalog_export.go:31](../../catalog_export.go#L31), [recoverykit.go:31](../../recoverykit.go#L31), [escrow.go:375](../../escrow.go#L375) | Reuse safe export helpers. Recovery kit key output has a different custody policy from a media-adjacent bundle. |
 | Independent drill | [docs/RESTORE_RUNBOOK.md:44](../RESTORE_RUNBOOK.md#L44), [tarpkg.go:153](../../tarpkg.go#L153) | Verify known file hashes in a fresh output directory with the documented tools. |
 
-NOT DONE: sections 6 through 9.
+## 6. Acceptance tests
+
+Write each test to fail first against its proposed invariant.
+
+- **TestTripwireDetectsBulkChangeWithoutWritingSource** uses a scratch archive and an expected changed subset. Expect one warning with matching counts, no source write, no change to copy credit and no mirror action.
+- **TestTripwireIncompleteScanCannotReplaceBaseline** simulates disconnect and interrupted scan. Retain the last complete baseline over restart, distinguish skipped from changed data, and run on both engines.
+- **TestTripwireDedupAndDismissKeepsEvidence** repeats a scan and dismisses its alert. Expect one event, explicit acknowledgement and intact evidence.
+- **TestSuccessionInitVerifyBundleRejectsSourceDestination** exercises a safe destination, a source alias and inadequate capacity. Unsafe options produce no bundle or source write.
+- **TestSuccessionBundleContainsNoKeyOrPrivatePlaintext** uses sentinel secrets and paths. The bundle excludes them, reports missing keys and verifies checksums without leaking secrets.
+- **TestSuccessionVerificationDistinguishesDigestAndRestore** provides a validly checksummed bundle with missing media, then a complete fixture. Only a real independent sample restore clears sample status.
+- **TestSuccessionVerifyRejectsUnknownVersionAndChangedBundle** tampers with an artifact and uses an unsupported manifest version. Verification stops without overwriting or adopting media.
+
+NOT DONE: sections 7 through 9.
