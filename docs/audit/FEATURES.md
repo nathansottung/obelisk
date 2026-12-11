@@ -37,17 +37,17 @@ Notes that apply everywhere:
 | Events, templates, structure inference | Group files into events; route rules; guess structure. | `App.ClusterEvents` events.go:63; `App.InferStructure` inference.go:77; `App.RoutePreview` templates.go:136 | `TestClusterEvents_ChaoticDrive`, `TestInferStructure_OrganizedTree`, `TestMagnet_SuggestsStrayIntoHarvestedEvent` (events_test.go) | README.md:738; ARCHITECTURE.md:747 | partly (routes main.go:1515-1764 not called by a test, except the delete routes) |
 | Conflicts | Two versions of one file; user picks one. | `App.DetectConflicts` conflicts.go:47; routes main.go:1783-1813 | `TestConflictClasses_DetectResolveAndPlanGate`, `TestConflictResolution_NotReopened` (conflicts_test.go) | ARCHITECTURE.md:800 | working |
 | Plans (cold-drive reorganisation) | Plan a new folder layout from a snapshot and run it drive by drive. | `App.CompilePlan` plans.go:542; `App.ExecutePlanFromDrive` plans.go:687 | `TestPlan_ExecuteReverseAcrossRestart`, `TestPlan_DriveDiffersFromSnapshot` (plans_test.go); plan_confine_test.go (5) | ARCHITECTURE.md:833 | partly (`MoveFolder` plans.go:347 and `AdoptDestination` plans.go:609: no test found) |
-| Adopt existing media | Records a hand-made tar or an old folder as a copy. | `App.AdoptMedia` adopt.go:226; `App.AdoptFolder` adopt.go:391 | `TestIntegration_AdoptHandMadeTar`, `TestIntegration_DeepAdoptEnumeratesContents` (adopt_test.go); `TestAdoptFolder_RecordsAScan` (scan_only_test.go) | README.md:1004 | working |
+| Adopt existing media | Records a hand-made tar or an old folder as a copy. | `App.AdoptMedia` adopt.go:226; `App.AdoptFolder` adopt.go:391 | `TestIntegration_AdoptHandMadeTar`, `TestIntegration_DeepAdoptEnumeratesContents` (adopt_test.go); `TestAdoptFolder_RecordsAScan` (scan_only_test.go) | README.md:1004 | partly (step 9: on main an adopted package can be rebuilt and encrypted, `pipeline.go:1230`, BuildChunk; PR #45 adds the guard) |
 
 ## 2. Packages and build
 
 | Feature | What it does | Entry point | Tests | Docs | State |
 |---|---|---|---|---|---|
-| Plan packages | Groups files into media-sized packages. | `App.Plan` pipeline.go:879; route `POST /api/plan` main.go:2231 | `TestIntegration_*` (integration_test.go); `TestAPIGuard_SameOriginPostPasses` uses the route | handbook/03 "Step 3" | working |
-| Build a package | tar (Go pax writer), optional gpg, par2, manifest, RESTORE.txt, BagIt tags. | `App.BuildChunk` pipeline.go:1240; route main.go:2295 | `TestIntegration_FullChainCorruptRepairRestore`, `TestIntegration_PlaintextPackage` (integration_test.go); build_verify_test.go; tar_writer_test.go | handbook/03 "Step 4"; ARCHITECTURE.md:176 | working |
+| Plan packages | Groups files into media-sized packages. | `App.Plan` pipeline.go:879; route `POST /api/plan` main.go:2231 | `TestIntegration_*` (integration_test.go); `TestAPIGuard_SameOriginPostPasses` uses the route | handbook/03 "Step 3" | partly (step 9: no case-clash or reserved-name check, HAZARDS High 4) |
+| Build a package | tar (Go pax writer), optional gpg, par2, manifest, RESTORE.txt, BagIt tags. | `App.BuildChunk` pipeline.go:1240; route main.go:2295 | `TestIntegration_FullChainCorruptRepairRestore`, `TestIntegration_PlaintextPackage` (integration_test.go); build_verify_test.go; tar_writer_test.go | handbook/03 "Step 4"; ARCHITECTURE.md:176 | partly (step 9: HAZARDS High 4; a symlink in the source makes the build fail, `tarpkg.go:80`) |
 | Build verification tiers | full / contents / none; FAST marks the package unproven. | `normBuildVerify` integrity.go:50; `fastBuildWarning` pipeline.go:128 | `TestFastArchiveAttestsReducedIntegrity` (integrity_test.go) | README.md:519 | working |
 | Integrity presets | ARCHIVAL / BALANCED / FAST, global or per archive. | routes main.go:984-1028; `integrityPresets` integrity.go:40 | `TestFastArchiveAttestsReducedIntegrity` | README.md:519 | partly (`GET/PUT /api/integrity` main.go:984, 989: no test found) |
-| Write a package to a drive or mount | Copies the package and COPY-ID.txt, reads it back. | `App.WriteChunk` writer.go:300; route main.go:2333 | 13 tests call the route, for example `TestIntegration_AdoptOwnChunkIsDuplicate`, `TestDestructive_RewriteCopy` | handbook/03 "Step 5" | working |
+| Write a package to a drive or mount | Copies the package and COPY-ID.txt, reads it back. | `App.WriteChunk` writer.go:300; route main.go:2333 | 13 tests call the route, for example `TestIntegration_AdoptOwnChunkIsDuplicate`, `TestDestructive_RewriteCopy` | handbook/03 "Step 5" | partly (step 9: the read-back reads the cache, HAZARDS High 1; KNOWN_ISSUES.md:109) |
 | Write over an existing copy | Stops, says what is there, offers Verify or Overwrite. | `App.WriteChunkOver` writer.go:1117; gate op `write-over` destructive_ops.go:339 | `TestWriteOver_SaysWhatIsThereFirst` (write_over_test.go); `TestWriteOver_ListSaysWhichFilesStay` (delete_gate_review_test.go) | KNOWN_ISSUES.md:36 | working |
 | Re-write a copy | Replaces a failed copy. | `App.RewriteCopy` writer.go:559; gate op `rewrite-copy` destructive_ops.go:16 | `TestDestructive_RewriteCopy` (destructive_paths_test.go); `TestPerCopy_FailedRewriteKeepsTheGoodCopy` (per_copy_test.go) | KNOWN_ISSUES.md:86 | working |
 | Refill staging from a copy | Rebuilds staging from a verified copy. | `App.RefillStaging` per_copy.go:201; route main.go:2262 | `TestPerCopy_RefillAPI` (per_copy_test.go); `TestKeyPlacement_RefillStagingOnKeystoreDrive` | KNOWN_ISSUES.md:92 | working |
@@ -55,7 +55,7 @@ Notes that apply everywhere:
 | Backup changes (incremental) | Copies only changed files to a drive. | `App.BackupChanges` incremental.go:279; `App.BackupDeltaPreview` incremental.go:218 | `TestIncremental_VolumeBaseOnlyDelta` (incremental_test.go); `TestBackupChanges_CollisionWithEarlierRun` (collision_test.go) | handbook/11-keeping-a-backup-current.md | partly (route `backup-delta` main.go:1422: no test found) |
 | Space advice | Says if staging is big enough. | `App.SpaceAdvice` space.go:75; route main.go:1028 | not found | not found in handbook | untested |
 | Destination guard | Checks the real folder before any write; create / use anyway / make private. | `Store.CheckDestination` (main.go:384); routes main.go:1375-1409 | destauth_test.go (15), destauth_decision_windows_test.go (17), `TestDestChoiceAPI_*` (destchoice_api_windows_test.go, Windows only) | ARCHITECTURE.md:948 | working |
-| Source safety | Refuses any write into a registered source. | `AssertOutsideSources` / `CheckOutsideSources` (config.go:273); source_gate.go | `TestIntegration_SourceSafetyRefusals`; source_gate_*_test.go (about 67 tests) | README.md:84 | working |
+| Source safety | Refuses any write into a registered source. | `AssertOutsideSources` / `CheckOutsideSources` (store.go:2482, destauth.go:333; called at config.go:273); source_gate.go | `TestIntegration_SourceSafetyRefusals`; source_gate_*_test.go (about 67 tests) | README.md:84 | working |
 
 ## 3. Encryption and keys
 
@@ -75,7 +75,7 @@ Notes that apply everywhere:
 
 | Feature | What it does | Entry point | Tests | Docs | State |
 |---|---|---|---|---|---|
-| Mirror to a drive | Browsable file-for-file copy, read back and hashed. Writes an `OBELISK_DOCK` inventory on the target (mirror.go:592-695). | `App.MirrorToVolume` mirror.go:154; route `POST /api/mirror` main.go:1302 | `TestMirror_CopyVerifyTreeAndCoverage`, `TestMirror_IdempotentAndMultiFolderTree` (mirror_test.go); NTFS and exFAT tests (mirror_exfat_windows_test.go) | handbook/06 "Part B"; README.md:445 | working |
+| Mirror to a drive | Browsable file-for-file copy, read back and hashed. Writes an `OBELISK_DOCK` inventory on the target (mirror.go:592-695). | `App.MirrorToVolume` mirror.go:154; route `POST /api/mirror` main.go:1302 | `TestMirror_CopyVerifyTreeAndCoverage`, `TestMirror_IdempotentAndMultiFolderTree` (mirror_test.go); NTFS and exFAT tests (mirror_exfat_windows_test.go) | handbook/06 "Part B"; README.md:445 | partly (step 9: HAZARDS High 1; KNOWN_ISSUES.md:109) |
 | Kept previous versions | A replaced file is kept under `_obelisk-previous/<run>/`. | mirror_previous.go; `App.MirrorKeptRuns` mirror_previous_gate.go:28 | `TestMirrorKeep_RemovedOnlyThroughTheGate` (mirror_previous_test.go) | KNOWN_ISSUES.md:35 | working |
 
 ## 5. Verify
@@ -95,14 +95,14 @@ Notes that apply everywhere:
 |---|---|---|---|---|---|
 | Restore a package | Repairs with par2, decrypts, extracts into a new folder. | `App.RestoreChunk` writer.go:847; route main.go:2463 | `TestIntegration_FullChainCorruptRepairRestore`, `TestIntegration_Spanning`; restore_guard_test.go (4); restore_newfolder_test.go (5) | handbook/08 "Scenario B" | partly (KNOWN_ISSUES.md:107-108 "Interrupted ... restores", "Restore checks" being fixed) |
 | Restore one file or version | Gets one file back, optionally an older version. | `App.RestoreFileVersion` versions.go:351; route main.go:2519 | `TestIntegration_VersionRetentionRoundTrip` calls the route 3 times (integration_test.go:673-686) | handbook/08 "Scenario A" | partly (same items as above) |
-| Hand restore from RESTORE.txt | A stranger restores with tar, gpg, par2 only. | `writeRestoreTxt` pipeline.go:1906; `spannedRestoreTxt` pipeline.go:2009 | `TestHandRestore_FromRESTORE_txt`, `TestHandRestore_SpannedFromRESTORE_txt` (hand_restore_test.go), run in CI (STATUS.md:21) | docs/RESTORE_RUNBOOK.md; handbook/08 "by-hand way" | working |
+| Hand restore from RESTORE.txt | A stranger restores with tar, gpg, par2 only. | `writeRestoreTxt` pipeline.go:1906; `spannedRestoreTxt` pipeline.go:2009 | `TestHandRestore_FromRESTORE_txt`, `TestHandRestore_SpannedFromRESTORE_txt` (hand_restore_test.go), run in CI (STATUS.md:21) | docs/RESTORE_RUNBOOK.md; handbook/08 "by-hand way" | partly (step 9: KNOWN_ISSUES.md:110; an encrypted span and a par2 repair are never restored by hand in a test) |
 
 ## 7. Tape (LTO / LTFS)
 
 | Feature | What it does | Entry point | Tests | Docs | State |
 |---|---|---|---|---|---|
 | Write to an LTFS mount | Tape is a mounted folder; the normal write path is used. | `App.WriteChunk` writer.go:300; LTFS detection `detectLTFSMounts` ltfs_unix.go:14 / ltfs_windows.go | Write path tests above. `detectLTFSMounts`: no test found. No real tape test. | handbook/05-tape.md | partly |
-| Spanning across tapes | Splits a big payload into segments, one per tape. | `App.SpanWriteNext` span.go:112 | `TestIntegration_Spanning`; `TestSpanWrite_WholeSetIsChecked` (span_set_test.go); `TestHandRestore_SpannedFromRESTORE_txt` | handbook/05 "Step 5" | partly (old spanned sets cannot regain credit, issue #38, KNOWN_ISSUES.md:100) |
+| Spanning across tapes | Splits a big payload into segments, one per tape. | `App.SpanWriteNext` span.go:112 | `TestIntegration_Spanning`; `TestSpanWrite_WholeSetIsChecked` (span_set_test.go); `TestHandRestore_SpannedFromRESTORE_txt` | handbook/05 "Step 5" | partly (old spanned sets cannot regain credit, issue #38, KNOWN_ISSUES.md:100) (step 9: no capacity check on main, PR #65 adds one; the par2 set is on one medium only) |
 | Tape diagnostics | TapeAlert flags and log pages via an outside tool; never moves the tape. | `App.TapeCheck` tape.go:214 | Parsers only: `TestParseTapeinfo`, `TestParseSgLogs`, `TestParseITDT`, `TestParseHpLtt` (tape_test.go). `TapeCheck` itself: not found. | README.md:817 | partly |
 | Raw tape (no LTFS) | Not built. writer.go:5 says a raw-tape backend may come "later". | not found | not found | not found | not built |
 
@@ -262,3 +262,27 @@ PRs #45 and #65–#70 change code.
 - Untested: `App.SpaceAdvice` (space.go:75), `Store.ExploreStats` (treemap.go:595), `Store.RecomputeProtection` (profiles.go:691), `App.CreateBurnQueue` / `ResetBurnQueue` (burner.go:99, 326), `App.TapeCheck` (tape.go:214), `detectLTFSMounts`, `App.MoveFolder` (plans.go:347), `App.AdoptDestination` (plans.go:609), dock session routes.
 - No live hardware test for tape, optical or SMART.
 - Raw tape and the layered space map are not built.
+
+## Second review (step 9)
+
+**Raised by: independent Claude subagent (step 9)**, a fresh general-purpose agent that had not seen the audit work, given the instruction "Check this report against the repository. List anything wrong, missing or overstated, with file:line. Do not change files." Each point below is the reviewer's, followed by the lead auditor's response. The lead auditor re-read the cited code for every point marked agreed.
+
+1. **Raised:** Six rows are marked working against the file's own rule (Write, Mirror, Hand restore, Build, Plan, Adopt).
+   **Response:** Agreed and fixed: all six are now partly, each with its reason.
+2. **Raised:** PR #67's Windows CI fails; #66 has a failed Linux run.
+   **Response:** Agreed; PRS.md reports CI per PR. The "State on its branch" column is about the feature, not CI, so it is left as is.
+3. **Raised:** The #45 file list omits six files and the new `/reveal` route.
+   **Response:** Agreed; PRS.md carries the full #45 diff and the route.
+4. **Raised:** Missing rows: the jobs board, stalled jobs, the live performance strip, the activity log, and `/api/mounts`, `/api/pathinfo`, `/api/media`, `/api/slow-edit`.
+   **Response:** Agreed in part. The routes are all in SURFACES.md (189 patterns). FEATURES lists user-facing features. Added as one row for the jobs board and performance strip below; the helper routes stay in SURFACES.md only.
+5. **Raised:** `AssertOutsideSources`/`CheckOutsideSources` are defined at store.go:2482 and destauth.go:333, not config.go:273.
+   **Response:** Agreed and fixed.
+6. **Raised:** Spanning under-reports the missing capacity check and the single-medium par2 set.
+   **Response:** Agreed and fixed.
+
+### Rows added in step 9
+
+| Feature | What it does | Entry point | State |
+|---|---|---|---|
+| Jobs board and job detail | Lists jobs, their state, and whether the final state was saved (`Unrecorded`, `PersistError`). | `GET /api/jobs`, `GET /api/jobs/{id}`, `GET /api/stalled` (SURFACES.md) | partly (no per-file errors, no throughput history; DIAGNOSTICS.md) |
+| Live performance strip | Current read and write rates and system information. | perf.go; `GET /api/perf`, `GET /api/sysinfo` | working (DIAGNOSTICS.md, Met) |

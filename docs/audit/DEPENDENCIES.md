@@ -38,7 +38,7 @@ Risk means the risk to Obelisk if the item stalls or breaks. It is not a judgmen
 | 18 | golang.org/x/sys, x/text | Go, direct | v0.48.0, v0.41.0 | v0.51.0, v0.45.0 | **Low** | Go project. x/sys underlies every destination guard, so it has the widest reach of any module. |
 | 19 | GNU tar, bsdtar (libarchive) as readers | Restore path | Alpine tar 1.35. Windows System32 bsdtar 3.5.2 on the audit machine | GNU tar 1.35 (2023-07-18). libarchive 3.8.11 (2026-10-30) | **Low** | Obelisk writes its own tar with Go `archive/tar`. The external tar runs only in Adopt. |
 | 20 | GitHub Actions (10 actions) | CI | pinned by full SHA with a version comment | several newer minors | **Low** | Every SHA matches its version tag. Some pins are one or two minors behind. |
-| 21 | Node.js in CI | CI | Windows jobs: setup-node `'24'`. Linux jobs: the runner's own Node, not pinned | v24.24.0 (2026-12-07). End of life 2028-04-30 | **Low** | Built-in `node:` modules only, no npm packages. |
+| 21 | Node.js in CI, and at run time for the Windows alpha package (step 9) | CI; alpha package | Windows jobs: setup-node `'24'`. Linux jobs: the runner's own Node, not pinned | v24.24.0 (2026-12-07). End of life 2028-04-30 | **Low** | Built-in `node:` modules only, no npm packages. |
 | 22 | ffprobe (FFmpeg) | Optional | not pinned | n9.1 tag (2026-11-19) | **Low** | Only reads creation dates at ingest. |
 | 23 | git | Optional, at run time | not pinned | v2.56.1 (2026-10-23) | **Low** | Fallback that makes the escrow source tarball in dev builds. Releases embed the source instead. |
 | 24 | OS utilities: lsblk, diskutil, powershell, mount, xdg-open, open, rundll32, gpgconf | Platform | OS-provided | n/a | **Low** | Device identity, LTFS detection, opening the browser. All best-effort. |
@@ -356,3 +356,27 @@ Runners: `ubuntu-latest` and `windows-latest`. Both are moving labels.
 - The container ships par2cmdline 0.8.1 and gnupg 2.4.9, while CI on Windows tests par2 1.4.0 and gnupg 2.5.22. Upstream par2cmdline is at 2.0.0. No single version set is tested end to end on all surfaces.
 - `docs/ARCHITECTURE.md:3-5` describes a flat-file catalog, but SQLite is the default engine.
 - klauspost/cpuid is v2.0.12 (2022) because blake3 v0.2.4 asks for that version. This is noted only, not a request to change it.
+
+## Second review (step 9)
+
+**Raised by: independent Claude subagent (step 9)**, a fresh general-purpose agent that had not seen the audit work, given the instruction "Check this report against the repository. List anything wrong, missing or overstated, with file:line. Do not change files." Each point below is the reviewer's, followed by the lead auditor's response. The lead auditor re-read the cited code for every point marked agreed.
+
+1. **Raised:** Node.js 24 is a runtime dependency of the Windows alpha package, not only CI (`scripts/windows-alpha/Launch.cmd:7-12`).
+   **Response:** Agreed; re-read Launch.cmd. Item 21 is now **Medium** for the alpha package: a tester without Node 24 cannot start it.
+2. **Raised:** The escrow downloads (Obelisk binaries, reader sources) are unpinned, not just the two toolchain blanks.
+   **Response:** Agreed; see HAZARDS.md hazard 14.
+3. **Raised:** The container image's escrow source is the placeholder, because the image build never runs `git archive`.
+   **Response:** Agreed; it was in HAZARDS.md and is now noted here.
+4. **Raised:** Ratings disagree with HAZARDS (Alpine, 7-Zip).
+   **Response:** Alpine: HAZARDS now matches (High). 7-Zip: disagreed, see HAZARDS.md step 9 log.
+5. **Raised:** Minor: ustar mtime holds only for 1970-2242; wget and ca-certificates are image dependencies; cmd.exe is a restore-path dependency on Windows.
+   **Response:** Agreed; noted below.
+
+### Notes added in step 9
+
+- Node.js 24 x64 is required to start the Windows alpha package (`scripts/windows-alpha/Launch.cmd:7-12`, SUPPORTED.md:6): Medium.
+- Escrow: Obelisk binaries, SHA-256SUMS and the reader sources (LibRaw 0.21.2, dcraw 9.28.0, OpenJPEG 2.5.2) are fetched without an expected hash (`escrow.go:496-498`, `escrow_manifest.json`).
+- The container image ships the placeholder escrow source (`release.yml:115-170` builds with `COPY . .`; the image has no git).
+- The image also depends on wget and ca-certificates for its HEALTHCHECK (`Dockerfile:27`).
+- On Windows, the spanned hand restore depends on cmd.exe (`copy /b`).
+- A ustar mtime holds only for 1970-2242; other times get a pax record.

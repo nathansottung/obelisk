@@ -4,7 +4,7 @@ All 26 open PRs, the four drafts (#56, #58, #61, #62) included. For each: what i
 
 ## How the tests were run here
 
-Each PR head was exported with `git archive pr/N` into `%USERPROFILE%\obelisk-test-tmp2\prs\prN` (no checkout; the worktree was not touched), then `go vet ./...` and `go vet -tags guionly ./...`. The seven PRs that change code or CI (#45, #65–#70) ran the full suite, `go test -json -count=1 ./...`, on the default SQLite engine, with the known-failure gate. The 19 docs-only PRs ran the docs-claim tests (`docs_claims_test.go`, `readme_claims_test.go`), the only tests that read docs. Same machine, Go and tools as STEP2_RESULTS.md. Log: `obelisk-test-tmp2\prs\prs.log`. The catalog.json engine was not run per PR (main passes on both, STEP2_RESULTS.md).
+Each PR head was exported with `git archive pr/N` into `%USERPROFILE%\obelisk-test-tmp2\prs\prN` (no checkout; the worktree was not touched), then `go vet ./...` and `go vet -tags guionly ./...`. The seven PRs that change code or CI (#45, #65–#70) ran the full suite, `go test -json -count=1 ./...`, on the default SQLite engine, with the known-failure gate. The 19 docs-only PRs ran the docs-claim tests (`docs_claims_test.go`, `readme_claims_test.go`), the only tests that read docs. Same machine, Go and tools as STEP2_RESULTS.md. Log: `obelisk-test-tmp2\prs\prs.log`. Not run per PR: the catalog.json engine (main passes on both, STEP2_RESULTS.md), Linux, and the race detector; so #67's new test has no JSON-engine run anywhere. The docs-claim tests read README and STATUS only, so for the 18 docs PRs other than #46 they show the PR breaks nothing, not that its content is right. In step 9, the Node gate tests that #45 and #66 add were also run here (both pass); the other Node suites (gui-preview, windows-alpha) and `hand-restore.mjs` were not run per PR.
 
 **Result: every PR passes its tests here. One vet failure: #67's `guionly` vet** (`event_delete_test.go:9:7: undefined: openEngineStore`), the same failure its CI shows. #45's gate lists 9 must-pass tests (main has 7), because #45 adds two.
 
@@ -12,38 +12,38 @@ The CI failures on #56, #59 and #66 are infrastructure: an apt mirror that could
 
 ## Recommendations
 
-Counts: Close 1, Fix 5, Hold 6, Merge 11, Merge after #69 1, Merge after a CI re-run 2.
+Counts: Close 1, Fix 6, Hold 6, Merge 10, Merge after #69 (retargeted) 1, Merge after a CI re-run 2.
 
 | PR | Tests here | Recommendation | Why |
 | --- | --- | --- | --- |
-| #45 | vet ✓, guionly vet ✓, full suite pass/fail/skip 1,092 / 0 / 41, gate ✓ | **Hold** | Ready once Nathan rules on A1 (how many proven copies) and A2 (shared key). Before merging: resolve the conflict with #66; decide whether `POST /api/keys/{ref}/reveal` is allowed (A7); make the proof typed, not pasted (A1); bump the schema for the new key fields (K8). It also fixes the adopted-package guard (HAZARDS step 9). |
+| #45 | vet ✓, guionly vet ✓, full suite pass/fail/skip 1,092 / 0 / 41, gate ✓; its six Node gate tests pass (step 9) | **Hold** | Ready once Nathan rules on A1 (how many proven copies) and A2 (shared key). Before merging: resolve the conflict with #66; decide whether `POST /api/keys/{ref}/reveal` is allowed (A7); make the proof typed, not pasted (A1); bump the schema for the new key fields (K8). Spell out for the fix: `/reveal` returns the passphrase in a reply with no-store (`pr/45:main.go:2589-2596`), and `prove` takes the proof text and its kind from the client, so a paste-back of the revealed key passes (`pr/45:main.go:2618-2625`). It also fixes the adopted-package guard (HAZARDS step 9). |
 | #46 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Fix** | Remove "merge with a merge commit" (AGENTS.md:36, vision §10); align D06 with the Nov 23 ruling (A6); add the missing locked rulings, including the Dec 11 wording ruling. |
-| #47 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Fix** | Drop the questions Nathan already ruled on (exFAT, the scale claim) and stop treating 3M/115 TB as a beta gate. |
-| #48 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Merge** | A proposal; its open questions are in QUESTIONS.md E. |
-| #49 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Fix** | Name one real event folder as the pilot fixture (vision §4). |
-| #50 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Merge** | A proposal; questions in QUESTIONS.md F. |
-| #51 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Hold** | Until the post-quantum rule is ruled (G); move the password-manager export to the first key (Nov 25). |
-| #52 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Merge** | A proposal; questions in QUESTIONS.md F. |
-| #53 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Merge** | A proposal; it correctly asks before touching D78 (QUESTIONS.md D7). |
-| #54 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Merge** | A proposal; tripwire choice in QUESTIONS.md H. |
-| #55 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Merge** | A review record. |
-| #56 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Hold** | Draft, marked in progress. Its CI failure is an apt flake (par2 not found); the local run passes. |
-| #57 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Fix** | Drop the re-asked signing question (ruled); date the announcement after the real restore drill. |
-| #58 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Hold** | Draft. Act on its toolchain High separately (DEPENDENCIES.md: go1.27.0 vs 1.27.5). |
-| #59 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Merge after a CI re-run** | Its CI failure is a cancelled run; locally it passes. |
-| #60 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Merge** | A review record; its Highs are what #45 addresses. |
-| #61 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Hold** | Draft. Its unsigned-release High is KEY_ISSUES.md 5. |
-| #62 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Hold** | Draft, in progress. |
-| #63 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Merge** | A review record. Its "Safe to email" flag is judged by the Dec 11 wording ruling (UI text only). |
-| #64 | vet ✓, guionly vet ✓, docs-claim tests ✓ | **Close** | Re-file as a proposal: the "Nathan confirmed on 2026-12-10" items are not confirmed (A4), the year-in-review is out of scope, and "Free up array space" removes source data (A5). |
-| #65 | vet ✓, guionly vet ✓, full suite pass/fail/skip 1,070 / 0 / 41, gate ✓ | **Merge** | Fixes the missing capacity check and the "3 media / tape-4-of-4" count. Follow-up, not a blocker: `checkSpanFreeSpace` lets the write go ahead when free space cannot be read (`pr/65:span.go:411-414`), as the single-medium writer does. |
-| #66 | vet ✓, guionly vet ✓, full suite pass/fail/skip 1,068 / 0 / 41, gate ✓ | **Merge after a CI re-run** | Its CI failure is an apt flake; locally it passes. Land it before #45, or rebase #45 onto it: they conflict in three files. |
+| #47 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Fix** | Drop the questions Nathan already ruled on (exFAT, the scale claim) and stop treating 3M/115 TB as a beta gate. |
+| #48 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Merge** | A proposal; its open questions are in QUESTIONS.md E. |
+| #49 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Fix** | Name one real event folder as the pilot fixture (vision §4). |
+| #50 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Merge** | A proposal; questions in QUESTIONS.md F. |
+| #51 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Hold** | Until the post-quantum rule is ruled (G); move the password-manager export to the first key (Nov 25). |
+| #52 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Merge** | A proposal; questions in QUESTIONS.md F. |
+| #53 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Merge** | A proposal; it correctly asks before touching D78 (QUESTIONS.md D7). |
+| #54 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Merge** | A proposal; tripwire choice in QUESTIONS.md H. |
+| #55 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Merge** | A review record. |
+| #56 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Hold** | Draft, marked in progress. Its CI failure is an apt flake (par2 not found); the local run passes. |
+| #57 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Fix** | Drop the re-asked signing question (ruled); date the announcement after the real restore drill. |
+| #58 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Hold** | Draft. Act on its toolchain High separately (DEPENDENCIES.md: go1.27.0 vs 1.27.5). |
+| #59 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Merge after a CI re-run** | Its CI failure is a cancelled run; locally it passes. |
+| #60 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Merge** | A review record; its Highs are what #45 addresses. |
+| #61 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Hold** | Draft. Its unsigned-release High is KEY_ISSUES.md 5. |
+| #62 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Hold** | Draft, in progress. |
+| #63 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Merge** | A review record. Its "Safe to email" flag is judged by the Dec 11 wording ruling (UI text only). |
+| #64 | vet ✓, guionly vet ✓, docs-claim tests ✓ (these read README and STATUS only, not what this PR adds) | **Close** | Re-file as a proposal: the "Nathan confirmed on 2026-12-10" items are not confirmed (A4), the year-in-review is out of scope, and "Free up array space" removes source data (A5). |
+| #65 | vet ✓, guionly vet ✓, full suite pass/fail/skip 1,070 / 0 / 41, gate ✓ | **Merge** | Fixes the missing capacity check and the "3 media / tape-4-of-4" count. Follow-up, not a blocker: `checkSpanFreeSpace` lets the write go ahead when free space cannot be read (`pr/65:span.go:413`), as the single-medium writer does; HAZARDS.md also notes no margin for cluster rounding and that space a write-over would free is not counted. |
+| #66 | vet ✓, guionly vet ✓, full suite pass/fail/skip 1,068 / 0 / 41, gate ✓; its own Node tests (`node --test scripts/ci/go-known-failures.test.mjs`) 4 pass, 0 fail, run in step 9 | **Merge after a CI re-run** | Its CI failure is an apt flake; locally it passes. Land it before #45, or rebase #45 onto it: they conflict in three files. |
 | #67 | vet ✓, guionly vet ✗, full suite pass/fail/skip 1,069 / 0 / 41, gate ✓ | **Fix** | `go vet -tags guionly` fails here too: `event_delete_test.go:9:7: undefined: openEngineStore`. Add `//go:build !guionly` to the test file. Its tests pass. |
 | #68 | vet ✓, guionly vet ✓, full suite pass/fail/skip 1,069 / 0 / 41, gate ✓ | **Merge** | UI only; passes. |
-| #69 | vet ✓, guionly vet ✓, full suite pass/fail/skip 1,070 / 0 / 41, gate ✓ | **Merge** | Recovery requires a new folder and creates it owner-only (`pr/69:catalog_recover.go:59-66`). It does not check that the folder is outside a registered source (a clean machine has none; Low). |
-| #70 | vet ✓, guionly vet ✓, full suite pass/fail/skip 1,070 / 0 / 41, gate ✓ | **Merge after #69** | Stacked on #69. |
+| #69 | vet ✓, guionly vet ✓, full suite pass/fail/skip 1,070 / 0 / 41, gate ✓ | **Fix** | Changed in step 9. The new data folder gets `os.Mkdir(dir, 0o700)` (`pr/69:catalog_recover.go:59-66`), which sets no owner-only ACL on Windows. The recovered catalog brings back its registered sources, and nothing checks the new folder against them, or its Everyone/Guests rights, before writing (locality is checked, `catalogdb_fs_windows.go:14-45`; rights are not, `dataowner.go`). Add both checks. Medium, as in HAZARDS.md. |
+| #70 | vet ✓, guionly vet ✓, full suite pass/fail/skip 1,070 / 0 / 41, gate ✓ | **Merge after #69, retargeted** | Changed in step 9. Its base is the #69 branch (`obk-p007-recover-portable-catalog`) and the repository does not delete branches on merge (`delete_branch_on_merge=false`), so GitHub will not retarget it. After #69 merges, retarget #70 to main by hand; if #69 is squashed, rebase #70 first. |
 
-**Suggested order**, if Nathan merges: #66 → #65 → #67 (after its fix) → #68 → #69 → #70 → #45 (after A1, A2, A7, K8 and a rebase onto #66). The docs PRs can land in any order; #46 first, so its corrected agent rules apply to the rest.
+**Suggested order**, if Nathan merges, and after the review by the other tool that vision §10 asks for (no PR has one): #66 → #65 → #67 (after its fix) → #68 → #69 (after its fix) → #70 (retargeted to main) → #45 (after A1, A2, A7, K8 and a rebase onto #66). The docs PRs can land in any order; #46 first, so its corrected agent rules apply to the rest.
 
 **Process across all 26:** none has a GitHub review or a comment; branch protection requires 0 approvals (HAZARDS.md High 6). The vision asks for a fresh review of every PR by the other tool (§10).
 
@@ -74,7 +74,7 @@ Every other file belongs to one PR. Each scope and review PR adds a single new f
 
 ### CI failure detail
 
-- `pr/56` (run 48463043681, pull_request, job 148867969213) and `pr/66` (run 48567104716, job 149224788307): `sudo apt-get install -y gnupg par2` failed with "E: Unable to locate package par2", exit 100. The aggregate job "Linux (vet, build, test, race)" then failed on "tests: failure". The push runs on the same SHAs passed. This is an infrastructure flake. Re-run.
+- `pr/56` (run 48463043681, **push**, job 148867969213; its pull_request run 48463049570 passed — corrected in step 9) and `pr/66` (run 48567104716, job 149224788307): `sudo apt-get install -y gnupg par2` failed with "E: Unable to locate package par2", exit 100. The aggregate job "Linux (vet, build, test, race)" then failed on "tests: failure". The push runs on the same SHAs passed. This is an infrastructure flake. Re-run.
 - `pr/59` (run 48462323718, push): "Linux (vet, build, test)" was CANCELLED and the aggregate failed. The pull_request run passed. Re-run.
 - `pr/67` (runs 48567612019 and 48567589994): `go test` passed under the gate, but `go vet -tags guionly ./...` failed with `.\event_delete_test.go:9:7: undefined: openEngineStore`. `openEngineStore` lives in `store_engine_test.go`, which is `//go:build !guionly`. The new test file has no build tag. This is a real defect.
 
@@ -247,7 +247,7 @@ Gathered by a helper from the PR heads and `gh pr view`/`gh pr checks` (read-onl
 
 - **Draft.** Head `obk-r04-review-catalog` @ `71abb88`, 11 commits. 1 file, +524, docs only. Status "IN PROGRESS" (`:1`).
 - **What it changes.** Store transaction boundaries, 1M-file measurements with 3M projections (`:31-37`), frozen fixture checks, scratch process-kill checkpoints, and an index of 317 Store methods.
-- **CI:** pull_request run failed (Linux test and aggregate) because of the apt `par2` flake; push run ✓. BLOCKED.
+- **CI:** push run failed (Linux test and aggregate) because of the apt `par2` flake; pull_request run ✓ (corrected in step 9). BLOCKED.
 - **High and Medium findings to check:**
   - M `:19`: SQLite commits sibling units when one metadata unit fails. `catalogdb_store.go:241–297`.
   - M `:21`: JSON job publication has a crash window between catalog.json and jobs.json. `store_jobs.go:73–96`.
@@ -279,7 +279,7 @@ Gathered by a helper from the PR heads and `gh pr view`/`gh pr checks` (read-onl
 ### #58 Review: security surface (R05), draft
 
 - **Draft.** Head `obk-r05-review-security` @ `4f2a6ac`, 6 commits. 1 file, +278, docs only. "IN PROGRESS".
-- **What it changes.** Route inventory (226 patterns, `:16`, table up to `:249`), local server checks, child-process wrappers, regression links, and a govulncheck run.
+- **What it changes.** Route inventory (226 patterns, `:16` — main registers 189 unique patterns; the difference is probably the `/api/archives` and `/api/packages` aliases, `main.go:696-701`, table up to `:249`), local server checks, child-process wrappers, regression links, and a govulncheck run.
 - **CI:** pass. CLEAN.
 - **High and Medium findings to check:**
   - High `:276`: toolchain update. govulncheck flagged 13 standard-library advisories in Go 1.27.0 (fixed in 1.27.2–1.27.4). Main pins `toolchain go1.27.0` (`go.mod:9`), which confirms the premise.
@@ -373,10 +373,10 @@ Gathered by a helper from the PR heads and `gh pr view`/`gh pr checks` (read-onl
 ### #65 Check capacity before writing spanned media
 
 - Not a draft. Head `obk-p003-span-capacity` @ `f5b6243`, 1 commit. 3 files, +77/−3: Go code (`span.go`, `pipeline.go`) and a test.
-- **What it changes.** Adds `checkSpanFreeSpace` (`pr/65:span.go:408-443`), called in `spanWriteNext` before the first write of a segment (`span.go:206-208`). It counts the segment bytes, the required sidecars, the staged PAR2 set when it travels with that segment, and the copy ID. The spanned RESTORE.txt heading now gives total media and the body says "data volumes" (`pipeline.go:2021-2023`), which fixes R01's Low at `pr/55:...:87`.
+- **What it changes.** Adds `checkSpanFreeSpace` (`pr/65:span.go:410-443`), called in `spanWriteNext` before the first write of a segment (`span.go:206-208`). It counts the segment bytes, the required sidecars, the staged PAR2 set when it travels with that segment, and the copy ID. The spanned RESTORE.txt heading now gives total media and the body says "data volumes" (`pipeline.go:2021-2023`), which fixes R01's Low at `pr/55:...:87`.
 - **CI:** pass. CLEAN.
 - **Notes:**
-  - It fails open when free space cannot be read (`span.go:412-414`, "let I/O report an unknown capacity"). This matches `writer.go:408`.
+  - It fails open when free space cannot be read (`span.go:413`, "let I/O report an unknown capacity"). This matches `writer.go:408`.
   - The planner is unchanged, so R01's parity-only over-target finding (`pr/55:...:86`) is still open at plan time.
   - Frozen fixtures that say "tapes/drives" (`testdata/frozen/*/FROZEN-SPANNED/RESTORE.txt`) are correctly left unedited.
 - **New tests:** TestSpanFreeSpaceIncludesParityAndSidecars, TestSpannedRestoreNoteCountsDedicatedParityMedium (in `span_set_test.go`).
@@ -413,7 +413,7 @@ Gathered by a helper from the PR heads and `gh pr view`/`gh pr checks` (read-onl
 - **What it changes.** Adds the CLI subcommand `obelisk recover-catalog -from <json> -sha256 <digest> -data <new folder>` (`pr/69:main.go:60-66`, `catalog_recover.go:17-83`). It checks the file's SHA-256 against the recorded digest, the schema range, and the JSON keys. Then it creates a *new* data folder (`os.Mkdir` fails if the folder exists), takes the data-dir lock, publishes `catalog.json` without replacing anything (`publishAbsent`), and syncs the folder. The runbook gains a "Recovering the catalog on a clean machine" section (`docs/RESTORE_RUNBOOK.md:86-101`).
 - **CI:** pass. CLEAN.
 - **Questions for the lead auditor:**
-  - The new data folder is not passed through the destination, ACL, or locality checks before `catalog.json` is written (`catalog_recover.go:61-80`). Confirm whether a later `-data … -init-config` start applies the Everyone/Guests and locality checks.
+  - The new data folder is not passed through the destination, ACL, or locality checks before `catalog.json` is written (`catalog_recover.go:61-80`). Confirm whether a later `-data … -init-config` start applies the Everyone/Guests and locality checks. **Answered in step 9:** locality yes (`catalogdb_fs_windows.go:14-45`), rights no (no ACL check in `dataowner.go` or at startup).
   - Exit codes (1 on error, 0 on success or `-h`) are not documented. Vision §3 says "Every command documented, with exit codes".
 - **New tests:** TestRecoverPortableCatalogAcrossEngines, TestRecoverPortableCatalogRejectsBeforeCreatingFolder (`catalog_recover_test.go`).
 - **Provisional rec: merge.** Document the exit codes.
@@ -424,6 +424,25 @@ Gathered by a helper from the PR heads and `gh pr view`/`gh pr checks` (read-onl
 - **What it changes.** Extends the real-binary lifecycle test. It runs `recover-catalog` and checks that a bad digest is refused without creating the folder, that an existing folder is refused, and that the bytes match exactly. Then it starts the server on the recovered folder and checks that `/api/archives` returns the archive (`pr/70:config_init_cli_test.go:265-324`). It uses the existing fixture token `cli-fixture-secret`, a test value.
 - **CI:** pass. CLEAN.
 - **Changed tests:** TestConfigInitCLI_Lifecycle (new recovery stage; the `run` helper takes extra readiness checks).
-- **Provisional rec: merge after #69.** GitHub retargets it to main when #69 merges.
+- **Provisional rec: merge after #69.** Corrected in step 9: GitHub will not retarget it, because branches are not deleted on merge; retarget by hand.
 
 ---
+
+## Second review (step 9)
+
+**Raised by: independent Claude subagent (step 9)**, the same fresh agent that reviewed the other four files, given the same instruction. It confirmed the "Tests here" column against `prs.log`, the counts, the drafts, the only conflict (#45 × #66) and the #67 diagnosis. Points and responses:
+
+1. **Raised:** #70 will not be retargeted to main when #69 merges (`delete_branch_on_merge=false`; base `obk-p007-recover-portable-catalog`). **Response:** agreed and checked with `gh`; recommendation changed to "merge after #69, retargeted by hand".
+2. **Raised:** #69's folder is not owner-only on Windows, and the recovered catalog does bring sources back, unchecked. **Response:** agreed; #69 changed from Merge to Fix, matching HAZARDS.md (Medium).
+3. **Raised:** the #69 question for the lead auditor was left open. **Response:** agreed and answered: locality yes, rights no.
+4. **Raised:** #63's "Safe to email" is more than wording: Structure Exports say it and list private names; the Dec 11 ruling is not in the rulings file. **Response:** agreed; row updated, tied to K2. The ruling was given by Nathan in chat on 2026-12-11 and is recorded in SUMMARY.md.
+5. **Raised:** #56's push and pull_request runs were swapped. **Response:** agreed and fixed.
+6. **Raised:** #66's and #45's own Node tests were never run here. **Response:** agreed; run in step 9: #66 4 pass, 0 fail; #45 6 pass, 0 fail.
+7. **Raised:** the docs-claim tests prove nothing about 18 of the 19 docs PRs. **Response:** agreed; each row now says so.
+8. **Raised:** Linux, race and the JSON engine were not run per PR. **Response:** agreed; stated.
+9. **Raised:** merge recommendations are not conditional on the review vision §10 asks for. **Response:** agreed; the merge order now says so.
+10. **Raised:** #65's follow-ups omit two HAZARDS points. **Response:** agreed; added.
+11. **Raised:** #45's hold list should spell out `/reveal` and the pasted proof. **Response:** agreed; added.
+12. **Raised:** off-by-one citations in #65 and #67. **Response:** agreed; #65 fixed; #67's range already contains the change.
+13. **Raised:** #58's 226 patterns vs 189. **Response:** agreed; note added (aliases).
+

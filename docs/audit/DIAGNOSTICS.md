@@ -9,7 +9,7 @@ Main at `dd271ca`. The bar is the vision file's §5: "Nathan wants every piece o
 | Per file | Partly | No single view of every copy of one file with what proved it; copies are per package, not per file |
 | Per drive | Partly | SMART history is stored, but there is no "what it could not read" history per drive beyond scan problems, and weak identity is a note, not a level |
 | Per job | Partly | Only the current rate is kept; no throughput over time; ring stats are stored per package, not per job; errors are a single string |
-| Per medium | Partly | No capacity check before spanned writes on main (PR #65 adds it); par2 margin is not shown; no per-segment verify result for spanned sets |
+| Per medium | Partly | No capacity check before spanned writes on main (PR #65 adds it); par2 margin is not shown; each segment's write read-back is recorded (`store.go:265-276`, `span.go:311`), but a set or segment cannot be re-verified later (issue #38) |
 | Per key | Partly | Which keystores hold each key is reported; "last proven" is not recorded; no view of which packages need a key |
 | Whole archive | Partly | Totals, under-protected count, offsite, format risk tiers exist; no "what is lost if this one drive dies" report |
 | Support bundle | **Missing** | No code for it |
@@ -35,7 +35,7 @@ Asked for: stable identity, SMART health and history, free space, contents, last
 - Scans: `GET /api/volumes/{id}/scans` (`main.go:3024`) and scan history (`scanhistory.go`) keep each scan with what it could not read (D99; test `scan_problems_test.go`, `scan_history_test.go`).
 - Contents: `GET /api/volumes/{id}/snapshot` (`main.go:2993`) and `/treemap` (`main.go:3038`).
 - **Gap:** "last verified" per drive is derived from copies; there is no drive-level "every copy on this drive last fully read on" line.
-- **Gap:** free space is read live when mounted, not recorded per scan, so a put-away drive has no "free space as of" value.
+- **Gap:** free space is read live when mounted and not recorded per scan. A sealed volume does record free and total bytes at each seal (`store.go:355`, `finalize.go:127`, `:206`), so only a drive that was never sealed has no "free space as of" value. [Narrowed in step 9.]
 - **Gap (hardware truth):** see below.
 
 ## Per job
@@ -47,7 +47,7 @@ Asked for: start and end times, throughput over time, ring-buffer stats (underru
 - Durable completion: job completion and its catalog changes commit in one transaction (D102; tests `durable_completion_test.go`, `durable_completion_followup_test.go`).
 - **Gap:** throughput is the current value only; no samples over time are kept, so a slow patch in the middle of a tape write cannot be seen afterwards.
 - **Gap:** errors: a job carries one error string; a scan carries a `problems` list. There is no uniform per-file error list for build, write and verify jobs.
-- **Gap:** "whether the catalog commit landed" is implied by status, not stated. `Store.Log` ignores the save error (`store.go:2133-2138`, `_ = s.save()`), so an activity line can be lost without notice.
+- **Met for jobs (corrected in step 9):** `Job.Unrecorded` and `Job.PersistError` (`store.go:799-827`) state that a job's final state was not saved, and the UI shows both (`ui/index.html:3029`, `:3217-3221`). **Gap:** the activity log: `Store.Log` ignores the save error (`store.go:2133-2138`, `_ = s.save()`), so an activity line is lost if no later save succeeds before exit (the entry stays queued, `store.go:2140-2150`).
 
 ## Per medium
 
@@ -56,7 +56,7 @@ Asked for: capacity check before writing, volumes in a set, par2 margin, verify 
 - Capacity: on main, the spanned write has no capacity check before it starts; PR #65 ("Check capacity before writing spanned media") adds one. Single-medium writes check free space (`space.go`, `diskfree_*.go`).
 - Volumes in a set: the spanned RESTORE.txt names the segment count and the par2 medium (drill, RESTORE_DRILL.md).
 - par2 margin: the redundancy percent is a setting (`par2_redundancy`, `pipeline.go:44`) and goes into the par2 command. No screen states the resulting margin in blocks or bytes ("this disc can lose up to N MB and still repair"). No code matches "par2 margin" (search of non-test Go files).
-- **Gap:** per-segment verify results for spanned sets: KNOWN_ISSUES and D93/D95 say whole-set verification is not available yet; segments are not credited one by one.
+- **Gap:** re-verifying a spanned set or one segment later. Each segment's write read-back is recorded with its own hash and status (`store.go:265-276`, `span.go:311`, shown at `versions.go:174-176`); whole-set re-verification is not available yet (issue #38, KNOWN_ISSUES.md:100). [Corrected in step 9.]
 
 ## Per key
 
@@ -100,3 +100,26 @@ Asked for: report when a USB bridge hides the serial or SMART data, and treat th
 ## What it would take
 
 Every gap above is reporting over data Obelisk already has, except: throughput samples over time (new data), last-proven date for keys (new field), the support bundle (new export), and weighted identity (issue #43). These are listed as decisions in QUESTIONS.md, not as fixes.
+
+## Second review (step 9)
+
+**Raised by: independent Claude subagent (step 9)**, a fresh general-purpose agent that had not seen the audit work, given the instruction "Check this report against the repository. List anything wrong, missing or overstated, with file:line. Do not change files." Each point below is the reviewer's, followed by the lead auditor's response. The lead auditor re-read the cited code for every point marked agreed.
+
+1. **Raised:** "Whether the catalog commit landed is implied, not stated" is wrong: `Job.Unrecorded` and `Job.PersistError` state it, and the UI shows them.
+   **Response:** Agreed and fixed: met for jobs; the gap is only the activity log.
+2. **Raised:** "No per-segment verify result for spanned sets" understates what is recorded.
+   **Response:** Agreed and fixed: each segment's read-back is recorded; re-verification later is what is missing (issue #38).
+3. **Raised:** PR #45 closes part of the per-key gaps (package count, `ProvenAt`, `Proofs`).
+   **Response:** Agreed. The grades stay for main; added here as a note.
+4. **Raised:** "A put-away drive has no free-space-as-of value" overstates: sealed volumes record it.
+   **Response:** Agreed and narrowed.
+5. **Raised:** SMART history is capped at 50 readings; per-stage build timings exist; the single-write free-space check skips when free space cannot be read; a manual bug-report template exists.
+   **Response:** Agreed; all four noted below.
+
+### Notes added in step 9
+
+- SMART history keeps the last 50 readings (`store.go:3145-3147`).
+- Per-stage `BuildTimings` are kept per package (`catalogdb_rows.go:361`): a partial throughput history.
+- The single-write free-space check is skipped when free space cannot be read (`writer.go:408`).
+- A manual bug-report template exists (`scripts/windows-alpha/BUG-REPORT.md`); the support bundle is still Missing.
+- PR #45 adds a per-key package count, `ProvenAt` and `Proofs` (`pr/45:keys_ready.go:67,140`).

@@ -15,7 +15,7 @@ How this file was made: a helper agent gathered the evidence for every hazard (s
 | 14. Supply chain and signing | Partly | **High** | No |
 | 16. Agent risks | Partly | **High** | No |
 | 13. Local server and Docker | Partly | **High** in Docker or on a LAN; Medium native | Yes: a real Docker or TrueNAS run |
-| 15. Wording that promises more than the code | Partly | **High** where it says "verified"; Low otherwise | No |
+| 15. Wording that promises more than the code | Partly | **High** where a doc says "verified" falsely; Low otherwise; prose lint scope conflicts with the Dec 11 ruling | No |
 | 1. Source data never modified | Yes, mostly | High if it failed; no open High found | Partly: SMB source, 8.3 names |
 | 2. Delete and overwrite | Yes, mostly | High if it failed; no open High found | No |
 | 7. Hand restore on Windows and Linux | Partly | Medium | Yes: Blu-ray pilot, LTO drill, Linux, Mac |
@@ -33,17 +33,17 @@ How this file was made: a helper agent gathered the evidence for every hazard (s
 4. **Package names that clash on Windows are not checked** (hazard 10). Checked: extraction refuses only `:` and `\` (`tarpkg.go:196`) and stops at the second of two names that differ only by case (`O_EXCL`, `tarpkg.go:233-238`), so an in-app restore stops partway. A hand restore with Windows `tar.exe` has no such check and can overwrite one file with the other. A TrueNAS (case-sensitive) source can hold both `IMG_1.CR3` and `img_1.cr3`. Mirrors and plans check (`classify.go:259-278`); packages do not.
 5. **Releases are not signed** (hazard 14). Checked: `.github/workflows/release.yml` has no signing step, and the v0.9.1 release assets are six zips, a source tarball and `SHA-256SUMS.txt` with no signature (`gh release view v0.9.1`). Doctrine §4 says releases are signed by the workflow.
 6. **Agents are told to merge; nothing is reviewed** (hazard 16). Checked: main's `CLAUDE.md` step 4 says "When CI is green, merge with a merge commit"; branch protection requires 0 approving reviews (`gh api …/branches/main/protection`: `required_approving_review_count` 0). None of the 26 open PRs has a review or comment (PRS.md). PR #64 states rulings as "Nathan confirmed on 2026-12-10" (`pr/64:docs/scope/product-plan.md:35`).
-7. **The Docker container runs as root, over plain HTTP, on every interface** (hazard 13). Checked that the Dockerfile has no `USER` line. The token gets no strength check or rate limit (helper's reading of `main.go:159-171`, `session_auth.go:362`); `:ro` source mounts are only suggested in comments in `docker-compose.yml`. The container was not run here (Docker is not installed; DEFERRED.md).
-8. **Wording promises more than the code on "verified"** (hazard 15). Follows from High 1: README.md:484 and :545 and the `mirror.go:66` comment.
+7. **The Docker container runs as root, over plain HTTP, on every interface** (hazard 13). Checked that the Dockerfile has no `USER` line. The token gets no strength check or rate limit (helper's reading of `main.go:159-171`, `session_auth.go:362`); the example source mounts are `:ro` (`docker-compose.yml:40-41`), but the app neither requires nor detects a read-only mount. The `:latest` tag the compose file pulls (`docker-compose.yml:15`) is probably frozen at v0.9.1, before the session sign-in, delete gate and key fixes: `release.yml:155-156` moves `latest` only for a plain release, both releases are pre-releases, and the September workflow tagged `latest` on every release (`git show 3282c9c:.github/workflows/release.yml:92`). Not confirmed against GHCR (needs the read:packages scope). [Corrected and extended in step 9.] The container was not run here (Docker is not installed; DEFERRED.md).
+8. **The docs promise more than the code on "verified"** (hazard 15). Follows from High 1: README.md:484 and :545 and the `mirror.go:66` comment state something the code does not do. Under Nathan's ruling (no blanket wording rules; docs may quote phrases) this is an accuracy problem, not a wording-rule one.
 
 ## Added by the lead auditor
 
-- **A passphrase is served on a GET, without `no-store`** (hazard 8, Medium). `GET /api/keys/{ref}/qr.png` (`main.go:2574-2588`) returns a QR image of `MNEMO1|ref|passphrase`. Only `session_auth.go` sets `Cache-Control: no-store`; this route does not, and no test names it. `POST /api/keys` also returns the new passphrase in JSON (`main.go:2558-2565`). Vision §3: "no secret ever in a response or URL". PR #45 removes both routes (SURFACES.md).
+- **A passphrase is served on a GET, without `no-store`** (hazard 8, Medium). `GET /api/keys/{ref}/qr.png` (`main.go:2574-2588`) returns a QR image of `MNEMO1|ref|passphrase`. Only `session_auth.go` sets `Cache-Control: no-store`; this route does not, and no test names it. `POST /api/keys` also returns the new passphrase in JSON (`main.go:2558-2565`). Vision §3: "no secret ever in a response or URL". PR #45 removes both routes but adds `POST /api/keys/{ref}/reveal` (`pr/45:main.go:2589-2596`), which returns the passphrase in JSON with `no-store`, so the rule still needs Nathan's ruling (QUESTIONS.md A7). PR #45's `prove` route takes the proof text and its kind from the request (`pr/45:main.go:2618-2625`): pasting back the key just revealed counts as proof of an offline copy that may not exist. [Corrected in step 9.]
 - **Windows hand restore can need 7-Zip** (hazard 7, Medium). Every RESTORE.txt says Windows' built-in tar refuses names outside the system code page and points to 7-Zip. On this laptop bsdtar restored every name, and 7-Zip 26.06 did too (RESTORE_DRILL.md). Where the refusal happens, doctrine promise 2 ("stock par2, gpg and tar") does not hold on Windows; RESTORE.txt names no minimum 7-Zip version.
 - **The spanned par2 set lives on one medium alone** (hazard 5, Medium). In the drill the par2 files were only on medium 4 of 4. Lose that one and no segment can be repaired. The segments still restore if undamaged.
 - **The app can't make a private package on a one-disk machine** (hazard 8, a product decision, not a defect). `keystore_rules.go:151` refuses two keystores on one physical disk, with no override.
 - **The health check proves only that the server answers** (hazard 13, Low): `/api/health` returns `ok`, version and schema (live check in SURFACES.md); the Docker `HEALTHCHECK` loads `/`.
-- **The activity log can drop a line silently** (hazard 3, Low): `Store.Log` ignores the save error (`store.go:2133-2138`).
+- **The activity log can drop a line** (hazard 3, Low): `Store.Log` ignores the save error (`store.go:2133-2138`), but the entry stays queued for the next save (`store.go:2140-2150`); it is lost only if no later save succeeds before the app exits. [Narrowed in step 9.]
 
 ---
 
@@ -161,7 +161,7 @@ How this file was made: a helper agent gathered the evidence for every hazard (s
   - On main a spanned segment write has no free-space check. pr/65 adds it at span.go:206. It still passes when free space cannot be read, has no margin for cluster rounding, and does not count space a write-over would free.
   - The 1.5% tar allowance can be too small for many small files (512-byte header plus up to 511 bytes of padding each, and pax records). Inferred.
   - No check of real disc or LTFS free space before a burn or tape write.
-  - The par2 margin is per archive (pipeline.go:885). The runbook calls it "~10%" (RESTORE_RUNBOOK.md:29).
+  - The par2 margin is per archive (pipeline.go:885). The runbook calls it "~10%" (RESTORE_RUNBOOK.md:27).
 - **(e) Severity:** Medium (a write fails late; a full medium is caught by the read-back, not silent).
 - **(f) Deferred:** yes. exFAT and NTFS USB near full, BD-R (UDF free-space reporting), LTFS tape.
 
@@ -339,12 +339,12 @@ How this file was made: a helper agent gathered the evidence for every hazard (s
   - session_review_test.go: `TestDownloadTicket_WorksOnceForOneURLAndOneSession`, `TestServer_NoResponseCanBeFramed`.
   - auth_test.go: `TestIsLocalhostAddr`.
 - **(d) What is left:**
-  - Root in the container, no cap_drop, no read_only (Dockerfile:23-41). `:ro` is not enforced or detected (docker-compose.yml:33-41).
+  - Root in the container, no cap_drop, no read_only (Dockerfile:23-41). The example mounts are `:ro` (docker-compose.yml:40-41), but the app does not require or detect it.
   - No TLS, with the port on every interface (main.go:208, docker-compose.yml:21).
   - No token strength check, no rate limit (session_auth.go:362), no logout. The Host check is off for non-loopback (hardening.go:38-40).
   - No CSP script rule and no `nosniff`. 138 `innerHTML` uses, and `esc()` does not escape `'` (ui/index.html:521).
   - The startup refusal names the old `MNEMO_AUTH_TOKEN` (main.go:169).
-  - The health check only fetches the page (Dockerfile:44-45). Compose pins `:latest` (docker-compose.yml:16). The /data comment still says catalog.json (Dockerfile:31).
+  - The health check only fetches the page (Dockerfile:46-47). Compose pins `:latest` (docker-compose.yml:15), probably a pre-fix image (High 7). The /data comment still says catalog.json (Dockerfile:31).
   - The image is never built or run in CI (release.yml:158-170 only).
 - **(e) Severity:** High in Docker or on a LAN; Medium native.
 - **(f) Deferred:** a real TrueNAS or Docker run.
@@ -360,7 +360,7 @@ How this file was made: a helper agent gathered the evidence for every hazard (s
 - **(c) Tests:** CI steps only. No test checks signing.
 - **(d) What is left:**
   - **High:** nothing is signed (release.yml:71-112). No SBOM and no digest output for the image (release.yml:159-170).
-  - Docker bases are pinned by tag, not digest (Dockerfile:14, 23). Alpine packages are not pinned (Dockerfile:26).
+  - Docker bases are pinned by tag, not digest (Dockerfile:15, 24). Alpine packages are not pinned (Dockerfile:27). Alpine 3.20 is past its end of life (2026-04-01) and carries gnupg 2.4 and par2 0.8.1 onto the restore path (DEPENDENCIES.md, High). [Added in step 9.]
   - Floating versions: apt packages on Linux, `*-latest` runners, Node '24'.
   - No `go mod verify` and no govulncheck. pr/58 reports Go 1.27.0 vulnerability hits (not re-run here).
   - The image ships the placeholder escrow source (the image job never runs `git archive`; escrow.go:75).
@@ -370,6 +370,8 @@ How this file was made: a helper agent gathered the evidence for every hazard (s
 
 ## 15. Wording that promises more than code
 
+**Ruling (Nathan, 2026-12-11, during this audit):** no blanket rules. Wording rules apply only where the words can mislead a user — the UI, CLI output and job messages — never as a repo-wide ban. Docs may quote a phrase to explain the rule. This hazard is judged against that ruling: a phrase in a doc is a problem only when the doc states something false about what the code does (an accuracy problem, not a wording-rule problem).
+
 - **(a)** Partly.
 - **(b) Code and tests:**
   - cardcheck_ui_test.go:21-35 bans format, erase, reuse and wipe verdicts on the Card Check screen (a node test; skips without node).
@@ -377,8 +379,14 @@ How this file was made: a helper agent gathered the evidence for every hazard (s
   - docs_claims_test.go: `TestStatus_SliceCIsMerged`, `TestDockHeader_SaysNothingIsWrittenToTheDrive`.
 - **(d) What is left:**
   - README.md:484 ("re-hashes what actually landed on the medium"), README.md:545 ("immediately re-read") and mirror.go:66 ("sees the medium, not cache") overstate the read-back (see hazard 6).
-  - The vision says Orwell's rules are "enforced by the CI prose lint". The lint is advisory (`continue-on-error: true`, ci.yml:104-106; `exit 0`, scripts/prose-lint:57).
-  - "safe to format" is not in scripts/banned-phrases.txt. Only the Card Check node test guards it, and only on that screen.
+  - **Accuracy, not wording:** the three overstatements above are false statements about behaviour. They need fixing because they are untrue, which the ruling does not exempt.
+  - **Rule checks whose scope does not match the ruling (flagged, not changed):**
+    - `scripts/prose-lint` with `scripts/banned-phrases.txt` (27 patterns) scans `ui/index.html`, **`README.md` and every file under `docs/handbook/`** (scripts/prose-lint:28-30). Under the ruling, README and the handbook are docs and should not be scanned for banned phrases. It does **not** scan CLI output or job messages, which live in Go strings (main.go flag help and startup lines, job labels and errors), so it misses two of the three places the ruling covers. It is advisory: it exits 1 on findings (scripts/prose-lint:54) and CI ignores that (`continue-on-error: true`, ci.yml:104-106).
+    - `TestREADME_DeleteGateClaimIsAccurate` (readme_claims_test.go:12-35) fails if the README's delete-gate section contains "every action", "all actions", "every destructive" or "all destructive". It is scoped to one section and guards an accuracy claim, but it is a phrase ban in a doc, so it is in tension with "docs may quote a phrase". A test that the section lists the actions outside the gate (it already checks "not behind the gate") would guard the same thing without banning words.
+    - In scope and consistent with the ruling: `cardcheck_ui_test.go:21-35` (Card Check screen gives no format, erase, reuse or wipe verdict) and `TestDestChoice_NoticeWording` (destauth_decision_windows_test.go:538, UI notice lines start with ✓ or ✗). `integration_test.go:355` forbids gpg steps in a plain package's RESTORE.txt: that checks the instructions are correct, not wording.
+    - No Go test bans a phrase across the whole repository.
+  - The vision says Orwell's rules are "enforced by the CI prose lint". Under the ruling, enforcement belongs on UI, CLI and job text only; today the lint covers the UI plus docs and blocks nothing.
+  - "Safe to format" is guarded on the Card Check screen only. Other UI, CLI and job text is not checked for it.
   - RESTORE_RUNBOOK.md drift (hazard 7). Dockerfile:31 says catalog.json. README badge says 1.25.
   - The words "Unarchived" (ui/index.html:831, 2031) are the noun form, not the banned verb; fine.
   - No test looks at handbook claims.
@@ -396,7 +404,6 @@ How this file was made: a helper agent gathered the evidence for every hazard (s
   - No PR diff names Cue or Plumb. But #64's product plan has a "Year in review" report, which the vision assigns to Cue.
   - #64 records two rulings as "confirmed by Nathan on 2026-12-10" (a full catalog on every synced drive, reconcile on reconnect). Nathan must confirm them, and a full catalog on every drive may clash with "once private, always private".
   - pr/69 `recover-catalog` (catalog_recover.go:17-80) applies no folder-permission or source-root check to the new data folder. Medium.
-  - Untracked files are appearing in docs/audit/ from other processes (BEST_IN_CLASS.md, DIAGNOSTICS.md, RESTORE_DRILL.md).
 - **(e) Severity:** High.
 - **(f) Deferred:** no.
 
@@ -439,3 +446,48 @@ How this file was made: a helper agent gathered the evidence for every hazard (s
 | 12 | Older folder-adopt records | Yes | dock.go:815, 865 |
 
 No open PR from #45 to #70 fixes any of these.
+
+## Second review (step 9)
+
+**Raised by: independent Claude subagent (step 9)**, a fresh general-purpose agent that had not seen the audit work, given the instruction "Check this report against the repository. List anything wrong, missing or overstated, with file:line. Do not change files." Each point below is the reviewer's, followed by the lead auditor's response. The lead auditor re-read the cited code for every point marked agreed.
+
+1. **Raised:** High 7 said `:ro` mounts were only in comments; hazard 13 said `:ro` was not enforced.
+   **Response:** Agreed and fixed. `docker-compose.yml:40-41` holds two live `:ro` mounts; the app does not require or detect them. High 7 still stands on root, plain HTTP and the unchecked token strength.
+2. **Raised:** Compose `:latest` is probably a stale pre-fix image.
+   **Response:** Agreed and added to High 7, marked as inferred. `release.yml:155-156` and `git show 3282c9c:.github/workflows/release.yml:92` checked; GHCR tags not checked.
+3. **Raised:** The escrow fetch downloads Obelisk's binaries and SHA-256SUMS with no pin (`escrow.go:496-498`), and `escrow_manifest.json` has five blank `sha256` values (toolchain and reader sources).
+   **Response:** Agreed. Re-read both (5 blanks counted). This is a supply-chain hazard on the media itself: added to hazard 14 below as a **Medium**, since releases are unsigned and nothing ties the escrowed reader to its publisher.
+4. **Raised:** On main an adopted package can be rebuilt and encrypted: `chunkCanBuild` (`pipeline.go:1230`) allows FAILED with no `Adopted` check; PR #45 adds the guard.
+   **Response:** Agreed. Re-read main `pipeline.go:1230` and `pr/45:pipeline.go:1231,1257`. Added to hazard 8 as **Medium**: the Nov 25 ruling says an adopted backup cannot be encrypted.
+5. **Raised:** "PR #45 removes both routes" understates: #45 adds `POST /api/keys/{ref}/reveal`, which returns the passphrase, and `prove` accepts any pasted text.
+   **Response:** Agreed and fixed in the summary. Re-read `pr/45:main.go:2589-2596` and `:2618-2625`. The proof weakness is added to QUESTIONS.md A1.
+6. **Raised:** The prose-lint citation `exit 0, scripts/prose-lint:57` is wrong.
+   **Response:** Agreed; already fixed when Nathan's wording ruling was applied (it exits 1 at line 54; CI ignores it).
+7. **Raised:** Off-by-one citations for the Dockerfile, compose file and runbook.
+   **Response:** Agreed and fixed (Dockerfile:15, 24, 27, 46-47; docker-compose.yml:15; RESTORE_RUNBOOK.md:27).
+8. **Raised:** "The activity log can drop a line silently" overstates.
+   **Response:** Agreed and narrowed: the entry is queued for the next save (`store.go:2140-2150`).
+9. **Raised:** No Alpine end-of-life finding; 7-Zip is Medium here and Low in DEPENDENCIES.
+   **Response:** Alpine: agreed and added to hazard 14. 7-Zip: disagreed. The two rate different things. DEPENDENCIES rates 7-Zip as a dependency (tested, correct, Low). HAZARDS rates the hazard that a Windows hand restore of non-Latin names needs a tool outside the stock three (Medium, until Nathan rules on QUESTIONS.md D1).
+10. **Raised:** Package fidelity: empty folders are never archived (`tarpkg.go:74-102`), and a source symlink makes every package holding it fail to build (scan keeps non-directories, `pipeline.go:725-733`; `addTarFile` refuses non-regular files, `tarpkg.go:80`).
+   **Response:** Agreed, inferred from code; no test. Re-read both. Added to hazard 10 as **Medium** (a build that always fails on a symlink blocks the archive; lost empty folders are Low).
+11. **Raised:** The default burn command writes ISO 9660 with Rock Ridge (`optical.go:29`), but RESTORE_RUNBOOK.md:94 says UDF.
+   **Response:** Agreed as an open question, not a finding: needs the Blu-ray pilot. Added to DEFERRED.md section B.
+12. **Raised:** PR #45 adds key fields with no schema bump (`currentSchemaVersion` stays 9), so an older binary could drop key proofs.
+   **Response:** Agreed, inferred. Added to PRS.md under #45 and to QUESTIONS.md.
+13. **Raised:** "Untracked files are appearing in docs/audit/" is about the audit, not Obelisk.
+   **Response:** Agreed and removed.
+
+### Hazards added in step 9
+
+- **Hazard 14, Medium:** unpinned escrow downloads. Obelisk's release binaries and SHA-256SUMS are fetched with an empty expected hash (`escrow.go:496-498`); `escrow_manifest.json` holds five blank `sha256` values for the toolchain and reader sources. With unsigned releases, escrowed media can carry a reader nobody can tie to its publisher.
+- **Hazard 8, Medium:** on main, an adopted package can be rebuilt and encrypted (`pipeline.go:1230`, BuildChunk, RewriteCopy), against the Nov 25 ruling. PR #45 adds the guard (`pr/45:pipeline.go:1257`, adopted_guard.go).
+- **Hazard 10, Medium (inferred, no test):** a symlink in a source makes every package holding it fail to build (`pipeline.go:725-733` keeps it, `tarpkg.go:80` refuses it). Empty folders are not archived (Low).
+- **Hazard 14, High (from DEPENDENCIES.md):** Alpine 3.20 is past end of life and carries gnupg 2.4 and par2 0.8.1 onto the restore path.
+
+### Added from DATABASE.md (after step 9)
+
+- **Hazard 8 and privacy, Medium:** the catalog is not encrypted and not owner-only on Unix (`store.go:1498`, `:1899`, `catalogdb_backup.go:76`), and it holds every file name that private media hide (`catalogdb_rows.go:337-344`), as do its backups and exports. Media sidecars carry drive notes and the drive-key note in plain text (`mirror.go:656`). Decisions in QUESTIONS.md K1, K2 and K6.
+- **Hazard 3, Low (inferred, no test):** `resolveDataDir` looks only for `catalog.json` (`main.go:336`). A `~/.obelisk` holding only `catalog.db`, next to an old `~/.mnemo/catalog.json`, opens the old folder on the next start. `targetHoldsCatalog` (`migrate.go:52-55`) already checks both names.
+- **Hazard 2, Low:** the database engine's pre-upgrade copy is made with `VACUUM INTO` (`catalogdb_backup.go:86`), which is a consistent copy but not the exact bytes D58 asks for.
+
