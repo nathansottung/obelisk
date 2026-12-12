@@ -101,6 +101,14 @@ Each new write now puts a small `COPY-ID.txt` beside the package. It holds a for
 
 If two media hold the same ID, for example after a drive was cloned, neither counts until you choose which one is the copy. Write a new copy to the other medium to give it its own ID.
 
+## Pulling a drive or losing power during a write
+
+Obelisk now records a copy only after the file and the folder entry that names it have been flushed to the drive. It asks the drive to write them. A drive or USB adapter that reports a write as done before it is done can still lose it.
+
+**exFAT and FAT32 have no journal.** If an exFAT or FAT32 drive is pulled, or the power fails, during a write, the last file written can be lost or damaged, and the drive's folders can be left needing a repair. A file that was being written when the drive was pulled is not recorded as a copy. Run Verify on a drive that was pulled during a write before you rely on its copies. NTFS keeps a journal and repairs its own folders after a power cut.
+
+This has not yet been tested by pulling a real drive.
+
 ## Being fixed
 
 - Creating the first keystores from the Keys page, key backups, and recognising a put-away keystore drive

@@ -293,7 +293,12 @@ func (o *outFolder) Commit(tmp, rel string, perm fs.FileMode, sum string) error 
 			st.expected = sum
 			switch {
 			case o.sameAt(v, sum):
+				// Credited without a write: its name is flushed first, as a
+				// publish is (an earlier run may have left it unflushed).
 				_ = o.dest.Discard(tmp)
+				if err := flushNameIn(o.dest.root, v); err != nil {
+					return fmt.Errorf("publish %s: %w: %w", rel, errPublishedNotDurable, err)
+				}
 				return nil
 			case o.replace || o.ownAt(v):
 				err = o.dest.Publish(tmp, v)
@@ -347,18 +352,28 @@ func (o *outFolder) Commit(tmp, rel string, perm fs.FileMode, sum string) error 
 	}
 	if o.sameAt(v, sum) {
 		_ = removeMadeInRoot(o.root, tmp, id)
-		return nil
+		return o.flushPublished(rel, v)
 	}
 	if o.replace || o.ownAt(v) {
 		if err := o.root.Rename(tmp, v); err != nil {
 			_ = removeMadeInRoot(o.root, tmp, id)
 			return fmt.Errorf("publish %s: %w", rel, err)
 		}
-		return nil
+		return o.flushPublished(rel, v)
 	}
 	if err := publishNewInRoot(o.root, tmp, v, id); err != nil {
 		_ = removeMadeInRoot(o.root, tmp, id)
 		return fmt.Errorf("publish %s: %w", rel, err)
+	}
+	return o.flushPublished(rel, v)
+}
+
+// flushPublished flushes the folder holding v, just published (or credited as
+// already there) without the destination guard, so the name is on the drive
+// before the copy is recorded. The file is left in place on failure.
+func (o *outFolder) flushPublished(rel, v string) error {
+	if err := flushNameIn(o.root, v); err != nil {
+		return fmt.Errorf("publish %s: %w: %w", rel, errPublishedNotDurable, err)
 	}
 	return nil
 }

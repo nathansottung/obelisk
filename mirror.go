@@ -276,6 +276,7 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	if err != nil {
 		return nil, err
 	}
+	flushedDirs := map[string]bool{} // folders flushed for files credited in place
 	for i, f := range files {
 		doneFiles = int64(i + 1) // file currently being mirrored (matches the "i+1/len" message)
 		srcRoot := folderPath[f.FolderID]
@@ -289,6 +290,16 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 			report(fmt.Sprintf("mirroring %d/%d — %s", i+1, len(files), f.RelPath))
 		}
 		if plan.same[mrel] { // already there, byte for byte: left alone and credited
+			// Its name is flushed first, as a publish is: an earlier run may have
+			// published it and failed to flush it. Once per folder per run.
+			if dir := path.Dir(mrel); !flushedDirs[dir] {
+				if err := flushNameIn(dest.root, mrel); err != nil {
+					a.Store.Log("mirror", fmt.Sprintf("%s: not credited: %v", mrel, err))
+					res.Failed++
+					continue
+				}
+				flushedDirs[dir] = true
+			}
 			sample, _ := dest.SampleHashRel(mrel)
 			refs = append(refs, ChunkFileRef{FileID: f.ID, RelPath: f.RelPath, SizeBytes: plan.sizes[mrel], Hash: plan.existing[mrel], SampleHash: sample})
 			res.Mirrored++

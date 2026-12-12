@@ -277,12 +277,18 @@ func (p *keepPlan) keepThenPublish(dest *DestRoot, tmpRel, mrel string, fileID i
 		return errMirrorCrashed
 	}
 	// The name moves to the new copy; the earlier file stays under its kept name.
-	if err := dest.Publish(tmpRel, mrel); err != nil {
+	err := dest.Publish(tmpRel, mrel)
+	if err != nil && !errors.Is(err, errPublishedNotDurable) {
 		return err
 	}
+	// Published, even when not flushed: the earlier version is now only under its
+	// kept name, so it is recorded as kept either way.
 	k := KeptVersion{FileID: fileID, RelPath: mrel, KeptRel: kept, Hash: p.existing[mrel], Size: p.sizes[mrel], OwnCopy: p.own[mrel]}
 	p.kept = append(p.kept, k)
 	p.keptBy[mrel] = k
+	if err != nil {
+		return err
+	}
 	if mirrorKeepCrash != nil && mirrorKeepCrash("published") {
 		return errMirrorCrashed
 	}
