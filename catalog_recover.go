@@ -20,11 +20,12 @@ func runCatalogRecovery(args []string, stdout, stderr io.Writer) error {
 	from := flags.String("from", "", "portable catalog JSON file")
 	expected := flags.String("sha256", "", "SHA-256 recorded when the catalog was exported")
 	dest := flags.String("data", "", "new data folder to create")
+	check := flags.Bool("check", false, "validate the portable catalog without creating a data folder")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if *from == "" || *expected == "" || *dest == "" || flags.NArg() != 0 {
-		return fmt.Errorf("usage: obelisk recover-catalog -from <catalog.json> -sha256 <digest> -data <new folder>")
+	if *from == "" || *expected == "" || *check == (*dest != "") || flags.NArg() != 0 {
+		return fmt.Errorf("usage: obelisk recover-catalog -from <catalog.json> -sha256 <digest> (-check | -data <new folder>)")
 	}
 
 	want, err := hex.DecodeString(*expected)
@@ -54,6 +55,11 @@ func runCatalogRecovery(args []string, stdout, stderr io.Writer) error {
 	}
 	if err := checkCatalogJSONKeys(raw); err != nil {
 		return err
+	}
+
+	if *check {
+		fmt.Fprintf(stdout, "Portable catalog passed checksum and schema checks (schema %d).\n", c.SchemaVersion)
+		return nil
 	}
 
 	dir := filepath.Clean(*dest)
