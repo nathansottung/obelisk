@@ -93,6 +93,10 @@ obelisk recover-catalog -from /path/to/obelisk-catalog.json -sha256 YOUR_EXPORT_
 obelisk -data /path/to/new-data -init-config
 ```
 
+To check the export before choosing a recovery folder, run
+`obelisk recover-catalog -from /path/to/obelisk-catalog.json -sha256 YOUR_EXPORT_SHA256 -check`.
+This checks the digest and catalog schema without creating a recovery folder.
+
 The first command checks the file against the recorded digest before creating
 the folder. The second opens the catalog or imports it into SQLite and starts
 Obelisk with fresh settings. The catalog tells you which media held your file

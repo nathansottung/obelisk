@@ -84,3 +84,33 @@ func TestRecoverPortableCatalogRejectsBeforeCreatingFolder(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckPortableCatalog(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "portable.json")
+	raw := []byte(`{"schema_version":9,"collections":[]}`)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-check", "-from", path, "-sha256", sha256Hex(raw)}
+	var out bytes.Buffer
+	if err := runCatalogRecovery(args, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "passed checksum and schema checks") {
+		t.Fatalf("check output: %s", out.String())
+	}
+	if err := runCatalogRecovery(append(args, "-data", filepath.Join(dir, "target")), io.Discard, io.Discard); err == nil {
+		t.Fatal("check accepted a recovery destination")
+	}
+	if err := os.WriteFile(path, append(raw, ' '), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := runCatalogRecovery(args, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Fatalf("modified export check returned %v", err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "portable.json" {
+		t.Fatalf("check wrote recovery state: %v, %v", entries, err)
+	}
+}
