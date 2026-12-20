@@ -3163,7 +3163,7 @@ function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j
   if(jobSkippedNote(j))return jobSkippedNote(j);
   if(j.kind==='recoverykit'&&r.output_dir)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick='showKitResult(${JSON.stringify(r)})'>Show kit</button>`;
   if(j.kind==='mirror'&&r.sidecar!=null)return ` <span class="dim" style="font-size:10.5px">${r.mirrored||0} files${r.failed?' · '+r.failed+' failed':''}${r.sidecar?' · sidecar written':''}</span>`+keptNote(r);
-  if(j.kind==='incremental'&&r.kept_run)return keptNote(r);
+  if(j.kind==='incremental')return (r.message?`<div style="font-size:11px;margin-top:3px">${esc(r.message).replace(/Warning:/g,'<b style="color:var(--warn)">Warning:</b>')}</div>`:'')+keptNote(r);
   if(j.kind==='reconcile'&&r.collection_id)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick="vDrift(${r.collection_id},'')">View drift (${r.changes||0}${r.unknown?' · '+r.unknown+' unknown':''})</button>`;
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
