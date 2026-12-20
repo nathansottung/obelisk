@@ -277,6 +277,53 @@ func TestCatalogJournal_MadeJournalIsLikeARealOne(t *testing.T) {
 	}
 }
 
+// A data folder given by a relative path is the same folder.
+func TestCatalogJournal_RelativeDataFolder(t *testing.T) {
+	t.Setenv(catalogEngineEnv, "sqlite")
+	dir := hotCatalog(t, nil)
+	t.Chdir(filepath.Dir(dir))
+	s, err := OpenStore(filepath.Base(dir))
+	if err != nil {
+		t.Fatalf("the start: %v", err)
+	}
+	defer s.Close()
+	if got := collectionNames(s); strings.Join(got, ",") != "Kept" {
+		t.Fatalf("the catalog holds %v", got)
+	}
+}
+
+// So do the copies made and checked in it: a backup, an export and a restore.
+func TestCatalogDB_CopiesInARelativeDataFolder(t *testing.T) {
+	t.Setenv(catalogEngineEnv, "sqlite")
+	first := dbTestApp(t) // a folder with its settings in place
+	if err := first.Store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := first.DataDir
+	t.Chdir(filepath.Dir(dir))
+	s, err := OpenStore(filepath.Base(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := &App{DataDir: filepath.Base(dir), Store: s}
+	t.Cleanup(func() { app.Store.Close() })
+	s.AddCollection("Kept")
+	if err := s.writePortableCatalog(&bytes.Buffer{}); err != nil {
+		t.Errorf("the export: %v", err)
+	}
+	exp, err := app.ExportAppBackup(t.TempDir(), false)
+	if err != nil {
+		t.Fatalf("the app backup: %v", err)
+	}
+	s.AddCollection("Added since")
+	if _, err := app.RestoreAppBackup(exp.TarPath); err != nil {
+		t.Fatalf("the restore: %v", err)
+	}
+	if got := collectionNames(app.Store); strings.Join(got, ",") != "Kept" {
+		t.Fatalf("the restored catalog holds %v", got)
+	}
+}
+
 // Only a start, on the data folder's own catalog, rolls a journal back: opening a
 // database anywhere else refuses it and leaves it as it was.
 func TestCatalogJournal_OtherOpensRollNothingBack(t *testing.T) {
@@ -309,6 +356,21 @@ func TestCatalogJournal_RefusedWithNothingChanged(t *testing.T) {
 		"another catalog's journal, same size": func(t *testing.T) string {
 			dir := hotCatalog(t, nil)
 			rewrite(t, journalOf(dir), func(j []byte) []byte { j[512+4+200] ^= 1; return j })
+			return dir
+		},
+		"a journal with a mode SQLite does not have": func(t *testing.T) string {
+			dir := hotCatalog(t, nil)
+			rewrite(t, journalOf(dir), func(j []byte) []byte { j[512+4+18], j[512+4+19] = 3, 3; return j })
+			return dir
+		},
+		"a journal with two different modes": func(t *testing.T) string {
+			dir := hotCatalog(t, nil)
+			rewrite(t, journalOf(dir), func(j []byte) []byte { j[512+4+18], j[512+4+19] = 1, 2; return j })
+			return dir
+		},
+		"a catalog with two different modes": func(t *testing.T) string {
+			dir := hotCatalog(t, nil)
+			rewrite(t, filepath.Join(dir, catalogDBName), func(b []byte) []byte { b[18], b[19] = 2, 1; return b })
 			return dir
 		},
 		"a journal from a catalog of another size": func(t *testing.T) string {
@@ -374,6 +436,9 @@ func TestCatalogJournal_RefusedWithNothingChanged(t *testing.T) {
 			err := openRefused(t, make(t))
 			if !strings.Contains(err.Error(), "(776)") {
 				t.Errorf("the refusal is not the one it was: %v", err)
+			}
+			if !strings.Contains(err.Error(), catalogDBName+"-journal") || !strings.Contains(err.Error(), "Do not delete or move") {
+				t.Errorf("the refusal does not say to leave the journal: %v", err)
 			}
 		})
 	}

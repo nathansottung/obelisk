@@ -100,21 +100,30 @@ func catalogDBDSN(path string, pragmas ...string) string {
 	return path + "?" + strings.Join(q, "&")
 }
 
-// catalogDBReadOnlyDSN builds a DSN that opens path with SQLite's own read-only
-// mode (a file: URI with mode=ro). Unlike query_only, such a connection never
-// folds the -wal into the database or removes it when it closes, so a database
-// opened only to look at it is left exactly as it was found.
-func catalogDBReadOnlyDSN(path string, pragmas ...string) string {
+// sqliteFileURI is the file: URI of path. A URI names a file from the drive's root,
+// so a relative path (-data run) is made absolute.
+func sqliteFileURI(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
 	p := filepath.ToSlash(path)
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p // a Windows drive path: file:///C:/...
 	}
 	u := url.URL{Scheme: "file", Path: p}
+	return u.String()
+}
+
+// catalogDBReadOnlyDSN builds a DSN that opens path with SQLite's own read-only
+// mode (a file: URI with mode=ro). Unlike query_only, such a connection never
+// folds the -wal into the database or removes it when it closes, so a database
+// opened only to look at it is left exactly as it was found.
+func catalogDBReadOnlyDSN(path string, pragmas ...string) string {
 	q := []string{"mode=ro", "_pragma=busy_timeout(10000)", "_pragma=query_only(1)"}
 	for _, pr := range pragmas {
 		q = append(q, "_pragma="+pr)
 	}
-	return u.String() + "?" + strings.Join(q, "&")
+	return sqliteFileURI(path) + "?" + strings.Join(q, "&")
 }
 
 // openCatalogDB opens the catalog database at path. Only when the file does not
@@ -247,8 +256,13 @@ func createCatalogDBFile(path string) error {
 // catalogDBUnreadable is the refusal for a catalog database that exists but cannot
 // be read: it is never replaced by a new one.
 func catalogDBUnreadable(path string, err error) error {
+	next := "Check the file's permissions, and that the drive holding the data folder is connected"
+	if strings.Contains(err.Error(), "(776)") { // SQLITE_READONLY_ROLLBACK: a live journal
+		next = fmt.Sprintf("An unfinished change is in %s-journal beside it. Do not delete or move that file: the catalog may need it. "+
+			"Check that both files can be written", filepath.Base(path))
+	}
 	return fmt.Errorf("the catalog database %s cannot be read: %w — refusing to open it, so it is never "+
-		"replaced by a new one. Check the file's permissions, and that the drive holding the data folder is connected", path, err)
+		"replaced by a new one. %s", path, err, next)
 }
 
 // checkSQLiteHeader reads the first bytes of path, waiting out a brief hold by

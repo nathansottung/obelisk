@@ -19,6 +19,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // sqliteJournalMagic starts a live rollback journal, and ends one that names a
@@ -31,7 +32,8 @@ var sqliteJournalMagic = []byte{0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7}
 // other case, and when SQLite cannot, it changes nothing, and the open that follows
 // gives its usual refusal.
 func rollBackModeChange(path string) {
-	if checkCatalogDBLocal(filepath.Dir(path)) != nil || !modeChangeJournal(path) {
+	path, err := filepath.Abs(path)
+	if err != nil || strings.ContainsRune(path, '?') || checkCatalogDBLocal(filepath.Dir(path)) != nil || !modeChangeJournal(path) {
 		return
 	}
 	// What is on disk now, read as if the journal were not there: the mode is all that
@@ -88,6 +90,9 @@ func modeChangeJournal(path string) bool {
 	}
 	was := j[sector+4 : sector+4+size]
 	for _, b := range [][]byte{page, was} {
+		if b[18] != b[19] || b[18] != 1 && b[18] != 2 { // 1 is a rollback journal, 2 is WAL
+			return false
+		}
 		clear(b[18:20])  // the read and write mode
 		clear(b[24:28])  // the change counter
 		clear(b[92:100]) // the change counter again, and the SQLite version
