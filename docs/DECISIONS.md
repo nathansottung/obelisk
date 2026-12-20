@@ -1,6 +1,6 @@
 # Decision ledger
 
-The last-edit column shows when the source file was last edited on main when this ledger was drafted. It is not the date the rule was decided.
+The last-edit column shows when the source file was last edited on main when this ledger was drafted. It is not the date the rule was decided. For a row whose source is "Owner ruling" only, it is the ruling date.
 
 A rule that starts with "Goal:" is a [roadmap](ROADMAP.md) item that is not built yet, or is built only in part. It does not describe what Obelisk does today.
 
@@ -26,7 +26,7 @@ A rule that starts with "Goal:" is a [roadmap](ROADMAP.md) item that is not buil
 | D18 | Count an encrypted copy after it verifies and remove its credit when it fails a check. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
 | D19 | Goal: copy missing files one way, verify each copy, and surface clashes without replacing or removing files. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
 | D20 | Goal: fill protection gaps with new packages and count the copies after verification. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
-| D21 | Goal: keep a refreshed, encrypted map of NAS paths, sizes and SHA-256 hashes on each drive. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
+| D21 | Goal: keep a refreshed, encrypted map of NAS paths, sizes and SHA-256 hashes on each drive. Replaced by D123: each drive carries the full catalog instead. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
 | D22 | Goal: report exactly which files are missing when only some drives are recovered. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
 | D23 | Goal: classify orphaned files as unique, older versions or duplicates. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
 | D24 | Goal: alert when files change unexpectedly or protection falls below profile requirements. | 2026-11-23 | [ROADMAP.md](ROADMAP.md) |
@@ -82,7 +82,7 @@ A rule that starts with "Goal:" is a [roadmap](ROADMAP.md) item that is not buil
 | D74 | Allow only one Obelisk process to own each data folder. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
 | D75 | Keep plaintext payloads and filelist.txt off encrypted media. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
 | D76 | Keep private filenames off private media and name only present files in restore notes. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
-| D77 | Create keystores through key generation, and issue a key only when every keystore holds it. A key is ready to use only after the user also proves an offline copy of it; that step is not built yet. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md), owner ruling |
+| D77 | Create keystores through key generation, and issue a key only when every keystore holds it. A key is ready for an encrypted build only after it passes the key test (D122); that step is not built yet. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md), owner ruling |
 | D78 | Refuse encrypted builds and writes while a keystore is disconnected, unless the user confirms an override. Writes honor the override; builds do not yet. Telling a stored-away keystore drive apart by a stable ID is required before beta. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md), owner ruling |
 | D79 | Treat partitions on one disk as one drive and require a logged override before writing near a keystore or to an unknown disk. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
 | D80 | Keep the previous keystore generation next to the current one. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
@@ -125,6 +125,10 @@ A rule that starts with "Goal:" is a [roadmap](ROADMAP.md) item that is not buil
 | D117 | Build with a Go version that contains the Unix os.Root symlink-handling fix. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | D118 | Keep the handbook grounded in current controls and flag mismatches in the PR. | 2026-11-24 | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | D119 | Prove restore before relying on a copy and keep recovery instructions current. | 2026-11-26 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) |
+| D120 | Owner ruling, 2026-12-19, milestone order: M1 Catalog, M2 Core loop unencrypted (inventory, archive, hash check, find, full restore, every screen reading one copy record), M3 Dogfood on several machines, M4 Tape (user-set RAM buffer, refill at each wrap if LTFS allows, else at a low-buffer mark), M5 Encryption (#45, then the key test, then #43). Which milestone ships as the beta is not decided. | 2026-12-19 | Owner ruling |
+| D121 | Owner ruling, 2026-12-19, offload, after the beta: Obelisk never deletes source files. For a chosen folder it re-checks and shows which files are backed up, how many verified copies, where, and as of when, and lists any file that is not. "Open folder" unlocks only when every file there has two verified copies on separate media. It never says "safe to delete"; the user deletes by hand. On the next scan it asks whether missing files were removed on purpose; if so they are marked "offline only" and stay searchable. Not built yet. | 2026-12-19 | Owner ruling |
+| D122 | Owner ruling, 2026-12-19, key test, once per key, after #45: after the user creates and backs up a key, Obelisk writes a small encrypted package, in a folder they choose (the Desktop by default), holding one text file with a random 6-digit code. They open it outside Obelisk with their own copy of the key, by the same steps as a real restore, and enter the code. No encrypted build runs until it matches. Five wrong tries make a new file and code. The code is never logged or stored in plain text. Not built yet. | 2026-12-19 | Owner ruling |
+| D123 | Owner ruling, 2026-12-19, catalog on each drive: each eligible drive carries the full catalog as of its last sync and reconciles on reconnect. Replaces D21. Not built yet. | 2026-12-19 | Owner ruling |
 
 ## Proposed
 

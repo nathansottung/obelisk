@@ -3,10 +3,18 @@
 ## Current work
 
 - **Phase** — Safety work before the beta
-- **Next** — create, copy and prove a first key ([#45](https://github.com/nathansottung/obelisk/pull/45))
-- **Required before the beta** — recognise a put-away keystore drive ([#43](https://github.com/nathansottung/obelisk/issues/43))
+- **Next** — M1 Catalog. Encryption ([#45](https://github.com/nathansottung/obelisk/pull/45)) is last.
+- **Required before the beta** — recognise a put-away keystore drive ([#43](https://github.com/nathansottung/obelisk/issues/43)). It is now the last step of M5 Encryption. Which milestone ships as the beta is not decided.
 - **In review** — [open pull requests](https://github.com/nathansottung/obelisk/pulls)
 - **Finished runs** — [RUNLOG.md](RUNLOG.md)
+
+Milestone order (see D120 in [DECISIONS.md](DECISIONS.md)):
+
+1. **M1 Catalog** — survives crashes, restores on a clean machine, never overstates a copy. Open work: [#72](https://github.com/nathansottung/obelisk/pull/72), then [#69](https://github.com/nathansottung/obelisk/pull/69), [#70](https://github.com/nathansottung/obelisk/pull/70), [#74](https://github.com/nathansottung/obelisk/pull/74), then three fixes to copy credit.
+2. **M2 Core loop, unencrypted** — inventory, archive (tar and par2), hash check, find, full restore. Every screen reads the same copy record.
+3. **M3 Dogfood on several machines**, including a Mac and Docker — one drive written on one machine, read and restored on the others.
+4. **M4 Tape** — the user sets the RAM buffer size; writing pauses to refill at each wrap if LTFS allows it, otherwise at a low-buffer mark; stops and speed are measured.
+5. **M5 Encryption** — [#45](https://github.com/nathansottung/obelisk/pull/45), then the key test, then [#43](https://github.com/nathansottung/obelisk/issues/43).
 
 Work done and open, item by item. Phases match [ROADMAP.md](ROADMAP.md). Known defects are
 tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS.md).
