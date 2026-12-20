@@ -456,3 +456,42 @@ jobs:
       # syntax-checks scripts/windows-alpha (whose suites need a built package).
       - name: Fixtures and gui-preview suites
         run: node scripts/ci/node-suites.mjs
+
+  # Known vulnerabilities in the Go standard library and the modules, reported only
+  # where Obelisk's code can reach them. Linux and Windows are scanned separately
+  # because each builds different files and some advisories affect one system only.
+  #
+  # The tool is pinned but the vulnerability database is not, so a newly published
+  # advisory can fail this job on a commit that passed before. Release runs this
+  # workflow first, so that also stops a release until the Go version or the module
+  # is updated. That is intended: a release should not ship a known reachable flaw.
+  # An advisory with no fix yet stops releases too, and needs a decision here.
+  govulncheck:
+    name: Known vulnerabilities (govulncheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Go version from go.mod
+        id: go
+        run: bash scripts/ci/go-version.sh >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        timeout-minutes: 10
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
+      # Both systems are scanned even when the first has findings. CGO is off, as in
+      # the release builds.
+      - name: govulncheck (linux and windows)
+        run: |
+          status=0
+          for goos in linux windows; do
+            echo "== ${goos}"
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH=amd64 "$(go env GOPATH)/bin/govulncheck" ./... || status=$?
+          done
+          exit $status
