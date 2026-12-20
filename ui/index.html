@@ -715,6 +715,19 @@ function dot(c){return `<span aria-hidden="true" style="display:inline-block;wid
 function protBadge(st,detail){const p=PROT[st]||PROT.UNASSIGNED;
   return `<span class="protbadge" style="border-color:${p.c};color:${p.c}">${dot(p.c)} ${p.t}${detail?` · <span style="opacity:.85">${esc(detail)}</span>`:''}</span>`}
 function reqStr(p){return `${p.required_copies} cop${p.required_copies===1?'y':'ies'} · ${p.required_distinct_media_kinds} media kind${p.required_distinct_media_kinds===1?'':'s'} · ${p.required_offsite_copies} offsite`}
+// What a number of copies protects against, in the profile's own numbers. Only
+// verified copies count, one per medium; "offsite" is the setting of the medium's
+// Location, which Obelisk does not check against where the medium really is. With no
+// offsite number (null) nothing is said about it.
+function copiesWhy(p){const n=+p.required_copies||0,k=+p.required_distinct_media_kinds||0,o=p.required_offsite_copies;
+  if(n<1)return '';
+  let s=n===1?'One verified copy: if that medium fails or is lost, the data is gone.'
+    :`${n} verified copies on separate media${k>1?`, of at least ${k} kinds`:''}, survive ${n===2?'one drive failing':'the loss of any '+(n-1)+' of them'}.`;
+  if(o==null)return s;
+  if(o>0)s+=n===1?' It must be in a location marked offsite.'
+    :` With at least ${o} in a location marked offsite, fire or theft at the main site does not take them all (Obelisk goes by that setting and does not check where the medium is).`;
+  else if(n>1)s+=' None needs to be offsite, so fire or theft where they are kept can still lose them all.';
+  return s}
 const COUNTS_NOTE='<div class="dim" style="font-size:11.5px;margin-bottom:12px">Only <b>Level-B (full-content) verified</b> copies count toward requirements — a written-but-unverified copy, or one checked only at the advisory A/C levels, does not close a gap.</div>';
 /* Surface recompute deltas from any profile/assignment/offsite change — never silent. */
 function recomputeToast(r){if(!r)return;const d=(r.recompute&&r.recompute.deltas)||r.deltas||{};const parts=[];
@@ -789,7 +802,7 @@ async function vArchiveProtection(id){
   ${COUNTS_NOTE}
   <div class="panel"><h2>Archive-level profile</h2>
     <div class="row" style="align-items:center;gap:10px">
-      <div style="flex:1">Every folder without its own assignment inherits this. ${ap?`<b>${esc(ap.name)}</b> <span class="dim">· ${esc(reqStr(ap))}</span>`:'<span class="protbadge" style="border-color:var(--idle);color:var(--idle)"><b aria-hidden="true"></b> Unassigned</span>'}</div>
+      <div style="flex:1">Every folder without its own assignment inherits this. ${ap?`<b>${esc(ap.name)}</b> <span class="dim">· ${esc(reqStr(ap))}</span><div class="dim" style="font-size:11.5px;margin-top:3px">${esc(copiesWhy(ap))}</div>`:'<span class="protbadge" style="border-color:var(--idle);color:var(--idle)"><b aria-hidden="true"></b> Unassigned</span>'}</div>
       <button class="btn" data-call="assignDlgArchive" data-args="${callArgs(id,ap?ap.id:'')}">Assign profile…</button></div></div>
   <div class="panel"><h2>Integrity — how hard each copy is proven</h2>
     <div class="row" style="align-items:center;gap:10px">
@@ -815,11 +828,14 @@ function profileOptions(sel,includeInherit){
   let o=includeInherit?`<option value="">— inherit from parent —</option>`:'';
   for(const p of (window._profs||[]))o+=`<option value="${esc(p.id)}"${p.id===sel?' selected':''}>${esc(p.name)} (${esc(reqStr(p))})</option>`;
   return o}
+function profWhy(id){const p=(window._profs||[]).find(x=>x.id===id);return p?copiesWhy(p):''}
+function showCopiesWhy(){const el=$('#cwhy'),sel=$('#d1');if(el&&sel)el.textContent=profWhy(sel.value)}
 function assignDlgNode(i){const n=_tnodes[i];
   dlg(`<h1>Assign profile</h1>
     <div class="dim mono" style="font-size:11.5px;margin-bottom:8px">${esc(n.path)}</div>
     <label>Profile for this folder and its descendants</label>
-    <select id="d1" class="full">${profileOptions(n.inherited?'':n.profile_id,true)}</select>
+    <select id="d1" class="full" onchange="showCopiesWhy()">${profileOptions(n.inherited?'':n.profile_id,true)}</select>
+    <div id="cwhy" class="dim" style="font-size:11.5px;margin-top:4px">${esc(profWhy(n.inherited?'':n.profile_id))}</div>
     <div class="dim" style="font-size:11px;margin-top:4px">“Inherit from parent” removes this folder's own assignment so it follows the nearest ancestor again.</div>
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Save assignment</button></div>`,
   async()=>{const pid=$('#d1').value;
@@ -828,7 +844,8 @@ function assignDlgNode(i){const n=_tnodes[i];
 function assignDlgArchive(id,cur){window._profs=window._profs||[];
   dlg(`<h1>Archive-level profile</h1>
     <label>Default profile for this Archive</label>
-    <select id="d1" class="full">${profileOptions(cur,true)}</select>
+    <select id="d1" class="full" onchange="showCopiesWhy()">${profileOptions(cur,true)}</select>
+    <div id="cwhy" class="dim" style="font-size:11.5px;margin-top:4px">${esc(profWhy(cur))}</div>
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Save</button></div>`,
   async()=>{const pid=$('#d1').value;
     const r=await api('POST','/api/collections/'+id+'/assign',{path:'',profile_id:pid});
@@ -1550,21 +1567,10 @@ async function vVault(){
   const cfg=(cfgr&&cfgr.config)||{}; const months=cfg.verify_due_months||12; const required=cfg.required_copies||2;
   const due=dueCount(activeChunks,months);
   const under=activeChunks.filter(c=>currentCopies(c).length>0&&verifiedCopies(c)<required).length;
-  let h=`${hdr('Archives','your data, organized — every file checked at the source','vault')}
-  ${under?`<div class="panel" style="border-left:3px solid var(--bad)"><b>${under}</b> package${under>1?'s are':' is'} under-protected — fewer than ${required} verified copies. Write another copy to a volume in a different location.</div>`:''}
-  ${due?`<div class="panel" style="border-left:3px solid #9a7a10"><b>${due}</b> verified package${due>1?'s':''} due for re-verification (older than ${months} months). Open <a href="#packages" style="color:var(--act)">Packages → Verify a medium</a> and re-check the tape/disc.</div>`:''}
-  <div class="panel"><div class="row">
-    <input id="newname" placeholder="New archive name (e.g. Family Archive or Client Work)" style="flex:1;min-width:220px">
-    <button class="btn" onclick="addColl()">Create archive</button>
-  </div></div>
-  <div class="panel"><div class="row" style="align-items:baseline"><h2 style="flex:1">Portable exports <span class="dim" style="font-weight:400;font-size:11.5px">· the organization scheme, hash-keyed</span></h2>
-      <button class="btn ghost" onclick="importDlg()">Import…</button></div>
-    <div class="dim" style="font-size:11.5px;margin-bottom:8px">A Structure Export lists every file's hash, role, event, capture date, and where it lives — <b>no file content</b>. <b>Safe to email your organization scheme; it contains no file content.</b> Import into a fresh install to reconstruct the knowledge (not the data).</div>
-    ${activeCs.length?`<table><tr><th>Archive</th><th>Structure export</th></tr>${activeCs.map(c=>`<tr><td>${esc(c.name)}</td><td>
-      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=json')}" target="_blank">JSON</a>
-      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=csv')}" target="_blank">CSV</a>
-      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=md')}" target="_blank">Markdown</a></td></tr>`).join('')}</table>`:'<div class="dim">No archives yet.</div>'}</div>
-  <div class="panel"><h2>Find a file — path, hash, extension, protection status</h2>
+  const drifted=activeCs.filter(c=>c.drift&&c.drift.changes>0);
+  const driftBanner=`<div class="panel" style="border-left:3px solid var(--bad)"><b>Unresolved drift:</b> ${drifted.map(c=>`<a href="#" data-call="vDrift" data-args="${callArgs(c.id,c.name)}" style="color:var(--act)">${esc(c.name)} (${c.drift.changes})</a>`).join(' · ')} — sources changed since backup.</div>`;
+  const searchPanel=`<div class="panel"><h2>Find a file — path, hash, extension, protection status</h2>
+    <div class="dim" style="font-size:11.5px;margin:-4px 0 8px">Searches the catalog, so it also finds files on drives that are not plugged in.</div>
     <div class="row">
       <input id="q" placeholder="path contains…" oninput="doSearch()" style="flex:2;min-width:180px">
       <input id="qhash" placeholder="hash (exact or prefix) — is THIS file backed up?" oninput="doSearch()" style="flex:2;min-width:170px;font:12px var(--mono)">
@@ -1582,9 +1588,22 @@ async function vVault(){
       <span class="dim" style="font-size:11.5px">e.g. role <b>ORIGINALS</b> + captured <b>Oct 2019</b> → originals from October 2019</span>
     </div>
     <div id="sres"></div></div>`;
-  const drifted=activeCs.filter(c=>c.drift&&c.drift.changes>0);
-  if(drifted.length)h=h.replace('<div class="panel"><h2>Find a file',
-    `<div class="panel" style="border-left:3px solid var(--bad)"><b>Unresolved drift:</b> ${drifted.map(c=>`<a href="#" data-call="vDrift" data-args="${callArgs(c.id,c.name)}" style="color:var(--act)">${esc(c.name)} (${c.drift.changes})</a>`).join(' · ')} — sources changed since backup.</div>\n  <div class="panel"><h2>Find a file`);
+  let h=`${hdr('Archives','your data, organized — every file checked at the source','vault')}
+  ${searchPanel}
+  ${under?`<div class="panel" style="border-left:3px solid var(--bad)"><b>${under}</b> package${under>1?'s are':' is'} under-protected — fewer than ${required} verified copies. Write another copy to a volume in a different location. <span class="dim">${esc(copiesWhy({required_copies:required}))}</span></div>`:''}
+  ${due?`<div class="panel" style="border-left:3px solid #9a7a10"><b>${due}</b> verified package${due>1?'s':''} due for re-verification (older than ${months} months). Open <a href="#packages" style="color:var(--act)">Packages → Verify a medium</a> and re-check the tape/disc.</div>`:''}
+  <div class="panel"><div class="row">
+    <input id="newname" placeholder="New archive name (e.g. Family Archive or Client Work)" style="flex:1;min-width:220px">
+    <button class="btn" onclick="addColl()">Create archive</button>
+  </div></div>
+  <div class="panel"><div class="row" style="align-items:baseline"><h2 style="flex:1">Portable exports <span class="dim" style="font-weight:400;font-size:11.5px">· the organization scheme, hash-keyed</span></h2>
+      <button class="btn ghost" onclick="importDlg()">Import…</button></div>
+    <div class="dim" style="font-size:11.5px;margin-bottom:8px">A Structure Export lists every file's hash, role, event, capture date, and where it lives — <b>no file content</b>. <b>Safe to email your organization scheme; it contains no file content.</b> Import into a fresh install to reconstruct the knowledge (not the data).</div>
+    ${activeCs.length?`<table><tr><th>Archive</th><th>Structure export</th></tr>${activeCs.map(c=>`<tr><td>${esc(c.name)}</td><td>
+      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=json')}" target="_blank">JSON</a>
+      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=csv')}" target="_blank">CSV</a>
+      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=md')}" target="_blank">Markdown</a></td></tr>`).join('')}</table>`:'<div class="dim">No archives yet.</div>'}</div>
+  ${drifted.length?driftBanner:''}`;
   h+='<div class="panel"><h2>Archives</h2>';
   if(!cs.length) h+='<div class="empty">No archives yet. Create one, then scan a folder into it.</div>';
   else if(!activeCs.length) h+='<div class="empty">No active archives — all are retired (see below).</div>';
