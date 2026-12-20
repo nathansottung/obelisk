@@ -1,5 +1,13 @@
 # Status
 
+## Current work
+
+- **Phase** — Safety work before the beta
+- **Next** — create, copy and prove a first key ([#45](https://github.com/nathansottung/obelisk/pull/45))
+- **Required before the beta** — recognise a put-away keystore drive ([#43](https://github.com/nathansottung/obelisk/issues/43))
+- **In review** — [open pull requests](https://github.com/nathansottung/obelisk/pulls)
+- **Finished runs** — [RUNLOG.md](RUNLOG.md)
+
 Work done and open, item by item. Phases match [ROADMAP.md](ROADMAP.md). Known defects are
 tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS.md).
 

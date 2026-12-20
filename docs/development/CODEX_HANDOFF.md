@@ -1,5 +1,9 @@
 # Codex handoff - 2026-09-19
 
+> **Retired; kept as history.** Nothing below is a current instruction, including each "next
+> action". Use [AGENTS.md](../../AGENTS.md) for working rules, [STATUS.md](../STATUS.md) for
+> current work and [the handoff folder](../handoff/) for run reports.
+
 OB-006 OWNER-ACCEPTED CHECKPOINT
 
 Implementation checkpoint: d147a823262757065d7817a233c0327523916e2a (owner accepted; separate evidence commit follows)
