@@ -39,7 +39,7 @@ Either way, the preview tells you exactly what will happen before you commit.
 
 ## Why interruptions don't matter
 
-Because every run **recomputes the delta from scratch**, there is nothing to corrupt and nothing to resume. If a run is interrupted — the drive is unplugged, the power blips, you cancel it — just run **Back up changes** again. It reads the files that already made it onto the drive, keeps the ones that match, and copies whatever's still missing. Skip a week? Same thing: the next run simply catches up. No "backup chain," no bookkeeping, no way to end up with a half-broken incremental set.
+Because every run **recomputes the delta from scratch**, there is nothing to corrupt and nothing to resume. If a run is interrupted — the drive is unplugged, the power blips, you cancel it — just run **Back up changes** again. It reads the files that already made it onto the drive, counts the ones that match your last scan, and copies whatever's still missing. If the drive's folder has a new path, such as a new drive letter, the first run there reads every file before it counts them, so it takes longer. Skip a week? Same thing: the next run simply catches up. No "backup chain," no bookkeeping, no way to end up with a half-broken incremental set.
 
 ---
 
@@ -47,7 +47,7 @@ Because every run **recomputes the delta from scratch**, there is nothing to cor
 
 Obelisk counts a copy only if its last full check passed. If a check finds damage, **Back up changes** backs those files up again:
 
-- **On a plain-file mirror**, one bad file puts the whole mirror in doubt. The next run reads every file the mirror holds, leaves the good ones alone, and writes the damaged ones again. It keeps each damaged file under `_obelisk-previous` on the same drive. The mirror counts again once a run has confirmed all of it, so run it for the whole archive, not one folder.
+- **On a plain-file mirror**, one bad file puts the whole mirror in doubt. The next run reads every file the mirror holds and copies any that are missing. It names a file that differs from the record and leaves it where it is, because it may be damaged or you may have edited it. Look at that file, move it out of the backup folder, then run **Back up changes** again: Obelisk copies a good one, and the mirror counts again. A mirror of more than one folder keeps its failed mark for now, even when every file is right, because **Re-verify mirror** cannot check it yet.
 - **In a package**, the files go in a new package with a new name. Obelisk leaves the damaged package as it is. You can also repair it in place with **Re-write this copy** in the **Packages** tab.
 
 Some copies have simply not been checked yet, such as those written before Obelisk gave each copy its own ID. "Everything not yet on this volume" does **not** copy those files again. The preview says how many there are, and a full **Verify** settles them.
@@ -73,7 +73,7 @@ Every run is recorded as a named **session** — for example, *"Incremental to A
 
 - **"Already current — nothing new to back up."** Good news: this drive already holds a checked copy of everything in your last scan. Nothing to do.
 - **"Nothing new to back up", with a warning.** The drive has a copy of those files, but Obelisk has not confirmed some of them. Run a full **Verify**.
-- **"Too big."** The delta won't fit on the destination's free space. Free some room, use a larger drive, or narrow the scope with **Limit to specific folders**.
+- **"May not fit."** The delta may not fit on the destination's free space. After an interrupted run, start it anyway: files already on the drive take no more room, and Obelisk copies nothing if the rest does not fit. Otherwise free some room, use a larger drive, or narrow the scope with **Limit to specific folders**.
 - **The preview shows more than you expected.** If you modified a lot of files (or a re-edit touched many sidecars), they all count as "changed." Check the **Rescan & compare** view to see exactly what differs.
 
 ## Screenshots to capture
