@@ -19,11 +19,15 @@ func swapRunner(r *http.Request) bool {
 // outsideCatalog are reads that never touch the catalog (the folder browser can
 // wait on a slow network folder): they neither enter the gate nor hold a swap.
 func outsideCatalog(r *http.Request) bool {
+	// The system dialog stays open as long as the person takes; it must not hold a swap.
+	if r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/api/system-picker/") {
+		return true
+	}
 	if r.Method != http.MethodGet {
 		return false
 	}
 	switch r.URL.Path {
-	case "/api/browse", "/api/pathinfo", "/api/media":
+	case "/api/browse", "/api/pathinfo", "/api/media", "/api/system-picker":
 		return true
 	}
 	return false

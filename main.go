@@ -182,6 +182,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// The system folder dialog is offered only when nothing outside this computer can
+	// reach Obelisk (syspicker.go). Set before the server starts serving.
+	app.listenLoopback = isLocalhostAddr(listener.Addr().String())
 	auth, err := newSessionAuth(token, listener.Addr().(*net.TCPAddr).Port)
 	if err != nil {
 		log.Fatal(err)
@@ -709,6 +712,7 @@ func api(mux routeRegistrar, app *App) {
 	leftoverRoutes(mux, app)
 	mirrorPreviousRoutes(mux, app)
 	exportRoutes(mux, app)
+	pickerRoutes(mux, app)
 	mux.HandleFunc("POST /api/restore-notice/dismiss", func(w http.ResponseWriter, r *http.Request) {
 		jsonResult(w, map[string]any{"dismissed": true}, app.dismissRestoreNotice())
 	})

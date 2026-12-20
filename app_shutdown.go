@@ -6,6 +6,7 @@ package main
 // runs there is no store yet: the move is safe to stop at any step, and the next
 // start finishes it.
 func (a *App) Shutdown() error {
+	a.picker.stop() // close a system folder dialog that is open
 	a.swap.mu.Lock()
 	s := a.Store
 	a.swap.mu.Unlock()

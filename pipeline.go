@@ -5,6 +5,7 @@ package main
 
 import (
 	"archive/tar"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -155,6 +156,12 @@ type App struct {
 	// swap holds every catalog edit while a restore or a data folder move swaps
 	// the catalog (swapgate.go).
 	swap swapGateState
+	// The system folder dialog (syspicker.go): listenLoopback is set once at start,
+	// before the server serves; the func fields are test seams, nil in production.
+	listenLoopback bool
+	picker         pickerState
+	pickerFactsFn  func() pickerFacts
+	pickerRun      func(ctx context.Context, tool string, file bool, start string) (string, error)
 	// interrupted is the notice about a restore that did not finish, until the user
 	// has dealt with it (restore_notice.go).
 	interrupted atomic.Pointer[restoreNote]

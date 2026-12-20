@@ -4153,7 +4153,7 @@ async function saveToolPath(saveKey,path,name){
 /* ---- binary picker: like the folder picker, but lists files too, so you can
    select an executable (the Audacity→FFmpeg pattern). ---- */
 let _pickfCb=null;
-function pickBinary(start,cb){_pickfCb=cb;let d=$('#pickf');if(!d){d=document.createElement('dialog');d.id='pickf';document.body.append(d);}pickfRender(start||'');d.showModal();}
+async function pickBinary(start,cb){if(await sysPick('file',start,cb))return;_pickfCb=cb;let d=$('#pickf');if(!d){d=document.createElement('dialog');d.id='pickf';document.body.append(d);}pickfRender(start||'');d.showModal();}
 async function pickfRender(path){let data;
   try{data=await api('GET','/api/browse?files=1'+(path?('&path='+encodeURIComponent(path)):''))}catch(e){toast(e.message,1);return;}
   window._pf={path:data.path||'',dirs:data.dirs||[],files:data.files||[],parent:data.roots?'':(data.parent||'')};
@@ -4296,8 +4296,23 @@ async function saveCfg(){
    open it; the top text field stays editable so you can still type a path that
    doesn't exist yet (new staging/burn/restore folders). */
 let _pickCb=null,_pickPath='';
+/* The operating system's own dialog, when the server says it can open one on this
+   computer (GET /api/system-picker; the server decides, from the same rule it
+   enforces on the POST). Anything else - Docker, another computer, no desktop - gets
+   the list below. sysPick returns true when it handled the click (a path chosen, the
+   dialog cancelled, or one already open) and false when the list should open. */
+async function sysPick(kind,start,cb){
+  let a;try{a=await api('GET','/api/system-picker')}catch(e){return false}
+  if(!a||!a.available)return false;
+  toast('A '+kind+' window opened on this computer. Choose there; it may be behind this one.');
+  let r;try{r=await api('POST','/api/system-picker/'+kind,{start:start||''})}
+  catch(e){
+    if(e.body&&e.body.status==='busy'){toast('A '+kind+' window is already open on this computer.',1);return true}
+    return false}
+  if(r&&r.status==='chosen'&&r.path&&cb)cb(r.path);
+  return true}
 function browseBtn(id){return `<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFolder((($('#${id}')||{}).value||'').trim(),p=>{const el=$('#${id}');if(el){el.value=p;el.dispatchEvent(new Event('input',{bubbles:true}))}})">Browse…</button>`}
-async function pickFolder(start,cb){_pickCb=cb;let d=$('#pick');if(!d){d=document.createElement('dialog');d.id='pick';document.body.append(d)}
+async function pickFolder(start,cb){if(await sysPick('folder',start,cb))return;_pickCb=cb;let d=$('#pick');if(!d){d=document.createElement('dialog');d.id='pick';document.body.append(d)}
   await pickRender(start||'');d.showModal()}
 async function pickRender(path){let data;
   try{data=await api('GET','/api/browse'+(path?('?path='+encodeURIComponent(path)):''))}catch(e){toast(e.message,1);return}

@@ -118,6 +118,21 @@ formats.go     Format-sustainability registry (embedded formats.json, override i
 browse.go      Read-only server-side folder browser (GET /api/browse) powering
                the path picker: lists a directory's immediate subfolders only,
                never file contents, and only where the operator navigates.
+syspicker*.go  The operating system's own folder/file dialog for the Browse…
+               buttons (GET /api/system-picker, POST /api/system-picker/folder
+               and /file). Offered only when the request is over loopback,
+               Obelisk listens on loopback only, it is not in a container, and
+               a desktop session with a dialog program exists; otherwise the
+               page keeps the list above. Same authentication, X-Requested-By
+               and Origin checks as every POST route; one dialog at a time; the
+               dialog closes when the request goes away or Obelisk stops. Limit:
+               an SSH port-forward looks like loopback, so the dialog would open
+               on the machine running Obelisk. Helper programs (only here, all
+               through helperCommandContext, fixed arguments, a start folder
+               only as data after an existing-absolute-folder check): Windows
+               none (the native dialog through COM, no process); macOS
+               /usr/bin/osascript with a fixed script; Linux zenity, else
+               kdialog. They get DISPLAY-type variables and nothing else extra.
 verify_levels.go Tiered verification (A census · B full · C sample): level
                helpers, the first/last-4-MiB sample fingerprint, per-file checks,
                and mirror re-verify. Only level B satisfies protection or refreshes
