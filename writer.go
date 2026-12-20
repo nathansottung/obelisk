@@ -465,36 +465,37 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	progress(0.70, "read-back verify")
 	ok := true
 	rb := streamHash
-	restoreCredit := func() {}
-	if out.replace && prior.Present { // a kill from here may leave the earlier copy's payload gone
-		if volumeID <= 0 {
-			volumeID = a.Store.EnsureUnregistered().ID
-		}
-		restoreCredit = a.Store.suspendReplacedCopy(c, volumeID, dest, prior)
+	if out.replace && prior.Present && volumeID <= 0 {
+		volumeID = a.Store.EnsureUnregistered().ID
+	}
+	credit := &replacedCredit{s: a.Store, c: c, clear: func() bool { return a.Store.uncreditReplacedCopyLocked(c, volumeID, dest, prior) }}
+	if out.replace && prior.Present {
+		out.onReplace(credit.take) // a kill after it may leave the earlier copy's payload gone
 	}
 	if err := out.Commit(tmp, payloadRel, 0o644, streamHash); err != nil {
 		if !errors.Is(err, errStageMismatch) {
 			if errors.Is(err, errPublishedNotDurable) && volumeID > 0 {
 				// The payload that was here has been replaced, by one the drive did
 				// not confirm: a copy recorded here no longer has what earned its credit.
-				a.Store.RetireOverwrittenCopy(c, volumeID, dest, prior)
-				a.Store.uncreditReplacedCopy(c, volumeID, dest, prior)
+				credit.settle(func() bool {
+					retired := a.Store.retireOverwrittenCopyLocked(c, volumeID, dest, prior)
+					return a.Store.uncreditReplacedCopyLocked(c, volumeID, dest, prior) || retired
+				})
 			} else {
-				restoreCredit() // nothing there was replaced
+				credit.settle(nil) // nothing there was replaced
 			}
 			return mediumFail(err)
 		}
-		restoreCredit()
+		credit.settle(nil)
 		ok, rb = false, "(differs from the staged payload)"
 	}
 	if ok {
-		restoreCredit()
 		if volumeID <= 0 {
 			volumeID = a.Store.EnsureUnregistered().ID
 		}
 		// The payload is on the medium. A copy at this folder holding other bytes is
 		// gone, whatever happens next; one holding these same bytes is still good.
-		a.Store.RetireOverwrittenCopy(c, volumeID, dest, prior)
+		credit.settle(func() bool { return a.Store.retireOverwrittenCopyLocked(c, volumeID, dest, prior) })
 		if writeAfterPayloadHook != nil {
 			if err := writeAfterPayloadHook(); err != nil {
 				return mediumFail(err)

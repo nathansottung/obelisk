@@ -246,7 +246,8 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	}
 
 	res := &MirrorResult{VolumeID: vol.ID, Volume: vol.Label, Dest: destDir, DestinationNotes: dest.Notes()}
-	logDestinationNotes(a.Store, "mirror", dest)
+	logDestinationNotes(a.Store, "mirror", dest, 0)
+	defer logDestinationNotes(a.Store, "mirror", dest, len(res.DestinationNotes))
 	th := &throttler{bps: throttleMbps * 1e6, start: time.Now()}
 	throttleBps := throttleMbps * 1e6 // fed to the Performance strip's destination row
 	var doneBytes, doneFiles int64
@@ -278,6 +279,11 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	}
 	flushedDirs := map[string]bool{} // folders flushed for files credited in place
 	unstored := map[int]bool{}       // files now under their name that the drive did not confirm
+	defer func() {                   // also when the run stops early
+		if !errors.Is(err, errMirrorCrashed) {
+			err = errors.Join(err, a.settleRecord(collectionID, vol, plan, unstored, refs))
+		}
+	}()
 	for i, f := range files {
 		doneFiles = int64(i + 1) // file currently being mirrored (matches the "i+1/len" message)
 		srcRoot := folderPath[f.FolderID]
@@ -293,14 +299,20 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		if plan.same[mrel] { // already there, byte for byte: left alone and credited
 			// Its name is flushed first, as a publish is: an earlier run may have
 			// published it and failed, or stopped, before its flush.
-			if err := dest.flushPresent(mrel, flushedDirs, plan.own[mrel]); err != nil {
-				a.Store.Log("mirror", fmt.Sprintf("%s: not credited: the file there has the right content, but the drive did not confirm that it is stored: %v", mrel, err))
+			ferr := dest.flushPresent(mrel, flushedDirs, plan.credited[mrel])
+			if ferr != nil && !plan.credited[mrel] {
+				a.Store.Log("mirror", fmt.Sprintf("%s: not credited: the file there has the right content, but the drive did not confirm that it is stored: %v", mrel, ferr))
 				res.Failed++
 				unstored[f.ID] = true
 				continue
 			}
 			sample, _ := dest.SampleHashRel(mrel)
 			refs = append(refs, ChunkFileRef{FileID: f.ID, RelPath: f.RelPath, SizeBytes: plan.sizes[mrel], Hash: plan.existing[mrel], SampleHash: sample})
+			if ferr != nil { // untouched, and confirmed when it was recorded
+				a.Store.Log("mirror", fmt.Sprintf("%s: the recorded copy is unchanged and stays recorded, but the drive reported an error when asked to confirm it again: %v", mrel, ferr))
+				res.Failed++
+				continue
+			}
 			res.Mirrored++
 			continue
 		}
@@ -311,6 +323,13 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 				if stop := a.stopOnDestinationChange("mirror", err, -1); stop != nil {
 					return nil, stop
 				}
+				a.Store.Log("mirror", fmt.Sprintf("%s: not replaced: %v", mrel, err))
+				res.Failed++
+				continue
+			}
+		}
+		if plan.replaces[f.ID] {
+			if err := a.holdReplaced(collectionID, vol, plan); err != nil {
 				a.Store.Log("mirror", fmt.Sprintf("%s: not replaced: %v", mrel, err))
 				res.Failed++
 				continue
@@ -334,6 +353,7 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 			return nil, cerr
 		}
 		if cerr != nil {
+			unstored[f.ID] = errors.Is(cerr, errPublishedNotDurable)
 			if stop := a.stopOnDestinationChange("mirror", cerr, res.Mirrored); stop != nil {
 				return nil, stop
 			}
@@ -344,7 +364,6 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 				res.Skipped++
 			} else {
 				res.Failed++
-				unstored[f.ID] = errors.Is(cerr, errPublishedNotDurable)
 				a.Store.Log("mirror", fmt.Sprintf("%s: not credited: %v", mrel, cerr))
 			}
 			continue
@@ -364,19 +383,24 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	if stop := a.stopOnDestinationChange("mirror", dest.checkRoot(), res.Mirrored); stop != nil {
 		return nil, stop
 	}
+	// Before anything else is written to the drive, which may fail there too.
+	if err := a.settleRecord(collectionID, vol, plan, unstored, refs); err != nil {
+		return nil, err
+	}
 	if err := a.finishKeeping(dest, vol, plan); err != nil {
 		return nil, err
 	}
 	res.KeptSummary = plan.summary(dest)
 	res.DestinationNotes = dest.Notes()
-	if err := a.dropUnstoredRefs(collectionID, vol, unstored); err != nil {
-		return nil, err
-	}
 	// Record the verified file-level copies exactly like an adopted mirror, so
 	// drift and coverage treat them as real copies (Prompt 23 records).
 	if len(refs) > 0 {
 		sort.Slice(refs, func(i, j int) bool { return refs[i].RelPath < refs[j].RelPath })
-		if _, err := a.upsertMirrorChunk(collectionID, vol, destDir, refs, "mirror"); err != nil {
+		unknown, err := a.unknownWithout(collectionID, vol, refs)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := a.upsertMirrorChunkAt(collectionID, vol, "", destDir, refs, "mirror", unknown); err != nil {
 			return nil, err
 		}
 	}
@@ -396,33 +420,6 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		coll.Name, vol.Label, destDir, res.Mirrored, float64(res.Bytes)/1e9, res.Changed, res.Failed, res.Skipped, res.Identical, len(res.KeptOwn), len(res.KeptOther), humanBytes(res.KeptBytes)))
 	progress(1.0, fmt.Sprintf("mirrored %d file(s) to %s", res.Mirrored, vol.Label))
 	return res, nil
-}
-
-// dropUnstoredRefs takes files out of the volume's mirror record whose name there
-// now holds a file the drive did not confirm: what the record credited at that name
-// is no longer there, and what is there earns nothing until a run confirms it.
-func (a *App) dropUnstoredRefs(collectionID int, vol *Volume, unstored map[int]bool) error {
-	c := a.mirrorChunkOn(collectionID, vol.ID)
-	if c == nil || len(unstored) == 0 {
-		return nil
-	}
-	refs, err := a.Store.ChunkFiles(c.ID)
-	if err != nil {
-		return err
-	}
-	var keep []ChunkFileRef
-	var sum int64
-	for _, r := range refs {
-		if !unstored[r.FileID] {
-			keep = append(keep, r)
-			sum += r.SizeBytes
-		}
-	}
-	if len(keep) == len(refs) {
-		return nil
-	}
-	c.FileCount, c.EncBytes, c.DataBytes = len(keep), sum, sum
-	return a.Store.SetChunkLists(c, keep, nil)
 }
 
 // copyVerifyToRootAs copies srcPath to rel BENEATH AN AUTHORIZED DESTINATION with the
@@ -590,8 +587,10 @@ func fileSizes(files []*File) []int64 {
 
 // logDestinationNotes records in the activity log what a job's destination was
 // accepted with, so it is visible after the job result is gone.
-func logDestinationNotes(s *Store, action string, dest *DestRoot) {
-	for _, n := range dest.Notes() {
+// The first known notes are in the log already: a job logs what it was accepted with
+// when it starts, and what the drive could not confirm when it ends.
+func logDestinationNotes(s *Store, action string, dest *DestRoot, known int) {
+	for _, n := range dest.Notes()[known:] {
 		s.Log(action, dest.Name()+": "+n)
 	}
 }

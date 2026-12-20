@@ -97,8 +97,7 @@ func inspectWriteTarget(c *Chunk, dir string) *WriteOverError {
 // the copy ID the folder holds, or at that path.
 func copyRecordedAt(c *Chunk, dir string) bool {
 	id, state := readCopyID(dir)
-	for i := range c.Copies {
-		cp := &c.Copies[i]
+	for _, cp := range c.Copies {
 		if !cp.Superseded && (state == "ok" && cp.CopyID == id || normPath(cp.Path) == normPath(dir)) {
 			return true
 		}

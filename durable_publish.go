@@ -10,12 +10,14 @@ package main
 // credited without being written again: its name is flushed first, since an earlier
 // run may have published it and stopped, or failed, before its flush.
 //
-// A file system that does not offer a folder flush cannot be asked. The file's own
-// flush still has to succeed, the write goes on, and the destination's notes say
-// that its names are not confirmed (folderNamesNote).
+// A file system that does not offer a folder flush cannot be asked, and neither can a
+// folder Obelisk may not open for it. The file's own flush still has to succeed, the
+// write goes on, and the destination's notes say that its names are not confirmed
+// (folderNamesNote).
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -33,8 +35,16 @@ var errPublishedNotDurable = errors.New("the file has its final name, but the dr
 // not a failure of the drive: an I/O error is never reported this way.
 var errFolderFlushUnsupported = errors.New("this file system does not offer a flush of a folder")
 
-// folderNamesNote is the destination note for a file system without folder flushes.
-const folderNamesNote = "not confirmed on this drive: its file system cannot say that the names of new files are stored (the files' contents were confirmed)"
+// errFileFlushRefused is a file already there that may not be opened for a flush
+// (read-only, on Windows).
+var errFileFlushRefused = errors.New("the file may not be opened to flush it")
+
+// folderNamesNote is the destination note when a folder could not be asked.
+const folderNamesNote = "not confirmed on this drive: that the names of new files are stored. Its file system does not offer that check, or a folder there did not allow it"
+
+// readOnlyFilesNote is the destination note when a file already there could not be
+// asked.
+const readOnlyFilesNote = "not confirmed on this drive: that some files already there are stored. They are read-only, so the drive could not be asked again. They were read back and match"
 
 // flushNameIn flushes the folder inside root that holds rel, so that the name rel
 // is durable before a copy at rel is credited. A variable so tests can make it
@@ -48,13 +58,22 @@ var flushNameIn = func(root *os.Root, rel string) error {
 	return flushFolder(d)
 }
 
+// flushFolderOf is flushNameIn, where a folder that may not be opened for a flush
+// (its permissions) is one that cannot be asked. That is not a failure of the drive.
+func flushFolderOf(root *os.Root, rel string) error {
+	err := flushNameIn(root, rel)
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("%w (%w)", errFolderFlushUnsupported, err)
+	}
+	return err
+}
+
 // flushFileIn flushes the file rel inside root, already there, through a handle
-// that writes nothing. A file that may not be opened for that (read-only, on
-// Windows) cannot be asked about. A variable so tests can make it fail.
+// that writes nothing. A variable so tests can make it fail.
 var flushFileIn = func(root *os.Root, rel string) error {
 	f, err := root.OpenFile(filepath.FromSlash(rel), flushOpenFlag, 0)
 	if errors.Is(err, fs.ErrPermission) {
-		return errFolderFlushUnsupported
+		return errFileFlushRefused
 	}
 	if err != nil {
 		return err
@@ -64,20 +83,22 @@ var flushFileIn = func(root *os.Root, rel string) error {
 }
 
 // nameFlush is what one open output folder has flushed, and whether its file system
-// left any name unconfirmed.
+// left any name or file unconfirmed.
 type nameFlush struct {
 	mu          sync.Mutex
 	above       map[string]bool // folders whose own names are flushed
-	unconfirmed bool
+	unconfirmed bool            // a folder could not be asked
+	readOnly    bool            // a file already there could not be asked
 }
 
-// settle takes a flush's result: a flush that is not offered is noted, not failed.
+// settle takes a flush's result: one that could not be asked for is noted, not failed.
 func (n *nameFlush) settle(err error) error {
-	if !errors.Is(err, errFolderFlushUnsupported) {
+	folder, file := errors.Is(err, errFolderFlushUnsupported), errors.Is(err, errFileFlushRefused)
+	if !folder && !file {
 		return err
 	}
 	n.mu.Lock()
-	n.unconfirmed = true
+	n.unconfirmed, n.readOnly = n.unconfirmed || folder, n.readOnly || file
 	n.mu.Unlock()
 	return nil
 }
@@ -96,11 +117,7 @@ func (n *nameFlush) folders(root *os.Root, dir string) error {
 	}
 	n.mu.Unlock()
 	for i := len(todo) - 1; i >= 0; i-- {
-		err := flushNameIn(root, todo[i])
-		if errors.Is(err, fs.ErrPermission) { // a folder that can be passed through but not opened
-			err = errFolderFlushUnsupported
-		}
-		if err := n.settle(err); err != nil {
+		if err := n.settle(flushFolderOf(root, todo[i])); err != nil {
 			return err
 		}
 		n.mu.Lock()
@@ -120,7 +137,7 @@ func (n *nameFlush) present(root *os.Root, rel string, fileToo bool) error {
 	if err := n.folders(root, path.Dir(rel)); err != nil {
 		return err
 	}
-	err := flushNameIn(root, rel)
+	err := flushFolderOf(root, rel)
 	fileToo = fileToo || errors.Is(err, errFolderFlushUnsupported)
 	if err := n.settle(err); err != nil {
 		return err
@@ -134,10 +151,14 @@ func (n *nameFlush) present(root *os.Root, rel string, fileToo bool) error {
 func (n *nameFlush) notes() []string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	var out []string
 	if n.unconfirmed {
-		return []string{folderNamesNote}
+		out = append(out, folderNamesNote)
 	}
-	return nil
+	if n.readOnly {
+		out = append(out, readOnlyFilesNote)
+	}
+	return out
 }
 
 // flushPresent makes the name of rel, a file already there with the right bytes,

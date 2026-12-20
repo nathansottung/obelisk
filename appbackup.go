@@ -932,9 +932,9 @@ func (a *App) maybeAutoExport(now time.Time) error {
 	}
 	// Already written this period, with its checksum file: nothing to do, and the
 	// folder is not opened, so the run neither waits on another write to that drive
-	// nor asks anything. One whose last try failed is looked at again: its files may
-	// have their names without the drive having confirmed them.
-	if !strings.HasPrefix(a.autoExportFailed, name+" ") {
+	// nor asks anything. One this process has not finished itself is looked at again,
+	// once: its files may have their names without the drive having confirmed them.
+	if full := filepath.Join(dir, name); a.autoExportDone == full {
 		_, tarErr := os.Stat(filepath.Join(dir, name))
 		_, sumErr := os.Stat(filepath.Join(dir, name+".sha256"))
 		if tarErr == nil && sumErr == nil {
@@ -956,7 +956,7 @@ func (a *App) maybeAutoExport(now time.Time) error {
 		}
 		return err
 	}
-	a.autoExportFailed = ""
+	a.autoExportFailed, a.autoExportDone = "", filepath.Join(dir, name)
 	return nil
 }
 

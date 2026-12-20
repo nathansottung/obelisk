@@ -337,10 +337,11 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 		return nil, err
 	}
 	res.DestinationNotes = dest.Notes()
-	logDestinationNotes(a.Store, "backup", dest)
+	logDestinationNotes(a.Store, "backup", dest, 0)
 
 	a.Store.BeginBatch()
 	defer endBatchInto(a.Store, &err)
+	defer logDestinationNotes(a.Store, "backup", dest, len(res.DestinationNotes))
 
 	folderPath := map[int]string{}
 	for _, f := range a.Store.FoldersOf(collectionID) {
@@ -392,17 +393,13 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	// anything else there is never written over. The destination's own name
 	// lookup decides, so a name that differs only in case collides where the
 	// filesystem says it does.
-	earlier := map[int]ChunkFileRef{} // fileID -> its ref in the volume's record
-	recordedAt := map[string][]int{}  // path in the record -> the files recorded there
-	if prior := a.mirrorChunkOn(collectionID, vol.ID); prior != nil {
-		priorFiles, err := a.Store.ChunkFiles(prior.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range priorFiles {
-			earlier[r.FileID] = r
-			recordedAt[r.RelPath] = append(recordedAt[r.RelPath], r.FileID)
-		}
+	rec, err := a.mirrorRecordOn(collectionID, vol.ID)
+	if err != nil {
+		return nil, err
+	}
+	recordedAt := map[string][]int{} // path in the record -> the files recorded there
+	for _, r := range rec.earlier {
+		recordedAt[r.RelPath] = append(recordedAt[r.RelPath], r.FileID)
 	}
 	// What is there now: Obelisk's own earlier copy is kept as a previous version
 	// before its new copy takes the name; the same content is left alone.
@@ -410,6 +407,11 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	if err != nil {
 		return nil, err
 	}
+	defer func() { // as in MirrorToVolume
+		if !errors.Is(err, errMirrorCrashed) {
+			err = errors.Join(err, a.settleRecord(collectionID, vol, plan, unstored, refs))
+		}
+	}()
 	for i, f := range files {
 		srcRoot := folderPath[f.FolderID]
 		srcPath := filepath.Join(srcRoot, filepath.FromSlash(f.RelPath))
@@ -419,14 +421,15 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 			continue
 		}
 		if _, err := dest.Stat(mrel); err == nil {
-			prev, ok := earlier[f.ID]
+			prev, ok := rec.earlier[f.ID]
+			_, credited := rec.credited[f.ID]
 			own := ok && prev.RelPath == f.RelPath && prev.Hash != ""
 			if own {
 				h, herr := dest.HashRel(mrel)
 				own = herr == nil && h == prev.Hash
 			}
 			at := recordedAt[mrel]
-			if !own && plan.same[mrel] && (len(at) == 0 || len(at) == 1 && at[0] == f.ID) {
+			if !(own && credited) && plan.same[mrel] && (len(at) == 0 || len(at) == 1 && at[0] == f.ID) {
 				// Exactly this file's content, and no other file's recorded copy: an
 				// earlier run put it there, then stopped or could not get the drive to
 				// confirm it, and recorded nothing. Credited once it is confirmed.
@@ -464,6 +467,13 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 				continue
 			}
 		}
+		if plan.replaces[f.ID] {
+			if err := a.holdReplaced(collectionID, vol, plan); err != nil {
+				a.Store.Log("incremental", fmt.Sprintf("%s: not replaced: %v", mrel, err))
+				res.Failed++
+				continue
+			}
+		}
 		streamHash, n, cerr := copyVerifyKeeping(dest, plan, srcPath, mrel, f.ID, th, func(d int64) {
 			doneBytes += d
 			now := time.Now()
@@ -480,11 +490,11 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 			return nil, cerr
 		}
 		if cerr != nil {
+			unstored[f.ID] = errors.Is(cerr, errPublishedNotDurable)
 			if stop := a.stopOnDestinationChange("backup", cerr, res.Files); stop != nil {
 				return nil, stop
 			}
 			res.Failed++
-			unstored[f.ID] = errors.Is(cerr, errPublishedNotDurable)
 			a.Store.Log("incremental", fmt.Sprintf("%s: not credited: %v", mrel, cerr))
 			continue
 		}
@@ -501,6 +511,9 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	if stop := a.stopOnDestinationChange("backup", dest.checkRoot(), res.Files); stop != nil {
 		return nil, stop
 	}
+	if err := a.settleRecord(collectionID, vol, plan, unstored, refs); err != nil {
+		return nil, err
+	}
 	if err := a.finishKeeping(dest, vol, plan); err != nil {
 		return nil, err
 	}
@@ -509,9 +522,6 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	// inventory files are written, so a stop while writing them never leaves
 	// copies recorded without the backup that made them.
 	res.DestinationNotes = dest.Notes()
-	if err := a.dropUnstoredRefs(collectionID, vol, unstored); err != nil {
-		return nil, err
-	}
 	if len(refs) > 0 {
 		if err := a.mergeMirrorRefs(collectionID, vol, destDir, refs); err != nil {
 			return nil, err
@@ -591,7 +601,11 @@ func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaR
 		sort.Slice(refs, func(i, j int) bool { return refs[i].RelPath < refs[j].RelPath })
 		c.FileCount, c.EncBytes, c.DataBytes = len(refs), sum, sum
 		c.WrittenDest, c.VerifiedAt, c.VerifyOK, c.Status = destDir, &now, &ok, StatusAdoptedVerified
-		if err := a.Store.SetChunkLists(c, refs, nil); err != nil {
+		unknown, err := a.unknownWithout(archiveID, vol, deltaRefs)
+		if err != nil {
+			return err
+		}
+		if err := a.Store.SetChunkLists(c, refs, unknown); err != nil {
 			return err
 		}
 		a.Store.RecordCopy(c, vol.ID, destDir, true)

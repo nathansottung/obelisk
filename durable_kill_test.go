@@ -35,6 +35,13 @@ func TestDurableKillHelperProcess(t *testing.T) {
 		return
 	}
 	app := &App{DataDir: os.Getenv("OBELISK_KILL_DATA"), Store: store}
+	switch os.Getenv("OBELISK_KILL_STORE") {
+	case "busy": // another job (a mirror, a scan) is running and has just saved
+		store.BeginBatch()
+		store.Log("mirror", "another job is running")
+	case "full": // the disk the catalog is on is full
+		store.failSave = func() error { return errors.New("disk full") }
+	}
 	stop := func() {
 		fmt.Println("AT", point)
 		time.Sleep(time.Hour) // until the parent kills this process
@@ -50,6 +57,11 @@ func TestDurableKillHelperProcess(t *testing.T) {
 		}
 		return err
 	}
+	progress := func(_ float64, msg string) {
+		if point == "streaming" && strings.HasPrefix(msg, "writing segment") {
+			stop()
+		}
+	}
 	switch job {
 	case "mirror":
 		_, err = app.MirrorToVolume(id, nil, dest, vol, 0, "", noProgMirror)
@@ -60,7 +72,11 @@ func TestDurableKillHelperProcess(t *testing.T) {
 	case "package over":
 		_, err = app.WriteChunkOver(id, dest, 0, 0, 0, vol, noProg)
 	case "span over":
-		_, err = app.SpanWriteNextOver(id, dest, 0, 0, 0, vol, noProg)
+		_, err = app.SpanWriteNextOver(id, dest, 0, 0, 0, vol, progress)
+	}
+	if err != nil && point == "refused" {
+		fmt.Println("AS", err)
+		stop()
 	}
 	fmt.Println("ERR the job was not stopped:", err)
 }
@@ -203,30 +219,129 @@ func TestDurableKill_PackageLeavesNoFalseCredit(t *testing.T) {
 	}
 }
 
+// overwriteSetup is a package with one credited copy on a medium and a newer build in
+// staging, and the job that writes it over that copy.
+func overwriteSetup(t *testing.T, tools map[string]string, spanned bool) (app *App, c *Chunk, vol *Volume, medium, job, final string) {
+	t.Helper()
+	app, _ = newTestApp(t, tools)
+	c, _ = privateChunk(t, app, "DUR-KILL-OVER", spanned)
+	vol = app.Store.AddVolume(Volume{Label: "DUR-KILL-02", Kind: "HDD"})
+	medium, job = t.TempDir(), "package over"
+	if spanned {
+		medium, job = writeSpanSet(t, app, c.ID, t.TempDir(), "tape", vol.ID)[0], "span over"
+	} else if _, err := app.WriteChunk(c.ID, medium, 0, 0, 0, vol.ID, noProg); err != nil {
+		t.Fatal(err)
+	}
+	c = rebuildPackage(t, app, app.Store.Chunk(c.ID))
+	if c.VerifiedCopyCount() != 1 {
+		t.Fatalf("setup: want the earlier copy credited: %+v", c.Copies)
+	}
+	if final = payloadName(c); spanned {
+		final = fmt.Sprintf("%s.seg%03d", c.Name, c.Segments[0].Index)
+	}
+	return app, c, vol, medium, job, final
+}
+
+// When the catalog cannot be saved (its disk is full), an overwrite replaces nothing,
+// and while a segment is still streaming nothing has been replaced either: the copy
+// there is whole and keeps its credit.
+func TestDurableKill_NothingReplacedKeepsCredit(t *testing.T) {
+	for _, tc := range []struct {
+		spanned bool
+		point   string
+	}{{false, "refused"}, {true, "refused"}, {true, "streaming"}} {
+		t.Run(fmt.Sprintf("spanned %v %s", tc.spanned, tc.point), func(t *testing.T) {
+			if tc.point == "refused" {
+				t.Setenv("OBELISK_KILL_STORE", "full")
+			}
+			tools := nativeTools(t)
+			onEachEngine(t, func(t *testing.T) {
+				app, c, vol, medium, job, final := overwriteSetup(t, tools, tc.spanned)
+				before, err := hashFileHex(filepath.Join(medium, c.Name, final))
+				if err != nil {
+					t.Fatal(err)
+				}
+				app = reopened(t, app, func() { killJobAt(t, job, tc.point, app.DataDir, medium, final, c.ID, vol.ID) })
+				if after, err := hashFileHex(filepath.Join(medium, c.Name, final)); err != nil || after != before {
+					t.Errorf("the file on the medium was replaced (%v)", err)
+				}
+				if c = app.Store.Chunk(c.ID); c.VerifiedCopyCount() != 1 {
+					t.Errorf("the untouched copy lost its credit (status %s): %+v", c.Status, c.Copies)
+				}
+			})
+		})
+	}
+}
+
+// Killed while a mirror replaces older versions: none of the files it set out to
+// replace is credited, a file it leaves alone still is, a check passes, and the next
+// run credits all of them without calling any someone else's.
+func TestDurableKill_MirrorReplacingOldVersions(t *testing.T) {
+	for _, job := range []string{"mirror", "changes"} {
+		for _, point := range []string{"renamed", "flushed"} {
+			t.Run(job+" "+point, func(t *testing.T) {
+				onEachEngine(t, func(t *testing.T) {
+					app, collID, src, vol := mirrorSetup(t, "DurKillOld", map[string]string{"a.txt": "alpha\n", "b.txt": "bravo\n", "c.txt": "charlie\n", "lost.txt": "lost\n"})
+					dest := t.TempDir()
+					if _, err := app.MirrorToVolume(collID, nil, dest, vol.ID, 0, "", noProgMirror); err != nil {
+						t.Fatal(err)
+					}
+					writeTree(t, src, map[string]string{"a.txt": "alpha, changed\n", "c.txt": "charlie, changed\n"})
+					if _, _, err := app.ScanFolder(collID, src, noProgMirror); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Remove(filepath.Join(dest, "lost.txt")); err != nil {
+						t.Fatal(err)
+					}
+					app = reopened(t, app, func() { killJobAt(t, job, point, app.DataDir, dest, "a.txt", collID, vol.ID) })
+					if got := mustRead(t, filepath.Join(dest, "a.txt")); got != "alpha, changed\n" {
+						t.Fatalf("setup: a.txt was not replaced: %q", got)
+					}
+					for rel, want := range map[string]bool{"a.txt": false, "b.txt": true, "c.txt": false} {
+						if got := mirroredRel(t, app, collID, vol.ID, rel); got != want {
+							t.Errorf("after the kill, %s credited %v, want %v", rel, got, want)
+						}
+					}
+					if job == "mirror" { // it gives lost.txt a new copy too
+						if mirroredRel(t, app, collID, vol.ID, "lost.txt") {
+							t.Error("after the kill, lost.txt, which is not on the drive, is credited")
+						}
+						if v, err := app.VerifyMirrorVolume(vol.ID, dest, "B", noProg); err != nil || v["all_ok"] != true {
+							t.Errorf("a check straight after the kill: %v, %v", v, err)
+						}
+					}
+					res, err := app.BackupChanges(collID, nil, vol.ID, BaseVolume, ModeMirror, dest, 0, "", noProgMirror)
+					if err != nil || len(res.Collisions) != 0 || res.Failed != 0 {
+						t.Fatalf("the next run: %+v, %v", res, err)
+					}
+					for _, rel := range []string{"a.txt", "b.txt", "c.txt"} {
+						if !mirroredRel(t, app, collID, vol.ID, rel) {
+							t.Errorf("%s is not credited after the next run", rel)
+						}
+					}
+					c := app.mirrorChunkOn(collID, vol.ID)
+					if u := noErr[[]ChunkFileRef](t)(app.Store.ChunkUnknownFiles(c.ID)); len(u) != 0 {
+						t.Errorf("files left as unknown after the next run: %+v", u)
+					}
+				})
+			})
+		}
+	}
+}
+
 // Killed while writing over an earlier build's copy: that payload is gone from the
 // folder, so its copy does not go on being credited.
 func TestDurableKill_ReplacedCopyIsNotCredited(t *testing.T) {
 	for _, spanned := range []bool{false, true} {
-		for _, point := range []string{"renamed", "flushed"} {
-			t.Run(fmt.Sprintf("spanned %v %s", spanned, point), func(t *testing.T) {
+		for _, at := range []string{"renamed", "flushed", "flushed, another job running"} {
+			t.Run(fmt.Sprintf("spanned %v %s", spanned, at), func(t *testing.T) {
+				point, busy, _ := strings.Cut(at, ", ")
+				if busy != "" {
+					t.Setenv("OBELISK_KILL_STORE", "busy")
+				}
 				tools := nativeTools(t)
 				onEachEngine(t, func(t *testing.T) {
-					app, _ := newTestApp(t, tools)
-					c, _ := privateChunk(t, app, "DUR-KILL-OVER", spanned)
-					vol := app.Store.AddVolume(Volume{Label: "DUR-KILL-02", Kind: "HDD"})
-					medium, job, final := t.TempDir(), "package over", ""
-					if spanned {
-						medium, job = writeSpanSet(t, app, c.ID, t.TempDir(), "tape", vol.ID)[0], "span over"
-					} else if _, err := app.WriteChunk(c.ID, medium, 0, 0, 0, vol.ID, noProg); err != nil {
-						t.Fatal(err)
-					}
-					c = rebuildPackage(t, app, app.Store.Chunk(c.ID))
-					if c.VerifiedCopyCount() != 1 {
-						t.Fatalf("setup: want the earlier copy credited: %+v", c.Copies)
-					}
-					if final = payloadName(c); spanned {
-						final = fmt.Sprintf("%s.seg%03d", c.Name, c.Segments[0].Index)
-					}
+					app, c, vol, medium, job, final := overwriteSetup(t, tools, spanned)
 					app = reopened(t, app, func() { killJobAt(t, job, point, app.DataDir, medium, final, c.ID, vol.ID) })
 					if c = app.Store.Chunk(c.ID); c.VerifiedCopyCount() != 0 || c.Status == "VERIFIED" {
 						t.Errorf("the copy whose payload was replaced is still credited (status %s): %+v", c.Status, c.Copies)

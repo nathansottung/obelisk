@@ -742,7 +742,8 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 	defer dest.Close()
 	res := &PlanExecResult{PlanID: plan.ID, VolumeID: vol.ID, Drive: vol.Label}
 	res.Notes = dest.Notes()
-	logDestinationNotes(a.Store, "plan", dest)
+	logDestinationNotes(a.Store, "plan", dest, 0)
+	known := len(res.Notes)
 	a.ensurePlanDestVolume(plan)
 	// The run's start is saved before anything is copied: the destination volume,
 	// so a run that stops here does not make another, and the executing status.
@@ -759,6 +760,7 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 	}
 	a.Store.BeginBatch()
 	defer endBatchInto(a.Store, &err)
+	defer logDestinationNotes(a.Store, "plan", dest, known)
 	// The hashes this run marks satisfied, saved every few copies and at the end.
 	newly := map[string]bool{}
 	persist := func(edit func(p *Plan)) error {

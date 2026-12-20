@@ -48,6 +48,9 @@ type outFolder struct {
 	// Only openOutFolderOver sets it, and only the delete gate's overwrite
 	// operations open a folder that way (removal_rule_test.go, gateOnly).
 	replace bool
+	// beforeReplace, when set, runs just before a publish that may replace a file,
+	// once its bytes are checked; an error stops it. onReplace sets it.
+	beforeReplace func() error
 	// keepOwn, when set for a name, lets a publish replace the file there when
 	// the check says it is Obelisk's own (a seal sidecar, by its content).
 	keepOwn func(rel string, existing []byte) bool
@@ -63,6 +66,15 @@ func (a *App) openOutFolderOver(path string) (*outFolder, error) {
 	}
 	o.replace = true
 	return o, nil
+}
+
+// onReplace sets what must have been done before a file here is replaced.
+func (o *outFolder) onReplace(f func() error) {
+	if o.dest != nil {
+		o.dest.beforeReplace = f
+		return
+	}
+	o.beforeReplace = f
 }
 
 // openOutFolder opens path, an existing folder, for writing. On guard platforms
@@ -189,14 +201,13 @@ func (o *outFolder) Notes() []string {
 	return o.names.notes()
 }
 
-// unconfirmedNames is folderNamesNote when the folder's file system could not say
-// that the names published here are stored, or "".
+// unconfirmedNames says what the drive could not be asked to confirm here, or "".
 func (o *outFolder) unconfirmedNames() string {
 	n := &o.names
 	if o.dest != nil {
 		n = &o.dest.names
 	}
-	return strings.Join(n.notes(), "")
+	return strings.Join(n.notes(), "; ")
 }
 
 // Close releases the folder and removes any staging file not published.
@@ -363,6 +374,12 @@ func (o *outFolder) Commit(tmp, rel string, perm fs.FileMode, sum string) error 
 		return o.flushPresent(rel, v)
 	}
 	if o.replace || o.ownAt(v) {
+		if o.beforeReplace != nil {
+			if err := o.beforeReplace(); err != nil {
+				_ = removeMadeInRoot(o.root, tmp, id)
+				return fmt.Errorf("publish %s: %w", rel, err)
+			}
+		}
 		if err := o.root.Rename(tmp, v); err != nil {
 			_ = removeMadeInRoot(o.root, tmp, id)
 			return fmt.Errorf("publish %s: %w", rel, err)
@@ -382,7 +399,7 @@ func (o *outFolder) Commit(tmp, rel string, perm fs.FileMode, sum string) error 
 func (o *outFolder) flushPublished(rel, v string) error {
 	err := o.names.folders(o.root, path.Dir(v))
 	if err == nil {
-		err = o.names.settle(flushNameIn(o.root, v))
+		err = o.names.settle(flushFolderOf(o.root, v))
 	}
 	if err != nil {
 		return fmt.Errorf("publish %s: %w: %w", rel, errPublishedNotDurable, err)

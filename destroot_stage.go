@@ -143,6 +143,11 @@ func (d *DestRoot) publish(tmpRel, finalRel string, replace bool) error {
 	if err := d.checkParent(stage.parent); err != nil {
 		return err
 	}
+	if replace && d.beforeReplace != nil {
+		if err := d.beforeReplace(); err != nil {
+			return fmt.Errorf("publish %s: %w", finalRel, err)
+		}
+	}
 	if err := publishDestStage(stage, path.Base(f), replace); err != nil {
 		if !replace && errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("publish %s: %w: Obelisk never replaces an existing file here", finalRel, fs.ErrExist)

@@ -11,6 +11,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -389,5 +390,180 @@ func TestDurableWrite_FailureBeforeTheReplaceKeepsCredit(t *testing.T) {
 		if c = app.Store.Chunk(c.ID); c.VerifiedCopyCount() != 1 || c.Status != "VERIFIED" {
 			t.Errorf("spanned %v: the untouched copy lost its credit (status %s): %+v", spanned, c.Status, c.Copies)
 		}
+	}
+}
+
+// A mirror that ends early, because the drive fails for its run record too or turns
+// out not to be the folder checked, still takes back the credit of a file it replaced
+// and could not confirm. A file it did not get to keeps its credit.
+func TestDurableMirror_EarlyEndDropsUnconfirmed(t *testing.T) {
+	for _, mode := range []string{"mirror", "back up changes"} {
+		for _, how := range []string{"the run record fails", "the folder changed"} {
+			t.Run(mode+", "+how, func(t *testing.T) {
+				app, collID, src, vol := mirrorSetup(t, "DurEarly", map[string]string{"a.txt": "alpha\n", "b.txt": "bravo\n"})
+				dest := t.TempDir()
+				if _, err := app.MirrorToVolume(collID, nil, dest, vol.ID, 0, "", noProgMirror); err != nil {
+					t.Fatal(err)
+				}
+				writeTree(t, src, map[string]string{"a.txt": "alpha, changed\n"})
+				if how == "the folder changed" { // b.txt is next, and not reached
+					writeTree(t, src, map[string]string{"b.txt": "bravo, changed\n"})
+				}
+				if _, _, err := app.ScanFolder(collID, src, noProgMirror); err != nil {
+					t.Fatal(err)
+				}
+				dead, orig := false, flushPublishedName
+				flushPublishedName = func(s *destStage, parent *os.File, final string) error {
+					if final == "a.txt" {
+						dead = true
+						if how == "the folder changed" {
+							return errors.Join(errPublishFlushFault, &DestinationChangedError{Folder: dest})
+						}
+					}
+					if dead {
+						return errPublishFlushFault
+					}
+					return orig(s, parent, final)
+				}
+				t.Cleanup(func() { flushPublishedName = orig })
+				var err error
+				if mode == "mirror" {
+					_, err = app.MirrorToVolume(collID, nil, dest, vol.ID, 0, "", noProgMirror)
+				} else {
+					_, err = app.BackupChanges(collID, nil, vol.ID, BaseVolume, ModeMirror, dest, 0, "", noProgMirror)
+				}
+				if !dead || err == nil {
+					t.Fatalf("setup: the job should have ended early: %v", err)
+				}
+				if mirroredRel(t, app, collID, vol.ID, "a.txt") {
+					t.Error("a.txt was replaced and not confirmed, and is still credited")
+				}
+				if !mirroredRel(t, app, collID, vol.ID, "b.txt") {
+					t.Error("b.txt was not touched and lost its credit")
+				}
+			})
+		}
+	}
+}
+
+// A recorded, untouched copy stays recorded when its folder may not be opened for a
+// flush, which is noted, and when the drive reports an error, which is counted.
+func TestDurableMirror_RecordedCopyStaysWhenNotAskedAgain(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer error
+		failed int
+	}{{"no permission", fs.ErrPermission, 0}, {"drive error", errPublishFlushFault, 1}} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, collID, _, vol := mirrorSetup(t, "DurStays", map[string]string{"sub/a.txt": "alpha\n", "b.txt": "bravo\n"})
+			dest := t.TempDir()
+			if _, err := app.MirrorToVolume(collID, nil, dest, vol.ID, 0, "", noProgMirror); err != nil {
+				t.Fatal(err)
+			}
+			orig, calls := flushNameIn, 0
+			flushNameIn = func(r *os.Root, rel string) error {
+				if rel == "sub/a.txt" {
+					calls++
+					return tc.answer
+				}
+				return orig(r, rel)
+			}
+			t.Cleanup(func() { flushNameIn = orig })
+			res, err := app.MirrorToVolume(collID, nil, dest, vol.ID, 0, "", noProgMirror)
+			if err != nil || calls == 0 {
+				t.Fatalf("calls %d, %v", calls, err)
+			}
+			if !mirroredRel(t, app, collID, vol.ID, "sub/a.txt") || res.Failed != tc.failed || res.Mirrored != 2-tc.failed {
+				t.Errorf("credited %v, mirrored %d, failed %d", mirroredRel(t, app, collID, vol.ID, "sub/a.txt"), res.Mirrored, res.Failed)
+			}
+			if noted := strings.Contains(strings.Join(res.DestinationNotes, "\n"), "not confirmed on this drive"); noted != (tc.failed == 0) {
+				t.Errorf("notes: %v", res.DestinationNotes)
+			}
+		})
+	}
+}
+
+// What the drive could not confirm is in the job's result and, once, in the log.
+func TestDurable_UnconfirmedNamesReachTheUser(t *testing.T) {
+	const note = "not confirmed on this drive"
+	orig := flushPublishedName
+	flushPublishedName = func(s *destStage, parent *os.File, final string) error {
+		if err := orig(s, parent, final); err != nil {
+			return err
+		}
+		return errFolderFlushUnsupported
+	}
+	t.Cleanup(func() { flushPublishedName = orig })
+	for _, kind := range []string{"mirror", "back up changes", "plan"} {
+		t.Run(kind, func(t *testing.T) {
+			var app *App
+			var notes []string
+			var err error
+			if kind == "plan" {
+				app = dockApp(t)
+				mount := t.TempDir()
+				plan := compiledPlanForTest(t, app, mount, "DURNOTE", map[string]string{"a.jpg": "AAA"},
+					map[string]string{"a.jpg": "photos/a.jpg"}, createdForTest(t, app, filepath.Join(t.TempDir(), "dest")))
+				var r *PlanExecResult
+				if r, err = app.ExecutePlanFromDrive(plan.ID, mount, "DURNOTE", func(float64, string) {}); err == nil {
+					notes = r.Notes
+				}
+			} else {
+				var collID int
+				var vol *Volume
+				app, collID, _, vol = mirrorSetup(t, "DurNote", map[string]string{"a.txt": "alpha\n", "b.txt": "bravo\n"})
+				if kind == "mirror" {
+					var r *MirrorResult
+					if r, err = app.MirrorToVolume(collID, nil, t.TempDir(), vol.ID, 0, "", noProgMirror); err == nil {
+						notes = r.DestinationNotes
+					}
+				} else {
+					var r *BackupChangesResult
+					if r, err = app.BackupChanges(collID, nil, vol.ID, BaseVolume, ModeMirror, t.TempDir(), 0, "", noProgMirror); err == nil {
+						notes = r.DestinationNotes
+					}
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(strings.Join(notes, "\n"), note) {
+				t.Errorf("the result's notes: %v", notes)
+			}
+			var catalog bytes.Buffer // the log is in it
+			if err := app.Store.writePortableCatalog(&catalog); err != nil {
+				t.Fatal(err)
+			}
+			if n := strings.Count(catalog.String(), note); n != 1 {
+				t.Errorf("the log has the note %d times, want once", n)
+			}
+		})
+	}
+}
+
+// After a restart, this period's automatic app backup is checked and its names are
+// flushed once more: an earlier process may have left them unconfirmed.
+func TestDurableAutoExport_CheckedOnceAfterARestart(t *testing.T) {
+	app, _ := compatApp(t)
+	dir := t.TempDir()
+	cfg := mustConfig(t, app)
+	cfg.AutoExportDir, cfg.AutoExportCadence = dir, "daily"
+	if err := writeConfigForTest(app, cfg); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	if err := app.maybeAutoExport(now); err != nil {
+		t.Fatal(err)
+	}
+	app = initializedTestApp(t, &App{DataDir: app.DataDir, Store: app.Store})
+	orig, calls := flushNameIn, 0
+	flushNameIn = func(r *os.Root, rel string) error { calls++; return orig(r, rel) }
+	t.Cleanup(func() { flushNameIn = orig })
+	if err := app.maybeAutoExport(now); err != nil || calls == 0 {
+		t.Errorf("the first run after a restart: names flushed %d times, %v", calls, err)
+	}
+	calls = 0
+	if err := app.maybeAutoExport(now); err != nil || calls != 0 {
+		t.Errorf("the second run: names flushed %d times, %v; want nothing done", calls, err)
 	}
 }

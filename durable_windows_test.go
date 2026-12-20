@@ -9,7 +9,9 @@ package main
 import (
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -159,6 +161,104 @@ func chooseAnywayIfAsked(t *testing.T, app *App, dest string) {
 	if c := app.Store.CheckDestination(dest); c != nil && c.Status == destStatusChoose {
 		if _, err := app.Store.ChooseUseAnyway(dest, c.Fingerprint, destUseAnywayWord); err != nil {
 			t.Fatalf("choosing %s: %v", dest, err)
+		}
+	}
+}
+
+// A real folder that refuses new files, and so a flush: the recorded copy in it is
+// untouched and keeps its credit, run after run.
+func TestDurableMirror_ReadOnlyFolderKeepsCredit(t *testing.T) {
+	app, collID, _, vol := mirrorSetup(t, "DurAcl", map[string]string{"sub/a.txt": "alpha\n", "b.txt": "bravo\n"})
+	dest := t.TempDir()
+	if _, err := app.MirrorToVolume(collID, nil, dest, vol.ID, 0, "", noProgMirror); err != nil {
+		t.Fatal(err)
+	}
+	sub, user := filepath.Join(dest, "sub"), os.Getenv("USERNAME")
+	if out, err := exec.Command("icacls", sub, "/deny", user+":(WD,AD)").CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v", out, err)
+	}
+	t.Cleanup(func() { _ = exec.Command("icacls", sub, "/remove:d", user).Run() })
+	for i := 1; i <= 2; i++ {
+		res, err := app.MirrorToVolume(collID, nil, dest, vol.ID, 0, "", noProgMirror)
+		if err != nil || res.Failed != 0 || !mirroredRel(t, app, collID, vol.ID, "sub/a.txt") {
+			t.Errorf("run %d: %+v, %v, credited %v", i, res, err, mirroredRel(t, app, collID, vol.ID, "sub/a.txt"))
+		}
+	}
+}
+
+// A read-only file already there could not be asked about again: the note says that,
+// and does not say its contents were confirmed.
+func TestDurable_ReadOnlyFileNoteIsTrue(t *testing.T) {
+	app, collID, _, vol := mirrorSetup(t, "DurRO", map[string]string{"a.txt": "alpha\n"})
+	dest := t.TempDir()
+	writeTree(t, dest, map[string]string{"a.txt": "alpha\n"})
+	file := filepath.Join(dest, "a.txt")
+	if err := os.Chmod(file, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(file, 0o644) })
+	withDestVolume(t, "exFAT", 0)
+	chooseAnywayIfAsked(t, app, dest)
+	res, err := app.MirrorToVolume(collID, nil, dest, vol.ID, 0, "", noProgMirror)
+	if err != nil || res.Mirrored != 1 {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	notes := strings.Join(res.DestinationNotes, "\n")
+	if !strings.Contains(notes, "They are read-only") || strings.Contains(notes, "contents were confirmed") {
+		t.Errorf("notes: %s", notes)
+	}
+}
+
+// A replace that fails at the rename gives the copy its credit back, but not one a
+// check marked as an ID conflict meanwhile.
+func TestDurableWrite_FailedRenameGivesCreditBack(t *testing.T) {
+	for _, conflict := range []bool{false, true} {
+		app, _ := newTestApp(t, nativeTools(t))
+		c, medium, _ := copiedPackage(t, app, "DUR-CONFLICT")
+		c = rebuildPackage(t, app, c)
+		orig, held := handleRename, false
+		handleRename = func(h windows.Handle, iosb *windows.IO_STATUS_BLOCK, info *byte, n uint32) error {
+			app.Store.mu.Lock()
+			defer app.Store.mu.Unlock()
+			held = c.Copies[0].VerifyOK == nil
+			if conflict {
+				c.Copies[0].Unidentified = "conflict"
+			}
+			return errPublishFlushFault
+		}
+		_, err := app.WriteChunkOver(c.ID, medium, 0, 0, 0, c.Copies[0].VolumeID, noProg)
+		handleRename = orig
+		if !errors.Is(err, errPublishFlushFault) || !held {
+			t.Fatalf("setup: credit held back %v, %v", held, err)
+		}
+		if ok := c.Copies[0].VerifyOK != nil; ok == conflict {
+			t.Errorf("conflict %v: credit given back %v", conflict, ok)
+		}
+	}
+}
+
+// The routes give the notes to the Jobs row, which shows result.destination_notes.
+func TestDurable_RoutesReturnDestinationNotes(t *testing.T) {
+	for _, kind := range []string{"mirror", "incremental"} {
+		app, collID, _, vol := mirrorSetup(t, "DurRoute", map[string]string{"a.txt": "alpha\n"})
+		answerFolderFlush(t, windows.ERROR_NOT_SUPPORTED)
+		mux := http.NewServeMux()
+		api(mux, app)
+		path, req := fmt.Sprintf("/api/collections/%d/backup-changes", collID), map[string]any{"volume_id": vol.ID, "mode": "mirror", "base": "volume", "dest_dir": t.TempDir()}
+		if kind == "mirror" {
+			path, req = "/api/mirror", map[string]any{"collection_id": collID, "targets": []map[string]any{{"dest_dir": t.TempDir(), "volume_id": vol.ID}}}
+		}
+		if code, out := postJSON(t, mux, path, req); code != 200 {
+			t.Fatalf("%s: %d %v", kind, code, out)
+		}
+		found := false
+		for _, j := range app.Store.Jobs() {
+			j = waitTerminalJob(t, app.Store, j.ID)
+			notes, _ := j.Result["destination_notes"].([]string)
+			found = found || j.Kind == kind && strings.Contains(strings.Join(notes, " "), "not confirmed on this drive")
+		}
+		if !found {
+			t.Errorf("%s: no job result has the note", kind)
 		}
 	}
 }

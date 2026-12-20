@@ -62,15 +62,9 @@ var keepDiskFree = diskFree
 // copy when the volume's mirror record holds this file at that path with that
 // hash.
 func (a *App) planMirrorKeeps(dest *DestRoot, collectionID, volumeID int, files []*File, mrels []string, shared map[int]bool) (*keepPlan, error) {
-	earlier := map[int]ChunkFileRef{}
-	if prior := a.mirrorChunkOn(collectionID, volumeID); prior != nil {
-		priorFiles, err := a.Store.ChunkFiles(prior.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range priorFiles {
-			earlier[r.FileID] = r
-		}
+	rec, err := a.mirrorRecordOn(collectionID, volumeID)
+	if err != nil {
+		return nil, err
 	}
 	want, size, byRel := map[string]string{}, map[string]int64{}, map[string]*File{}
 	var rels []string
@@ -83,7 +77,7 @@ func (a *App) planMirrorKeeps(dest *DestRoot, collectionID, volumeID int, files 
 	}
 	p, err := planKeeps(dest, rels, want, size, func(mrel, hash string) bool {
 		f := byRel[mrel]
-		prev, ok := earlier[f.ID]
+		prev, ok := rec.earlier[f.ID]
 		return ok && prev.RelPath == f.RelPath && strings.EqualFold(prev.Hash, hash)
 	})
 	if err != nil {
@@ -91,6 +85,14 @@ func (a *App) planMirrorKeeps(dest *DestRoot, collectionID, volumeID int, files 
 	}
 	if err := checkKeepSpace(dest, p); err != nil {
 		return nil, err
+	}
+	p.replaces, p.credited = map[int]bool{}, map[string]bool{}
+	for mrel, f := range byRel {
+		_, there := p.existing[mrel]
+		if _, ok := rec.credited[f.ID]; ok {
+			p.replaces[f.ID] = !p.same[mrel]
+			p.credited[mrel] = there && p.same[mrel] && p.own[mrel]
+		}
 	}
 	return p, nil
 }
@@ -109,6 +111,13 @@ type keepPlan struct {
 	keptBy   map[string]KeptVersion // mrel -> kept
 	newBytes int64                  // bytes of new copies to write
 	keepByte int64                  // bytes of the versions to keep
+
+	// The run and the volume's mirror record (mirror_record.go).
+	replaces map[int]bool         // files the record credits whose path gets a new copy
+	credited map[string]bool      // mrel -> the record credits exactly the file there
+	held     map[int]ChunkFileRef // what the record credited, held back during the run
+	heldErr  error                // holding it back could not be saved
+	settled  bool
 }
 
 // planKeeps looks at each destination path the run would write: nothing there,

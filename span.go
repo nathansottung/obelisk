@@ -221,30 +221,23 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 		seg.Replaced = prior.CopyID
 	}
 	seg.CopyID = setID
-	// While files on the tape are being replaced, a set they belong to earns nothing,
-	// so a kill here does not leave it credited. restoreCredit, once, puts that back:
-	// when nothing was replaced, and before retire settles it.
-	restoreCredit := func() {}
+	// Before the first file on the tape is replaced, and not while a segment is still
+	// streaming, a set it belongs to stops counting, on disk: a kill after that does not
+	// leave it credited.
+	credit := &replacedCredit{s: a.Store, c: c, status: func() { a.refreshChunkStatus(c) },
+		clear: func() bool { return a.Store.retireOverwrittenSpanLocked(c, volumeID, destDir, prior) }}
 	if over && prior.Present {
-		restore := a.Store.suspendReplacedSpan(c, volumeID, destDir, prior)
-		a.refreshChunkStatus(c)
-		restoreCredit = func() {
-			restoreCredit = func() {}
-			restore()
-			a.refreshChunkStatus(c)
-			a.Store.UpdateChunk(c)
-		}
+		out.onReplace(credit.take)
 	}
 	// A set this write replaced no longer counts, and the package shows it at once.
 	retire := func() {
-		restoreCredit()
-		a.Store.RetireOverwrittenSpan(c, volumeID, destDir, prior)
+		credit.settle(func() bool { return a.Store.retireOverwrittenSpanLocked(c, volumeID, destDir, prior) })
 		a.refreshChunkStatus(c)
 		a.Store.UpdateChunk(c)
 	}
 	set := func(status string) { seg.Status, seg.Dest = status, destDir; _ = putSeg() }
 	fail := func(err error) (map[string]any, error) {
-		restoreCredit()
+		credit.settle(nil) // nothing was replaced, or retire has settled it
 		seg.Status, seg.Dest = "FAILED", destDir
 		_ = putSeg()
 		a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: destChunk, Note: fmt.Sprintf("span segment %d/%d: %v", seg.Index, N, err)})
@@ -386,6 +379,9 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	res := map[string]any{"chunk": c.Name, "segment": seg.Index, "of": N, "done": done, "complete": done == N, "message": msg}
 	if keyNotice != "" {
 		res["key_drive_notice"] = keyNotice
+	}
+	if n := out.unconfirmedNames(); n != "" {
+		res["destination_notes"] = []string{n}
 	}
 	return res, nil
 }

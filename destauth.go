@@ -549,8 +549,10 @@ type DestRoot struct {
 	mu          sync.Mutex
 	stages      map[string]*destStage
 	names       nameFlush // which names are flushed (durable_publish.go)
-	closeOnce   sync.Once
-	closeErr    error
+	// beforeReplace: see outFolder.onReplace.
+	beforeReplace func() error
+	closeOnce     sync.Once
+	closeErr      error
 }
 
 // AuthorizeDestination resolves path to a real directory, opens it, decides

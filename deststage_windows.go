@@ -154,6 +154,10 @@ func flushFolder(parent *os.File) error {
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_OPEN,
 		windows.FILE_DIRECTORY_FILE|windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_OPEN_REPARSE_POINT, 0, 0)
 	runtime.KeepAlive(parent)
+	var status windows.NTStatus
+	if errors.As(err, &status) { // as a Windows error, so that "access denied" is known as one
+		err = status.Errno()
+	}
 	if err != nil {
 		return fmt.Errorf("reopen the folder to flush it: %w", err)
 	}
