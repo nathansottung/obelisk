@@ -218,8 +218,8 @@ func TestRestoreKill_NextStartOpensAWholeCatalogAndSaysWhich(t *testing.T) {
 	}
 }
 
-// onEachEngine runs fn on each catalog engine.
-func onEachEngine(t *testing.T, fn func(t *testing.T, engine string)) {
+// onEachRestoreEngine runs fn on each catalog engine.
+func onEachRestoreEngine(t *testing.T, fn func(t *testing.T, engine string)) {
 	for _, engine := range []string{"sqlite", "json"} {
 		t.Run(engine, func(t *testing.T) { fn(t, engine) })
 	}
@@ -232,7 +232,7 @@ var firstReplaced = map[string]string{"sqlite": "swapped", "json": "catalog.json
 // Restoring the same backup again, the step the notice gives, finishes the job and
 // clears the notice for good. The first catalog set aside stays where it is.
 func TestRestoreNotice_RestoringAgainFinishesAndClearsIt(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, engine string) {
+	onEachRestoreEngine(t, func(t *testing.T, engine string) {
 		dir, tarPath := restoreFixture(t, engine)
 		killRestoreAt(t, dir, tarPath, firstReplaced[engine])
 		app := nextStart(t, dir)
@@ -261,7 +261,7 @@ func TestRestoreNotice_RestoringAgainFinishesAndClearsIt(t *testing.T) {
 // the first one's notice standing: what it says is still true. One killed later
 // names both catalogs set aside.
 func TestRestoreNotice_ASecondRestoreDoesNotHideTheFirst(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, engine string) {
+	onEachRestoreEngine(t, func(t *testing.T, engine string) {
 		dir, tarPath := restoreFixture(t, engine)
 		killRestoreAt(t, dir, tarPath, firstReplaced[engine])
 		app := nextStart(t, dir)
@@ -309,7 +309,7 @@ func nextStartClosed(t *testing.T, dir string) string {
 // A refused restore changed nothing and told the user so: it leaves no notice, and
 // neither does one that worked.
 func TestRestoreNotice_NoneAfterARefusalOrASuccess(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, engine string) {
+	onEachRestoreEngine(t, func(t *testing.T, engine string) {
 		dir, tarPath := restoreFixture(t, engine)
 		app := nextStart(t, dir)
 		j, err := app.Store.NewJob("scan", "busy")
@@ -355,7 +355,7 @@ func (s *Store) holdEditsForTest(t *testing.T, fn func()) {
 // was killed: on the database the page says so at once, and on either engine the
 // next start does, also when the catalog was edited in between.
 func TestRestoreNotice_AFailurePartwayIsSaidToo(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, engine string) {
+	onEachRestoreEngine(t, func(t *testing.T, engine string) {
 		dir, tarPath := restoreFixture(t, engine)
 		app := nextStart(t, dir)
 		prev := restoreStep
@@ -438,7 +438,7 @@ func TestRestoreNotice_DoesNotClaimMoreThanItKnows(t *testing.T) {
 // Two restores, both stopped before they changed anything: the notice names the
 // newer one.
 func TestRestoreNotice_TheNewerOfTwoThatChangedNothing(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, engine string) {
+	onEachRestoreEngine(t, func(t *testing.T, engine string) {
 		dir, tarPath := restoreFixture(t, engine)
 		newer := filepath.Join(t.TempDir(), "newer backup.tar")
 		b, err := os.ReadFile(tarPath)
@@ -469,7 +469,7 @@ func TestRestoreNotice_ADamagedNoteStillSpeaks(t *testing.T) {
 		"far too large to read": `{"backup":"` + strings.Repeat("b", 1<<20) + `",` + rest + `}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			onEachEngine(t, func(t *testing.T, engine string) {
+			onEachRestoreEngine(t, func(t *testing.T, engine string) {
 				t.Setenv(catalogEngineEnv, engine)
 				dir := t.TempDir()
 				openEngineStore(t, engine, dir).Close()
@@ -499,7 +499,7 @@ func TestRestoreNotice_EndToEnd(t *testing.T) {
 		t.Skip("builds and runs the server binary")
 	}
 	bin := buildBinary(t, t.TempDir(), "obelisk-restore-notice-e2e", "")
-	onEachEngine(t, func(t *testing.T, engine string) {
+	onEachRestoreEngine(t, func(t *testing.T, engine string) {
 		dir, tarPath := restoreFixture(t, engine)
 		killRestoreAt(t, dir, tarPath, firstReplaced[engine])
 		start := func() (*e2eServer, map[string]any) {
