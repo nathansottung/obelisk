@@ -85,24 +85,88 @@ sha256sum PHOTOS-C0003.tar.gpg     # compare to "ciphertext" in RESTORE.txt
 
 ## Recovering the catalog on a clean machine
 
-If you have an **Export the portable catalog** JSON file and the SHA-256
-recorded by the export job, use a new data folder on a local drive:
+You don't need the catalog to restore a package: the three commands above are
+enough. The catalog tells you which medium holds which file.
+
+You need an **Export the portable catalog** JSON file and the SHA-256 the
+export job recorded. If you have an app backup (`obelisk-appbackup-*.tar`), use
+that instead: it holds your settings too. Start Obelisk on a new data folder and
+choose **Restore from an app backup**.
+
+**1. Check the export.** This installs nothing:
+
+```sh
+obelisk recover-catalog -from /path/to/obelisk-catalog.json -sha256 YOUR_EXPORT_SHA256 -check
+```
+
+It compares the SHA-256, then imports a copy of the catalog in the system's
+temporary folder, the way the first start does, and removes the copy. An export
+that passes will open.
+
+Both commands read the whole catalog into memory, as the first start does. A
+catalog of a million files (a 300 MB export) used about 2 GB of memory and took
+about three minutes. Allow free disk space of about four times the export's size.
+
+**2. Recover it into a new data folder** on a local drive. The command makes the
+folder, so it must not exist yet:
 
 ```sh
 obelisk recover-catalog -from /path/to/obelisk-catalog.json -sha256 YOUR_EXPORT_SHA256 -data /path/to/new-data
+```
+
+It runs the same checks again. It also refuses a data folder that is inside, or
+holds, a source folder listed in the catalog. Source drives don't need to be
+connected.
+
+**3. Start Obelisk on it.** Use `-init-config` the first time only:
+
+```sh
 obelisk -data /path/to/new-data -init-config
 ```
 
-To check the export before choosing a recovery folder, run
-`obelisk recover-catalog -from /path/to/obelisk-catalog.json -sha256 YOUR_EXPORT_SHA256 -check`.
-This checks the digest and catalog schema without creating a recovery folder.
+**4. Put back what the catalog does not hold.** Your settings, your encryption
+keys and the job history are not in the export, so Obelisk starts with default
+settings:
 
-The first command checks the file against the recorded digest before creating
-the folder. The second opens the catalog or imports it into SQLite and starts
-Obelisk with fresh settings. The catalog tells you which media held your file
-copies when you exported it. Connect those media and use the original keys
-for encrypted packages. Keep the export and its digest somewhere you can reach
-during recovery.
+- In **Settings**, set the staging folder and the keystore locations again, and
+  check the paths to `par2`, `gpg` and `tar`.
+- Put your own copies of the keystore files (`keystore.json`) in those
+  locations. The export cannot bring back a lost key. A printed key card also
+  works with the commands above.
+- Connect a drive the catalog lists and restore one package as a test.
+
+The catalog is as old as the export. Copies made after it are not listed.
+
+### If it stops or refuses
+
+| Exit code | Meaning |
+|---|---|
+| 0 | The catalog was recovered, or it passed the check. |
+| 1 | It was refused, interrupted, or something failed. The message says why. |
+| 2 | The command line is wrong. |
+
+- **After a failure or Ctrl+C**, the command removes what it made, so you can
+  run it again. If it could not remove something, it names it.
+- **After a power cut or a killed process**, the new folder can be left without a
+  catalog. Don't start Obelisk on it. Run the command again with another folder
+  name, then delete the first folder. A check that was killed can leave a folder
+  named `obelisk-check-` and a number in the temporary folder. It holds a copy of
+  the catalog, so delete it too.
+- **The SHA-256 does not match**: the file is incomplete, was changed, or is
+  another export. Copy it again from where it was exported. If you lost the
+  recorded SHA-256, `sha256sum` (or `Get-FileHash` on Windows) gives the file's
+  own. Using that still checks that the catalog opens, but it cannot tell
+  you whether the file changed since the export.
+- **A newer version wrote it**: use that version of Obelisk or a later one.
+- **"This catalog will not open", and you have no other export**: make a new,
+  empty folder, copy the file into it under the name `catalog.json`, set the
+  environment variable `OBELISK_CATALOG_ENGINE=json` for every start, and start Obelisk with
+  `-data` and `-init-config` as above. That skips the catalog database and its
+  stricter checks, so treat what it shows with care. Keep the export unchanged.
+  It is also plain text that any editor can read.
+
+Keep the export and its SHA-256 where you can reach them when this computer is
+gone.
 
 ## Media-specific notes
 

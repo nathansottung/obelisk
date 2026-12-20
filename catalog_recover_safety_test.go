@@ -1,0 +1,413 @@
+//go:build !guionly
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// recoverCLI runs recover-catalog and returns everything it printed.
+func recoverCLI(args ...string) (string, error) {
+	var out bytes.Buffer
+	err := runCatalogRecovery(context.Background(), args, &out, &out)
+	return out.String(), err
+}
+
+// emptyTempFolder points the system temp folder at a new, empty one, so a test can
+// see what a command leaves there.
+func emptyTempFolder(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, k := range []string{"TMP", "TEMP", "TMPDIR"} {
+		t.Setenv(k, dir)
+	}
+	return dir
+}
+
+// saveExport writes c as an export and returns its path and digest.
+func saveExport(t *testing.T, c *catalog) (string, string) {
+	t.Helper()
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return saveExportBytes(t, raw)
+}
+
+func saveExportBytes(t *testing.T, raw []byte) (string, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "obelisk-catalog.json")
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path, sha256Hex(raw)
+}
+
+func mustBeEmpty(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		t.Errorf("left behind in %s: %s", dir, e.Name())
+	}
+}
+
+// A check that passes means the catalog opens: anything the database engine would
+// refuse at startup is refused by the check and by the recovery, with nothing left.
+func TestRecoverCatalog_RefusesWhatWillNotOpen(t *testing.T) {
+	for _, tc := range []struct{ name, raw, want string }{
+		{"two archives with one ID", `{"schema_version":9,"collections":[{"id":1,"name":"A"},{"id":1,"name":"B"}]}`, "UNIQUE"},
+		{"an empty record", `{"schema_version":9,"chunks":[null]}`, ""},
+		{"a hash that is not one", `{"schema_version":9,"files":[{"id":1,"hash":"xyz"}]}`, "64 lowercase"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			from, sum := saveExportBytes(t, []byte(tc.raw))
+			temp := emptyTempFolder(t)
+			dest := filepath.Join(t.TempDir(), "data")
+			for _, mode := range [][]string{{"-check"}, {"-data", dest}} {
+				out, err := recoverCLI(append([]string{"-from", from, "-sha256", sum}, mode...)...)
+				if err == nil {
+					t.Errorf("%s accepted a catalog that will not open: %s", mode[0], out)
+				} else if !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "still the catalog") {
+					t.Errorf("%s refusal = %v, want it to mention %q", mode[0], err, tc.want)
+				}
+			}
+			mustNotExist(t, dest)
+			mustBeEmpty(t, temp)
+		})
+	}
+}
+
+// The way out the runbook gives for an export the database refuses: placed by hand
+// as catalog.json, the catalog.json engine opens it.
+func TestRecoverCatalog_HandPlacedCatalogOpensOnJSONEngine(t *testing.T) {
+	dir := t.TempDir()
+	raw := []byte(`{"schema_version":9,"collections":[{"id":1,"name":"A"},{"id":1,"name":"B"}]}`)
+	if err := os.WriteFile(filepath.Join(dir, "catalog.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(collectionNames(openEngineStore(t, "json", dir)), ","); got != "A,B" {
+		t.Fatalf("archives = %q", got)
+	}
+}
+
+// The new data folder is compared, by where things really are, with the source
+// folders in the recovered catalog.
+func TestRecoverCatalog_RefusesDataFolderInASource(t *testing.T) {
+	root := t.TempDir()
+	photos := filepath.Join(root, "Photos")
+	if err := os.Mkdir(photos, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name         string
+		source, dest string
+		volume       string
+		refuse       bool
+	}{
+		{"inside an attached source", photos, filepath.Join(photos, "obelisk"), "", true},
+		{"inside, recorded on the old machine's drive", photos, filepath.Join(photos, "obelisk"), "old-machine-volume", true},
+		{"where a missing source was", filepath.Join(root, "gone"), filepath.Join(root, "gone"), "old-machine-volume", true},
+		{"around a missing source", filepath.Join(root, "gone", "2024"), filepath.Join(root, "gone"), "", true},
+		{"beside an attached source", photos, filepath.Join(root, "data-1"), "", false},
+		{"missing source recorded on another drive", filepath.Join(root, "away", "Photos"), filepath.Join(root, "data-2"), "old-machine-volume", false},
+		{"missing source with no recorded drive", filepath.Join(root, "away", "Photos"), filepath.Join(root, "data-3"), "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion,
+				Collections: []*Collection{{ID: 1, Name: "Photos"}},
+				Folders:     []*Folder{{ID: 1, CollectionID: 1, Path: tc.source, VolumeID: tc.volume}}})
+			out, err := recoverCLI("-from", from, "-sha256", sum, "-data", tc.dest)
+			if !tc.refuse {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "source") {
+				t.Fatalf("recovery made its data folder in a source: %v %s", err, out)
+			}
+			mustNotExist(t, tc.dest)
+		})
+	}
+	mustBeEmpty(t, photos)
+}
+
+// Another spelling of a source (a link to it) is the same source.
+func TestRecoverCatalog_RefusesDataFolderInALinkedSource(t *testing.T) {
+	root := t.TempDir()
+	photos, link := filepath.Join(root, "Photos"), filepath.Join(root, "other-name")
+	if err := os.Mkdir(photos, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(photos, link); err != nil {
+		t.Skipf("cannot make a link here: %v", err)
+	}
+	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion,
+		Collections: []*Collection{{ID: 1, Name: "Photos"}},
+		Folders:     []*Folder{{ID: 1, CollectionID: 1, Path: photos}}})
+	if _, err := recoverCLI("-from", from, "-sha256", sum, "-data", filepath.Join(link, "data")); err == nil {
+		t.Fatal("recovery made its data folder in a source reached by a link")
+	}
+	mustBeEmpty(t, photos)
+}
+
+// A source that cannot be read on this machine (an offline share, another account's
+// folder) does not stop a recovery somewhere else; the user is told.
+func TestRecoverCatalog_UnreadableSourceDoesNotBlock(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "locked")
+	old := openSourceRoot
+	openSourceRoot = func(p string) (*os.File, error) {
+		if normPath(p) == normPath(source) {
+			return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrPermission}
+		}
+		return old(p)
+	}
+	t.Cleanup(func() { openSourceRoot = old })
+	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion,
+		Collections: []*Collection{{ID: 1, Name: "Photos"}},
+		Folders:     []*Folder{{ID: 1, CollectionID: 1, Path: source}}})
+	out, err := recoverCLI("-from", from, "-sha256", sum, "-data", filepath.Join(root, "data"))
+	if err != nil {
+		t.Fatalf("recovery refused: %v", err)
+	}
+	if !strings.Contains(out, source) {
+		t.Fatalf("the user was not told the source could not be checked: %s", out)
+	}
+	if _, err := recoverCLI("-from", from, "-sha256", sum, "-data", filepath.Join(source, "data")); err == nil {
+		t.Fatal("recovery accepted a folder inside an unreadable source")
+	}
+}
+
+// A failure after the folder is made leaves nothing, so the same command can be run
+// again, at whichever step it failed.
+func TestRecoverCatalog_FailureLeavesNothingAndRetryWorks(t *testing.T) {
+	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion, Collections: []*Collection{{ID: 1, Name: "A"}}})
+	boom := errors.New("disk trouble")
+	for _, tc := range []struct {
+		name string
+		set  func()
+	}{
+		{"write check", func() { writeProbeStep = func(string) error { return boom } }},
+		{"lock", func() { takeDataDirLock = func(*os.File) error { return boom } }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			probe, lock := writeProbeStep, takeDataDirLock
+			restore := func() { writeProbeStep, takeDataDirLock = probe, lock }
+			t.Cleanup(restore)
+			parent := t.TempDir()
+			dest := filepath.Join(parent, "data")
+			tc.set()
+			_, err := recoverCLI("-from", from, "-sha256", sum, "-data", dest)
+			restore()
+			if err == nil {
+				t.Fatal("recovery succeeded")
+			}
+			mustBeEmpty(t, parent)
+			if _, err := recoverCLI("-from", from, "-sha256", sum, "-data", dest); err != nil {
+				t.Fatalf("the retry failed: %v", err)
+			}
+		})
+	}
+}
+
+// stopAfter is a context that reports an interrupt once it has been asked n times.
+type stopAfter struct {
+	context.Context
+	n int
+}
+
+func (c *stopAfter) Err() error {
+	if c.n--; c.n < 0 {
+		return context.Canceled
+	}
+	return nil
+}
+
+// An interrupt at any step leaves nothing, for a check and for a recovery.
+func TestRecoverCatalog_InterruptLeavesNothing(t *testing.T) {
+	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion, Collections: []*Collection{{ID: 1, Name: "A"}}})
+	temp := emptyTempFolder(t)
+	parent := t.TempDir()
+	for _, mode := range [][]string{{"-check"}, {"-data", filepath.Join(parent, "data")}} {
+		stopped := 0
+		for ; ; stopped++ {
+			if stopped > 50 {
+				t.Fatalf("%s never finished", mode[0])
+			}
+			err := runCatalogRecovery(&stopAfter{context.Background(), stopped},
+				append([]string{"-from", from, "-sha256", sum}, mode...), io.Discard, io.Discard)
+			if err == nil {
+				break
+			}
+			if !errors.Is(err, errRecoveryStopped) {
+				t.Fatalf("%s stopped at %d: %v", mode[0], stopped, err)
+			}
+			mustBeEmpty(t, parent)
+			mustBeEmpty(t, temp)
+		}
+		if stopped < 3 {
+			t.Errorf("%s asked only %d time(s) whether to stop", mode[0], stopped)
+		}
+	}
+	mustBeEmpty(t, temp)
+}
+
+// Something the user put in the new folder while a recovery was failing stays.
+func TestRecoverCatalog_FailureKeepsWhatItDidNotMake(t *testing.T) {
+	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion})
+	dest := filepath.Join(t.TempDir(), "data")
+	mine := filepath.Join(dest, "mine.txt")
+	lock := takeDataDirLock
+	t.Cleanup(func() { takeDataDirLock = lock })
+	takeDataDirLock = func(*os.File) error {
+		if err := os.WriteFile(mine, []byte("mine"), 0o600); err != nil {
+			t.Error(err)
+		}
+		return errors.New("disk trouble")
+	}
+	_, err := recoverCLI("-from", from, "-sha256", sum, "-data", dest)
+	if err == nil || !strings.Contains(err.Error(), "was left") {
+		t.Fatalf("err = %v", err)
+	}
+	if b, err := os.ReadFile(mine); err != nil || string(b) != "mine" {
+		t.Fatalf("the user's file: %q, %v", b, err)
+	}
+	entries, _ := os.ReadDir(dest)
+	if len(entries) != 1 {
+		t.Errorf("the recovery left files of its own: %v", entries)
+	}
+}
+
+// The exit codes the runbook lists.
+func TestRecoverCatalog_ExitCodes(t *testing.T) {
+	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion})
+	for _, tc := range []struct {
+		want int
+		args []string
+	}{
+		{0, []string{"-h"}},
+		{0, []string{"-from", from, "-sha256", sum, "-check"}},
+		{1, []string{"-from", from, "-sha256", strings.Repeat("0", 64), "-check"}},
+		{1, []string{"-from", from, "-sha256", sum, "-data", t.TempDir()}},
+		{2, []string{"-from", from, "-sha256", sum}},
+		{2, []string{"-from", from, "-sha256", sum, "-check", "extra"}},
+		{2, []string{"-nonsense"}},
+	} {
+		var out, errs bytes.Buffer
+		if got := recoverCatalogMain(tc.args, &out, &errs); got != tc.want {
+			t.Errorf("%v: exit code %d, want %d\n%s", tc.args, got, tc.want, &errs)
+		}
+	}
+}
+
+// A folder that is already there is never touched, whatever is in it.
+func TestRecoverCatalog_ExistingFolderUntouched(t *testing.T) {
+	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion})
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "mine.txt"), []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := recoverCLI("-from", from, "-sha256", sum, "-data", dir); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("err = %v", err)
+	}
+	// A folder another Obelisk is using is refused the same way.
+	f, err := lockDataDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := recoverCLI("-from", from, "-sha256", sum, "-data", dir); err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("err = %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "mine.txt")); err != nil || string(b) != "mine" {
+		t.Fatalf("the user's file changed: %q %v", b, err)
+	}
+}
+
+// What the user is told, in words that say what to do.
+func TestRecoverCatalog_Messages(t *testing.T) {
+	good := []byte(`{"schema_version":9,"collections":[]}`)
+	from, sum := saveExportBytes(t, good)
+	short, _ := saveExportBytes(t, good[:20])
+	newer, newerSum := saveExportBytes(t, []byte(`{"schema_version":99,"new_thing":{"a":1}}`))
+	stub, stubSum := saveExportBytes(t, []byte(`{"schema_version":1000,"moved_to":"catalog.db","note":"x"}`))
+	other, otherSum := saveExportBytes(t, []byte(`{"hello":1}`))
+	parent := t.TempDir()
+	dest := filepath.Join(parent, "data")
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"no digest", []string{"-from", from, "-data", dest}, []string{"-sha256", "64"}},
+		{"bad digest", []string{"-from", from, "-sha256", "abc", "-data", dest}, []string{"64"}},
+		{"truncated", []string{"-from", short, "-sha256", sum, "-data", dest}, []string{"does not match", sum, sha256Hex(good[:20]), "Nothing was"}},
+		{"newer", []string{"-from", newer, "-sha256", newerSum, "-data", dest}, []string{"newer version", "v99"}},
+		{"stub", []string{"-from", stub, "-sha256", stubSum, "-data", dest}, []string{"catalog.db", "not an export"}},
+		{"not a catalog", []string{"-from", other, "-sha256", otherSum, "-data", dest}, []string{"not a portable catalog"}},
+		{"no parent", []string{"-from", from, "-sha256", sum, "-data", filepath.Join(parent, "a", "b")}, []string{filepath.Join(parent, "a"), "does not exist"}},
+		{"a folder as the file", []string{"-from", parent, "-sha256", sum, "-data", dest}, []string{"regular file"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := recoverCLI(tc.args...)
+			if err == nil {
+				t.Fatal("accepted")
+			}
+			for _, w := range tc.want {
+				if !strings.Contains(err.Error(), w) {
+					t.Errorf("%q does not say %q", err, w)
+				}
+			}
+		})
+	}
+	mustBeEmpty(t, parent)
+}
+
+// The next steps name what a catalog does not hold, and the folder can have any name.
+func TestRecoverCatalog_NextStepsAndNonASCIIFolder(t *testing.T) {
+	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion, Collections: []*Collection{{ID: 1, Name: "Å"}}})
+	dest := filepath.Join(t.TempDir(), "Gjenoppretting æøå 写真")
+	out, err := recoverCLI("-from", from, "-sha256", sum, "-data", dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{`"` + dest + `" -init-config`, "Settings", "keystore", "staging"} {
+		if !strings.Contains(out, w) {
+			t.Errorf("the output does not mention %q:\n%s", w, out)
+		}
+	}
+	entries, err := os.ReadDir(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if e.Name() != "catalog.json" && e.Name() != dataOwnerFile {
+			t.Errorf("extra file in the recovered folder: %s", e.Name())
+		}
+	}
+	for _, engine := range []string{"json", "sqlite"} {
+		dir := dest
+		if engine == "json" { // the database engine would move this one
+			dir = filepath.Join(t.TempDir(), "копия")
+			if _, err := recoverCLI("-from", from, "-sha256", sum, "-data", dir); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := strings.Join(collectionNames(openEngineStore(t, engine, dir)), ","); got != "Å" {
+			t.Errorf("%s: archives = %q", engine, got)
+		}
+	}
+}

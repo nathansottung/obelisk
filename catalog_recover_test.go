@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -32,10 +33,10 @@ func TestRecoverPortableCatalogAcrossEngines(t *testing.T) {
 				t.Run(target, func(t *testing.T) {
 					dir := filepath.Join(work, target)
 					args := []string{"-from", from, "-sha256", sha256Hex(portable.Bytes()), "-data", dir}
-					if err := runCatalogRecovery(args, io.Discard, io.Discard); err != nil {
+					if err := runCatalogRecovery(context.Background(), args, io.Discard, io.Discard); err != nil {
 						t.Fatal(err)
 					}
-					if err := runCatalogRecovery(args, io.Discard, io.Discard); err == nil {
+					if err := runCatalogRecovery(context.Background(), args, io.Discard, io.Discard); err == nil {
 						t.Fatal("recovery accepted an existing data folder")
 					}
 					s := openEngineStore(t, target, dir)
@@ -74,7 +75,7 @@ func TestRecoverPortableCatalogRejectsBeforeCreatingFolder(t *testing.T) {
 				digest = sha256Hex([]byte(tc.contents))
 			}
 			dest := filepath.Join(work, tc.name)
-			err := runCatalogRecovery([]string{"-from", from, "-sha256", digest, "-data", dest}, io.Discard, io.Discard)
+			err := runCatalogRecovery(context.Background(), []string{"-from", from, "-sha256", digest, "-data", dest}, io.Discard, io.Discard)
 			if err == nil || !strings.Contains(err.Error(), tc.message) {
 				t.Fatalf("recovery error = %v, want %q", err, tc.message)
 			}
@@ -94,19 +95,19 @@ func TestCheckPortableCatalog(t *testing.T) {
 	}
 	args := []string{"-check", "-from", path, "-sha256", sha256Hex(raw)}
 	var out bytes.Buffer
-	if err := runCatalogRecovery(args, &out, io.Discard); err != nil {
+	if err := runCatalogRecovery(context.Background(), args, &out, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "passed checksum and schema checks") {
 		t.Fatalf("check output: %s", out.String())
 	}
-	if err := runCatalogRecovery(append(args, "-data", filepath.Join(dir, "target")), io.Discard, io.Discard); err == nil {
+	if err := runCatalogRecovery(context.Background(), append(args, "-data", filepath.Join(dir, "target")), io.Discard, io.Discard); err == nil {
 		t.Fatal("check accepted a recovery destination")
 	}
 	if err := os.WriteFile(path, append(raw, ' '), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := runCatalogRecovery(args, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "does not match") {
+	if err := runCatalogRecovery(context.Background(), args, io.Discard, io.Discard); err == nil || !strings.Contains(err.Error(), "does not match") {
 		t.Fatalf("modified export check returned %v", err)
 	}
 	entries, err := os.ReadDir(dir)

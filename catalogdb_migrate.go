@@ -97,6 +97,15 @@ func (opt catalogMigrateOptions) report(step string, done, total int) {
 // errCatalogMoveStopped is returned when a test stops the move at a step.
 var errCatalogMoveStopped = errors.New("stopped for a test")
 
+// catalogMoveRefused is a catalog.json the move did not take, with the reason.
+type catalogMoveRefused struct{ err error }
+
+func (e *catalogMoveRefused) Error() string {
+	return fmt.Sprintf("the catalog was not moved to %s: %v. catalog.json is unchanged and is still the catalog", catalogDBName, e.err)
+}
+
+func (e *catalogMoveRefused) Unwrap() error { return e.err }
+
 // catalogMigrateResult says what a move did.
 type catalogMigrateResult struct {
 	Moved    bool           // imported and published by this run
@@ -150,8 +159,7 @@ func migrateCatalogToDB(dataDir string, opt catalogMigrateOptions) (catalogMigra
 func moveCatalog(dataDir string, raw []byte, opt catalogMigrateOptions) (catalogMigrateResult, error) {
 	jsonPath := filepath.Join(dataDir, "catalog.json")
 	refuse := func(err error) (catalogMigrateResult, error) {
-		return catalogMigrateResult{}, fmt.Errorf("the catalog was not moved to %s: %w. catalog.json is unchanged "+
-			"and is still the catalog", catalogDBName, err)
+		return catalogMigrateResult{}, &catalogMoveRefused{err}
 	}
 	opt.report("reading", 0, 0)
 	c, from, err := readCatalogForMove(raw)

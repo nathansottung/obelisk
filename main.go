@@ -58,11 +58,7 @@ const (
 
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "recover-catalog" {
-		if err := runCatalogRecovery(os.Args[2:], os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		return
+		os.Exit(recoverCatalogMain(os.Args[2:], os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "--gui-disposable-inventory" {
 		if err := runGUIInventory(os.Args[2:], os.Stdout, os.Stderr); err != nil {
