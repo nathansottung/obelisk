@@ -155,7 +155,7 @@ func recoverStagedSwap(work string, recorded map[string]string, payload, payload
 			pick = p
 		}
 	}
-	if pick == "" && len(recorded) == 0 {
+	if pick == "" && len(withoutRepairFiles(recorded)) == 0 {
 		for _, p := range aside {
 			if strings.HasPrefix(filepath.Base(p), "."+name+".previous-") {
 				pick = p // nothing recorded: the earlier build goes back

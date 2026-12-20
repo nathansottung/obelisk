@@ -491,12 +491,23 @@ func (s *Store) isUnregisteredLocked(volumeID int) bool {
 }
 
 // verifiedCopyOn is a snapshot of the verified current copy on the volume.
+//
+// A copy whose data is right and whose repair files are lost serves too, when there is
+// no verified one: the refill makes them again.
 func (s *Store) verifiedCopyOn(c *Chunk, volumeID int) (Copy, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for i := range c.Copies {
+	order := make([]int, 0, len(c.Copies))
+	for _, lost := range []bool{false, true} {
+		for i := range c.Copies {
+			if c.Copies[i].repairFilesLost() == lost {
+				order = append(order, i)
+			}
+		}
+	}
+	for _, i := range order {
 		cp := c.Copies[i]
-		if cp.VolumeID == volumeID && !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK {
+		if cp.VolumeID == volumeID && !cp.Superseded && (cp.VerifyOK != nil && *cp.VerifyOK || cp.repairFilesLost()) {
 			cp.KeyRef, cp.PayloadHash, cp.TarHash = c.valuesOf(&cp).KeyRef, c.valuesOf(&cp).PayloadHash, c.valuesOf(&cp).TarHash
 			cp.Sidecars = cloneSidecars(c.valuesOf(&c.Copies[i]).Sidecars)
 			cp.Segments = append([]Segment(nil), cp.Segments...)
@@ -504,6 +515,18 @@ func (s *Store) verifiedCopyOn(c *Chunk, volumeID int) (Copy, bool) {
 		}
 	}
 	return Copy{}, false
+}
+
+// SetStagedRepairFiles records the repair files of the staged build. Copies that still
+// share the package's record keep the one they were written with.
+func (s *Store) SetStagedRepairFiles(c *Chunk, record map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range c.Copies {
+		c.stampIfBare(&c.Copies[i])
+	}
+	c.Sidecars = withRepairRecord(c.Sidecars, record)
+	return s.save()
 }
 
 // RefilledFrom makes the package describe staging refilled from a copy with values

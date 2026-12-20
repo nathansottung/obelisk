@@ -69,8 +69,8 @@ func valuesForPayload(c *Chunk, path string, verifyBytes bool) (CopyValues, erro
 // par2CanRepair says whether the par2 set beside a damaged payload can repair it.
 // It only reads: par2's verify exit code 1 means damaged and repairable.
 func (a *App) par2CanRepair(payload string) bool {
-	par2File := payload + ".par2"
-	if _, err := os.Stat(par2File); err != nil {
+	par2File, err := repairEntry(payload)
+	if err != nil {
 		return false
 	}
 	bin, err := a.tool("par2")
@@ -214,7 +214,9 @@ func (a *App) RefillStaging(id, volumeID int, sourceDir string, progress func(fl
 		return nil, err
 	}
 	defer release()
-	if a.stagingIntact(c) {
+	// A spanned package whose tapes are all written can be refilled to write the set
+	// again: that is the one way to a new set from the same build.
+	if a.stagingIntact(c) && !(c.Spanned && allTapesWritten(c)) {
 		return nil, fmt.Errorf("the staging of %s is intact; nothing to refill", c.Name)
 	}
 	cp, ok := a.Store.verifiedCopyOn(c, volumeID)
@@ -310,11 +312,6 @@ func (a *App) RefillStaging(id, volumeID int, sourceDir string, progress func(fl
 			return nil, fmt.Errorf("the copy at %s has no %s of its own for %s; staging was not changed", src, name, c.Name)
 		}
 	}
-	if base := filepath.Base(payload); c.Par2 > 0 {
-		if lacks := repairSetLacks(base, repairFilesBeside(stage, base)); lacks != "" {
-			return nil, fmt.Errorf("the copy at %s has no repair file %s, so a package written from it could not be repaired later; staging was not changed. Refill from another copy, or build the package again", src, lacks)
-		}
-	}
 	progress(0.75, "checking the refill against the copy's hash")
 	h, err := hashFileHex(payload)
 	if err != nil {
@@ -323,7 +320,7 @@ func (a *App) RefillStaging(id, volumeID int, sourceDir string, progress func(fl
 	if h != vals.PayloadHash {
 		return nil, fmt.Errorf("the payload read from %s does not match that copy's hash; staging was not changed. Verify the copy, or refill from another", src)
 	}
-	for name, want := range vals.Sidecars {
+	for name, want := range withoutRepairFiles(vals.Sidecars) {
 		got, err := hashFileHex(filepath.Join(stage, name))
 		if err != nil {
 			return nil, fmt.Errorf("sidecar %s is missing from the copy; staging was not changed", name)
@@ -336,6 +333,11 @@ func (a *App) RefillStaging(id, volumeID int, sourceDir string, progress func(fl
 	if err != nil {
 		return nil, err
 	}
+	record, remade, err := a.refillRepairFiles(c, vals.Sidecars, payload, cfg.Par2ExtraArgs, progress)
+	if err != nil {
+		return nil, fmt.Errorf("%w; staging was not changed", err)
+	}
+	vals.Sidecars = withRepairRecord(vals.Sidecars, record)
 	progress(0.9, "replacing staging")
 	// The damaged staging is moved aside, not removed, until the refill is in
 	// place and recorded; it is recorded by identity before it moves.
@@ -363,6 +365,7 @@ func (a *App) RefillStaging(id, volumeID int, sourceDir string, progress func(fl
 	}
 	stageMade.Moved(work)
 	stageMade = nil // in place: not removed
+	a.Store.pinCopyValues(c)
 	if err := a.Store.RefilledFrom(c, vals, st.Size(), work, cp.Segments); err != nil {
 		return nil, fmt.Errorf("the refill is in staging, but the catalog could not record it: %w", err)
 	}
@@ -379,10 +382,54 @@ func (a *App) RefillStaging(id, volumeID int, sourceDir string, progress func(fl
 	a.Store.Log("refill", fmt.Sprintf("%s: staging refilled from the copy on volume %d", c.Name, volumeID))
 	progress(1.0, "staging refilled")
 	res := map[string]any{"chunk": c.Name, "staged_dir": work, "status": c.Status, "from_volume": volumeID}
+	if remade {
+		res["message"] = fmt.Sprintf("Staging of %s was refilled. The copy read has no whole repair files (par2), so new ones were made in staging; write the package again to get a copy that has them.", c.Name)
+	}
 	if keyNotice != "" {
 		res["key_drive_notice"] = keyNotice
 	}
 	return res, nil
+}
+
+// refillRepairFiles makes sure a refill, in its own folder and already checked against
+// the copy's hash, has a whole set of repair files: the copy's when they are the ones on
+// record or par2 finds them whole, and otherwise new ones.
+func (a *App) refillRepairFiles(c *Chunk, sidecars map[string]string, payload, extraArgs string, progress func(float64, string)) (record map[string]string, remade bool, err error) {
+	dir, base := filepath.Dir(payload), filepath.Base(payload)
+	if repairSetLacks(base, repairFilesBeside(dir, base)) == "" {
+		switch r := a.checkRepairFiles(c, sidecars, payload, repairCheckProgress(progress, 0.8, 0.05, c.Name)); {
+		case r.State == repairOK && len(r.Record) > 0:
+			return r.Record, false, nil
+		case r.State == repairOK:
+			return repairRecord(sidecars), false, nil
+		}
+	}
+	if c.Par2 <= 0 {
+		return nil, false, nil // how many to make is not known
+	}
+	progress(0.85, "making new repair files with par2")
+	// What was read off the copy goes to a folder that is removed: the copy still has it.
+	aside, err := os.MkdirTemp(filepath.Dir(dir), "."+c.Name+".refill-*")
+	if err != nil {
+		return nil, false, err
+	}
+	made, err := madeDir(aside)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = made.Remove() }()
+	record, err = a.makeRepairSet(c, payload, extraArgs, func() (string, error) { return aside, nil })
+	return record, err == nil, err
+}
+
+// allTapesWritten is whether no tape of the package's set is left to write.
+func allTapesWritten(c *Chunk) bool {
+	for _, sg := range c.Segments {
+		if sg.Status != "WRITTEN" && sg.Status != "VERIFIED" {
+			return false
+		}
+	}
+	return len(c.Segments) > 0
 }
 
 // copyFolderInto copies the plain files directly inside from into to.

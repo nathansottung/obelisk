@@ -181,7 +181,10 @@ func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, 
 	// The same gate as a write: the package's last build succeeded and its payload
 	// and sidecars are in staging, unchanged.
 	if err := burnStagedCheck(c); err != nil {
-		_ = a.refusedStaging(c, err)
+		set("FAILED", err.Error())
+		return nil, errors.New(disc.Detail)
+	}
+	if err := a.settleStagedRepairFiles(c, progress); err != nil {
 		set("FAILED", err.Error())
 		return nil, errors.New(disc.Detail)
 	}
@@ -307,7 +310,7 @@ func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, 
 			return nil, errors.New(disc.Detail)
 		}
 		note := "burn verify"
-		repair := a.checkRepairFiles(c, c.Sidecars, payload)
+		repair := a.checkRepairFiles(c, c.Sidecars, payload, nil)
 		if n := repair.note(); n != "" {
 			note += ": " + n
 		}

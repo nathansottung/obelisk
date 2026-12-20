@@ -94,7 +94,7 @@ func wantRepairReport(t *testing.T, r map[string]any, okKey, word string) {
 		t.Errorf("payload_ok=%v repair_files=%v, want true and %q", r["payload_ok"], r["repair_files"], word)
 	}
 	msg, _ := r["message"].(string)
-	for _, part := range []string{"matches", "restored", word, ".par2", "does not count", "Write this copy again"} {
+	for _, part := range []string{"matches", "restored", word, ".par2", "does not count", "To make it whole, use "} {
 		if !strings.Contains(msg, part) {
 			t.Errorf("the message does not say %q: %q", part, msg)
 		}
@@ -200,6 +200,9 @@ func TestRepairFiles_DamagedDataIsNotCalledIntact(t *testing.T) {
 	if r["verify_ok"] != false || r["payload_ok"] != false || r["repairable"] != false || r["message"] != nil {
 		t.Errorf("got %v", r)
 	}
+	if _, err := app.MakeRepairFiles(c.ID, noProg); err != nil { // staging is whole
+		t.Error(err)
+	}
 	if cp := app.Store.Chunk(c.ID).Copies[0]; cp.repairFilesLost() || *cp.LastCheckOK {
 		t.Errorf("the copy's data is recorded as right: %+v", cp)
 	}
@@ -221,8 +224,8 @@ func TestRepairFiles_WriteRefusesStagingWithoutThem(t *testing.T) {
 			if entries, _ := os.ReadDir(medium); len(entries) != 0 {
 				t.Errorf("the refused write left %d entries", len(entries))
 			}
-			if got := app.Store.Chunk(c.ID); len(got.Copies) != 0 {
-				t.Errorf("a copy was recorded: %+v", got.Copies)
+			if got := app.Store.Chunk(c.ID); len(got.Copies) != 0 || got.Status != "STAGED" {
+				t.Errorf("the refused write changed the package: %s %+v", got.Status, got.Copies)
 			}
 			if err := app.BuildChunk(c.ID, noProg); err != nil {
 				t.Fatalf("it cannot be built again: %v", err)
@@ -448,6 +451,17 @@ func TestRepairFiles_SpannedSetAsItIsWritten(t *testing.T) {
 			if got := app.Store.Chunk(c.ID); len(got.Copies) != 0 {
 				t.Errorf("a copy was recorded: %+v", got.Copies)
 			}
+			// What the refusal says to do finishes the set.
+			if !strings.Contains(err.Error(), "Make repair files again") {
+				t.Errorf("no next step: %v", err)
+			}
+			if _, err := app.MakeRepairFiles(c.ID, noProg); err != nil {
+				t.Fatal(err)
+			}
+			writeSpanSet(t, app, c.ID, root, "again", 0)
+			if n := app.Store.Chunk(c.ID).VerifiedCopyCount(); n != 1 {
+				t.Errorf("%d verified copies", n)
+			}
 		})
 	}
 }
@@ -589,13 +603,24 @@ func TestRepairFiles_AdoptedCopyCanBeRefilled(t *testing.T) {
 	}
 }
 
-// Staging is not refilled from a copy that has no repair files.
-func TestRepairFiles_RefillNeedsThem(t *testing.T) {
+// Staging refilled from a copy that has no repair files gets new ones.
+func TestRepairFiles_RefillMakesThem(t *testing.T) {
 	app, _ := newTestApp(t, nativeTools(t))
 	c, flat, vol := adoptedAtRoot(t, app, "ADOPTED-NO-REPAIR")
 	removeAllOf(t, par2In(t, flat)...)
-	if _, err := app.RefillStaging(c.ID, vol, flat, noProg); err == nil || !strings.Contains(err.Error(), "repair file") {
-		t.Fatalf("got %v", err)
+	res, err := app.RefillStaging(c.ID, vol, flat, noProg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg, _ := res["message"].(string); !strings.Contains(msg, "new ones were made") {
+		t.Errorf("the refill did not say it made them: %v", res)
+	}
+	c = app.Store.Chunk(c.ID)
+	if len(repairRecord(c.Sidecars)) < 2 || checkStagedRepairFiles(c, true) != nil {
+		t.Errorf("staging has no recorded set: %v", c.Sidecars)
+	}
+	if filesNamed(flat, false, "", ".par2") != nil {
+		t.Error("the copy was written to")
 	}
 }
 
@@ -711,13 +736,18 @@ const old = {volume_id:1, payload_hash:'h', verify_ok:true, last_check_ok:true, 
 const whole = {volume_id:1, payload_hash:'h', verify_ok:true, last_check_ok:true, last_check_level:'B', sidecars:{'A.tar.par2':'x'}};
 const pkg = cp => ({id:1, name:'A', status:'WRITTEN', verify_ok:cp.verify_ok, par2_redundancy:10, copies:[cp]});
 let s = copiesLine(pkg(lost), {});
-must(s, 'data matches', 'repair files', 'Re-write this copy'); mustNot(s, 'verified (B, full)', 'FAILED', 'Refill');
+must(s, 'data matches', 'repair files', 'Re-write this copy', 'Refill staging'); mustNot(s, 'verified (B, full)', 'FAILED');
 s = rail(pkg(lost)); must(s, 'REPAIR FILES'); mustNot(s, 'MEDIA CHECK FAILED');
 s = copiesLine(pkg(old), {}); must(s, 'verified (B, full)', 'repair files not recorded');
 mustNot(copiesLine(pkg(whole), {}), 'repair files');
 mustNot(copiesLine(Object.assign(pkg(old), {par2_redundancy:0}), {}), 'repair files');
 mustNot(copiesLine(Object.assign(pkg(old), {mirror:true}), {}), 'repair files');
 must(copyVerifyLabel({verify_ok:true, repair_files:'unrecorded'}), 'repair files not recorded');
+must(copyVerifyLabel({verify_ok:true, repair_files:'none_found'}), 'no repair files found');
+const looked = Object.assign(pkg(Object.assign({last_check_at:'2026-01-02T03:04:05.1Z'}, old)), {verify_events:[{at:'2026-01-02T03:04:05.1Z', note:'x, and none were found beside the data'}]});
+must(copiesLine(looked, {}), 'no repair files found'); mustNot(copiesLine(looked, {}), 'not recorded');
+must(copiesLine(Object.assign(pkg(old), {par2_redundancy:0, adopted:true}), {}), 'repair files not recorded');
+must(jobArtifact({kind:'verify', status:'COMPLETED', result:{notice:'first time'}}), 'first time');
 must(copyVerifyLabel({verify_ok:false, last_check_ok:true, last_check_level:'B', repair_files:'lost'}), 'data matches');
 must(copyVerifyLabel({verify_ok:false, last_check_ok:false, last_check_level:'B'}), 'FAILED');
 must(jobArtifact({kind:'verify', status:'COMPLETED', result:{checked:1, ok:0, results:[{chunk:'A', ok:false, message:'The data matches <b>.'}]}}), 'The data matches &lt;b&gt;.');

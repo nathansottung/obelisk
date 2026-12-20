@@ -92,11 +92,14 @@ func (a *App) AssessFinalize(v *Volume, mountPath string, cfg Config) finalizeAs
 
 	// (2) every copy on the volume verified within N days.
 	cutoff := time.Now().AddDate(0, 0, -cfg.FinalizeVerifyDays)
-	var stale []string
+	var stale, noRepair []string
 	for _, c := range chunks {
 		for _, cp := range c.Copies {
 			if cp.Superseded || cp.VolumeID != v.ID {
 				continue
+			}
+			if c.repairFilesLabel(&cp) == repairNoneFound {
+				noRepair = append(noRepair, c.Name)
 			}
 			if cp.repairFilesLost() {
 				stale = append(stale, c.Name+" (repair files missing or damaged)")
@@ -117,6 +120,9 @@ func (a *App) AssessFinalize(v *Volume, mountPath string, cfg Config) finalizeAs
 		verifyDetail = "no copies on this volume"
 	} else if len(stale) > 0 {
 		verifyDetail = fmt.Sprintf("%d not current: %s", len(stale), joinCap(stale, 5))
+	}
+	if len(noRepair) > 0 {
+		verifyDetail += fmt.Sprintf(". Warning: the last check found no repair files (par2) for %d: %s", len(noRepair), joinCap(noRepair, 5))
 	}
 	as.Checks = append(as.Checks, finalizeCheck{Key: "verify", Label: "Copies verified", OK: packages > 0 && len(stale) == 0, Detail: verifyDetail})
 

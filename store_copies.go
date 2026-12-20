@@ -162,15 +162,18 @@ func (s *Store) recordWrittenCopy(c *Chunk, volumeID int, path string, ok, repai
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
 	v := ok
-	if !ok {
+	if !ok || repairLost {
+		// One that was not written well is recorded once for a place: each try at a disc
+		// would otherwise leave another copy the user has thrown away.
 		for i := range c.Copies {
 			cp := &c.Copies[i]
-			if !cp.Superseded && cp.VolumeID == volumeID && normPath(cp.Path) == normPath(path) {
+			if !cp.Superseded && cp.VolumeID == volumeID && normPath(cp.Path) == normPath(path) && (!ok || cp.repairFilesLost()) {
 				_ = s.save()
 				return
 			}
 		}
-	} else {
+	}
+	if ok {
 		sure, unsure := s.replacedByWriteLocked(c, volumeID, path, prior)
 		for _, i := range sure {
 			c.stampIfBare(&c.Copies[i])
@@ -418,7 +421,10 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		return known && !same
 	}
 	fits := func(cp *Copy) bool { return normPath(cp.Path) == normPath(at.Path) && !contradicts(cp) }
-	now := time.Now().UTC()
+	now := at.When
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
 	checked := func(i int) {
 		v := ok || at.RepairLost // the content matched, whatever its repair files are
 		c.Copies[i].LastCheckAt, c.Copies[i].LastCheckLevel, c.Copies[i].LastCheckOK = &now, VerifyB, &v
@@ -431,11 +437,7 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		if ok && len(at.RepairRecord) > 0 && len(repairRecord(c.valuesOf(cp).Sidecars)) == 0 {
 			// par2 itself found the set whole: from now on this copy is held to it.
 			c.stampIfBare(cp)
-			sidecars := withoutRepairFiles(cp.Sidecars)
-			for name, h := range at.RepairRecord {
-				sidecars[name] = h
-			}
-			cp.Sidecars = sidecars
+			cp.Sidecars = withRepairRecord(cp.Sidecars, at.RepairRecord)
 		}
 	}
 	mark := func(i int, why string) {

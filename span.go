@@ -151,7 +151,10 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 		return nil, fmt.Errorf("package %d is no longer a spanned package", id)
 	}
 	if err := chunkStagedForWrite(c); err != nil {
-		return nil, a.refusedStaging(c, err)
+		return nil, err
+	}
+	if err := a.settleStagedRepairFiles(c, progress); err != nil {
+		return nil, err
 	}
 	if strings.TrimSpace(destDir) == "" {
 		return nil, fmt.Errorf("dest_dir (the mounted tape/drive) required")
@@ -418,12 +421,12 @@ func copyPar2Set(stagedDir string, out *outFolder, c *Chunk) (wrote int, err err
 		}
 		wrote++
 		if want, ok := recorded[filepath.Base(src)]; ok && sum != want {
-			return wrote, fmt.Errorf("repair file %s in staging changed since the build; rebuild the package", filepath.Base(src))
+			return wrote, fmt.Errorf("repair file %s in staging changed since the build. Use Make repair files again, then write this tape again", filepath.Base(src))
 		}
 		delete(recorded, filepath.Base(src))
 	}
 	if len(recorded) > 0 {
-		return wrote, fmt.Errorf("repair files are missing from staging: %s; rebuild the package", joinCap(sidecarNames(recorded), 3))
+		return wrote, fmt.Errorf("repair files are missing from staging: %s. Use Make repair files again, then write this tape again", joinCap(sidecarNames(recorded), 3))
 	}
 	return wrote, nil
 }

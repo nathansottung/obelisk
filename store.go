@@ -3654,6 +3654,9 @@ type CopyAt struct {
 	// none recorded (repair_files.go).
 	RepairLost   bool
 	RepairRecord map[string]string
+	// When is the time of the check, the same as its line in the verify history (now,
+	// when zero).
+	When time.Time
 }
 
 // CreditCopyCheck records a check's result on the copy it read, and only that

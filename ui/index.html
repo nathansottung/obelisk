@@ -660,10 +660,13 @@ function levelSelectorHTML(id){return `<label>Verification level (only B satisfi
 // damaged repair files; repairUnrecorded is a copy the catalog has no record of them
 // for. A row without its package carries the server's word in repair_files.
 function repairLost(cp){return cp.repair_files==='lost'||(cp.verify_ok===false&&cp.last_check_ok===true&&cp.last_check_level==='B')}
-function repairUnrecorded(cp,c){if(!c)return cp.repair_files==='unrecorded';
-  if(!(c.par2_redundancy>0)||c.mirror)return false;
+function repairUnrecorded(cp,c){if(!c)return cp.repair_files==='unrecorded'||cp.repair_files==='none_found';
+  if(!(c.par2_redundancy>0||(c.adopted&&!c.tar_hash))||c.mirror)return false;
   const kept=(cp.payload_hash||cp.key_ref?cp.sidecars:c.sidecars)||{};
   return !Object.keys(kept).some(n=>n.endsWith('.par2'))}
+// repairNoneFound: the copy's last full check looked for repair files and found none.
+function repairNoneFound(cp,c){if(!c)return cp.repair_files==='none_found';
+  return repairUnrecorded(cp,c)&&(c.verify_events||[]).some(e=>cp.last_check_at&&e.at===cp.last_check_at&&/none were found beside the data/.test(e.note||''))}
 function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEVELS[lvl]||{}).name||lvl;
   // A copy earns credit only once the medium is known to hold its copy ID.
   if(cp.unidentified==='conflict')return `<span style="color:var(--bad)">two media hold this copy's ID: choose which one is the copy</span>`;
@@ -671,7 +674,8 @@ function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEV
   const laterAdvisory=lvl!=='B'&&cp.last_check_at&&(!cp.last_verified_at||cp.last_check_at>cp.last_verified_at);
   if(cp.verify_ok===true){let s=`<span style="color:var(--ok)">✓ verified (B, full)${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
     if(laterAdvisory)s+=` <span style="color:var(--warn)">· checked (${lvl}, ${esc(ln.toLowerCase())}) ${cp.last_check_at.slice(0,10)}</span>`;
-    if(repairUnrecorded(cp,c))s+=` <span style="color:var(--warn)" title="Written before Obelisk recorded repair files, or adopted. Verify checks the ones on the medium with par2.">Warning: repair files not recorded</span>`;
+    if(repairNoneFound(cp,c))s+=` <span style="color:var(--warn)" title="The last check looked for them. Damage to this copy could not be repaired later.">Warning: checked, no repair files found</span>`;
+    else if(repairUnrecorded(cp,c))s+=` <span style="color:var(--warn)" title="Written before Obelisk recorded repair files, or adopted. No check has looked for them yet. Verify checks the ones on the medium with par2.">Warning: repair files not recorded</span>`;
     return s}
   if(repairLost(cp))return `<span style="color:var(--warn)" title="The data can be restored today. Damage to this copy could not be repaired later, so it does not count. Write it again.">Warning: data matches, but its repair files (par2) are missing or damaged; not counted${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
   if(cp.verify_ok===false&&cp.repairable)return `<span style="color:var(--warn)">repairable with par2${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
@@ -2294,8 +2298,9 @@ function actions(c){
     b.push(`<button class="btn" data-call="writeDlg" data-args="${callArgs(c.id,c.name,c.enc_bytes||c.data_bytes||0)}">Write to volume…</button>`);
   }
   if(c.written_dest){
-    if(!c.spanned)b.push(`<button class="btn ghost" onclick="doVerify(${c.id})">Verify medium</button>`);
+    if(!c.spanned)b.push(`<button class="btn ghost" onclick="doVerify(${c.id},${currentCopies(c).some(cp=>repairUnrecorded(cp,c))})">Verify medium</button>`);
     b.push(`<button class="btn ghost" data-call="restoreDlg" data-args="${callArgs(c.id,c.name)}">Restore package…</button>`)}
+  if(c.staged_dir&&c.par2_redundancy>0&&c.status!=='BUILDING')b.push(`<button class="btn ghost" onclick="doMakeRepairFiles(${c.id})" title="Use when the repair files (par2) in staging are missing or damaged. Makes them from the staged data, after checking it.">Make repair files again</button>`);
   if(c.encrypted&&c.staged_dir)b.push(`<button class="btn ghost" data-call="readMediumDlg" data-args="${callArgs(c.id,c.name)}">Read manifest…</button>`);
   if(c.staged_dir)b.push(`<button class="btn ghost" data-call="bagPackageDlg" data-args="${callArgs(c.id,c.name)}">Export as BagIt…</button>`);
   return b.join('');
@@ -2330,6 +2335,8 @@ async function spanWriteDlg(id,name){
     try{if(!(await keyDriveRetry(body,()=>api('POST',`/api/chunks/${id}/span-write`,body))))return}
     catch(e){if(e.body&&e.body.write_over){writeOverOffer(e.body.write_over,id,'span-write-over',body);return}throw e}
     toast('Segment write started — see Jobs. When it verifies, eject & label the tape, mount the next, then click again.',1);loc('jobs')})}
+async function doMakeRepairFiles(id){
+  try{await api('POST',`/api/chunks/${id}/repair-files`,{});toast('Making repair files — see Jobs');loc('jobs')}catch(e){toast(e.message,1)}}
 async function doBuild(id){
   const adv=await api('GET','/api/space-advice?chunk_id='+id).catch(()=>null);
   const p=(adv&&adv.package)||{};
@@ -2407,8 +2414,9 @@ let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
 },300)}
 // verifyToast says the server's own message when a check found something about the
 // repair files, because then the data itself matched.
-function verifyToast(r){toast(r.message||(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — medium does not match catalog'),!r.verify_ok)}
-async function doVerify(id){try{const r=await api('POST',`/api/chunks/${id}/verify`,{});
+function verifyToast(r){toast(r.message||r.notice||(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — medium does not match catalog'),!r.verify_ok)}
+async function doVerify(id,first){if(first)toast('This package has an older copy with no record of its repair files. The first check reads it twice, so it takes longer.');
+  try{const r=await api('POST',`/api/chunks/${id}/verify`,{});
   verifyToast(r);vChunks()}catch(e){toast(e.message,1)}}
 function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
   <label>Source (package folder on the medium; blank = recorded location)</label><input id="d1" class="full">
@@ -2510,7 +2518,7 @@ function copiesLine(c,volmap){const cur=currentCopies(c);const sup=(c.copies||[]
     let s=`${lbl} — ${copyVerifyLabel(cp,c)}`;
     if(cp.verify_ok===false&&!c.spanned)
       s+=` <button class="btn ghost" style="font-size:10px;padding:1px 7px" data-call="doRewriteCopy" data-args="${callArgs(c.id,cp.volume_id,v.label||('vol#'+cp.volume_id))}">Re-write this copy</button>`;
-    if(cp.verify_ok===true)
+    if(cp.verify_ok===true||repairLost(cp))
       s+=` <button class="btn ghost" style="font-size:10px;padding:1px 7px" title="Use when staging is damaged or gone. Checked against this copy's hash first." data-call="doRefill" data-args="${callArgs(c.id,cp.volume_id,!!c.spanned)}">Refill staging</button>`;
     if(cp.conflict)
       s+=` <button class="btn ghost" style="font-size:10px;padding:1px 7px" title="${esc(cp.path)}" data-call="doSettleCopy" data-args="${callArgs(c.id,cp.copy_id,'recorded')}">Keep the recorded medium</button>`+
@@ -3175,8 +3183,10 @@ function jobMessages(r){
   const says=list(r.results).map(x=>x.message).concat(list(r.warnings)).filter(Boolean);
   const line=t=>`<div style="font-size:11.5px;margin-top:3px;color:var(--warn)">${/Warning:/.test(t)?'':'Warning: '}${esc(t)}</div>`;
   return says.slice(0,20).map(line).join('')+(says.length>20?line(`and ${says.length-20} more; see each package's verify history.`):'')}
+function jobNotice(t){return t?`<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(t)}</div>`:''}
 function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j.result;
-  if(j.kind==='verify'||j.kind==='restore')return jobSkippedNote(j)+jobMessages(r);
+  if(j.kind==='verify'||j.kind==='restore')return jobSkippedNote(j)+jobMessages(r)+jobNotice(r.notice);
+  if(j.kind==='repair-files'||(j.kind==='refill'&&r.message))return jobNotice(r.message);
   if(jobSkippedNote(j))return jobSkippedNote(j);
   if(j.kind==='recoverykit'&&r.output_dir)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick='showKitResult(${JSON.stringify(r)})'>Show kit</button>`;
   if(j.kind==='mirror'&&r.sidecar!=null)return ` <span class="dim" style="font-size:10.5px">${r.mirrored||0} files${r.failed?' · '+r.failed+' failed':''}${r.sidecar?' · sidecar written':''}</span>`+keptNote(r);

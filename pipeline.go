@@ -1253,7 +1253,11 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 	}
 	defer releasePackage()
 	staged := a.stagedPayloadPresent(c)
-	if !chunkCanBuild(c, staged && checkStagedRepairFiles(c, true) == nil) {
+	var badRepair *stagedRepairError // a package that cannot be written as it is may be built again
+	if staged && errors.As(checkStagedRepairFiles(c, true), &badRepair) {
+		staged = false
+	}
+	if !chunkCanBuild(c, staged) && !(c.Status == "STAGED" && badRepair != nil) {
 		if chunkNeedsRestaging(c) {
 			return fmt.Errorf("package %s is still staged; write it to a volume again instead of rebuilding", c.Name)
 		}
@@ -1373,7 +1377,7 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 	oldStaged := c.StagedDir
 	// The earlier build is kept, and the record put back, when the catalog
 	// records it in place.
-	keepOld = overCopies || (oldStaged == work && a.stagedPayloadPresent(c) && len(oldSidecars) > 0)
+	keepOld = overCopies || (oldStaged == work && a.stagedPayloadPresent(c))
 	// Pre-flight against this ONE package's build peak (shared with /api/space-advice
 	// so the pre-build advice and this refusal never disagree).
 	if free, err := diskFree(cfg.StagingDir); err == nil {
@@ -1875,6 +1879,14 @@ func fileListNote(c *Chunk) string {
 // checkStagedSidecars requires each of c's sidecars and repair files in its staged
 // folder, and unchanged since the build when its hash was recorded.
 func checkStagedSidecars(c *Chunk) error {
+	if err := checkStagedNotes(c); err != nil {
+		return err
+	}
+	return checkStagedRepairFiles(c, !spanStarted(c))
+}
+
+// checkStagedNotes is checkStagedSidecars for the manifest and RESTORE.txt alone.
+func checkStagedNotes(c *Chunk) error {
 	for _, name := range requiredSidecars(c) {
 		h, err := hashFileHex(filepath.Join(c.StagedDir, name))
 		if err != nil {
@@ -1884,7 +1896,7 @@ func checkStagedSidecars(c *Chunk) error {
 			return fmt.Errorf("staged sidecar %s of %s changed since the build; rebuild the package", name, c.Name)
 		}
 	}
-	return checkStagedRepairFiles(c, !spanStarted(c))
+	return nil
 }
 
 // checkSidecarsAt reads back c's recorded sidecars beside a payload read from
