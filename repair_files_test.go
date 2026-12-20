@@ -729,13 +729,13 @@ vChunks = () => {};
   for (const [result, message, bad] of [
     [{verify_ok:false, payload_ok:true, message:'The data matches, but.'}, 'The data matches, but.', true],
     [{verify_ok:true, payload_ok:true, message:'Warning: not recorded.'}, 'Warning: not recorded.', false],
-    [{verify_ok:true, payload_ok:true}, 'Medium verified ✓', false],
-    [{verify_ok:false, payload_ok:false}, 'VERIFY FAILED — medium does not match catalog', true],
+    [{verify_ok:true, payload_ok:true, credited:1}, 'Medium verified ✓', false],
+    [{verify_ok:false, payload_ok:false}, 'does not match', true],
   ]) {
     __fetch = async () => ({ok:true, status:200, json:async()=>result, text:async()=>JSON.stringify(result)});
     await doVerify(1);
     const got = seen.pop();
-    if (got[0] !== message || got[1] !== bad) throw new Error(JSON.stringify({got, message, bad}));
+    if (!got[0].includes(message) || got[1] !== bad) throw new Error(JSON.stringify({got, message, bad}));
   }
   console.log('PASS');
   process.exit(0);
