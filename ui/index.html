@@ -726,7 +726,7 @@ function copiesWhy(p){const n=+p.required_copies||0,k=+p.required_distinct_media
   let s=`${n} verified copies survive ${n===2?'one drive failing':(n-1)+' failing'}. Use different drives: two partitions of one drive count as two here.`;
   if(k>1)s+=` They must be on ${k} kinds of medium.`;
   if(o==null)return s;
-  return s+(o>0?` With ${o} kept offsite, a fire or theft also leaves a copy.`:' None needs to be offsite, so a fire or theft can still take them all.')}
+  return s+(o>0?` With ${o} in a location you marked offsite, a fire or theft also leaves a copy.`:' None needs to be offsite, so a fire or theft can still take them all.')}
 const COUNTS_NOTE='<div class="dim" style="font-size:11.5px;margin-bottom:12px">Only <b>Level-B (full-content) verified</b> copies count toward requirements — a written-but-unverified copy, or one checked only at the advisory A/C levels, does not close a gap.</div>';
 /* Surface recompute deltas from any profile/assignment/offsite change — never silent. */
 function recomputeToast(r){if(!r)return;const d=(r.recompute&&r.recompute.deltas)||r.deltas||{};const parts=[];
@@ -1603,7 +1603,7 @@ async function vVault(){
       <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=json')}" target="_blank">JSON</a>
       <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=csv')}" target="_blank">CSV</a>
       <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=md')}" target="_blank">Markdown</a></td></tr>`).join('')}</table>`:'<div class="dim">No archives yet.</div>'}</div>`;
-  h+='<div class="panel"><h2>Archives</h2><div class="dim" style="font-size:11.5px;margin:-4px 0 10px">2 copies survive one drive failing. 3, with one kept somewhere else, also survive a fire or theft. The warning above uses the goal in Settings ('+required+' cop'+(required===1?'y':'ies')+'); an archive\'s own profile can ask for more.</div>';
+  h+='<div class="panel"><h2>Archives</h2><div class="dim" style="font-size:11.5px;margin:-4px 0 10px">2 copies on different drives survive one failing. 3, with one kept somewhere else, also survive a fire or theft. Obelisk warns when a package has fewer verified copies than the goal in Settings ('+required+'); an archive\'s own profile can ask for more.</div>';
   if(!cs.length) h+='<div class="empty">No archives yet. Create one, then scan a folder into it.</div>';
   else if(!activeCs.length) h+='<div class="empty">No active archives — all are retired (see below).</div>';
   else{h+='<table><tr><th>Name</th><th class="num">Files</th><th class="num">Size</th><th class="num">Packages</th><th></th></tr>';
