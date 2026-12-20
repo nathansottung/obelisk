@@ -492,11 +492,16 @@ func (s *Store) isUnregisteredLocked(volumeID int) bool {
 
 // verifiedCopyOn is a snapshot of the verified current copy on the volume.
 func (s *Store) verifiedCopyOn(c *Chunk, volumeID int) (Copy, bool) {
+	return s.verifiedCopyAt(c, volumeID, "")
+}
+
+// verifiedCopyAt is verifiedCopyOn for the copy at path, or the first one when path is "".
+func (s *Store) verifiedCopyAt(c *Chunk, volumeID int, path string) (Copy, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range c.Copies {
 		cp := c.Copies[i]
-		if cp.VolumeID == volumeID && !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK {
+		if cp.VolumeID == volumeID && !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK && (path == "" || normPath(cp.Path) == normPath(path)) {
 			cp.KeyRef, cp.PayloadHash, cp.TarHash = c.valuesOf(&cp).KeyRef, c.valuesOf(&cp).PayloadHash, c.valuesOf(&cp).TarHash
 			cp.Sidecars = cloneSidecars(c.valuesOf(&c.Copies[i]).Sidecars)
 			cp.Segments = append([]Segment(nil), cp.Segments...)
@@ -526,9 +531,6 @@ func (s *Store) RefilledFrom(c *Chunk, vals CopyValues, encBytes int64, stagedDi
 	c.KeyRef, c.EncHash, c.TarHash, c.EncBytes = vals.KeyRef, vals.PayloadHash, vals.TarHash, encBytes
 	c.Sidecars = cloneSidecars(vals.Sidecars)
 	c.StagedDir = stagedDir
-	if c.Adopted { // an adopted package's data is its copy's: it carries no build's attestation
-		c.BuildVerified, c.BuildTimings = nil, nil
-	}
 	for name := range vals.Sidecars {
 		if strings.HasSuffix(name, ".manifest.json.gpg") {
 			c.PrivateManifest = true

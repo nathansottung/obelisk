@@ -268,8 +268,6 @@ func (a *App) repairNextStep(c *Chunk) string {
 		return "use Write to volume."
 	case c.VerifiedCopyCount() > 0:
 		return "use Refill staging on a copy that is verified, then use Write to volume."
-	case c.Adopted:
-		return "use Refill staging from a copy that is verified, then use Write to volume. " + again
 	case chunkCanBuild(c, a.stagedPayloadPresent(c)):
 		return "build the package again if its source files are still there, then use Write to volume. If they are gone, " + again
 	}

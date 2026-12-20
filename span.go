@@ -156,6 +156,9 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	if c = a.Store.Chunk(id); c == nil || !c.Spanned || len(c.Segments) == 0 { // read again
 		return nil, fmt.Errorf("package %d is no longer a spanned package", id)
 	}
+	if err := a.stagedEmptyRefusal(c); err != nil {
+		return nil, err
+	}
 	if err := chunkStagedForWrite(c); err != nil {
 		return nil, err
 	}

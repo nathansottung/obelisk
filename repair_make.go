@@ -78,6 +78,9 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 	if c.Par2 <= 0 {
 		return nil, fmt.Errorf("package %s is not recorded as built with repair files (par2); nothing was changed", c.Name)
 	}
+	if err := a.stagedEmptyRefusal(c); err != nil {
+		return nil, err
+	}
 	if repairSetUnsafe(c) {
 		return nil, fmt.Errorf("package %s was adopted by a version of Obelisk that did not check it, so its data may be damaged. New repair files could make that permanent, so none were made and nothing was changed. Use Verify medium on a copy first. If that shows the data is right, use Make repair files again. If not, restore the package: the repair files it came with may still repair it", c.Name)
 	}
