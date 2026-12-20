@@ -891,7 +891,7 @@ func TestAdoptCheck_AnotherPackagesRecords(t *testing.T) {
 	// What is this package's own stays a clean success, whether or not its tar hash is on
 	// record, and also when it changed since it was adopted if that hash is.
 	for _, from := range []string{frozenPlainDir, frozenOldPlainDir} {
-		for _, mode := range []string{"damaged when adopted", "another build's par2", "damaged since", "damaged when adopted, more since"} {
+		for _, mode := range []string{"good", "damaged when adopted", "another build's par2", "damaged since", "damaged when adopted, more since"} {
 			for _, tarHash := range []bool{true, false} {
 				if !tarHash && strings.Contains(mode, "more since") {
 					continue // nothing ties the folder to the record
@@ -1192,7 +1192,7 @@ func TestAdoptCheck_NativeUnchanged(t *testing.T) {
 				if err == nil {
 					return "no error"
 				}
-				s, _, _ := strings.Cut(err.Error(), ": ")
+				s, _, _ := strings.Cut(strings.ReplaceAll(err.Error(), dir, "DIR"), ": ")
 				return s
 			}
 			fmt.Fprintf(&out, "%s, %s: verify %v repairable %v credited %v %q %s; medium ok %v passed %v repairable %v %s; restore repaired %v warnings %v %s; %s %d;",

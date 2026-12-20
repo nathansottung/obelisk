@@ -14,7 +14,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -941,30 +940,25 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	}
 
 	repaired := false
-	par2f := enc + ".par2"
+	payload, par2f := enc, enc+".par2"
 	progress(0.05, "par2 verify")
 	_, par2Err := os.Stat(par2f)
-	// An adopted package's recorded hash decides, as no other check says the par2 set is
-	// its own. One adopted before adoption checked anything may have a damaged hash.
-	hashDecides := c.Adopted && !adoptedUnchecked(c)
-	// For such a one the manifest or RESTORE.txt says whether the payload or what par2
-	// makes of it is right. recordsAgree: what is restored is what they name.
-	recordsAgree := false
+	was := "" // an adopted payload's own hash, when par2 did not accept it
 	if par2Err == nil {
 		verr := run(par2Bin, "", "verify", par2f)
-		was := "" // an adopted payload's own hash, before any repair
 		if verr != nil && c.Adopted {
-			var herr error
-			if was, herr = hashFileHex(enc); herr != nil {
-				return nil, herr
+			// Nothing else says the par2 set is the payload's own. What the catalog
+			// recorded decides or, for an unchecked adoption, the records beside it.
+			_, h, herr := valuesForPayload(c, enc)
+			if herr != nil && !errors.Is(herr, errNoCopyMatches) {
+				return nil, fmt.Errorf("reading the data to check it against its recorded hash: %w", herr)
 			}
-			named := false
-			if hashDecides {
-				named = slices.ContainsFunc(recordedValues(c), func(v CopyValues) bool { return v.PayloadHash == was })
-			} else {
-				named, recordsAgree = a.recordsGive(c, enc, was, was)
+			was = h
+			right := herr == nil
+			if adoptedUnchecked(c) {
+				right, _ = a.recordsGive(c, payload, h, h)
 			}
-			if named {
+			if right {
 				verr = nil
 			}
 		}
@@ -981,32 +975,39 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			if rerr := run(par2Bin, "", "repair", copied+".par2"); rerr != nil {
 				return nil, fmt.Errorf("par2 repair failed: %v", rerr)
 			}
-			if c.Adopted {
-				h, herr := hashFileHex(copied)
-				if herr != nil {
-					return nil, herr
-				}
-				_, recordsAgree = a.recordsGive(c, enc, was, h)
-			}
 			enc = copied
 			repaired = true
 		}
 	}
-	// Which copy this is decides the key. With no par2 set the hash is also the only
-	// check on the bytes.
-	vals, verr := valuesForPayload(c, enc, par2Err != nil || hashDecides)
-	if verr != nil {
-		if par2Err != nil {
-			return nil, fmt.Errorf("no par2 present and ciphertext hash mismatch — data damaged%s", adoptedRestoreHelp(c))
-		}
-		return nil, fmt.Errorf("the payload under %s is not a copy of %s on record: %w%s", sourceDir, c.Name, verr, adoptedRestoreHelp(c))
+	// par2 says only that the data fits the set beside it, which may be another
+	// package's. The recorded hash always decides, after a repair too. Which copy this
+	// is also decides the key.
+	progress(0.20, "checking the data against its recorded hash")
+	vals, h, verr := valuesForPayload(c, enc)
+	// The one exception. Adoption once recorded the hash of what was on the medium,
+	// damaged or not, so the right data may differ from it. It is warned about below
+	// unless this package's own records have its hash.
+	offRecord := errors.Is(verr, errNoCopyMatches) && adoptedUnchecked(c) && par2Err == nil
+	if offRecord {
+		vals, verr = recordedValues(c)[0], nil
 	}
-	if c.Adopted && !recordsAgree && !adoptionProven(c, vals.PayloadHash) {
-		warning := unprovenRestore
-		if !repaired && foundDamaged(c) {
-			warning = damagedRestore
+	switch {
+	case errors.Is(verr, errNoCopyMatches):
+		return nil, hashRefusal(c, sourceDir, par2Err != nil)
+	case verr != nil:
+		return nil, fmt.Errorf("reading the data to check it against its recorded hash: %w", verr)
+	}
+	confirmed := !offRecord // by the recorded hash, or by the package's own records
+	if c.Adopted && !adoptionProven(c, h) {
+		if _, clean := a.recordsGive(c, payload, nonEmpty(was, h), h); clean {
+			confirmed = true
+		} else {
+			warning := unprovenRestore
+			if !repaired && foundDamaged(c) {
+				warning = damagedRestore
+			}
+			restoreWarnings = append(restoreWarnings, warning)
 		}
-		restoreWarnings = append(restoreWarnings, warning)
 	}
 
 	// A new restore folder (no destination guard) is unpacked into by path: it
@@ -1067,6 +1068,9 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	gerr := gpg.Wait()
 	// gpg's own failure comes first: a wrong passphrase gives an empty stream,
 	// which the tar reader would otherwise report as a missing member.
+	if gerr != nil && !killed && !confirmed {
+		return nil, fmt.Errorf("%w (%s)", hashRefusal(c, sourceDir, false), nonEmpty(tail(strings.TrimSpace(gpgErr.String()), 200), "gpg: "+gerr.Error()))
+	}
 	if gerr != nil && !killed {
 		return nil, fmt.Errorf("gpg decrypt failed: %s", tail(gpgErr.String(), 400))
 	}
@@ -1082,6 +1086,23 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	res, err := a.finishRestore(c, tgt, outputDir, repaired, restoreWarnings, progress)
 	succeeded = err == nil
 	return res, err
+}
+
+// hashRefusal is a restore stopped because the data matches no copy on record. It may
+// still be good, so the message says how to restore it without Obelisk.
+func hashRefusal(c *Chunk, sourceDir string, noPar2 bool) error {
+	why, byHand := "It may be another package's, or an earlier build the catalog has no record of", "par2 and tar"
+	if c.Encrypted {
+		byHand = "par2, gpg and tar"
+	}
+	if noPar2 {
+		why = "With no par2 present beside it, it is most likely damaged and cannot be repaired from here, so use another copy if you have one"
+		byHand = strings.TrimPrefix(strings.TrimPrefix(byHand, "par2 and "), "par2, ")
+	}
+	if adoptedUnchecked(c) {
+		why += ". This package was adopted, so its recorded hash may also be of data that was damaged that day"
+	}
+	return fmt.Errorf("the data under %s does not match the recorded hash of any copy of %s, so nothing was restored. %s. If you know it is the right data, restore it by hand with %s, as the RESTORE.txt beside it says, and check the files", sourceDir, c.Name, why, byHand)
 }
 
 // finishRestore publishes what was extracted into the work folder to its real

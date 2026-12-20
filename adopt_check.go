@@ -478,14 +478,6 @@ func foundDamaged(c *Chunk) bool {
 	return slices.ContainsFunc(c.Copies, func(cp Copy) bool { return !cp.Superseded && cp.VerifyOK != nil && !*cp.VerifyOK })
 }
 
-// adoptedRestoreHelp is the way on when a restore refuses an adopted package.
-func adoptedRestoreHelp(c *Chunk) string {
-	if !c.Adopted {
-		return ""
-	}
-	return ". " + useByHand
-}
-
 const unprovenRestore = "Nothing has shown this copy to be intact, so some restored files may be damaged. Check them before you rely on them, and verify the package to see why."
 
 const damagedRestore = "The last check found this copy damaged, so some restored files may be damaged. Check them before you rely on them."
