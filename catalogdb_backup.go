@@ -537,6 +537,7 @@ func swapCatalogDB(dataDir, stage string) error {
 	if err := releaseCatalogDB(live); err != nil {
 		return err
 	}
+	restoreStep("released")
 	if err := renameReplacing(stage, live); err != nil {
 		return err
 	}

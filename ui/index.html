@@ -387,7 +387,7 @@ button.help:hover{border-color:var(--act);color:var(--act)}
   <div id="navgroups"></div>
   <div class="lamp" id="lamp" role="status" aria-live="polite"><b></b><span>checking tools…</span></div>
 </nav>
-<main id="view"></main>
+<div style="flex:1;min-width:0"><div id="rnotice" role="status"></div><main id="view"></main></div>
 <div id="activity" class="hide" aria-live="polite"></div>
 <div id="toast"></div>
 
@@ -4354,11 +4354,20 @@ function appRestoreDlg(){
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Restore (replace current records)</button></div>`,
   async()=>{
     const p=(($('#arpath')||{}).value||'').trim();if(!p){toast('Backup file required',1);throw new Error('path')}
-    const r=await confirmDestructive('appbackup-restore',{tar_path:p});
+    const r=await confirmDestructive('appbackup-restore',{tar_path:p}).finally(restoreNotice);
     if(!r)throw new Error('Nothing restored');
     appRestoreSummary(r);
   });
 }
+// A restore that was interrupted (restore_notice.go): shown above every page until it
+// is dismissed or a restore finishes.
+async function restoreNotice(){let h=null;try{h=await api('GET','/api/health')}catch(e){return}
+  $('#rnotice').innerHTML=h&&h.restore_notice?`<div class="advnote" style="margin:18px 34px 0;max-width:1092px;overflow-wrap:anywhere"><b>Warning:</b> ${esc(h.restore_notice)}
+    <div style="margin-top:6px"><button class="btn ghost" type="button" onclick="dismissRestoreNotice()">Dismiss</button></div></div>`:'';
+  return h}
+async function dismissRestoreNotice(){
+  try{await api('POST','/api/restore-notice/dismiss',{})}catch(e){toast(e.message,1)}
+  await restoreNotice()}
 async function appRestoreInspect(){
   const p=(($('#arpath')||{}).value||'').trim();if(!p){toast('Enter a backup file path first',1);return}
   const el=$('#arinfo');if(el)el.textContent='Checking…';
@@ -5022,7 +5031,7 @@ async function upgradeGate(){let h=null;try{h=await api('GET','/api/health')}cat
   renderNav();route();refreshStartHere();
   lamp();setInterval(lamp,20000);activity();})();
 // Sidebar version comes from the one source of truth (/api/health), never hardcoded.
-api('GET','/api/health').then(h=>{const w=$('#wordsub');if(w&&h&&h.version)w.textContent='archival vault · '+h.version}).catch(()=>{});
+restoreNotice().then(h=>{const w=$('#wordsub');if(w&&h&&h.version)w.textContent='archival vault · '+h.version}).catch(()=>{});
 </script>
 </body>
 </html>

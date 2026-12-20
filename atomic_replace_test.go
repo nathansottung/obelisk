@@ -263,9 +263,10 @@ func TestRestoreAppBackup_FailedPublishPreservesExistingFile(t *testing.T) {
 	stagedFor := map[string]string{} // final -> the staging file published to it
 	prevRename := renameFile
 	renameFile = func(tmp, final string) error {
-		// The pre-restore copies (made first, also staged and renamed) succeed,
-		// so the restore reaches the publications under test.
-		if strings.Contains(filepath.ToSlash(final), "/pre-restore-") {
+		// The pre-restore copies and the note that a restore is under way (made first,
+		// also staged and renamed) succeed, so the restore reaches the publications
+		// under test.
+		if strings.Contains(filepath.ToSlash(final), "/pre-restore-") || filepath.Base(final) == restoreNoteName {
 			return prevRename(tmp, final)
 		}
 		stagedAtFailure[tmp] = fileExists(tmp)

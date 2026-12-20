@@ -155,6 +155,9 @@ type App struct {
 	// swap holds every catalog edit while a restore or a data folder move swaps
 	// the catalog (swapgate.go).
 	swap swapGateState
+	// interrupted is the notice about a restore that did not finish, until the user
+	// has dealt with it (restore_notice.go).
+	interrupted atomic.Pointer[restoreNote]
 	// duringSwap is a test seam: nil in production. It runs once a restore or a
 	// move holds the catalog, before anything is copied.
 	duringSwap func(what string)
