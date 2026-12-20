@@ -716,18 +716,17 @@ function protBadge(st,detail){const p=PROT[st]||PROT.UNASSIGNED;
   return `<span class="protbadge" style="border-color:${p.c};color:${p.c}">${dot(p.c)} ${p.t}${detail?` · <span style="opacity:.85">${esc(detail)}</span>`:''}</span>`}
 function reqStr(p){return `${p.required_copies} cop${p.required_copies===1?'y':'ies'} · ${p.required_distinct_media_kinds} media kind${p.required_distinct_media_kinds===1?'':'s'} · ${p.required_offsite_copies} offsite`}
 // What a number of copies protects against, in the profile's own numbers. Only
-// verified copies count, one per medium; "offsite" is the setting of the medium's
-// Location, which Obelisk does not check against where the medium really is. With no
-// offsite number (null) nothing is said about it.
+// verified copies count, one per registered volume (so two partitions of one drive
+// count as two: the page says so). "Offsite" is the setting of the volume's Location;
+// Obelisk does not check where the medium really is. With no offsite number (null)
+// nothing is said about it.
 function copiesWhy(p){const n=+p.required_copies||0,k=+p.required_distinct_media_kinds||0,o=p.required_offsite_copies;
   if(n<1)return '';
-  let s=n===1?'One verified copy: if that medium fails or is lost, the data is gone.'
-    :`${n} verified copies on separate media${k>1?`, of at least ${k} kinds`:''}, survive ${n===2?'one drive failing':'the loss of any '+(n-1)+' of them'}.`;
+  if(n===1)return 'One verified copy: if that drive fails or is lost, the data is gone.'+(o>0?' It must be kept offsite.':'');
+  let s=`${n} verified copies survive ${n===2?'one drive failing':(n-1)+' failing'}. Use different drives: two partitions of one drive count as two here.`;
+  if(k>1)s+=` They must be on ${k} kinds of medium.`;
   if(o==null)return s;
-  if(o>0)s+=n===1?' It must be in a location marked offsite.'
-    :` With at least ${o} in a location marked offsite, fire or theft at the main site does not take them all (Obelisk goes by that setting and does not check where the medium is).`;
-  else if(n>1)s+=' None needs to be offsite, so fire or theft where they are kept can still lose them all.';
-  return s}
+  return s+(o>0?` With ${o} kept offsite, a fire or theft also leaves a copy.`:' None needs to be offsite, so a fire or theft can still take them all.')}
 const COUNTS_NOTE='<div class="dim" style="font-size:11.5px;margin-bottom:12px">Only <b>Level-B (full-content) verified</b> copies count toward requirements — a written-but-unverified copy, or one checked only at the advisory A/C levels, does not close a gap.</div>';
 /* Surface recompute deltas from any profile/assignment/offsite change — never silent. */
 function recomputeToast(r){if(!r)return;const d=(r.recompute&&r.recompute.deltas)||r.deltas||{};const parts=[];
@@ -1587,10 +1586,11 @@ async function vVault(){
       <label class="dim" style="font-size:11.5px">to</label><input id="qto" type="date" onchange="doSearch()" style="font:12px var(--mono)">
       <span class="dim" style="font-size:11.5px">e.g. role <b>ORIGINALS</b> + captured <b>Oct 2019</b> → originals from October 2019</span>
     </div>
-    <div id="sres"></div></div>`;
+    <div id="sres" style="max-height:60vh;overflow:auto"></div></div>`;
   let h=`${hdr('Archives','your data, organized — every file checked at the source','vault')}
   ${searchPanel}
-  ${under?`<div class="panel" style="border-left:3px solid var(--bad)"><b>${under}</b> package${under>1?'s are':' is'} under-protected — fewer than ${required} verified copies. Write another copy to a volume in a different location. <span class="dim">${esc(copiesWhy({required_copies:required}))}</span></div>`:''}
+  ${drifted.length?driftBanner:''}
+  ${under?`<div class="panel" style="border-left:3px solid var(--bad)"><b>${under}</b> package${under>1?'s are':' is'} under-protected — fewer than ${required} verified copies. Write another copy to a volume in a different location.</div>`:''}
   ${due?`<div class="panel" style="border-left:3px solid #9a7a10"><b>${due}</b> verified package${due>1?'s':''} due for re-verification (older than ${months} months). Open <a href="#packages" style="color:var(--act)">Packages → Verify a medium</a> and re-check the tape/disc.</div>`:''}
   <div class="panel"><div class="row">
     <input id="newname" placeholder="New archive name (e.g. Family Archive or Client Work)" style="flex:1;min-width:220px">
@@ -1602,9 +1602,8 @@ async function vVault(){
     ${activeCs.length?`<table><tr><th>Archive</th><th>Structure export</th></tr>${activeCs.map(c=>`<tr><td>${esc(c.name)}</td><td>
       <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=json')}" target="_blank">JSON</a>
       <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=csv')}" target="_blank">CSV</a>
-      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=md')}" target="_blank">Markdown</a></td></tr>`).join('')}</table>`:'<div class="dim">No archives yet.</div>'}</div>
-  ${drifted.length?driftBanner:''}`;
-  h+='<div class="panel"><h2>Archives</h2>';
+      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=md')}" target="_blank">Markdown</a></td></tr>`).join('')}</table>`:'<div class="dim">No archives yet.</div>'}</div>`;
+  h+='<div class="panel"><h2>Archives</h2><div class="dim" style="font-size:11.5px;margin:-4px 0 10px">2 copies survive one drive failing. 3, with one kept somewhere else, also survive a fire or theft. The warning above uses the goal in Settings ('+required+' cop'+(required===1?'y':'ies')+'); an archive\'s own profile can ask for more.</div>';
   if(!cs.length) h+='<div class="empty">No archives yet. Create one, then scan a folder into it.</div>';
   else if(!activeCs.length) h+='<div class="empty">No active archives — all are retired (see below).</div>';
   else{h+='<table><tr><th>Name</th><th class="num">Files</th><th class="num">Size</th><th class="num">Packages</th><th></th></tr>';
