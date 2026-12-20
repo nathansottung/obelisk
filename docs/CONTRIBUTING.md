@@ -5,14 +5,27 @@ The bar here is *longevity and clarity*, not cleverness.
 
 ## Build & check
 
-Requires **Go 1.25+**. No other toolchain, no code generation, no `make`.
+Requires **Go 1.27.2 or newer**. No other toolchain, no code generation, no `make`.
 
-The language floor is 1.25 because the destination guard (`destauth.go`) uses
-`os.Root.Rename`, `os.Root.Symlink` and friends. Builds use the toolchain named on
-the `toolchain` line of `go.mod`, which CI, the release workflow and the
-`Dockerfile` all read. Do not build the guard with a Go release older than
-1.25.12 or 1.26.5: those carry the fix for a `Root` symlink-handling flaw on Unix
-(GO-2026-4970).
+The floor, the `go` line of `go.mod`, is 1.27.2 because the destination guard
+(`destauth.go`) relies on `os.Root`, and older releases let a `Root` be escaped:
+
+- GO-2026-4970, through a symlink on Unix: fixed in 1.25.12, 1.26.5 and 1.27.0.
+- GO-2026-6604, creating a folder through a junction on Windows: fixed in 1.26.9
+  and 1.27.2.
+
+The floor covers only these two flaws. Later 1.27 releases fix others that Obelisk's
+code can reach, so build with the version on the `toolchain` line, or a newer one.
+
+A Go older than the `toolchain` line downloads that version by itself. With
+`GOTOOLCHAIN=local` it does not, and one older than the floor refuses to build.
+CI, the release workflow and the Windows package use the exact version on the
+`toolchain` line; CI checks that the `Dockerfile` names the same one. Keep the
+`toolchain` line newer than the `go` line: when they match, `go mod tidy` deletes it.
+
+CI also runs `govulncheck` for Linux, Windows and macOS. It fails when the Go vulnerability
+database lists a flaw that Obelisk's code can reach, including one published after
+the last green run. It also fails when the database cannot be reached; run it again.
 
 ```bash
 go build ./...        # compiles the binary (UI is embedded via //go:embed)
