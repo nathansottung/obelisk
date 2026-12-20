@@ -1477,14 +1477,20 @@ func openStore(dataDir string, readFile func(string) ([]byte, error), persistObs
 	// rotated, and for as long as the store is open (dataowner.go). Another process
 	// that owns it refuses this open at once. An engine this build does not know is
 	// refused first, before anything is created.
-	if _, err := catalogEngine(); err != nil {
+	engine, err := catalogEngine()
+	if err != nil {
 		return nil, err
 	}
+	return openStoreOn(engine, dataDir, readFile, persistObserver)
+}
+
+// openStoreOn is openStore on a named engine ("sqlite" or "json").
+func openStoreOn(engine, dataDir string, readFile func(string) ([]byte, error), persistObserver func(op, path string)) (*Store, error) {
 	release, err := acquireDataDir(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	s, err := openOwnedStore(dataDir, readFile, persistObserver)
+	s, err := openOwnedStore(engine, dataDir, readFile, persistObserver)
 	if err != nil {
 		release()
 		return nil, err
@@ -1494,7 +1500,7 @@ func openStore(dataDir string, readFile func(string) ([]byte, error), persistObs
 }
 
 // openOwnedStore opens the catalog in a data folder this process owns.
-func openOwnedStore(dataDir string, readFile func(string) ([]byte, error), persistObserver func(op, path string)) (*Store, error) {
+func openOwnedStore(engine, dataDir string, readFile func(string) ([]byte, error), persistObserver func(op, path string)) (*Store, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -1503,10 +1509,6 @@ func openOwnedStore(dataDir string, readFile func(string) ([]byte, error), persi
 	s.persistObserver = persistObserver
 	s.jobs.path = filepath.Join(dataDir, "jobs.json")
 	s.c.NextID = map[string]int{}
-	engine, err := catalogEngine()
-	if err != nil {
-		return nil, err
-	}
 	if engine == "sqlite" {
 		if openCatalogBackend == nil {
 			return nil, errors.New("this build of Obelisk has no catalog database engine")
@@ -1567,6 +1569,10 @@ func openOwnedStore(dataDir string, readFile func(string) ([]byte, error), persi
 		if err := decodeCatalogJSON(b, &s.c); err != nil {
 			return nil, fmt.Errorf("catalog.json is damaged: %w", err)
 		}
+		if err := checkStartRecords(&s.c); err != nil { // before anything is written
+			return nil, fmt.Errorf("%s: %w. Nothing was changed. Put back a catalog.json.bak-YYYYMMDD copy "+
+				"from the same folder", s.path, err)
+		}
 	case errors.Is(readErr, fs.ErrNotExist):
 		// Genuinely absent: initialize a new catalog, exactly as before. Note what this
 		// does NOT establish — that the operator INTENDED a new catalog. A previously
@@ -1606,9 +1612,46 @@ func openOwnedStore(dataDir string, readFile func(string) ([]byte, error), persi
 	return s.finishOpen(readFile)
 }
 
+// checkStartRecords refuses a catalog with an empty (null) record among those the
+// start reads: the rest of the open would crash on it.
+func checkStartRecords(c *catalog) error {
+	empty := func(what string, n int) error {
+		return fmt.Errorf("the catalog is damaged: %s %d is empty", what, n+1)
+	}
+	for i, q := range c.BurnQueues {
+		if q == nil {
+			return empty("burn queue", i)
+		}
+		for j, d := range q.Discs {
+			if d == nil {
+				return empty(fmt.Sprintf("in burn queue %d (%s), disc", q.ID, q.Name), j)
+			}
+		}
+	}
+	for i, ch := range c.Chunks {
+		if ch == nil {
+			return empty("package", i)
+		}
+	}
+	for i, v := range c.Volumes {
+		if v == nil {
+			return empty("volume", i)
+		}
+	}
+	for i, p := range c.Profiles {
+		if p == nil {
+			return empty("protection profile", i)
+		}
+	}
+	return nil
+}
+
 // finishOpen runs the open-time recovery and seeding both engines share, then
 // loads the job board.
 func (s *Store) finishOpen(readFile func(string) ([]byte, error)) (*Store, error) {
+	if err := checkStartRecords(&s.c); err != nil {
+		return nil, err
+	}
 	// Reboot recovery: a disc caught mid-burn/mid-verify when the process
 	// died is unknowable — the physical disc may be a coaster. Send it back
 	// to PENDING so the operator re-burns on a fresh blank.

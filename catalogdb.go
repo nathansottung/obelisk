@@ -376,7 +376,8 @@ func (d *catalogDB) ReadOnly() (bool, string) { return d.readOnly, d.readOnlyRea
 
 // Write runs fn in one immediate transaction on the writer connection and commits
 // it, durably, before returning. An error from fn, or a failed commit, rolls the
-// whole transaction back and is returned.
+// whole transaction back and is returned. A panic in fn rolls it back too, so the
+// writer connection is never left held.
 func (d *catalogDB) Write(fn func(*sql.Tx) error) error {
 	if d.readOnly {
 		return errors.New(d.readOnlyReason)
@@ -385,10 +386,16 @@ func (d *catalogDB) Write(fn func(*sql.Tx) error) error {
 	if err != nil {
 		return err
 	}
+	finished := false
+	defer func() {
+		if !finished {
+			tx.Rollback()
+		}
+	}()
 	if err := fn(tx); err != nil {
-		tx.Rollback()
 		return err
 	}
+	finished = true
 	return tx.Commit()
 }
 

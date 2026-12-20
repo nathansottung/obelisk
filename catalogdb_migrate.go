@@ -170,17 +170,30 @@ func moveCatalog(dataDir string, raw []byte, opt catalogMigrateOptions) (catalog
 
 	stage := filepath.Join(dataDir, catalogStagePrefix+randomHex(6))
 	removeStage := func() { _ = removeDBScratch(dataDir, stage, nil) }
+	checked := false
+	defer func() { // a panic before the check is done leaves no stage either
+		if p := recover(); p != nil {
+			if !checked {
+				removeStage()
+			}
+			panic(p)
+		}
+	}()
 	d, err := openCatalogDB(stage, true)
 	if err != nil {
 		return refuse(err)
 	}
-	err = importCatalogDB(d, c, raw, from, opt.report)
-	if err == nil && opt.afterImport != nil {
-		err = opt.afterImport(d.w)
-	}
-	if cerr := d.Close(); err == nil {
-		err = cerr
-	}
+	err = func() (err error) {
+		defer func() { // also on a panic: an open file cannot be removed on Windows
+			if cerr := d.Close(); err == nil {
+				err = cerr
+			}
+		}()
+		if err := importCatalogDB(d, c, raw, from, opt.report); err != nil || opt.afterImport == nil {
+			return err
+		}
+		return opt.afterImport(d.w)
+	}()
 	if err != nil {
 		removeStage()
 		return refuse(err)
@@ -197,6 +210,7 @@ func moveCatalog(dataDir string, raw []byte, opt catalogMigrateOptions) (catalog
 		removeStage()
 		return refuse(err)
 	}
+	checked = true
 
 	if opt.stopAt == "backup" {
 		return catalogMigrateResult{}, errCatalogMoveStopped
@@ -361,6 +375,9 @@ func readCatalogForMove(raw []byte) (*catalog, int, error) {
 	if from > currentSchemaVersion {
 		return nil, 0, fmt.Errorf("catalog.json was written by a newer version of Obelisk (catalog schema v%d; "+
 			"this build understands v%d)", from, currentSchemaVersion)
+	}
+	if err := checkNoEmptyRecords(c); err != nil {
+		return nil, 0, err
 	}
 	if c.NextID == nil {
 		c.NextID = map[string]int{}
@@ -549,6 +566,25 @@ func catalogDBRowCounts(c *catalog) map[string]int {
 		n[table] = field.Len()
 	}
 	return n
+}
+
+// checkNoEmptyRecords refuses a catalog with a null where a record belongs, which
+// nothing after this expects. The database cannot hold one.
+func checkNoEmptyRecords(c *catalog) error {
+	v := reflect.ValueOf(c).Elem()
+	for i := 0; i < v.NumField(); i++ {
+		list := v.Field(i)
+		if list.Kind() != reflect.Slice || list.Type().Elem().Kind() != reflect.Pointer {
+			continue
+		}
+		for j := 0; j < list.Len(); j++ {
+			if list.Index(j).IsNil() {
+				name, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ",")
+				return fmt.Errorf("the catalog is damaged: record %d of %s is empty", j+1, name)
+			}
+		}
+	}
+	return checkStartRecords(c)
 }
 
 // checkCatalogHashes refuses a catalog with a hash the database cannot store as
