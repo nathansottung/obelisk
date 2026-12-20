@@ -142,34 +142,6 @@ func TestJobsPage_SaysTimeUnknownRatherThanNothing(t *testing.T) {
 	}
 }
 
-func TestJobEstimate_RateUsesARecentWindow(t *testing.T) {
-	e := newJobEstimate(estT0)
-	e.observe(0.1, progBytes(10_000_000, 100_000_000, "copy"), estT0)
-	e.observe(0.2, progBytes(20_000_000, 100_000_000, "copy"), estT0.Add(time.Second)) // 10 MB/s
-	// The PC sleeps for an hour; one reading afterwards must not read as a crawl.
-	got := e.observe(0.3, progBytes(30_000_000, 100_000_000, "copy"), estT0.Add(time.Hour))
-	if got.rate != 0 || got.eta != 0 {
-		t.Fatalf("after a gap: rate %v eta %v, want none until a new window", got.rate, got.eta)
-	}
-	got = e.observe(0.4, progBytes(40_000_000, 100_000_000, "copy"), estT0.Add(time.Hour+time.Second))
-	if got.rate != 10 {
-		t.Fatalf("rate after the gap %v, want 10", got.rate)
-	}
-}
-
-func TestJobEstimate_StepWindowRestartsAfterAGap(t *testing.T) {
-	e := newJobEstimate(estT0)
-	e.observe(0.75, progStep("par2", 0.10, "x"), estT0)
-	got := e.observe(0.78, progStep("par2", 0.30, "x"), estT0.Add(10*time.Second)) // gap of 10s: new window
-	if got.eta != 0 {
-		t.Fatalf("eta %v from a window that has one reading", got.eta)
-	}
-	got = e.observe(0.80, progStep("par2", 0.50, "x"), estT0.Add(15*time.Second)) // 0.2 in 5s
-	if math.Abs(got.eta-12.5) > 0.01 {
-		t.Fatalf("eta %v, want 12.5", got.eta)
-	}
-}
-
 // A time left that is not renewed goes back to "unknown" instead of staying on screen.
 func TestJobRunner_TimeLeftGoesStale(t *testing.T) {
 	app, _ := dcApp(t)
@@ -202,4 +174,157 @@ func TestJobRunner_TimeLeftGoesStale(t *testing.T) {
 	}
 	next <- struct{}{}
 	waitTerminalJob(t, app.Store, id)
+}
+
+// ---- slow, normal work must keep its time and rate ----------------------------------
+
+// shownAfter counts the readings after the first few that carry a rate or a time.
+func shownAfter(t *testing.T, n int, gap time.Duration, wantRate bool, mk func(i int) (float64, string)) (shown int) {
+	t.Helper()
+	e := newJobEstimate(estT0)
+	for i := 0; i < n; i++ {
+		p, msg := mk(i)
+		r := e.observe(p, msg, estT0.Add(time.Duration(i)*gap))
+		if i < 4 {
+			continue
+		}
+		if r.eta > 0 && (!wantRate || r.rate > 0) {
+			shown++
+		}
+	}
+	return shown
+}
+
+func TestJobEstimate_Par2StepFollowsItsOwnPace(t *testing.T) {
+	for _, gap := range []time.Duration{time.Second, 13 * time.Second, 60 * time.Second} {
+		n := 40
+		got := shownAfter(t, n, gap, false, func(i int) (float64, string) {
+			return 0.75, progStep("par2", float64(i)*0.02, "par2")
+		})
+		if got != n-4 {
+			t.Errorf("par2 with a reading every %v showed a time on %d of %d readings", gap, got, n-4)
+		}
+	}
+}
+
+func TestJobEstimate_SlowWriteKeepsRateAndTime(t *testing.T) {
+	// 64 MB blocks at 5 MB/s: a reading every 13.4 s.
+	got := shownAfter(t, 100, 13400*time.Millisecond, true, func(i int) (float64, string) {
+		return float64(i) / 200, progBytes(int64(i)*67_108_864, 100*67_108_864*2, "write")
+	})
+	if got != 96 {
+		t.Fatalf("a write with a reading every 13.4 s showed rate and time on %d of 96 readings", got)
+	}
+}
+
+func TestJobEstimate_ScanWithMinutesBetweenReadingsKeepsItsTime(t *testing.T) {
+	for _, gap := range []time.Duration{3 * time.Second, 40 * time.Second, 4 * time.Minute} {
+		got := shownAfter(t, 50, gap, false, func(i int) (float64, string) {
+			return float64(i+1) / 60, progStats(int64(i)*4e9, 200e9, int64(i)*25, 1500, "hashing")
+		})
+		if got != 46 {
+			t.Errorf("hashing with a reading every %v showed a time on %d of 46 readings", gap, got)
+		}
+	}
+}
+
+func TestJobEstimate_Par2StepAfterAPCSleep(t *testing.T) {
+	e := newJobEstimate(estT0)
+	at := estT0
+	read := func(f float64, after time.Duration) jobReading {
+		at = at.Add(after)
+		return e.observe(0.8, progStep("par2", f, "par2"), at)
+	}
+	for i := 0; i < 10; i++ {
+		read(float64(i)*0.02, time.Second)
+	}
+	// The PC sleeps for an hour: the time over that gap is not a pace.
+	if got := read(0.22, time.Hour); got.eta != 0 {
+		t.Fatalf("the reading after a sleep gave a time of %v", got.eta)
+	}
+	read(0.24, time.Second)
+	got := read(0.26, time.Second)
+	if math.Abs(got.eta-37) > 1 {
+		t.Fatalf("time after the sleep %v, want about 37 (0.74 left at 0.02 a second)", got.eta)
+	}
+}
+
+// What the store does with a time that is not renewed: only a par2 step's time
+// expires, after a limit that follows the step's own pace; other jobs' times stay.
+func TestJobStore_OnlyAStepsTimeExpires(t *testing.T) {
+	app, _ := dcApp(t)
+	hold := make(chan struct{})
+	resp, err := runJob(app, "build", "Expiry probe", func(p func(float64, string)) (map[string]any, error) {
+		<-hold
+		return map[string]any{}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := resp["job_id"].(int)
+	age := func(d time.Duration) {
+		app.Store.jobs.mu.Lock()
+		defer app.Store.jobs.mu.Unlock()
+		for _, j := range app.Store.jobs.rows {
+			if j.ID == id {
+				j.etaAt = time.Now().Add(-d)
+			}
+		}
+	}
+	// A write or a scan: readings may be minutes apart, and the time stays.
+	app.Store.SetJobTelemetry(id, 5, 600, "job", 0, 1, 2, 3, 4)
+	age(30 * time.Minute)
+	if j := app.Store.Job(id); j.ETASeconds != 600 || j.RateMBps != 5 {
+		t.Fatalf("a whole-job time expired: eta %v rate %v", j.ETASeconds, j.RateMBps)
+	}
+	// A par2 step at a pace of 60 s between readings: kept for 4 gaps, cleared after.
+	app.Store.SetJobTelemetry(id, 7, 600, "step", 240*time.Second, 0, 0, 0, 0)
+	age(100 * time.Second)
+	if j := app.Store.Job(id); j.ETASeconds != 600 {
+		t.Fatalf("a step time at a slow pace expired after 100 s: %v", j.ETASeconds)
+	}
+	age(241 * time.Second)
+	if j := app.Store.Job(id); j.ETASeconds != 0 || j.ETAScope != "" || j.RateMBps != 0 {
+		t.Fatalf("a stalled step keeps eta %v scope %q rate %v", j.ETASeconds, j.ETAScope, j.RateMBps)
+	}
+	close(hold)
+	waitTerminalJob(t, app.Store, id)
+}
+
+func TestJobEstimate_StepLimitFollowsThePace(t *testing.T) {
+	for gap, want := range map[time.Duration]time.Duration{time.Second: jobETAStale, 60 * time.Second: 240 * time.Second} {
+		e := newJobEstimate(estT0)
+		var r jobReading
+		for i := 0; i < 10; i++ {
+			r = e.observe(0.8, progStep("par2", float64(i)*0.02, "x"), estT0.Add(time.Duration(i)*gap))
+		}
+		if r.keepFor != want {
+			t.Errorf("gap %v: time kept %v, want %v", gap, r.keepFor, want)
+		}
+	}
+}
+
+// A step whose readings start fast and then settle far apart gets its time back.
+func TestJobEstimate_StepThatSlowsDownKeepsATime(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	e := newJobEstimate(now)
+	shown, n := 0, 0
+	for i := 0; i <= 500; i++ {
+		f := float64(i) / 1000
+		r := e.observe(f, progStep("par2", f, "x"), now)
+		if i > 100 {
+			n++
+			if r.eta > 0 {
+				shown++
+			}
+		}
+		if i < 2 {
+			now = now.Add(300 * time.Millisecond)
+		} else {
+			now = now.Add(13 * time.Second)
+		}
+	}
+	if shown != n {
+		t.Fatalf("a time on %d of %d readings", shown, n)
+	}
 }
