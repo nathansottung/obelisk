@@ -29,7 +29,7 @@ That's it. Do it weekly (or whenever you've done a batch of work), and your back
 
 When you click **Back up changes**, you pick one of two things to copy:
 
-- **"Everything not yet on this volume."** Copies the files this particular drive doesn't already hold — new files and changed ones. This is the one to use when you **rotate drives**: each drive gets topped up to match your originals. It's the everyday choice.
+- **"Everything not yet on this volume."** Copies the files this particular drive doesn't already hold a good copy of — new files, changed ones, and any whose copy there failed its last check. This is the one to use when you **rotate drives**: each drive gets topped up to match your originals. It's the everyday choice.
 
 - **"Everything not fully protected."** Copies the files that haven't yet met your safety goal (their **profile** — how many copies, on how many kinds of media, how many offsite). Use this when your aim is to **raise overall protection** — for example, making a second or third copy of everything that's still short.
 
@@ -39,7 +39,20 @@ Either way, the preview tells you exactly what will happen before you commit.
 
 ## Why interruptions don't matter
 
-Because every run **recomputes the delta from scratch**, there is nothing to corrupt and nothing to resume. If a run is interrupted — the drive is unplugged, the power blips, you cancel it — just run **Back up changes** again. It looks at what actually made it onto the drive and copies whatever's still missing. Skip a week? Same thing: the next run simply catches up. No "backup chain," no bookkeeping, no way to end up with a half-broken incremental set.
+Because every run **recomputes the delta from scratch**, there is nothing to corrupt and nothing to resume. If a run is interrupted — the drive is unplugged, the power blips, you cancel it — just run **Back up changes** again. It reads the files that already made it onto the drive, keeps the ones that match, and copies whatever's still missing. Skip a week? Same thing: the next run simply catches up. No "backup chain," no bookkeeping, no way to end up with a half-broken incremental set.
+
+---
+
+## When a copy on the drive is damaged
+
+Obelisk counts a copy only if its last full check passed. If a check finds damage, **Back up changes** backs those files up again:
+
+- **On a plain-file mirror**, one bad file puts the whole mirror in doubt. The next run reads every file the mirror holds, leaves the good ones alone, and writes the damaged ones again. It keeps each damaged file under `_obelisk-previous` on the same drive. The mirror counts again once a run has confirmed all of it, so run it for the whole archive, not one folder.
+- **In a package**, the files go in a new package with a new name. Obelisk leaves the damaged package as it is. You can also repair it in place with **Re-write this copy** in the **Packages** tab.
+
+Some copies have simply not been checked yet, such as those written before Obelisk gave each copy its own ID. "Everything not yet on this volume" does **not** copy those files again. The preview says how many there are, and a full **Verify** settles them.
+
+Obelisk compares the drive with your **last scan**. If you have edited files since, scan the archive first.
 
 ---
 
@@ -58,7 +71,8 @@ Every run is recorded as a named **session** — for example, *"Incremental to A
 
 ## If something looks off
 
-- **"Already current — nothing new to back up."** Good news: this drive already holds everything in scope. Nothing to do.
+- **"Already current — nothing new to back up."** Good news: this drive already holds a checked copy of everything in your last scan. Nothing to do.
+- **"Nothing new to back up", with a warning.** The drive has a copy of those files, but Obelisk has not confirmed some of them. Run a full **Verify**.
 - **"Too big."** The delta won't fit on the destination's free space. Free some room, use a larger drive, or narrow the scope with **Limit to specific folders**.
 - **The preview shows more than you expected.** If you modified a lot of files (or a re-edit touched many sidecars), they all count as "changed." Check the **Rescan & compare** view to see exactly what differs.
 
