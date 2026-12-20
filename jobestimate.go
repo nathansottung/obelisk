@@ -18,8 +18,12 @@ import (
 
 const stepMark = "\x1d"
 
-// jobRateGap is the longest gap between readings that still counts as one recent window.
+// A par2 step's time restarts after a gap of at least jobRateGap seconds and four
+// times its usual gap (the PC slept), and expires after at least jobETAStale
+// and four times its usual gap without a reading (it stalled). Other jobs have no such
+// limits: their readings can be minutes apart.
 const jobRateGap = 10.0 // seconds
+const jobETAStale = 30 * time.Second
 
 // progStep tags a progress message with the step it belongs to and how far through
 // the step the work is (0 to 1; below 0 when that is not known).
@@ -36,7 +40,6 @@ type jobEstimate struct {
 	lastDone int64
 	lastT    time.Time
 	lastRate float64
-	lastAt   time.Time // when the last reading arrived
 
 	staged  bool // the job tags its steps
 	topP    float64
@@ -45,6 +48,7 @@ type jobEstimate struct {
 	stepT0  time.Time
 	stepHas bool
 	stepAt  time.Time
+	stepGap float64 // seconds: the usual gap between readings of this step
 }
 
 func newJobEstimate(start time.Time) *jobEstimate { return &jobEstimate{start: start} }
@@ -53,7 +57,8 @@ type jobReading struct {
 	p          float64
 	human      string
 	rate, eta  float64
-	scope      string // "job" or "step" when eta is set
+	scope      string        // "job" or "step" when eta is set
+	keepFor    time.Duration // for a step: how long the time stays without a new reading
 	done, size int64
 	files      int64
 	filesSize  int64
@@ -99,12 +104,7 @@ func (e *jobEstimate) observe(p float64, msg string, now time.Time) jobReading {
 	case r.size > 0:
 		if e.lastT.IsZero() {
 			e.lastDone, e.lastT = r.done, now
-		} else if dt := now.Sub(e.lastT).Seconds(); dt >= jobRateGap {
-			// After a long gap (the PC slept, the job stalled) the average over the gap
-			// says nothing about now: start a new window and show no rate until it ends.
-			e.lastRate = 0
-			e.lastDone, e.lastT = r.done, now
-		} else if dt >= 0.5 {
+		} else if dt := now.Sub(e.lastT).Seconds(); dt >= 0.5 {
 			if rate := float64(r.done-e.lastDone) / 1e6 / dt; rate >= 0 {
 				e.lastRate = round1(rate)
 			}
@@ -118,20 +118,30 @@ func (e *jobEstimate) observe(p float64, msg string, now time.Time) jobReading {
 		// A step that reports its own percentage: the time left is read from how fast
 		// that step has moved since it was first seen, and says so.
 		if step != e.step {
-			e.step, e.stepHas = step, false
+			e.step, e.stepHas, e.stepGap = step, false, 0
 		}
 		if frac < 0 {
 			break
 		}
-		if !e.stepHas || now.Sub(e.stepAt).Seconds() >= jobRateGap {
-			// First reading of the step, or one after a long gap: a new window.
+		gap := now.Sub(e.stepAt).Seconds()
+		if !e.stepHas || (e.stepGap > 0 && gap >= math.Max(jobRateGap, 4*e.stepGap)) {
+			// First reading of the step, or one far later than this step's usual gap
+			// (the PC slept): a new window, with no time until it has moved.
 			e.stepF0, e.stepT0, e.stepHas, e.stepAt = frac, now, true, now
 			break
+		}
+		// The usual gap between readings. A long one counts at most 4 times the usual.
+		if e.stepGap == 0 {
+			e.stepGap = gap
+		} else {
+			e.stepGap = (e.stepGap + math.Min(gap, 4*e.stepGap)) / 2
 		}
 		e.stepAt = now
 		dt := now.Sub(e.stepT0).Seconds()
 		if frac < 1 && frac-e.stepF0 >= 0.02 && dt >= 1 {
 			r.eta, r.scope = (1-frac)*dt/(frac-e.stepF0), "step"
+			// Shown while readings keep coming at about this pace; a stall clears it.
+			r.keepFor = time.Duration(math.Max(float64(jobETAStale), 4*e.stepGap*float64(time.Second)))
 		}
 	case p > 0.01 && p < 1:
 		r.eta, r.scope = now.Sub(e.start).Seconds()*(1-p)/p, "job"
