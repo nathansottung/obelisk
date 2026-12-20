@@ -4,7 +4,7 @@
 
 - **Phase** — Safety work before the beta
 - **Next** — M1 Catalog. Encryption ([#45](https://github.com/nathansottung/obelisk/pull/45)) is last.
-- **Required before the beta** — recognise a put-away keystore drive ([#43](https://github.com/nathansottung/obelisk/issues/43)). It is the last step of M5 Encryption, after #45 and the key test, and stays required before the beta whatever the milestone order.
+- **Required before the beta** — recognise a put-away keystore drive ([#43](https://github.com/nathansottung/obelisk/issues/43)). It is now the last step of M5 Encryption. Which milestone ships as the beta is not decided.
 - **In review** — [open pull requests](https://github.com/nathansottung/obelisk/pulls)
 - **Finished runs** — [RUNLOG.md](RUNLOG.md)
 
