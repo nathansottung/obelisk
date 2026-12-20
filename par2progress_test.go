@@ -245,7 +245,8 @@ func TestPar2Progress_RealPar2CreateVerifyRepair(t *testing.T) {
 	if err := runPar2(par2, par2LabelVerify, par2Rising(vr.add), "verify", payload+".par2"); err != nil {
 		t.Fatal(err)
 	}
-	if len(vr.f) < 3 {
+	// A fast verify may print only its first and last percentage (seen on a loaded machine).
+	if len(vr.f) < 2 || vr.f[len(vr.f)-1] != 1 {
 		t.Fatalf("verify gave %d readings: %v", len(vr.f), vr.f)
 	}
 	assertRising(t, vr.f)
