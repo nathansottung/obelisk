@@ -420,6 +420,10 @@ func (p adoptProof) apply(at *CopyAt, ok, repairable bool) (bool, bool) {
 	return ok, repairable
 }
 
+// settled is whether what was read is known to be the package's own data, so that its
+// repair files are worth checking.
+func (p adoptProof) settled() bool { return p.State == "" || p.State == adoptVerified }
+
 // note is what the check adds to an event.
 func (p adoptProof) note(hash string) string {
 	switch p.State {
@@ -432,6 +436,7 @@ func (p adoptProof) note(hash string) string {
 }
 
 // lostCredit is why a check gave an adopted copy no credit and what to do next, or "".
+// ok is whether the data passed; what its repair files lack is told apart from this.
 func (p adoptProof) lostCredit(ok bool, credited int, why string) string {
 	switch {
 	case ok && credited == 0 && strings.HasPrefix(why, noCopyRead+". "): // an adopted one, already proven or not
@@ -473,9 +478,11 @@ func (a *App) recordsGive(c *Chunk, payload, was, hash string) (named, clean boo
 	return named, named && ours && (inManifest == "" || inManifest == hash) && (note.hash == "" || note.hash == hash)
 }
 
-// foundDamaged is whether the last check of a current copy failed.
+// foundDamaged is whether the last check of a current copy found its data bad.
 func foundDamaged(c *Chunk) bool {
-	return slices.ContainsFunc(c.Copies, func(cp Copy) bool { return !cp.Superseded && cp.VerifyOK != nil && !*cp.VerifyOK })
+	return slices.ContainsFunc(c.Copies, func(cp Copy) bool {
+		return !cp.Superseded && cp.VerifyOK != nil && !*cp.VerifyOK && !cp.repairFilesLost()
+	})
 }
 
 const unprovenRestore = "Nothing has shown this copy to be intact, so some restored files may be damaged. Check them before you rely on them, and verify the package to see why."

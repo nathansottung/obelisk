@@ -454,6 +454,9 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 			"files": nc.FileCount, "par2": hasPar2Set(cand), "listing": listingSourceLabel(listingSource),
 			"state": proof.State, "reason": proof.text(), "repairable": proof.Repairable,
 		}
+		if cp := nc.Copies[len(nc.Copies)-1]; proof.State == adoptVerified {
+			rec["repair_files"] = nc.repairFilesLabel(&cp)
+		}
 		if deepNote != "" {
 			rec["note"] = deepNote
 		}

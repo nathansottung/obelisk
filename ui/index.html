@@ -593,7 +593,8 @@ function rail(c){
     const cls=i<idx?'done':(i===idx?(c.status==='VERIFIED'?'done':'now'):'');
     h+='<i class="'+cls+'"></i>'+(i<STAGES.length-1?'<s class="'+(i<idx?'done':'')+'"></s>':'');
   });
-  return h+'</div><div class="raillbl">'+esc(c.status)+(c.verify_ok!==false?'':currentCopies(c).length&&!currentCopies(c).some(x=>x.verify_ok===false)?' · NOT VERIFIED':' · MEDIA CHECK FAILED')+'</div>';
+  const now=currentCopies(c),bad=c.verify_ok!==false?'':now.some(repairLost)?'REPAIR FILES MISSING OR DAMAGED':now.length&&!now.some(x=>x.verify_ok===false)?'NOT VERIFIED':'MEDIA CHECK FAILED';
+  return h+'</div><div class="raillbl">'+esc(c.status)+(bad&&' · '+bad)+'</div>';
 }
 
 const TORDER=['tar','hash','stage_verify','encrypt','stage','crypt_verify','par2'];
@@ -657,14 +658,24 @@ function levelSelectorHTML(id){return `<label>Verification level (only B satisfi
   <div id="${id}_blurb" class="dim" style="font-size:11px;margin-top:3px">${levelBlurbText('B')}</div>`}
 // Name a copy's verify state, always with its level — "verified (B, full)" (green)
 // vs "checked (C, sample)" (amber, advisory).
-function copyVerifyLabel(cp){const lvl=cp.last_check_level||'B';const ln=(VLEVELS[lvl]||{}).name||lvl;
+// A copy's repair files (par2): repairLost is data that matched beside missing or
+// damaged repair files; repairUnrecorded is a copy the catalog has no record of them
+// for. A row without its package carries the server's word in repair_files.
+function repairLost(cp){return cp.repair_files==='lost'||(cp.verify_ok===false&&cp.last_check_ok===true&&cp.last_check_level==='B')}
+function repairUnrecorded(cp,c){if(!c)return cp.repair_files==='unrecorded';
+  if(!(c.par2_redundancy>0||(c.adopted&&!c.tar_hash))||c.mirror)return false;
+  const kept=(cp.payload_hash||cp.key_ref?cp.sidecars:c.sidecars)||{};
+  return !Object.keys(kept).some(n=>n.endsWith('.par2'))}
+function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEVELS[lvl]||{}).name||lvl;
   // A copy earns credit only once the medium is known to hold its copy ID.
   if(cp.unidentified==='conflict')return `<span style="color:var(--bad)">two media hold this copy's ID: choose which one is the copy</span>`;
   if(cp.unidentified)return `<span style="color:var(--warn)" title="${esc(copyIDReason(cp.unidentified))}">not identified, ${(cp.segments||[]).length?'write the set again to confirm':'verify to confirm'}${cp.last_verified_at?' · last verified '+cp.last_verified_at.slice(0,10):''}</span>`;
   const laterAdvisory=lvl!=='B'&&cp.last_check_at&&(!cp.last_verified_at||cp.last_check_at>cp.last_verified_at);
   if(cp.verify_ok===true){let s=`<span style="color:var(--ok)">✓ verified (B, full)${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
     if(laterAdvisory)s+=` <span style="color:var(--warn)">· checked (${lvl}, ${esc(ln.toLowerCase())}) ${cp.last_check_at.slice(0,10)}</span>`;
+    if(repairUnrecorded(cp,c))s+=` <span style="color:var(--warn)" title="Written before Obelisk recorded repair files (par2), or adopted. It counts as a copy. They are not checked, so damage to it may not be repairable. A new copy has them on record.">Warning: repair files not recorded</span>`;
     return s}
+  if(repairLost(cp))return `<span style="color:var(--warn)" title="The data can be restored today. Damage to this copy could not be repaired later, so it does not count.">Warning: data matches, but its repair files (par2) are missing or damaged; not counted${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
   if(cp.verify_ok===false&&cp.repairable)return `<span style="color:var(--warn)">repairable with par2${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
   if(cp.verify_ok===false)return `<span style="color:var(--bad)">✗ FAILED (B, full)${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
   if(cp.last_check_ok===true)return `<span style="color:var(--warn)">checked (${lvl}, ${esc(ln.toLowerCase())})${cp.last_check_at?' · '+cp.last_check_at.slice(0,10):''} — advisory, not COMPLETE</span>`;
@@ -2287,6 +2298,7 @@ function actions(c){
   if(c.written_dest){
     if(!c.spanned)b.push(`<button class="btn ghost" onclick="doVerify(${c.id})">Verify medium</button>`);
     b.push(`<button class="btn ghost" data-call="restoreDlg" data-args="${callArgs(c.id,c.name)}">Restore package…</button>`)}
+  if(c.staged_dir&&c.par2_redundancy>0&&c.status!=='BUILDING')b.push(`<button class="btn ghost" onclick="doMakeRepairFiles(${c.id})" title="Use when the repair files (par2) in staging are missing or damaged. Makes them from the staged data, after checking it.">Make repair files again</button>`);
   if(c.encrypted&&c.staged_dir)b.push(`<button class="btn ghost" data-call="readMediumDlg" data-args="${callArgs(c.id,c.name)}">Read manifest…</button>`);
   if(c.staged_dir)b.push(`<button class="btn ghost" data-call="bagPackageDlg" data-args="${callArgs(c.id,c.name)}">Export as BagIt…</button>`);
   return b.join('');
@@ -2321,6 +2333,8 @@ async function spanWriteDlg(id,name){
     try{if(!(await keyDriveRetry(body,()=>api('POST',`/api/chunks/${id}/span-write`,body))))return}
     catch(e){if(e.body&&e.body.write_over){writeOverOffer(e.body.write_over,id,'span-write-over',body);return}throw e}
     toast('Segment write started — see Jobs. When it verifies, eject & label the tape, mount the next, then click again.',1);loc('jobs')})}
+async function doMakeRepairFiles(id){
+  try{await api('POST',`/api/chunks/${id}/repair-files`,{});toast('Making repair files — see Jobs');loc('jobs')}catch(e){toast(e.message,1)}}
 async function doBuild(id){
   const adv=await api('GET','/api/space-advice?chunk_id='+id).catch(()=>null);
   const p=(adv&&adv.package)||{};
@@ -2377,7 +2391,7 @@ function keyDriveOffer(msg){return new Promise(res=>{
    an intact copy, and only then the gated Overwrite, which lists the files. */
 function writeOverOffer(wo,id,op,body){
   let d=$('#dwriteover');if(!d){d=document.createElement('dialog');d.id='dwriteover';document.body.append(d)}
-  const head={intact:'This build is already there, intact',partial:'A partial write from an earlier run is there',other:'Other files are there'}[wo.state]||'Files are already there';
+  const head={intact:'This build is already there, intact',repair:'This build is there, without all its repair files',partial:'A partial write from an earlier run is there',other:'Other files are there'}[wo.state]||'Files are already there';
   d.innerHTML=`<h1>${esc(head)}</h1><div style="margin:6px 0">${esc(wo.message)}</div>
     <div class="mono" style="max-height:200px;overflow:auto;border:1px solid var(--line);padding:6px;font-size:11.5px">${(wo.files||[]).map(esc).join('<br>')}</div>
     <div class="row" style="margin-top:12px">${wo.state==='intact'?'<button class="btn" id="dwoverify">Verify it</button> ':''}<button class="btn ghost" id="dwoover" style="color:var(--bad)">Overwrite…</button> <button class="btn ghost" id="dwono">Cancel</button></div>`;
@@ -2396,8 +2410,11 @@ let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
       +(d.verdict==='red'?`<div style="color:var(--bad);font-size:12px">Not enough room on the destination — free space, or pick another drive.</div>`:'');
   }catch(e){el.innerHTML=''}
 },300)}
+// verifyToast says the server's own message when a check found something about the
+// repair files, because then the data itself matched.
 function verifyToast(r){
-  if(r.verify_ok&&r.credited===0)toast('Read without errors, but not counted as verified: '+(r.not_credited||''),1);
+  if(r.message)toast([r.message,r.reason].filter(Boolean).join(' '),!r.verify_ok);
+  else if(r.verify_ok&&r.credited===0)toast('Read without errors, but not counted as verified: '+(r.not_credited||''),1);
   else toast(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — '+(r.reason||'medium does not match catalog'),!r.verify_ok)}
 async function doVerify(id){try{const r=await api('POST',`/api/chunks/${id}/verify`,{});
   verifyToast(r);vChunks()}catch(e){toast(e.message,1)}}
@@ -2498,7 +2515,7 @@ function copyTag(c,required){const total=currentCopies(c).length;if(!total)retur
 function copiesLine(c,volmap){const cur=currentCopies(c);const sup=(c.copies||[]).filter(x=>x.superseded);
   if(!cur.length&&!sup.length)return '';
   const parts=cur.map(cp=>{const v=volmap[cp.volume_id]||{};const lbl=esc(v.label||'vol#'+cp.volume_id)+(v.location?' ('+esc(v.location)+')':'');
-    let s=`${lbl} — ${copyVerifyLabel(cp)}`;
+    let s=`${lbl} — ${copyVerifyLabel(cp,c)}`;
     if(cp.verify_ok===false&&!c.spanned)
       s+=` <button class="btn ghost" style="font-size:10px;padding:1px 7px" data-call="doRewriteCopy" data-args="${callArgs(c.id,cp.volume_id,v.label||('vol#'+cp.volume_id))}">Re-write this copy</button>`;
     if(cp.verify_ok===true)
@@ -3163,17 +3180,26 @@ async function removeKeptRun(dest,run){
 // not confirm (for example that the names of new files are stored).
 function destNotes(j){const n=(j&&j.result&&j.result.destination_notes)||[];
   return n.length?`<div style="font-size:11px;margin-top:3px">About the destination: ${n.map(esc).join('; ')}.</div>`:''}
+// jobMessages is what a finished check has to say about single packages, such as data
+// that matched beside missing repair files.
+function jobMessages(r){
+  const says=(Array.isArray(r.results)?r.results:[]).map(x=>x.message).filter(Boolean);
+  const line=t=>`<div style="font-size:11.5px;margin-top:3px;color:var(--warn)">${/Warning:/.test(t)?'':'Warning: '}${esc(t)}</div>`;
+  return says.slice(0,20).map(line).join('')+(says.length>20?line(`and ${says.length-20} more; see each package's verify history.`):'')}
 // jobLabel is the job's label without the message jobArtifact shows below it.
 function jobLabel(j){const m=j.kind==='incremental'&&j.status==='COMPLETED'&&j.result&&j.result.message;
   return m?(j.label||'').replace(' — '+m,()=>''):(j.label||'')}
 function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j.result;
+  if(j.kind==='verify')return jobSkippedNote(j)+jobMessages(r)+lostCredit(r);
+  if(j.kind==='repair-files')return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.message||'')}</div>`;
   if(jobSkippedNote(j))return jobSkippedNote(j)+lostCredit(r);
   if(j.kind==='recoverykit'&&r.output_dir)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick='showKitResult(${JSON.stringify(r)})'>Show kit</button>`;
   if(j.kind==='mirror'&&r.sidecar!=null)return ` <span class="dim" style="font-size:10.5px">${r.mirrored||0} files${r.failed?' · '+r.failed+' failed':''}${r.sidecar?' · sidecar written':''}</span>`+keptNote(r);
   if(j.kind==='incremental')return (r.message?`<div style="font-size:11px;margin-top:3px">${esc(r.message).replace(/Warning:/g,'<b style="color:var(--warn)">Warning:</b>')}</div>`:'')+keptNote(r);
   if(j.kind==='reconcile'&&r.collection_id)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick="vDrift(${r.collection_id},'')">View drift (${r.changes||0}${r.unknown?' · '+r.unknown+' unknown':''})</button>`;
   if(j.kind==='adopt'&&r.verified!=null)return adoptResult(r);
-  if(j.kind==='verify'||j.kind==='restore')return lostCredit(r);
+  if(j.kind==='restore')return lostCredit(r);
+  if((j.kind==='write'||j.kind==='burn')&&r.repair_set)return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.repair_set)}</div>`;
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
 // Each adopted package a check left without credit, why, and what to do; and what a
@@ -3187,6 +3213,8 @@ function adoptResult(r){
   let h=`<div style="font-size:11.5px;margin-top:3px">${['verified','not_verified','damaged'].map(k=>`<span style="color:var(--${col[k]})">${name[k]}: ${r[k]||0}</span>`).join(' · ')}</div>`;
   for(const p of [...(r.adopted||[]),...(r.not_added||[]),...(r.skipped_duplicate||[])].filter(p=>p.state&&p.state!=='verified'))
     h+=`<div class="dim" style="font-size:11px;margin-top:2px"><span style="color:var(--${col[p.state]})">${name[p.state]}</span> <span class="mono">${esc(p.name)}</span>: ${esc(p.reason)}.${p.duplicate_of?'':p.id?' It is listed, and does not count as a verified copy.':' It was not added to the catalog.'}</div>`;
+  const bare=(r.adopted||[]).filter(p=>p.repair_files==='unrecorded').length;
+  if(bare)h+=`<div style="font-size:11px;margin-top:2px;color:var(--warn)">Warning: the repair files (par2) of ${bare} verified package(s) are not on record, so they are not checked, and damage to these copies may not be repairable.</div>`;
   return h}
 // Honesty on the Jobs row: plainly name what a job WRITES and where — by kind, so
 // it's true whether the job is running or done. A concrete output path (from the

@@ -311,6 +311,10 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 		return res, nil
 	}
 
+	again, err := a.againNote(volumeID, files)
+	if err != nil {
+		return nil, err
+	}
 	if mode == ModePackage {
 		planned, err := a.planDeltaPackages(coll, files, vol, progress)
 		if err != nil {
@@ -321,7 +325,7 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 			res.Files += c.FileCount
 			res.Bytes += c.DataBytes
 		}
-		res.Message = fmt.Sprintf("Planned %d package(s) from %d changed file(s) — build & write them from Packages to land verified copies on %s.", len(planned), res.Files, vol.Label)
+		res.Message = fmt.Sprintf("Planned %d package(s) from %d changed file(s) — build & write them from Packages to land verified copies on %s.", len(planned), res.Files, vol.Label) + again
 		a.recordBackupSession(collectionID, vol, base, mode, res.Files, res.Bytes, folderIDs, scopePrefix, "", res)
 		progress(1.0, res.Message)
 		return res, nil
@@ -560,6 +564,7 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	if res.Message, err = a.mirrorMessage(dest, vol, failed, clash, res); err != nil {
 		return nil, err
 	}
+	res.Message += again
 	if strings.Contains(res.Message, "Warning:") {
 		a.Store.Log("incremental", coll.Name+": "+res.Message)
 	}

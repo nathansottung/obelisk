@@ -252,19 +252,27 @@ func (r *replacedCredit) settle(then func() bool) {
 //   - Otherwise the copy the write replaced is kept as history and the new copy is
 //     added; copies that may have been there lose their credit until checked.
 func (s *Store) RecordWrittenCopy(c *Chunk, volumeID int, path string, ok bool, id string, prior priorBuild) {
+	s.recordWrittenCopy(c, volumeID, path, ok, false, id, prior)
+}
+
+// recordWrittenCopy is RecordWrittenCopy, where repairLost says the payload read back
+// right (ok) and its repair files did not: the copy is recorded without credit.
+func (s *Store) recordWrittenCopy(c *Chunk, volumeID int, path string, ok, repairLost bool, id string, prior priorBuild) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
 	v := ok
-	if !ok {
+	if !ok || repairLost {
+		// Recorded once for a place: each try at a disc would otherwise leave another.
 		for i := range c.Copies {
 			cp := &c.Copies[i]
-			if !cp.Superseded && cp.VolumeID == volumeID && normPath(cp.Path) == normPath(path) {
+			if !cp.Superseded && cp.VolumeID == volumeID && normPath(cp.Path) == normPath(path) && (!ok || cp.repairFilesLost()) {
 				_ = s.save()
 				return
 			}
 		}
-	} else {
+	}
+	if ok {
 		sure, unsure := s.replacedByWriteLocked(c, volumeID, path, prior)
 		for _, i := range sure {
 			c.stampIfBare(&c.Copies[i])
@@ -275,6 +283,11 @@ func (s *Store) RecordWrittenCopy(c *Chunk, volumeID int, path string, ok bool, 
 	fresh := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, LastVerifiedAt: &now, VerifyOK: &v}
 	if ok {
 		fresh.CopyID = id
+		if repairLost {
+			credit, matched := false, true
+			fresh.VerifyOK = &credit
+			fresh.LastCheckAt, fresh.LastCheckLevel, fresh.LastCheckOK = &now, VerifyB, &matched // repairFilesLost
+		}
 	}
 	c.stampCopy(&fresh)
 	c.Copies = append(c.Copies, fresh)
@@ -510,7 +523,7 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 	fits := func(cp *Copy) bool { return normPath(cp.Path) == normPath(at.Path) && !contradicts(cp) }
 	now := time.Now().UTC()
 	checked := func(i int) {
-		v := ok
+		v := ok || at.RepairLost // the content matched, whatever its repair files are
 		c.Copies[i].LastCheckAt, c.Copies[i].LastCheckLevel, c.Copies[i].LastCheckOK = &now, VerifyB, &v
 	}
 	credit := func(i int) {
@@ -641,7 +654,7 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		// one the drive's serial and partition and the bytes read all point to.
 		// An adopted one can be found so and still fail: its hash on record may be of
 		// damaged bytes.
-		if (!ok && !c.Adopted) || at.Hash == "" || at.Serial == "" || at.Partition == "" || filepath.Base(at.Path) != c.Name {
+		if !(ok || at.RepairLost || c.Adopted) || at.Hash == "" || at.Serial == "" || at.Partition == "" || filepath.Base(at.Path) != c.Name {
 			return 0, noCopyReadHere(c, at)
 		}
 		found := -1

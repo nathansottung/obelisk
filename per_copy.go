@@ -21,10 +21,12 @@ import (
 // medium and before its sidecars are.
 var writeAfterPayloadHook func() error
 
-// checkCopySidecarsAt reads back the sidecars recorded for one copy beside a payload
-// read from dir on a medium. It checks only copies with recorded hashes, and only in
-// a folder of the package's own name, where RESTORE.txt is its own.
+// checkCopySidecarsAt reads back the manifest and RESTORE.txt recorded for one copy
+// beside a payload read from dir on a medium; checkRepairFiles checks its par2 set. It
+// checks only copies with recorded hashes, and only in a folder of the package's own
+// name, where RESTORE.txt is its own.
 func checkCopySidecarsAt(c *Chunk, sidecars map[string]string, dir string) error {
+	sidecars = withoutRepairFiles(sidecars)
 	if len(sidecars) == 0 || filepath.Base(dir) != c.Name {
 		return nil
 	}
@@ -183,7 +185,7 @@ func (a *App) keysCopiesNeedMissing() []string {
 
 // stagingIntact is whether the package's staging holds its current build unchanged.
 func (a *App) stagingIntact(c *Chunk) bool {
-	if chunkStagedForWrite(c) != nil {
+	if chunkStagedForWrite(c) != nil || spanStarted(c) && checkStagedRepairFiles(c, true) != nil {
 		return false
 	}
 	h, err := hashFileHex(payloadPathIn(c.StagedDir, c))
@@ -218,7 +220,7 @@ func (a *App) RefillStaging(id, volumeID int, sourceDir string, progress func(fl
 		return nil, fmt.Errorf("%s has no verified copy on volume %d to refill from", c.Name, volumeID)
 	}
 	vals := c.valuesOf(&cp)
-	if c.PrivateManifest && len(vals.Sidecars) > 0 {
+	if c.PrivateManifest && len(withoutRepairFiles(vals.Sidecars)) > 0 {
 		private := false
 		for name := range vals.Sidecars {
 			private = private || strings.HasSuffix(name, ".manifest.json.gpg")
@@ -425,7 +427,7 @@ func copyOwnFiles(c *Chunk, from, to, payload string, sidecars map[string]string
 			return fmt.Errorf("copying %s: %w", n, err)
 		}
 	}
-	if len(sidecars) > 0 {
+	if len(withoutRepairFiles(sidecars)) > 0 {
 		return copyNamedFrom(from, to, sidecars)
 	}
 	for _, name := range requiredSidecars(c) {
@@ -441,9 +443,10 @@ func copyOwnFiles(c *Chunk, from, to, payload string, sidecars map[string]string
 }
 
 // copyNamedFrom copies each named sidecar from src, or from a subfolder of src (one
-// per tape), into to.
+// per tape), into to. The par2 set is not among them: the callers have already copied
+// it beside the payload.
 func copyNamedFrom(src, to string, names map[string]string) error {
-	for name := range names {
+	for name := range withoutRepairFiles(names) {
 		from := filepath.Join(src, name)
 		if _, err := os.Stat(from); err != nil {
 			m := filesNamed(src, true, name, name)
