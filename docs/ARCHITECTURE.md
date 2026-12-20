@@ -31,6 +31,8 @@ span.go        Spanning: segment plan, SpanWriteNext (one tape at a time),
 repair_files.go  A package's par2 set: recorded at build beside the other sidecar
                hashes, required in staging, checked on every full verify. One
                function holds the rule for copies with no record of it.
+repair_make.go Makes that set again in staging from a payload that still
+               matches its record. A refill that finds no whole set does too.
 burner.go      Optical burn queue: persistent per-disc queue, shell-out to a
                burn command template, read-back verify.
 drift.go       Inventory reconciliation: rescan source vs. packaged state,

@@ -71,11 +71,15 @@ A couple of words used below:
 
 **Symptom:** A check says the **data matches**, but the **repair files (par2) are missing or damaged**.
 **Why:** The packed files on that copy are right, and you can restore from it today. Its repair files are the part that fixes later damage, and they are not all there, so Obelisk does not count it as a verified copy.
-**Fix:** On the **Packages** tab, click **Re-write this copy**. For a burned disc, burn a new one. You should now see the copy marked **verified**.
+**Fix:** The message ends with the step that fits. On the **Packages** tab, click **Re-write this copy**. If the package is no longer in staging, click **Refill staging** on that copy first, which makes new repair files. For a burned disc, burn a new one. You should now see the copy marked **verified**.
 
 **Symptom:** A copy shows **"Warning: repair files not recorded"**.
 **Why:** The copy was written before Obelisk kept a record of repair files, or you adopted it. It still counts.
-**Fix:** Connect the drive or disc and use **Verify a medium…**. If the repair files are there, Obelisk checks them with par2 and the warning goes away. If none are there, write a new copy.
+**Fix:** Connect the drive or disc and use **Verify a medium…**. This first check reads each such copy twice, so it takes longer than later ones. If the repair files are there, Obelisk checks them with par2 and the warning goes away. If it changes to **"checked, no repair files found"**, use **Refill staging** on that copy, then write a new copy.
+
+**Symptom:** A write or burn stops because the **repair files (par2) in staging** are missing or damaged.
+**Why:** A copy written without them could not be repaired later. The packed data in staging may still be good.
+**Fix:** On the **Packages** tab, click **Make repair files again**. Obelisk checks the staged data first, then makes new files from it. Files that did not match are kept in a folder beside the package, named in the job's result. Then write the package.
 
 **Symptom:** You are hunting for an **"import my catalog"** or **"rebuild"** button after losing your computer, and cannot find one.
 **Why:** There isn't one — by design. Obelisk has no automatic catalog-import feature.
