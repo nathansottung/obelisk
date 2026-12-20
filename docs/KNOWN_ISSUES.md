@@ -115,6 +115,13 @@ If Obelisk is stopped while it replaces a package copy, the copy it was replacin
 
 This has not yet been tested by pulling a real drive.
 
+## Two files with the same path on a drive
+
+Two files in an archive can need the same path on a drive, for example when two source folders have names that differ only in letter case. Neither is copied. "Back up changes" asks you to rename one, scan the archive and run again.
+
+- **After a plain rename** it can take two runs, because the catalog still holds the old name during the first.
+- **If you rename a file and also edit it before the scan**, the old name stays in the catalog. The other file is then still not copied, by "back up changes" or by a mirror, however often you run them. Make another copy of that file yourself until this is fixed.
+
 ## Being fixed
 
 - Creating the first keystores from the Keys page, key backups, and recognising a put-away keystore drive
