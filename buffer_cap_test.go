@@ -64,38 +64,77 @@ func TestReserveBuffer_UnreadableMemoryUsesASmallValue(t *testing.T) {
 	}
 }
 
-// Writes that run together share one budget. The memory the first write's buffer has
-// already taken is no longer free, so it is not counted twice: the budget is the share
-// of (free + reserved), less what is reserved.
-func TestReserveBuffer_WritesTogetherShareOneBudget(t *testing.T) {
+// Writes that run together share the memory that was free when none was running:
+// each takes half of what is left of it, whether or not the earlier rings have filled.
+func TestReserveBuffer_WritesTogetherHalveWhatIsLeft(t *testing.T) {
 	withCgroup(t, nil)
-	withMemory(t, MemInfo{AvailableBytes: 16 * gibT})
-	g1, n1, r1 := reserveBuffer(3, 64)
-	if n1 != "" || ringBytes(g1, 64) != 3*gibT {
-		t.Errorf("first: %v %q", g1, n1)
+	for _, filled := range []bool{false, true} {
+		for _, freeGiB := range []int64{12, 16, 20, 24, 32} {
+			withMemory(t, MemInfo{AvailableBytes: freeGiB * gibT})
+			var rels []func()
+			taken := int64(0)
+			for i, div := range []int64{2, 4, 8} {
+				gb, _, rel := reserveBuffer(64, 64)
+				rels = append(rels, rel)
+				if want := freeGiB * gibT / div; ringBytes(gb, 64) != want {
+					t.Errorf("free %d GiB, write %d (rings filled %v): got %d bytes, want %d", freeGiB, i+1, filled, ringBytes(gb, 64), want)
+				}
+				taken += ringBytes(gb, 64)
+				if filled { // the ring is allocated: that memory is no longer free
+					withMemory(t, MemInfo{AvailableBytes: freeGiB*gibT - taken})
+				}
+			}
+			for _, r := range rels {
+				r()
+			}
+			if bufferReserved != 0 {
+				t.Fatalf("reserved after release: %d", bufferReserved)
+			}
+		}
 	}
-	// The first ring has filled: 3 GiB of the 16 are gone from "free".
-	withMemory(t, MemInfo{AvailableBytes: 13 * gibT})
-	g2, n2, r2 := reserveBuffer(8, 64)
-	if ringBytes(g2, 64) != 5*gibT || n2 == "" {
-		t.Errorf("second should get half of (13+3) less the 3 held = 5 GiB, got ring %d note %q", ringBytes(g2, 64), n2)
+	// Only the total known (macOS): half of it is the idle figure, so 16 GiB gives 4, 2, 1.
+	for _, c := range []struct {
+		total int64
+		want  [3]int64
+	}{{16, [3]int64{4, 2, 1}}, {32, [3]int64{8, 4, 2}}} {
+		withMemory(t, MemInfo{TotalBytes: c.total * gibT})
+		var rels []func()
+		for i := 0; i < 3; i++ {
+			gb, _, rel := reserveBuffer(64, 64)
+			rels = append(rels, rel)
+			if ringBytes(gb, 64) != c.want[i]*gibT {
+				t.Errorf("total %d GiB, write %d: got %d, want %d GiB", c.total, i+1, ringBytes(gb, 64), c.want[i])
+			}
+		}
+		for _, r := range rels {
+			r()
+		}
 	}
-	r1()
-	r1() // releasing twice must not give back more than was taken
-	r2()
-	if bufferReserved != 0 {
-		t.Errorf("reserved after both released: %d", bufferReserved)
+	// Once nothing is reserved the idle figure is read again.
+	withMemory(t, MemInfo{AvailableBytes: 8 * gibT})
+	gb, _, rel := reserveBuffer(64, 64)
+	rel()
+	if ringBytes(gb, 64) != 4*gibT {
+		t.Errorf("after everything ended the idle memory is read again: got %d", ringBytes(gb, 64))
 	}
 }
 
-// Only total memory known (macOS): up to a quarter of it, as Settings suggests.
-func TestReserveBuffer_OnlyTotalKnownAllowsAQuarter(t *testing.T) {
+// When the budget is used up the dialog still shows a real size: the two-block minimum.
+func TestBufferRoom_ShowsTheRealSizeWhenUsedUp(t *testing.T) {
 	withCgroup(t, nil)
-	withMemory(t, MemInfo{TotalBytes: 16 * gibT})
-	gb, note, rel := reserveBuffer(8, 64)
-	defer rel()
-	if ringBytes(gb, 64) != 4*gibT || !strings.Contains(note, "4.0 GB") || !strings.Contains(note, "could not be read") {
-		t.Errorf("got ring %d, note %q", ringBytes(gb, 64), note)
+	withMemory(t, MemInfo{AvailableBytes: 16 * gibT})
+	var rels []func()
+	for i := 0; i < 8; i++ {
+		_, _, rel := reserveBuffer(64, 64)
+		rels = append(rels, rel)
+	}
+	defer func() {
+		for _, r := range rels {
+			r()
+		}
+	}()
+	if gb, known := bufferRoomGB(64); !known || gb != 0.125 {
+		t.Errorf("used up: got %v GB, want 0.125 (two 64 MB blocks)", gb)
 	}
 }
 
@@ -147,6 +186,25 @@ func TestAvailableMemory_TakesTheCgroupLimit(t *testing.T) {
 	})
 	if got, _ := availableMemory(); got != gibT/2 {
 		t.Errorf("cgroup v1: got %d, want half a GiB", got)
+	}
+	// v1: total_inactive_file is preferred wherever it stands in the file.
+	withCgroup(t, map[string]string{
+		"/proc/self/cgroup":                             "4:memory:/g\n",
+		"/sys/fs/cgroup/memory/g/memory.limit_in_bytes": fmt.Sprint(2 * gibT),
+		"/sys/fs/cgroup/memory/g/memory.usage_in_bytes": fmt.Sprint(2 * gibT),
+		"/sys/fs/cgroup/memory/g/memory.stat":           "total_inactive_file " + fmt.Sprint(gibT) + "\ninactive_file 5\n",
+	})
+	if got, _ := availableMemory(); got != gibT {
+		t.Errorf("v1 should use total_inactive_file even when inactive_file comes first: got %d", got)
+	}
+	withCgroup(t, map[string]string{
+		"/proc/self/cgroup":                             "4:memory:/g\n",
+		"/sys/fs/cgroup/memory/g/memory.limit_in_bytes": fmt.Sprint(2 * gibT),
+		"/sys/fs/cgroup/memory/g/memory.usage_in_bytes": fmt.Sprint(2 * gibT),
+		"/sys/fs/cgroup/memory/g/memory.stat":           "inactive_file 5\ntotal_inactive_file " + fmt.Sprint(gibT) + "\n",
+	})
+	if got, _ := availableMemory(); got != gibT {
+		t.Errorf("v1 order: got %d", got)
 	}
 	// Page cache the kernel can drop (inactive_file) is not "used".
 	withCgroup(t, map[string]string{

@@ -773,7 +773,11 @@ func api(mux routeRegistrar, app *App) {
 	// CPU count, so the RAM-buffer field can show "your machine: X total, Y free".
 	mux.HandleFunc("GET /api/sysinfo", func(w http.ResponseWriter, r *http.Request) {
 		m := SystemMemory()
-		capGB, capKnown := bufferRoomGB() // what a write starting now could use
+		blockMB := 64
+		if cfg, err := app.LoadConfig(); err == nil && cfg.BlockMB > 0 {
+			blockMB = cfg.BlockMB
+		}
+		capGB, capKnown := bufferRoomGB(blockMB) // what a write starting now could use
 		jsonOut(w, map[string]any{
 			"memory": m, "buffer_cap_gb": capGB, "buffer_cap_known": capKnown, "cpus": runtime.NumCPU(), "goos": runtime.GOOS, "goarch": runtime.GOARCH,
 			"data_dir": app.DataDir,

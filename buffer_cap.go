@@ -72,15 +72,16 @@ func cgroupAvailable() (int64, bool) {
 	}
 	// Page cache the kernel can drop is counted in "current" but is not really used.
 	inactive := func(dirs []string, keys ...string) int64 {
-		for _, d := range dirs {
-			if txt, ok := cgroupRead(d + "memory.stat"); ok {
+		for _, k := range keys { // in order of preference, wherever each stands in the file
+			for _, d := range dirs {
+				txt, ok := cgroupRead(d + "memory.stat")
+				if !ok {
+					continue
+				}
 				for _, line := range strings.Split(txt, "\n") {
-					f := strings.Fields(line)
-					for _, k := range keys {
-						if len(f) == 2 && f[0] == k {
-							n, _ := strconv.ParseInt(f[1], 10, 64)
-							return n
-						}
+					if f := strings.Fields(line); len(f) == 2 && f[0] == k {
+						n, _ := strconv.ParseInt(f[1], 10, 64)
+						return n
 					}
 				}
 			}
@@ -149,26 +150,41 @@ func sizeWords(b int64) string {
 	return fmt.Sprintf("%.1f GB", float64(b)/float64(gib))
 }
 
-// bufferBudget is the most all running writes' buffers together may hold. Memory
-// that earlier buffers have already taken is no longer free, so what is reserved is
-// added back before the share is taken. With only total memory known (macOS) it is a
-// quarter of it, as Settings suggests; with nothing known, a small safe value.
-func bufferBudget(reserved int64) (limit int64, known bool) {
+// bufferIdle is the memory that was free when no write held a buffer. Writes that
+// run together share it: each takes a share of what is left of it, whether or not the
+// buffers already taken have been filled (which would only show later as less free
+// memory). Read again whenever nothing is reserved.
+var bufferIdle int64
+
+// bufferNow is the free memory now and whether it could be read. With only the
+// total known (macOS) half of it stands in for free memory; with nothing known, 2 GiB,
+// so the share is the small safe value.
+func bufferNow() (now int64, known bool) {
 	if avail, ok := availableMemory(); ok {
-		return int64(bufferFreeShare * float64(avail+reserved)), true
+		return avail, true
 	}
 	if total := memoryNow().TotalBytes; total > 0 {
-		return total / 4, false
+		return total / 2, false
 	}
-	return bufferUnknownBytes, false
+	return 2 * bufferUnknownBytes, false
 }
 
-// bufferRoomGB is what a write starting now could use, in GB, for the dialog.
-func bufferRoomGB() (gb float64, known bool) {
+// bufferRoom is what a write starting now may take, from the idle figure. Callers hold bufferMu.
+func bufferRoom() (room int64, known bool) {
+	now, known := bufferNow()
+	if bufferReserved == 0 {
+		bufferIdle = now
+	}
+	return int64(bufferFreeShare * float64(min(now, bufferIdle-bufferReserved))), known
+}
+
+// bufferRoomGB is what a write starting now could use, in GB, for the dialog; never
+// less than the two blocks a ring always holds.
+func bufferRoomGB(blockMB int) (gb float64, known bool) {
 	bufferMu.Lock()
 	defer bufferMu.Unlock()
-	limit, known := bufferBudget(bufferReserved)
-	return float64(max(limit-bufferReserved, 0)) / float64(gib), known
+	room, known := bufferRoom()
+	return float64(max(room, ringBytes(0, blockMB))) / float64(gib), known
 }
 
 // reserveBuffer returns the buffer (GB) a write may use for the one it asked
@@ -180,9 +196,9 @@ func reserveBuffer(wantGB float64, blockMB int) (gb float64, note string, releas
 	want := ringBytes(wantGB, blockMB)
 	minimum := ringBytes(0, blockMB)
 	bufferMu.Lock()
-	limit, known := bufferBudget(bufferReserved)
+	room, known := bufferRoom()
 	use := want
-	if room := limit - bufferReserved; room < use {
+	if room < use {
 		use = max(room, minimum)
 	}
 	bufferReserved += use
@@ -192,6 +208,9 @@ func reserveBuffer(wantGB float64, blockMB int) (gb float64, note string, releas
 		once.Do(func() {
 			bufferMu.Lock()
 			bufferReserved -= use
+			if bufferReserved <= 0 {
+				bufferReserved, bufferIdle = 0, 0
+			}
 			bufferMu.Unlock()
 		})
 	}
