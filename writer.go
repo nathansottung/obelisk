@@ -626,7 +626,9 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 		vals = CopyValues{KeyRef: c.KeyRef, PayloadHash: c.EncHash, TarHash: c.TarHash, Sidecars: c.Sidecars}
 	}
 	ok := rb == vals.PayloadHash
-	repairable := !ok && a.par2CanRepair(enc)
+	adoptedAs := a.checkAdoptedCopy(c, enc, rb, vals.PayloadHash)
+	repairable := !ok && adoptedAs.State == "" && a.par2CanRepair(enc)
+	ok, repairable = adoptedAs.apply(&at, ok, repairable)
 	// A copy is the payload and its sidecars: they are read back too.
 	sideErr := checkCopySidecarsAt(c, vals.Sidecars, filepath.Dir(enc))
 	if sideErr != nil {
@@ -646,20 +648,25 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	switch {
 	case sideErr != nil:
 		note = "media verify: " + sideErr.Error()
-	case !ok:
+	case !ok && rb != vals.PayloadHash:
 		note = "media verify: hash mismatch medium=" + rb
 	}
 	if repairable {
 		note += " · repairable with the par2 set on the medium"
 	}
+	note += adoptedAs.note(rb)
 	if credited == 0 {
 		note += " · no copy was credited: " + why
+	}
+	reason := adoptedAs.Reason
+	if sideErr != nil {
+		reason = sideErr.Error()
 	}
 	a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: ok, Path: enc, Note: note, Advisory: credited == 0})
 	a.refreshChunkStatus(c)
 	a.Store.UpdateChunk(c)
 	return map[string]any{"chunk": c.Name, "path": enc, "verify_ok": ok, "expected": vals.PayloadHash, "actual": rb,
-		"repairable": repairable, "credited": credited, "not_credited": why, "status": c.Status, "verified_copies": c.VerifiedCopyCount()}, nil
+		"repairable": repairable, "credited": credited, "not_credited": why, "reason": reason, "status": c.Status, "verified_copies": c.VerifiedCopyCount()}, nil
 }
 
 // VerifyCampaign scans dest_dir for chunk folders/payloads whose names match
@@ -745,11 +752,16 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			vals = CopyValues{KeyRef: cd.c.KeyRef, PayloadHash: cd.c.EncHash, TarHash: cd.c.TarHash, Sidecars: cd.c.Sidecars}
 		}
 		ok := herr == nil && h == vals.PayloadHash
-		repairable := herr == nil && !ok && a.par2CanRepair(cd.path)
+		var adoptedAs adoptProof
+		if herr == nil {
+			adoptedAs = a.checkAdoptedCopy(cd.c, cd.path, h, vals.PayloadHash)
+		}
+		repairable := herr == nil && !ok && adoptedAs.State == "" && a.par2CanRepair(cd.path)
+		ok, repairable = adoptedAs.apply(&at, ok, repairable)
 		note := "campaign"
 		if herr != nil {
 			note = "campaign: " + herr.Error()
-		} else if !ok {
+		} else if !ok && h != vals.PayloadHash {
 			note = "campaign: hash mismatch"
 			if repairable {
 				note += " · repairable with the par2 set on the medium"
@@ -757,6 +769,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		} else if serr := checkCopySidecarsAt(cd.c, vals.Sidecars, filepath.Dir(cd.path)); serr != nil {
 			ok, note = false, "campaign: "+serr.Error()
 		}
+		note += adoptedAs.note(h)
 		now := time.Now().UTC()
 		// Copy-level result, on the copy recorded where this payload was read and
 		// only there; package status derives from all copies (a bad medium on this

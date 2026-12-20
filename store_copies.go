@@ -182,13 +182,17 @@ func (s *Store) RecordWrittenCopy(c *Chunk, volumeID int, path string, ok bool, 
 }
 
 // RecordAdoptedCopy records a medium adopted into the catalog, with the copy ID it
-// holds ("" for a medium written before copy IDs).
-func (s *Store) RecordAdoptedCopy(c *Chunk, volumeID int, path, id string) {
+// holds ("" for a medium written before copy IDs). verified is what the check of its
+// bytes found: true, false for damage, or nil when nothing could check them.
+func (s *Store) RecordAdoptedCopy(c *Chunk, volumeID int, path, id string, verified *bool, repairable bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
-	ok := true
-	fresh := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, LastVerifiedAt: &now, VerifyOK: &ok, CopyID: id}
+	fresh := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, CopyID: id}
+	if verified != nil {
+		ok := *verified
+		fresh.LastVerifiedAt, fresh.VerifyOK, fresh.Repairable = &now, &ok, !ok && repairable
+	}
 	c.stampCopy(&fresh)
 	c.Copies = append(c.Copies, fresh)
 	_ = s.save()
@@ -416,6 +420,10 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		checked(i)
 		v := ok
 		cp := &c.Copies[i]
+		if ok && at.Unproven != "" { // read and identified, but nothing proves the bytes
+			cp.VerifyOK, cp.Unidentified, cp.Repairable = nil, "", false
+			return
+		}
 		cp.LastVerifiedAt, cp.VerifyOK, cp.Unidentified, cp.Repairable = &now, &v, "", !ok && repairable
 	}
 	mark := func(i int, why string) {
@@ -425,6 +433,9 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 	}
 	done := func(n int, why string) (int, string) {
 		_ = s.save()
+		if n > 0 && ok && at.Unproven != "" {
+			return 0, at.Unproven
+		}
 		return n, why
 	}
 
