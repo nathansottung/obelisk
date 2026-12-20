@@ -2,7 +2,7 @@ package main
 
 import (
 	"archive/tar"
-	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -14,17 +14,6 @@ import (
 // from, so a build of it could only make a package with nothing in it, and write that
 // over the real data. Its way out of damaged or missing staging is a refill from a
 // verified copy.
-
-// oldVersionReplay is for tests only: it makes the checks below behave as the versions
-// before them did, so a test can make the empty package those versions made.
-var oldVersionReplay bool
-
-// emptiedAdoption marks an adopted package an earlier version built anyway. Adoption
-// never records a build's own attestation (BuildVerified) and every build does. The mark
-// only says the package may be empty: what its payload holds decides (payloadContent).
-func emptiedAdoption(c *Chunk) bool {
-	return !oldVersionReplay && c.Adopted && !c.Mirror && c.BuildVerified != nil
-}
 
 // restageStep is what to do when the staged data of c cannot be written: the step that
 // goes at the end of a message.
@@ -52,174 +41,141 @@ func adoptedBuildRefusal(c *Chunk) error {
 		return nil
 	case c.Mirror:
 		return fmt.Errorf("package %s is a mirror of a folder, kept on its medium. Obelisk does not build it. Nothing was changed", c.Name)
-	case emptiedAdoption(c):
-		return fmt.Errorf("package %s was adopted from a medium, and an earlier version built it again, which may have left staging with no files in it. Nothing was changed. %s", c.Name, emptiedStep(c))
 	}
 	return fmt.Errorf("package %s was adopted from a medium, so there are no source files to build it from. Nothing was changed. To get it back into staging: %s", c.Name, restageStep(c))
 }
 
-// emptiedStep is what to do about a package that may be empty.
-func emptiedStep(c *Chunk) string {
-	if c.VerifiedCopyCount() > 0 {
-		return "Use Refill staging from a copy that is verified; it checks that the copy holds files first."
-	}
-	return "No copy of it is on record as verified. Do not write over its medium."
-}
+// ---- the empty package an earlier version built ------------------------------------------
 
-// ---- what a payload holds --------------------------------------------------------------
+// An earlier version could build an adopted package. The build wrote a tar of one member,
+// the BagIt file list, with no bytes in it (about 1.5 KB), and replaced the package's
+// staging and its recorded hash with that. It could then be written to a medium as a copy.
 
-type payloadState int
+type emptyVerdict int
 
 const (
-	payloadHasFiles payloadState = iota
-	payloadEmpty
-	payloadUnknown
+	notEmptyBuild emptyVerdict = iota
+	isEmptyBuild
+	cannotTellBuild
 )
 
-// tarHasFiles reads a tar only until its first member that is not Obelisk's own file
-// list (the BagIt manifest every build starts with) or a folder.
-func tarHasFiles(r io.Reader) (payloadState, string) {
-	tr := tar.NewReader(r)
-	for {
-		h, err := tr.Next()
-		if errors.Is(err, io.EOF) {
-			return payloadEmpty, ""
-		}
-		if err != nil {
-			return payloadUnknown, err.Error()
-		}
-		if h.Name != bagPayloadManifestName && h.Typeflag != tar.TypeDir {
-			return payloadHasFiles, ""
-		}
+// emptyBuildMax is the size from which a payload is not that package, whatever it holds.
+const emptyBuildMax = 64 << 10
+
+// isEmptyTar is whether b is exactly the empty build: a tar of one member, the file list,
+// of no bytes, with its end blocks.
+func isEmptyTar(b []byte) bool {
+	if len(b) < 1536 || len(bytes.TrimLeft(b[len(b)-1024:], "\x00")) != 0 {
+		return false
 	}
+	tr := tar.NewReader(bytes.NewReader(b))
+	h, err := tr.Next()
+	if err != nil || h.Name != bagPayloadManifestName || h.Typeflag != tar.TypeReg || h.Size != 0 {
+		return false
+	}
+	_, err = tr.Next()
+	return errors.Is(err, io.EOF)
 }
 
-// payloadContent says whether a payload holds any file: yes, no, or cannot tell. An
-// encrypted one goes through gpg as a restore does, and is read only as far as needed.
-func (a *App) payloadContent(payload, keyRef string, encrypted bool) (payloadState, string) {
-	if !encrypted {
-		f, err := os.Open(payload)
-		if err != nil {
-			return payloadUnknown, err.Error()
+// emptyBuild says whether a payload is the empty build: yes, no, or cannot tell (it cannot
+// be read, or decrypted). A payload of 64 KB or more is not, and is not read.
+func (a *App) emptyBuild(payload, keyRef string, encrypted bool) (emptyVerdict, string) {
+	st, err := os.Stat(payload)
+	if err != nil {
+		return cannotTellBuild, err.Error()
+	}
+	if st.Size() >= emptyBuildMax {
+		return notEmptyBuild, ""
+	}
+	b, err := os.ReadFile(payload)
+	if err != nil {
+		return cannotTellBuild, err.Error()
+	}
+	if encrypted {
+		if keyRef == "" {
+			return cannotTellBuild, "no key is on record for it"
 		}
-		defer f.Close()
-		return tarHasFiles(bufio.NewReaderSize(f, 1<<20))
+		gpgBin, err := a.tool("gpg")
+		if err != nil {
+			return cannotTellBuild, err.Error()
+		}
+		pass, err := a.Passphrase(keyRef)
+		if err != nil {
+			return cannotTellBuild, "no key: " + err.Error()
+		}
+		if b, err = gpgDecryptToMem(gpgBin, pass, payload); err != nil {
+			return cannotTellBuild, err.Error()
+		}
 	}
-	if keyRef == "" {
-		return payloadUnknown, "no key is on record for it"
+	if isEmptyTar(b) {
+		return isEmptyBuild, ""
 	}
-	gpgBin, err := a.tool("gpg")
-	if err != nil {
-		return payloadUnknown, err.Error()
-	}
-	pass, err := a.Passphrase(keyRef)
-	if err != nil {
-		return payloadUnknown, "its key is not available: " + err.Error()
-	}
-	gs, err := newGpgSession(gpgBin)
-	if err != nil {
-		return payloadUnknown, err.Error()
-	}
-	defer gs.close()
-	gpg := helperCommand(gpgBin, gs.decryptArgs(payload)...)
-	gpg.Stdin = strings.NewReader(pass)
-	var gpgErr strings.Builder
-	gpg.Stderr = &gpgErr
-	pipe, err := gpg.StdoutPipe()
-	if err != nil {
-		return payloadUnknown, err.Error()
-	}
-	if err := gpg.Start(); err != nil {
-		return payloadUnknown, err.Error()
-	}
-	st, why := tarHasFiles(bufio.NewReaderSize(pipe, 1<<20))
-	if st == payloadHasFiles {
-		_ = gpg.Process.Kill()
-	}
-	_, _ = io.Copy(io.Discard, pipe)
-	gerr := gpg.Wait()
-	if st == payloadHasFiles {
-		return st, ""
-	}
-	// A wrong key gives an empty stream, which reads as an empty tar.
-	if gerr != nil {
-		return payloadUnknown, "gpg could not decrypt it: " + tail(strings.TrimSpace(gpgErr.String()), 200)
-	}
-	return st, why
+	return notEmptyBuild, ""
 }
 
-// settleEmptied is the write gate for a package marked as possibly emptied: its staged
-// payload decides. With files it was refilled properly, so the mark goes; empty or
-// unreadable, it is refused.
-func (a *App) settleEmptied(c *Chunk) error {
-	if !emptiedAdoption(c) {
+// stagedEmptyRefusal is the write gate for an adopted package: its staged payload must not
+// be the empty build. It changes nothing. A payload that cannot be read does not block here.
+func (a *App) stagedEmptyRefusal(c *Chunk) error {
+	if !c.Adopted || c.Mirror || !a.stagedPayloadPresent(c) {
 		return nil
 	}
-	if !a.stagedPayloadPresent(c) {
-		return adoptedBuildRefusal(c)
+	if v, _ := a.emptyBuild(payloadPathIn(c.StagedDir, c), c.KeyRef, c.Encrypted); v != isEmptyBuild {
+		return nil
 	}
-	st, why := a.payloadContent(payloadPathIn(c.StagedDir, c), c.KeyRef, c.Encrypted)
-	switch st {
-	case payloadHasFiles:
-		c.BuildVerified, c.BuildTimings = nil, nil
-		return a.Store.UpdateChunkErr(c)
-	case payloadEmpty:
-		return fmt.Errorf("package %s was adopted from a medium and its staged payload holds no files; an earlier version replaced them. Nothing was written. %s", c.Name, a.emptiedNext(c))
-	}
-	return fmt.Errorf("package %s may have been emptied by an earlier version, and Obelisk cannot tell what its staged payload holds (%s). Nothing was written. %s", c.Name, why, a.emptiedNext(c))
-}
-
-// emptiedNext is what to do about a package whose staging is empty, honest about
-// whether any copy is left to refill from.
-func (a *App) emptiedNext(c *Chunk) string {
+	next := "No copy of it is on record as verified. Do not write over its medium."
 	if c.VerifiedCopyCount() > 0 {
-		return "Use Refill staging from a copy that is verified; it checks that the copy holds files first."
+		next = "Use Refill staging from a copy that is verified; it checks that the copy holds files first."
 	}
-	return a.noRealCopy(c)
+	return fmt.Errorf("package %s was adopted from a medium and its staged payload holds no files; an earlier version replaced them. Nothing was written. %s", c.Name, next)
 }
 
-// noRealCopy says that no copy of c holds its files, and names an earlier copy if one
-// was kept.
-func (a *App) noRealCopy(c *Chunk) string {
-	vols := map[int]string{}
-	for _, v := range a.Store.Volumes() {
-		vols[v.ID] = v.Label
-	}
-	var now, before []string
-	for _, cp := range c.Copies {
-		name := nonEmpty(vols[cp.VolumeID], fmt.Sprintf("volume %d", cp.VolumeID))
-		if cp.Superseded {
-			before = append(before, name)
-		} else {
-			now = append(now, name)
-		}
-	}
-	s := "The data of this package on " + nonEmpty(strings.Join(now, ", "), "its medium") + " may have been replaced by an empty package, and no copy that holds its files is on record. Do not refill from it or write over it."
-	if len(before) > 0 {
-		s += " An earlier copy on " + strings.Join(before, ", ") + " was kept: check it first."
-	}
-	return s
-}
-
-// emptyCopyError is a refill refused because the copy it would read holds no files.
-type emptyCopyError struct {
-	volume int
-	label  string
-}
+// emptyCopyError is a refill refused because the copy it would read is the empty build.
+type emptyCopyError struct{ label, path string }
 
 func (e *emptyCopyError) Error() string {
 	return fmt.Sprintf("the copy on %s holds an empty package: an earlier version replaced its data", e.label)
 }
 
-// noteEmptyCopy stops a copy seen to be empty from counting as a verified copy.
-func (a *App) noteEmptyCopy(id, volumeID int) {
-	c := a.Store.Chunk(id)
-	if c == nil {
-		return
+// copyOutcome is what a refill found at one copy.
+type copyOutcome struct {
+	label, path, why string
+	empty            bool
+}
+
+// noDataError is the refusal when no copy could be refilled from. Only when every copy on
+// record was read and found empty does it say the data is on none of them.
+func (a *App) noDataError(c *Chunk, tried []copyOutcome) error {
+	var parts []string
+	read := map[string]bool{}
+	allEmpty := true
+	for _, o := range tried {
+		parts = append(parts, fmt.Sprintf("%s (%s): %s", o.label, o.path, o.why))
+		read[normPath(o.path)] = true
+		allEmpty = allEmpty && o.empty
 	}
-	a.Store.MarkCopyEmpty(c, volumeID)
-	a.refreshChunkStatus(c)
-	a.Store.UpdateChunk(c)
+	var other, before []string
+	for _, cp := range c.Copies {
+		name := a.volumeLabel(cp.VolumeID)
+		switch {
+		case cp.Superseded && !read[normPath(cp.Path)] && cp.Path != "":
+			before = append(before, name+" ("+cp.Path+")")
+		case !cp.Superseded && !read[normPath(cp.Path)]:
+			other = append(other, name+" ("+cp.Path+")")
+		}
+	}
+	msg := fmt.Sprintf("staging of %s was not changed. Copies tried: %s.", c.Name, strings.Join(parts, "; "))
+	switch {
+	case allEmpty && len(other) == 0:
+		msg += " Every copy on record was read and holds an empty package: the data of this package is not on any of them. Do not write over them."
+	case allEmpty:
+		msg += " Not read, because they are not on record as verified: " + strings.Join(other, ", ") + ". Verify them first."
+	default:
+		msg += " The data may still be on a copy that could not be read: connect it and refill again."
+	}
+	if len(before) > 0 {
+		msg += " An earlier copy, replaced in place, was kept at " + strings.Join(before, ", ") + ": check it first."
+	}
+	return errors.New(msg)
 }
 
 // restageStepOr is the advice after a package's staged data was found damaged and no
@@ -238,4 +194,14 @@ func restageInstead(c *Chunk) string {
 		return "refill staging from a copy that carries the private file list instead"
 	}
 	return "rebuild the package instead"
+}
+
+// isEmptyAdoptedCopy is whether a copy of an adopted package that checked out against its
+// own hash is the empty build: such a copy is never credited.
+func (a *App) isEmptyAdoptedCopy(c *Chunk, payload, keyRef string) bool {
+	if !c.Adopted || c.Mirror {
+		return false
+	}
+	v, _ := a.emptyBuild(payload, keyRef, c.Encrypted)
+	return v == isEmptyBuild
 }

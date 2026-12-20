@@ -78,7 +78,7 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 	if c.Par2 <= 0 {
 		return nil, fmt.Errorf("package %s is not recorded as built with repair files (par2); nothing was changed", c.Name)
 	}
-	if err := a.settleEmptied(c); err != nil {
+	if err := a.stagedEmptyRefusal(c); err != nil {
 		return nil, err
 	}
 	if repairSetUnsafe(c) {
