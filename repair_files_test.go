@@ -521,7 +521,7 @@ func TestRepairFiles_OldCopies(t *testing.T) {
 			t.Errorf("the message says %q", msg)
 		}
 		c = app.Store.Chunk(c.ID)
-		if c.VerifiedCopyCount() != 1 || c.repairFilesLabel(&c.Copies[0]) != repairUnrecorded {
+		if c.VerifiedCopyCount() != 1 || c.repairFilesLabel(&c.Copies[0]) != repairNoneFound {
 			t.Errorf("the copy: %+v", c.Copies[0])
 		}
 		// The same files in a folder that is no copy on record: nothing counts there.
