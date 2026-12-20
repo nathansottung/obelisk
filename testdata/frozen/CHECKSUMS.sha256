@@ -103,3 +103,8 @@ ebe1416c54f24762241a15ff53f83ea5d310fc67119fcc92855863a083a80997  frozen/medium-
 748576a768cd97aa8d62d6d69cfbd9984399b4d486db4b6e0725a8d3a5653876  frozen/medium-v8-before-copy-id/drive/archive/FROZEN-PLAIN/manifest-sha256.txt
 83b697bb8e93e87fed59c504796c3d8730a06cf096d467503775afa32bdf51ce  frozen/medium-v8-before-copy-id/drive/archive/FROZEN-PLAIN/tagmanifest-sha256.txt
 175029ad3fcd709e9a562d0afb1a8220bceab347bdbd2b1e0d99e6a86c9303b9  frozen/medium-v8-before-copy-id/restored.sha256
+43d1c666aae559de0887c324b445b8d512f8538c6079dd0caff72716afe8c795  frozen/package-plain-tar-gpg/OLDPLAIN-C0001/OLDPLAIN-C0001.manifest.json
+8b965a3fa8f3dfc6a38069406ce114837fc56dacd3448093d54802cf110f5918  frozen/package-plain-tar-gpg/OLDPLAIN-C0001/OLDPLAIN-C0001.tar.gpg
+d335ba15ca46005d4b4c5754b4ecd25eee322758e4d027196b7056257485af60  frozen/package-plain-tar-gpg/OLDPLAIN-C0001/OLDPLAIN-C0001.tar.gpg.par2
+6d17e8c062da0c225643fa865545eb901bef472e1b86be9c25991f344d3c2498  frozen/package-plain-tar-gpg/OLDPLAIN-C0001/OLDPLAIN-C0001.tar.gpg.vol000+192.par2
+e3a5b303f1c11986c50d2c08462d0f721fe4d0b92c34f65f23337f8c47debb43  frozen/package-plain-tar-gpg/OLDPLAIN-C0001/RESTORE.txt

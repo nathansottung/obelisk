@@ -141,13 +141,13 @@ func TestRenameCompat_ManifestMarkers(t *testing.T) {
 	app, _ := compatApp(t)
 	oldDir := t.TempDir()
 	mustWrite(t, filepath.Join(oldDir, "PKG.manifest.json"), `{"mnemosyne_chunk":1,"name":"OLD","payload_file":"PKG.tar"}`)
-	m, _, found, err := app.readAdoptManifest(oldDir, "PKG")
+	m, _, found, err := app.readAdoptManifest(oldDir, "PKG", nil, nil)
 	if err != nil || !found || m["name"] != "OLD" {
 		t.Fatalf("legacy mnemosyne_chunk manifest must read: found=%v err=%v m=%v", found, err, m)
 	}
 	newDir := t.TempDir()
 	mustWrite(t, filepath.Join(newDir, "PKG.manifest.json"), `{"obelisk_package":1,"name":"NEW"}`)
-	m2, _, found2, err2 := app.readAdoptManifest(newDir, "PKG")
+	m2, _, found2, err2 := app.readAdoptManifest(newDir, "PKG", nil, nil)
 	if err2 != nil || !found2 || m2["name"] != "NEW" {
 		t.Fatalf("obelisk_package manifest must read: found=%v err=%v m=%v", found2, err2, m2)
 	}

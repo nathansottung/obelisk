@@ -578,7 +578,8 @@ function emptyState(msg,actionsHTML){return `<div class="empty">${msg}${actionsH
 const STAGES=['PLANNED','BUILDING','STAGED','WRITING','WRITTEN','VERIFIED'];
 function rail(c){
   // Adopted packages never went through the build/write pipeline; show them as a
-  // fully-done rail (they arrived pre-made and were hash-verified on adoption).
+  // fully-done rail (they arrived pre-made and were checked against their own manifest
+  // or par2 set). One that was not proven is WRITTEN, like any unverified copy.
   if(c.status==='ADOPTED-VERIFIED'){
     let h='<div class="rail" title="adopted from existing media">';
     STAGES.forEach((s,i)=>h+='<i class="done"></i>'+(i<STAGES.length-1?'<s class="done"></s>':''));
@@ -592,7 +593,7 @@ function rail(c){
     const cls=i<idx?'done':(i===idx?(c.status==='VERIFIED'?'done':'now'):'');
     h+='<i class="'+cls+'"></i>'+(i<STAGES.length-1?'<s class="'+(i<idx?'done':'')+'"></s>':'');
   });
-  return h+'</div><div class="raillbl">'+esc(c.status)+(c.verify_ok===false?' · MEDIA CHECK FAILED':'')+'</div>';
+  return h+'</div><div class="raillbl">'+esc(c.status)+(c.verify_ok!==false?'':currentCopies(c).length&&!currentCopies(c).some(x=>x.verify_ok===false)?' · NOT VERIFIED':' · MEDIA CHECK FAILED')+'</div>';
 }
 
 const TORDER=['tar','hash','stage_verify','encrypt','stage','crypt_verify','par2'];
@@ -2382,7 +2383,7 @@ function writeOverOffer(wo,id,op,body){
     <div class="row" style="margin-top:12px">${wo.state==='intact'?'<button class="btn" id="dwoverify">Verify it</button> ':''}<button class="btn ghost" id="dwoover" style="color:var(--bad)">Overwrite…</button> <button class="btn ghost" id="dwono">Cancel</button></div>`;
   d.querySelector('#dwono').onclick=()=>d.close();
   const v=d.querySelector('#dwoverify');
-  if(v)v.onclick=async()=>{d.close();try{const r=await api('POST',`/api/chunks/${id}/verify`,{dest_dir:body.dest_dir});toast(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — medium does not match catalog',!r.verify_ok);vChunks()}catch(e){toast(e.message,1)}};
+  if(v)v.onclick=async()=>{d.close();try{const r=await api('POST',`/api/chunks/${id}/verify`,{dest_dir:body.dest_dir});verifyToast(r);vChunks()}catch(e){toast(e.message,1)}};
   d.querySelector('#dwoover').onclick=async()=>{d.close();
     try{let r;if(!(await keyDriveRetry(Object.assign({id},body),async b=>{r=await confirmDestructive(op,b)})))return;if(r){toast('Write started — see Jobs');loc('jobs')}}catch(e){toast(e.message,1)}};
   d.showModal();
@@ -2395,8 +2396,11 @@ let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
       +(d.verdict==='red'?`<div style="color:var(--bad);font-size:12px">Not enough room on the destination — free space, or pick another drive.</div>`:'');
   }catch(e){el.innerHTML=''}
 },300)}
+function verifyToast(r){
+  if(r.verify_ok&&r.credited===0)toast('Read without errors, but not counted as verified: '+(r.not_credited||''),1);
+  else toast(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — '+(r.reason||'medium does not match catalog'),!r.verify_ok)}
 async function doVerify(id){try{const r=await api('POST',`/api/chunks/${id}/verify`,{});
-  toast(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — medium does not match catalog',!r.verify_ok);vChunks()}catch(e){toast(e.message,1)}}
+  verifyToast(r);vChunks()}catch(e){toast(e.message,1)}}
 function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
   <label>Source (package folder on the medium; blank = recorded location)</label><input id="d1" class="full">
   <label>Restore into</label><input id="d2" class="full" placeholder="D:\\restore">${browseBtn('d2')}
@@ -2932,7 +2936,7 @@ async function adoptDlg(){
   if(!(colls||[]).length){toast('Create an archive first (Vault → Create archive) to adopt into',1);return}
   const collOpts=(colls||[]).filter(c=>!c.retired).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
   dlg(`<h1>Adopt existing media</h1>
-    <div class="dim" style="margin-bottom:8px">Point at a mounted medium (or folder). Every payload found — <span class="mono">*.tar</span> / <span class="mono">*.tar.gpg</span>, flat or one folder deep — is hashed and cataloged as an <b>ADOPTED-VERIFIED</b> package with a copy on the chosen volume. Nothing is rewritten; already-cataloged payloads are skipped by hash.</div>
+    <div class="dim" style="margin-bottom:8px">Point at a mounted medium (or folder). Every payload found — <span class="mono">*.tar</span> / <span class="mono">*.tar.gpg</span>, flat or one folder deep — is read in full and cataloged with a copy on the chosen volume. It is marked <b>ADOPTED-VERIFIED</b> only if it matches the records made with it: its manifest, its RESTORE.txt and its par2 set (its repair data). One with none is listed as not verified. Damage is reported, and never counts as a copy. Nothing is rewritten; already-cataloged payloads are skipped by hash.</div>
     <label>Archive to adopt into</label><select id="d0" class="full">${collOpts}</select>
     <label>Mounted medium / folder to scan</label><input id="d1" class="full" placeholder="T:\\ or E:\\ or /mnt/old-hdd">${browseBtn('d1')}
     ${volPicker(vols)}
@@ -3163,19 +3167,34 @@ function destNotes(j){const n=(j&&j.result&&j.result.destination_notes)||[];
 function jobLabel(j){const m=j.kind==='incremental'&&j.status==='COMPLETED'&&j.result&&j.result.message;
   return m?(j.label||'').replace(' — '+m,()=>''):(j.label||'')}
 function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j.result;
-  if(jobSkippedNote(j))return jobSkippedNote(j);
+  if(jobSkippedNote(j))return jobSkippedNote(j)+lostCredit(r);
   if(j.kind==='recoverykit'&&r.output_dir)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick='showKitResult(${JSON.stringify(r)})'>Show kit</button>`;
   if(j.kind==='mirror'&&r.sidecar!=null)return ` <span class="dim" style="font-size:10.5px">${r.mirrored||0} files${r.failed?' · '+r.failed+' failed':''}${r.sidecar?' · sidecar written':''}</span>`+keptNote(r);
   if(j.kind==='incremental')return (r.message?`<div style="font-size:11px;margin-top:3px">${esc(r.message).replace(/Warning:/g,'<b style="color:var(--warn)">Warning:</b>')}</div>`:'')+keptNote(r);
   if(j.kind==='reconcile'&&r.collection_id)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick="vDrift(${r.collection_id},'')">View drift (${r.changes||0}${r.unknown?' · '+r.unknown+' unknown':''})</button>`;
+  if(j.kind==='adopt'&&r.verified!=null)return adoptResult(r);
+  if(j.kind==='verify'||j.kind==='restore')return lostCredit(r);
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
+// Each adopted package a check left without credit, why, and what to do; and what a
+// restore has to warn about.
+function lostCredit(r){
+  const line=(name,text)=>`<div style="font-size:11px;margin-top:2px;color:var(--warn)">${name?`<span class="mono">${esc(name)}</span>: `:''}${esc(text)}</div>`;
+  return (r.results||[]).filter(p=>p.reason).map(p=>line(p.chunk,p.reason+'.')).join('')+(r.warnings||[]).map(w=>line('',w)).join('')}
+// What an adoption proved. Every package it could not credit is named with the reason.
+function adoptResult(r){
+  const name={verified:'✓ verified',not_verified:'not verified',damaged:'✗ DAMAGED'},col={verified:'ok',not_verified:'warn',damaged:'bad'};
+  let h=`<div style="font-size:11.5px;margin-top:3px">${['verified','not_verified','damaged'].map(k=>`<span style="color:var(--${col[k]})">${name[k]}: ${r[k]||0}</span>`).join(' · ')}</div>`;
+  for(const p of [...(r.adopted||[]),...(r.not_added||[]),...(r.skipped_duplicate||[])].filter(p=>p.state&&p.state!=='verified'))
+    h+=`<div class="dim" style="font-size:11px;margin-top:2px"><span style="color:var(--${col[p.state]})">${name[p.state]}</span> <span class="mono">${esc(p.name)}</span>: ${esc(p.reason)}.${p.duplicate_of?'':p.id?' It is listed, and does not count as a verified copy.':' It was not added to the catalog.'}</div>`;
+  return h}
 // Honesty on the Jobs row: plainly name what a job WRITES and where — by kind, so
 // it's true whether the job is running or done. A concrete output path (from the
 // finished job's result) is appended when there is one. No behavior change.
 // Each job states its reads and writes SEPARATELY, so a "Writes:" line only ever
 // describes writing (no label/content mismatch). {staging} is filled at render time.
 const JOB_WRITES={
+  adopt:{reads:'the medium (never changed)',writes:'the catalog only'},
   scan:{reads:'your source folder (never changed)',writes:'the catalog only'},
   reconcile:{reads:'your source folders (never changed)',writes:'the catalog only'},
   build:{writes:'the package in {staging}, then the catalog — nothing to your sources'},
@@ -3256,6 +3275,7 @@ function jobStamp(j){
 // jobCheckOutcome reads a job's result for a verification it ran: 'pass' when
 // every check passed, 'fail' when any did not, null when it verified nothing.
 function jobCheckOutcome(j){const r=(j&&j.result)||{};
+  if(j&&j.kind==='adopt')return r.damaged?'fail':null; // damage found while adopting
   if(r.verify_ok===false)return 'fail';
   if(r.verify_ok===true)return r.credited===0?null:'pass';
   // An advisory check (level A or C) verifies nothing, even when it passes.
@@ -3358,7 +3378,7 @@ async function vJobDetail(id){
         <div><span class="stamp ${jobStamp(j)}">${esc(jobStampText(j))}</span> <span class="dim" style="font-size:12px;margin-left:6px">${esc(j.kind)}</span></div>
         <button class="btn ghost" style="font-size:11px;padding:2px 12px" onclick="loc('jobs')">← All jobs</button></div>
       <div class="dim" style="font-size:12px;margin-top:8px">Started ${esc((j.created_at||'').slice(0,19).replace('T',' '))} UTC${dur?` · ${running?'running for':'took'} ${dur}`:''}</div>
-      ${jobSkippedNote(j)}${jobRecordingNote(j)}
+      ${(['adopt','verify','restore'].includes(j.kind)&&jobArtifact(j))||jobSkippedNote(j)}${jobRecordingNote(j)}
       ${jobWrites(j,cfg)}
       ${running?`<div style="margin-top:10px"><div class="bar"><div style="width:${Math.round((j.progress||0)*100)}%"></div></div>${jobTelemetry(j)}</div>
       <div id="perfstrip" class="perfstrip" style="margin-top:12px;margin-bottom:0"></div>`:''}`;
