@@ -197,8 +197,8 @@ there until one copy has been verified (after A11 it should be gone from **Home*
 
 **A4.** **Settings**, panel **External tools**. Expected: `tar` and `par2` **found**.
 
-**A5.** **Settings**, **Work folder for building backups (staging)**: **Browse…** (a
-Windows folder window opens), pick `dogfood\staging` and confirm the window, **Save storage settings**. Expected: a saved message and a free-space
+**A5.** **Settings**, **Work folder for building backups (staging)**: **Browse…** (the
+system's folder window opens when Obelisk runs on this PC), pick `dogfood\staging` and confirm the window, **Save storage settings**. Expected: a saved message and a free-space
 line.
 
 **A6.** **Archives**: type `Dogfood` in **New archive name**, **Create archive**, keep
@@ -208,8 +208,9 @@ line.
 Expected: **Jobs** shows the scan COMPLETED with "N files cataloged", and the row shows
 your file count. If the count differs from A1, write down which files.
 
-**A8.** **Plan packages…**: **Target medium** starts on **Choose…**, and **Plan** does
-nothing until you pick. The list shows **Plugged-in drives** first, then **Tape and
+**A8.** **Plan packages…**: **Target medium** starts on **Choose…**, or on the DOGFOOD
+drive if it is the only removable drive plugged in. Either way pick **Custom size…** as
+below. **Plan** with no choice made shows "Choose a target medium first." The list shows **Plugged-in drives** first, then **Tape and
 disc**, then **Other**. Pick **Custom size…** under **Other**, then **Custom size (GB…)**
 a number above your data (`50` for 2 GB), **par2 redundancy %** `10`. **Encrypt packages
 (AES-256)** is unticked and greyed out (see 1.1); leave it. **Plan**. Expected:
@@ -331,16 +332,21 @@ line shows `dogfood-<SHA>`; the browser opens. Answer the setup as in A3 (**Stan
 
 **B3.** **Volumes**, **Adopt media…**: **Archive to adopt into** `Dogfood`, **Mounted
 medium / folder to scan** **Browse…** to the drive's top folder, **Volume** **+ register
-new volume…** with **Label** `DOGFOOD-0001`, **Kind** **Hard drive**,
-**Deep adopt** unticked, **Scan & adopt**. Expected: the job finishes and counts one
-adopted package.
+new volume…** with **Label** `DOGFOOD-0001`, **Kind** the same kind as in A10,
+**Deep adopt** unticked, **Scan & adopt**. Expected: the job finishes and its summary reads
+"adopted 1 · verified 1 · not verified 0 · damaged 0 · skipped-duplicate 0 · unreadable 0".
+The Adopt window says a package is marked **ADOPTED-VERIFIED** only if it matches its
+manifest, its RESTORE.txt and its par2 set.
 
 **B4.** **Packages**. Expected: `Dogfood-C0001` with an **adopted** tag. **Volumes**,
 `DOGFOOD-0001`, click the package name: the file list (from the manifest). Note the
 gaps (G3): **Archives** shows 0 files, and **Find a file** finds nothing.
 
-**B5.** **Verify medium**. Expected: **Medium verified ✓**, and the rail reads
-**VERIFIED**. This build may accept a damaged package (G4), so the hash check in H3, C4 or D3 is the real check.
+**B5.** **Verify medium**. Expected, in the message: "The data on this copy of
+Dogfood-C0001 matches, and it still counts as a copy. Warning: the catalog has no record
+of its repair files (par2), so they were not checked, and damage to it may not be
+repairable. A new copy has them on record." It is not the plain **Medium verified ✓**.
+The hash check in H3, C4 or D3 stays the independent check.
 
 **B6.** **Restore package…** as in A16 with `restore-B`. Expected: the same.
 
@@ -546,7 +552,7 @@ run `compare_hashes /PATH/TO/THE/MOUNTED/DRIVE/originals-hashes.txt /PATH/TO/A/N
 | G1 | **The Mac cannot be the writing machine.** Mirror, Back up changes and plan jobs are refused on macOS (`destpolicy_other.go`). A package **Write to volume…** takes another path (`openOutFolderUnguarded`, `outfolder.go`) that the guard does not refuse. It does not check the file system or who else can change the folder. CI only builds for macOS. Untested, so this guide does not use it. |
 | G2 | **A Mac restore must go into a folder that does not exist.** **Browse…** cannot pick one. `restore_guard.go`. |
 | G3 | **The drive carries no catalog.** A second machine can only adopt it. Its **Archives** table shows 0 files and **Find a file** finds nothing; the files show only under **Volumes**. |
-| G4 | **This build may accept a damaged package.** Adoption records the hash of the bytes it reads and may not compare it with the manifest or `RESTORE.txt`, so a damaged package can show verified. Restore still repairs it through par2. H3, C4 and D3 compare by hand for that reason; they stay a useful independent check even after this is fixed. |
+| G4 | **An adopted package may have no record of its repair files.** The Adopt window says it checks a package against its manifest, `RESTORE.txt` and par2 set, but this catalog did not make the package, so **Verify medium** may say the par2 files were not checked (B5). Restore still repairs through par2. H3, C4 and D3 compare by hand as an independent check. |
 | G5 | **Obelisk in a container cannot restore or write to a mounted folder on Docker's usual storage.** `destpolicy_linux.go` checks every parent up to `/`, and `/` in a container is the overlay. Found by reading, not tried. The README and the refusal text still say to mount a host folder. |
 | G6 | **A NAS that cannot mount exFAT cannot be tested with the drive.** Not an Obelisk limit. Mark the cell ✗ with the reason; do not copy the folder to a NAS volume and call it a pass. |
 | G7 | **A moved drive letter makes "Verify medium" and "Restore package…" report "payload not found"** (they use the recorded place). Type the new package folder in **Source**, or use **Verify a medium…**. |
