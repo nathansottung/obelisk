@@ -411,3 +411,20 @@ func TestRecoverCatalog_NextStepsAndNonASCIIFolder(t *testing.T) {
 		}
 	}
 }
+
+// The export keeps its SHA-256 beside it, as an app backup does: recovery asks for
+// it, and the job that recorded it is gone with the computer.
+func TestPortableCatalogExport_KeepsItsDigestBesideIt(t *testing.T) {
+	app := abTestApp(t)
+	res, err := app.ExportPortableCatalog(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(res.Path + ".sha256")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := res.SHA256 + "  " + filepath.Base(res.Path) + "\n"; string(b) != want {
+		t.Fatalf("digest file = %q, want %q", b, want)
+	}
+}

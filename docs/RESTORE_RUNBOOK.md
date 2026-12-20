@@ -88,8 +88,9 @@ sha256sum PHOTOS-C0003.tar.gpg     # compare to "ciphertext" in RESTORE.txt
 You don't need the catalog to restore a package: the three commands above are
 enough. The catalog tells you which medium holds which file.
 
-You need an **Export the portable catalog** JSON file and the SHA-256 the
-export job recorded. If you have an app backup (`obelisk-appbackup-*.tar`), use
+You need an **Export the portable catalog** JSON file and its SHA-256, which is
+in the `.sha256` file beside it. An older export has no such file; see "The
+SHA-256 does not match" below for how to get it. If you have an app backup (`obelisk-appbackup-*.tar`), use
 that instead: it holds your settings too. Start Obelisk on a new data folder and
 choose **Restore from an app backup**.
 
@@ -153,7 +154,7 @@ The catalog is as old as the export. Copies made after it are not listed.
   named `obelisk-check-` and a number in the temporary folder. It holds a copy of
   the catalog, so delete it too.
 - **The SHA-256 does not match**: the file is incomplete, was changed, or is
-  another export. Copy it again from where it was exported. If you lost the
+  another export. Copy it again from where it was exported. If you have no
   recorded SHA-256, `sha256sum` (or `Get-FileHash` on Windows) gives the file's
   own. Using that still checks that the catalog opens, but it cannot tell
   you whether the file changed since the export.
