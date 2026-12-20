@@ -677,12 +677,13 @@ func TestAdoptCheck_ProofOutlivesTheRecords(t *testing.T) {
 	}
 }
 
-// anotherBuildsPar2 replaces the par2 set with one made over other content.
-func anotherBuildsPar2(t *testing.T, payload string) {
+// anotherBuildsPar2 replaces the par2 set with one made over content that differs at
+// one byte.
+func anotherBuildsPar2(t *testing.T, payload string, at int) {
 	t.Helper()
 	good := readText(t, payload)
 	b := []byte(good)
-	b[12000] ^= 0xff
+	b[at] ^= 0xff
 	writeText(t, payload, string(b))
 	dropFiles(t, filepath.Dir(payload), isAdoptPar2)
 	if err := runPar2Create(nativeTools(t)["par2"], "", 10, payload+".par2", payload); err != nil {
@@ -697,7 +698,7 @@ func TestAdoptCheck_Par2MadeOverDamageWarns(t *testing.T) {
 	for _, old := range []bool{false, true} {
 		f := newAdoptFix(t, false)
 		payload := f.put(frozenPlainDir, nil)
-		anotherBuildsPar2(t, payload)
+		anotherBuildsPar2(t, payload, 12000)
 		b := []byte(readText(t, payload))
 		b[12000] ^= 0xff
 		writeText(t, payload, string(b))
@@ -739,7 +740,7 @@ func TestAdoptCheck_OlderAdoptionRestoresWhatItsRecordsName(t *testing.T) {
 			f := newAdoptFix(t, false)
 			payload := f.put(frozenPlainDir, tc.drop)
 			if tc.stale {
-				anotherBuildsPar2(t, payload)
+				anotherBuildsPar2(t, payload, 12000)
 			} else {
 				flipByte(t, payload)
 			}
@@ -754,6 +755,220 @@ func TestAdoptCheck_OlderAdoptionRestoresWhatItsRecordsName(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// rewriteManifest changes a package's plain manifest; nil removes an entry.
+func rewriteManifest(t *testing.T, payload string, with map[string]any) {
+	t.Helper()
+	p := filepath.Join(filepath.Dir(payload), filepath.Base(filepath.Dir(payload))+".manifest.json")
+	var m map[string]any
+	if err := json.Unmarshal([]byte(readText(t, p)), &m); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range with {
+		if m[k] = v; v == nil {
+			delete(m, k)
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeText(t, p, string(b))
+}
+
+// othersPackage turns the package in payload's folder into another one of the same name:
+// its own content, par2 set, manifest and, if there is one, RESTORE.txt.
+func othersPackage(t *testing.T, payload string) {
+	t.Helper()
+	ours, err := hashFileHex(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	anotherBuildsPar2(t, payload, 9000)
+	b := []byte(readText(t, payload))
+	b[9000] ^= 0xff
+	writeText(t, payload, string(b))
+	theirs, err := hashFileHex(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if note := filepath.Join(filepath.Dir(payload), "RESTORE.txt"); fileExists(note) {
+		writeText(t, note, strings.ReplaceAll(readText(t, note), ours, theirs))
+	}
+	rewriteManifest(t, payload, map[string]any{"ciphertext_hash": theirs, "tar_hash": theirs})
+}
+
+// Records that agree with the data beside them may be another package's. A restore from
+// them is never a clean success.
+func TestAdoptCheck_AnotherPackagesRecords(t *testing.T) {
+	older := func(f *adoptFix, payload string, tarHash bool) *Chunk {
+		c := f.oldAdoption(payload)
+		c.Encrypted = false
+		if tarHash {
+			c.TarHash = c.EncHash
+		}
+		f.app.Store.UpdateChunk(c)
+		return c
+	}
+	never := func(t *testing.T, f *adoptFix, id int) {
+		t.Helper()
+		res, err := f.app.RestoreChunk(id, f.mount, f.t.TempDir(), nil, noProg)
+		if err == nil && !unprovenWarning(res) {
+			t.Errorf("another package's data restored as a clean success: %v", res)
+		}
+	}
+	for _, kind := range []string{"new", "older", "older, tar hash on record"} {
+		for _, mode := range []string{"intact", "damaged", "another build's par2", "damaged, RESTORE.txt only", "no par2"} {
+			t.Run("same name on another drive, "+kind+", "+mode, func(t *testing.T) {
+				f := newAdoptFix(t, false)
+				payload := f.put(frozenPlainDir, nil)
+				if kind == "new" {
+					f.adopt()
+				} else {
+					older(f, payload, kind != "older")
+				}
+				f.mount = t.TempDir()
+				other := f.put(frozenPlainDir, nil)
+				othersPackage(t, other)
+				switch mode {
+				case "damaged":
+					flipByte(t, other)
+				case "damaged, RESTORE.txt only":
+					flipByte(t, other)
+					dropFiles(t, filepath.Dir(other), isManifest)
+				case "another build's par2":
+					anotherBuildsPar2(t, other, 12000)
+				case "no par2":
+					dropFiles(t, filepath.Dir(other), isAdoptPar2)
+				}
+				never(t, f, f.pkg().ID)
+			})
+		}
+		for _, file := range []any{nil, "ours", "OTHER-0007.tar"} {
+			for _, damaged := range []bool{false, true} {
+				t.Run(fmt.Sprintf("another's manifest under this name, %s, payload_file %v, damaged %v", kind, file, damaged), func(t *testing.T) {
+					f := newAdoptFix(t, false)
+					payload := f.put(frozenOldPlainDir, isNote) // early manifests name no file
+					if kind == "new" {
+						f.adopt()
+					} else {
+						older(f, payload, kind != "older")
+					}
+					othersPackage(t, payload)
+					if file == "ours" {
+						file = filepath.Base(payload)
+					}
+					rewriteManifest(t, payload, map[string]any{"name": "OTHER-0007", "payload_file": file})
+					if damaged {
+						flipByte(t, payload)
+					}
+					never(t, f, f.pkg().ID)
+					if r, err := f.app.VerifyChunk(f.pkg().ID, ""); err != nil || r["verify_ok"] != false || f.pkg().VerifiedCopyCount() != 0 {
+						t.Errorf("verify: %v %v", r, err)
+					}
+				})
+			}
+		}
+	}
+	t.Run("only the payload is ours", func(t *testing.T) {
+		f := newAdoptFix(t, false)
+		payload := f.put(frozenPlainDir, nil)
+		good := readText(t, payload)
+		c := older(f, payload, true)
+		othersPackage(t, payload)
+		writeText(t, payload, good)
+		never(t, f, c.ID)
+	})
+	t.Run("a fresh adoption does not believe it", func(t *testing.T) {
+		f := newAdoptFix(t, false)
+		payload := f.put(frozenOldPlainDir, anyOf(isNote, isAdoptPar2))
+		rewriteManifest(t, payload, map[string]any{"name": "OTHER-0007"})
+		f.want(f.adopt(), "not_verified", true)
+	})
+
+	// What is this package's own stays a clean success, whether or not its tar hash is on
+	// record, and also when it changed since it was adopted if that hash is.
+	for _, from := range []string{frozenPlainDir, frozenOldPlainDir} {
+		for _, mode := range []string{"damaged when adopted", "another build's par2", "damaged since", "damaged when adopted, more since"} {
+			for _, tarHash := range []bool{true, false} {
+				if !tarHash && strings.Contains(mode, "more since") {
+					continue // nothing ties the folder to the record
+				}
+				t.Run(fmt.Sprintf("%s, %s, tar hash %v", filepath.Base(from), mode, tarHash), func(t *testing.T) {
+					f := newAdoptFix(t, false)
+					payload := f.put(from, nil)
+					good, err := hashFileHex(payload)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if strings.HasPrefix(mode, "damaged when") {
+						flipByte(t, payload)
+					}
+					c := older(f, payload, false)
+					if tarHash {
+						c.TarHash = good
+						f.app.Store.UpdateChunk(c)
+					}
+					switch mode {
+					case "damaged since":
+						flipByte(t, payload)
+					case "damaged when adopted, more since":
+						b := []byte(readText(t, payload))
+						b[3000] ^= 1
+						writeText(t, payload, string(b))
+					case "another build's par2":
+						anotherBuildsPar2(t, payload, 12000)
+					}
+					res, right, err := f.restore(c.ID, from)
+					if err != nil || !right || unprovenWarning(res) {
+						t.Errorf("right=%v %v %v", right, res, err)
+					}
+				})
+			}
+		}
+	}
+}
+
+// The key of another build's manifest is not recorded: the right manifest, put back,
+// still gives the right one.
+func TestAdoptCheck_KeyOfAnotherBuildsManifest(t *testing.T) {
+	f := newAdoptFix(t, false)
+	payload := f.put(frozenEncDir, dropRecords)
+	f.oldAdoption(payload)
+	f.keystore(1)
+	man, pass := filepath.Join(filepath.Dir(payload), "FROZEN-SINGLE.manifest.json"), filepath.Join(t.TempDir(), "pass")
+	writeText(t, pass, "wrong passphrase 0")
+	writeText(t, man, `{"name":"FROZEN-SINGLE","encrypted":true,"payload_file":"FROZEN-SINGLE.tar.gpg","ciphertext_hash":"`+strings.Repeat("ab", 32)+`"}`)
+	if err := run(nativeTools(t)["gpg"], "", "--batch", "--yes", "--pinentry-mode", "loopback", "--passphrase-file", pass, "-c", "-o", man+".gpg", man); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(man); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.VerifyChunk(f.pkg().ID, ""); err != nil || f.pkg().KeyRef != "" {
+		t.Errorf("another build's key was recorded: %q %v", f.pkg().KeyRef, err)
+	}
+	copyFolderFiles(t, frozenEncDir, filepath.Dir(payload), isManifest)
+	if _, err := f.app.VerifyChunk(f.pkg().ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.restore(f.pkg().ID, frozenEncDir); err != nil || f.pkg().VerifiedCopyCount() != 1 {
+		t.Errorf("with its own manifest: %v, %d verified", err, f.pkg().VerifiedCopyCount())
+	}
+}
+
+// An early plain package that an older version recorded as encrypted cannot be restored
+// in the app, so Verify does not say that it can.
+func TestAdoptCheck_EarlyPlainRecordedAsEncrypted(t *testing.T) {
+	f := newAdoptFix(t, false)
+	payload := f.put(frozenOldPlainDir, nil)
+	flipByte(t, payload)
+	f.oldAdoption(payload)
+	r, err := f.app.VerifyChunk(f.pkg().ID, "")
+	if s := fmt.Sprint(r["reason"]); err != nil || strings.Contains(s, "Restoring it repairs") || !strings.Contains(s, "by hand") {
+		t.Errorf("%s %v", s, err)
 	}
 }
 

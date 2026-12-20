@@ -14,6 +14,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -923,13 +924,19 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	recordsAgree := false
 	if par2Err == nil {
 		verr := run(par2Bin, "", "verify", par2f)
-		if verr != nil && hashDecides {
-			if _, herr := valuesForPayload(c, enc, true); herr == nil {
-				verr = nil
+		was := "" // an adopted payload's own hash, before any repair
+		if verr != nil && c.Adopted {
+			var herr error
+			if was, herr = hashFileHex(enc); herr != nil {
+				return nil, herr
 			}
-		} else if verr != nil && c.Adopted {
-			var named bool
-			if named, recordsAgree = a.recordsGive(c, enc, enc); named {
+			named := false
+			if hashDecides {
+				named = slices.ContainsFunc(recordedValues(c), func(v CopyValues) bool { return v.PayloadHash == was })
+			} else {
+				named, recordsAgree = a.recordsGive(c, enc, was, was)
+			}
+			if named {
 				verr = nil
 			}
 		}
@@ -947,7 +954,11 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 				return nil, fmt.Errorf("par2 repair failed: %v", rerr)
 			}
 			if c.Adopted {
-				_, recordsAgree = a.recordsGive(c, enc, copied)
+				h, herr := hashFileHex(copied)
+				if herr != nil {
+					return nil, herr
+				}
+				_, recordsAgree = a.recordsGive(c, enc, was, h)
 			}
 			enc = copied
 			repaired = true

@@ -94,6 +94,10 @@ func manifestHash(m map[string]any, base string) string {
 	if named != base && (named != "" || !strings.HasSuffix(base, ".tar.gpg")) {
 		return ""
 	}
+	stem := strings.TrimSuffix(strings.TrimSuffix(base, ".gpg"), ".tar")
+	if name, _ := m["name"].(string); name != "" && !strings.EqualFold(name, stem) {
+		return "" // another package's, put under this name
+	}
 	h, _ := m["ciphertext_hash"].(string)
 	if b, err := hex.DecodeString(h); err != nil || len(b) != sha256.Size {
 		return ""
@@ -379,13 +383,16 @@ func (a *App) checkAdoptedCopy(c *Chunk, payload string, sums payloadSums, want 
 	note, sets := readAdoptNote(payload), adoptPar2For(payload)
 	settled := a.proveAdopted(payload, sums, note, sets, nil, nil, nil).State == adoptVerified
 	m, kr, _, manErr := a.readAdoptManifest(filepath.Dir(payload), c.Name, a.adoptKeyRefs(!settled || noKey, note.key, c.KeyRef), progress)
-	if noKey && kr != "" && manifestHash(m, filepath.Base(payload)) != "" {
+	if noKey && kr != "" && manifestHash(m, filepath.Base(payload)) == sums.SHA256 {
 		a.Store.RecordAdoptedKey(c, want, kr) // without it the package could not be restored
 	}
 	if proven {
 		return adoptProof{}
 	}
 	p := a.proveAdopted(payload, sums, note, sets, m, manErr, progress)
+	if enc, said := m["encrypted"].(bool); said && !enc && c.Encrypted && p.State == adoptDamaged {
+		p.Next = "An older version recorded it as encrypted, which it is not, so Obelisk cannot restore it. " + useByHand
+	}
 	switch {
 	case sums.SHA256 == want || p.State == adoptDamaged:
 	case p.State == adoptVerified:
@@ -437,21 +444,31 @@ func (p adoptProof) lostCredit(ok bool, credited int, why string) string {
 	return p.text()
 }
 
-// recordsGive compares file with the hashes the manifest and RESTORE.txt beside payload
-// give for it: whether one of them matches, and whether none of them differs either.
-func (a *App) recordsGive(c *Chunk, payload, file string) (some, all bool) {
+// recordsGive compares hash, of data read from payload or repaired from it, with the
+// hashes the manifest and RESTORE.txt beside payload give. named: one of them matches.
+// clean: none differs either, and they are this package's records, not those of another
+// one with its name. The folder is this package's when the catalog recorded hash itself;
+// or the tar hash its manifest gives; or, with no tar hash to compare, was, the hash of
+// payload as it is.
+func (a *App) recordsGive(c *Chunk, payload, was, hash string) (named, clean bool) {
 	note := readAdoptNote(payload)
 	m, _, _, _ := a.readAdoptManifest(filepath.Dir(payload), c.Name, a.adoptKeyRefs(false, note.key, c.KeyRef), nil)
 	inManifest := manifestHash(m, filepath.Base(payload))
-	if inManifest == "" && note.hash == "" {
-		return false, false
+	tar := ""
+	if inManifest != "" {
+		tar, _ = m["tar_hash"].(string)
 	}
-	h, err := hashFileHex(file)
-	if err != nil {
-		return false, false
+	all := recordedValues(c)
+	has := func(match func(CopyValues) bool) bool { return slices.ContainsFunc(all, match) }
+	// The payload of a plain package is its tar.
+	ours := has(func(v CopyValues) bool { return v.PayloadHash == hash || v.TarHash == hash })
+	if tar != "" && has(func(v CopyValues) bool { return v.TarHash != "" }) {
+		ours = ours || has(func(v CopyValues) bool { return strings.EqualFold(v.TarHash, tar) })
+	} else {
+		ours = ours || has(func(v CopyValues) bool { return v.PayloadHash == was })
 	}
-	some = h == inManifest || h == note.hash
-	return some, some && (inManifest == "" || inManifest == h) && (note.hash == "" || note.hash == h)
+	named = hash != "" && (hash == inManifest || hash == note.hash)
+	return named, named && ours && (inManifest == "" || inManifest == hash) && (note.hash == "" || note.hash == hash)
 }
 
 // foundDamaged is whether the last check of a current copy failed.
