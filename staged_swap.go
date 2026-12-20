@@ -95,8 +95,11 @@ func unswapBuild(build, prev *madeEntry, work string) error {
 	return nil
 }
 
-// sidecarsMatch reports whether dir holds every recorded sidecar unchanged.
+// sidecarsMatch reports whether dir holds every recorded sidecar unchanged. It asks
+// which build dir holds, not whether the build is whole, so the par2 set is left out:
+// the recorded build with a damaged repair file is still the recorded build.
 func sidecarsMatch(dir string, recorded map[string]string) bool {
+	recorded = withoutRepairFiles(recorded)
 	if len(recorded) == 0 {
 		return false
 	}

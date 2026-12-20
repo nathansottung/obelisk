@@ -1252,7 +1252,7 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 		return err
 	}
 	defer releasePackage()
-	staged := a.stagedPayloadPresent(c)
+	staged := a.stagedPayloadPresent(c) && checkStagedRepairFiles(c, true) == nil
 	if !chunkCanBuild(c, staged) {
 		if chunkNeedsRestaging(c) {
 			return fmt.Errorf("package %s is still staged; write it to a volume again instead of rebuilding", c.Name)
@@ -1606,6 +1606,13 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 		}
 		sidecars[name] = h
 	}
+	repairFiles, err := hashRepairFiles(nb, buildDir)
+	if err != nil {
+		return fail(fmt.Errorf("recording the repair files: %w", err))
+	}
+	for name, h := range repairFiles {
+		sidecars[name] = h
+	}
 	nb.Sidecars = sidecars
 	// BagIt tag files beside the package (institutional legibility). These are a
 	// description layer, not needed to restore — so a write failure does NOT fail the
@@ -1865,8 +1872,8 @@ func fileListNote(c *Chunk) string {
 	return mediumManifestName(c)
 }
 
-// checkStagedSidecars requires each of c's sidecars in its staged folder, and
-// unchanged since the build when its hash was recorded.
+// checkStagedSidecars requires each of c's sidecars and repair files in its staged
+// folder, and unchanged since the build when its hash was recorded.
 func checkStagedSidecars(c *Chunk) error {
 	for _, name := range requiredSidecars(c) {
 		h, err := hashFileHex(filepath.Join(c.StagedDir, name))
@@ -1877,7 +1884,7 @@ func checkStagedSidecars(c *Chunk) error {
 			return fmt.Errorf("staged sidecar %s of %s changed since the build; rebuild the package", name, c.Name)
 		}
 	}
-	return nil
+	return checkStagedRepairFiles(c, !spanStarted(c))
 }
 
 // checkSidecarsAt reads back c's recorded sidecars beside a payload read from

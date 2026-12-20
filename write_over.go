@@ -3,10 +3,12 @@ package main
 // write_over.go — a package write never replaces what is already at its target.
 //
 // Before a plain write puts a package in <dest>/<name>, it looks at what is
-// there. Three answers, each said plainly, and the write stops:
+// there. Four answers, each said plainly, and the write stops:
 //
 //   - intact:  the same build, whole: its payload and sidecars hash to what the
 //     catalog records. Verify it instead; writing it again changes nothing.
+//   - repair:  the same build and its data is whole, but repair files (par2) are
+//     missing or damaged. Writing it again makes it whole.
 //   - partial: a write of this build that stopped part-way (a payload shorter
 //     than the build's, a sidecar missing, an unfinished stage), and nothing
 //     there contradicts this build.
@@ -28,7 +30,7 @@ import (
 
 // WriteOverError is a write that found something at its target.
 type WriteOverError struct {
-	State   string   `json:"state"` // intact | partial | other
+	State   string   `json:"state"` // intact | repair | partial | other
 	Dir     string   `json:"dir"`
 	Files   []string `json:"files"`
 	Message string   `json:"message"`
@@ -66,8 +68,9 @@ func inspectWriteTarget(c *Chunk, dir string) *WriteOverError {
 			}
 		}
 	}
-	sidecarsOK, contradicts, missing := len(c.Sidecars) > 0, false, false
-	for name, want := range c.Sidecars {
+	sidecars := withoutRepairFiles(c.Sidecars)
+	sidecarsOK, contradicts, missing := len(sidecars) > 0, false, false
+	for name, want := range sidecars {
 		h, err := hashFileHex(filepath.Join(dir, name))
 		switch {
 		case os.IsNotExist(err):
@@ -76,7 +79,23 @@ func inspectWriteTarget(c *Chunk, dir string) *WriteOverError {
 			sidecarsOK, contradicts = false, true
 		}
 	}
+	repair, recorded := "", repairRecord(c.Sidecars) // what is wrong with the repair files there
+	if payloadOK && sidecarsOK && !stage {
+		if len(recorded) > 0 {
+			repair = checkRecordedRepairFiles(recorded, dir).problem()
+		} else if base := filepath.Base(payload); c.Par2 > 0 {
+			if lacks := repairSetLacks(base, repairFilesBeside(dir, base)); lacks != "" {
+				repair = "missing: " + lacks
+			}
+		}
+	}
 	switch {
+	case repair != "":
+		wo.State = "repair"
+		wo.Message = fmt.Sprintf("%s already holds this build of %s. Its data matches and can be restored, but its repair files (par2) are %s, so damage to it could not be repaired later. Nothing was written; to make it whole, use Overwrite, which lists the %d file(s) it would replace", dir, c.Name, repair, len(files))
+	case payloadOK && sidecarsOK && !stage && len(recorded) == 0 && c.Par2 > 0:
+		wo.State = "intact"
+		wo.Message = fmt.Sprintf("%s already holds this build of %s: its payload, manifest and RESTORE.txt match the catalog. The catalog has no record of its repair files (par2), so Verify checks them with par2. Nothing was written. Verify it instead; to write a new copy over it anyway, use Overwrite, which lists the %d file(s) it would replace", dir, c.Name, len(files))
 	case payloadOK && sidecarsOK && !stage:
 		wo.State = "intact"
 		wo.Message = fmt.Sprintf("%s already holds this build of %s, intact (its payload and sidecars match the catalog). Nothing was written. Verify it instead; to write a new copy over it anyway, use Overwrite, which lists the %d file(s) it would replace", dir, c.Name, len(files))

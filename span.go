@@ -151,7 +151,7 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 		return nil, fmt.Errorf("package %d is no longer a spanned package", id)
 	}
 	if err := chunkStagedForWrite(c); err != nil {
-		return nil, err
+		return nil, a.refusedStaging(c, err)
 	}
 	if strings.TrimSpace(destDir) == "" {
 		return nil, fmt.Errorf("dest_dir (the mounted tape/drive) required")
@@ -407,14 +407,23 @@ func copyPar2Set(stagedDir string, out *outFolder, c *Chunk) (wrote int, err err
 	if len(files) == 0 {
 		return 0, fmt.Errorf("no par2 files found in staged dir for %s", c.Name)
 	}
+	recorded := repairRecord(c.Sidecars)
 	for _, src := range files {
-		if _, err := out.CopyIn(src, c.Name+"/"+filepath.Base(src), 0o644); err != nil {
+		sum, err := out.CopyIn(src, c.Name+"/"+filepath.Base(src), 0o644)
+		if err != nil {
 			if errors.Is(err, errStageMismatch) {
 				return wrote, fmt.Errorf("par2 file %s read-back mismatch", filepath.Base(src))
 			}
 			return wrote, err
 		}
 		wrote++
+		if want, ok := recorded[filepath.Base(src)]; ok && sum != want {
+			return wrote, fmt.Errorf("repair file %s in staging changed since the build; rebuild the package", filepath.Base(src))
+		}
+		delete(recorded, filepath.Base(src))
+	}
+	if len(recorded) > 0 {
+		return wrote, fmt.Errorf("repair files are missing from staging: %s; rebuild the package", joinCap(sidecarNames(recorded), 3))
 	}
 	return wrote, nil
 }

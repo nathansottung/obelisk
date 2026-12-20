@@ -98,7 +98,9 @@ func (a *App) AssessFinalize(v *Volume, mountPath string, cfg Config) finalizeAs
 			if cp.Superseded || cp.VolumeID != v.ID {
 				continue
 			}
-			if cp.VerifyOK == nil || !*cp.VerifyOK {
+			if cp.repairFilesLost() {
+				stale = append(stale, c.Name+" (repair files missing or damaged)")
+			} else if cp.VerifyOK == nil || !*cp.VerifyOK {
 				stale = append(stale, c.Name+" (unverified)")
 			} else if cp.LastVerifiedAt == nil || cp.LastVerifiedAt.Before(cutoff) {
 				stale = append(stale, c.Name+" (verify stale)")

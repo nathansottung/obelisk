@@ -2912,6 +2912,7 @@ func api(mux routeRegistrar, app *App) {
 					on = true
 					row["path"], row["last_verified_at"], row["verify_ok"] = cp.Path, cp.LastVerifiedAt, cp.VerifyOK
 					row["last_check_level"], row["last_check_ok"], row["last_check_at"] = cp.LastCheckLevel, cp.LastCheckOK, cp.LastCheckAt
+					row["repair_files"] = c.repairFilesLabel(&cp)
 				}
 			}
 			for _, sg := range c.allTapes() {

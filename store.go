@@ -231,8 +231,10 @@ type Chunk struct {
 	// or verified until a scan reads them again.
 	UnknownFiles []ChunkFileRef `json:"unknown_files,omitempty"`
 	// Sidecars: the SHA-256 of each sidecar the medium must carry (the manifest it
-	// ships and RESTORE.txt), recorded when the package is built. A write needs
-	// them in staging unchanged; a verify reads them back from the medium.
+	// ships, RESTORE.txt and every par2 file), recorded when the package is built. A
+	// write needs them in staging unchanged; a verify reads them back from the medium.
+	// No par2 name here means the repair files are not recorded: the package was built
+	// before they were, was adopted, or has none (Par2 is 0). See repair_files.go.
 	Sidecars map[string]string `json:"sidecars,omitempty"`
 	// MirrorRoot is the folder a mirror record covers when it is one adopted
 	// folder on the drive (as adopted); empty for the whole drive or destination.
@@ -402,6 +404,8 @@ type Copy struct {
 	// LastCheck* record the most recent verify at ANY level (A/B/C) for display
 	// ("checked (C, sample) · 2026-07-08"). A/C never satisfy COMPLETE or refresh
 	// verify-due; only B does.
+	// LastCheckOK is about the content alone: a full check that finds the payload right
+	// and the repair files missing or damaged sets it true and VerifyOK false.
 	LastCheckAt    *time.Time `json:"last_check_at,omitempty"`
 	LastCheckLevel string     `json:"last_check_level,omitempty"`
 	LastCheckOK    *bool      `json:"last_check_ok,omitempty"`
@@ -2715,7 +2719,8 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 			retired := []map[string]any{}
 			for _, cp := range ch.Copies {
 				e := map[string]any{"path": cp.Path, "verify_ok": cp.VerifyOK, "last_verified_at": cp.LastVerifiedAt,
-					"last_check_level": cp.LastCheckLevel, "last_check_ok": cp.LastCheckOK, "last_check_at": cp.LastCheckAt}
+					"last_check_level": cp.LastCheckLevel, "last_check_ok": cp.LastCheckOK, "last_check_at": cp.LastCheckAt,
+					"repair_files": ch.repairFilesLabel(&cp)}
 				if v := vol[cp.VolumeID]; v != nil {
 					e["volume_label"], e["location"], e["kind"], e["barcode"] = v.Label, v.Location, v.Kind, v.Barcode
 				}
@@ -3644,6 +3649,11 @@ type CopyAt struct {
 	RecordedHolds bool
 	// RecordedSerial and RecordedPartition are of the drive at that recorded folder.
 	RecordedSerial, RecordedPartition string
+	// RepairLost says the payload read was right and its repair files were missing or
+	// damaged. RepairRecord is the repair files par2 found whole beside a copy that has
+	// none recorded (repair_files.go).
+	RepairLost   bool
+	RepairRecord map[string]string
 }
 
 // CreditCopyCheck records a check's result on the copy it read, and only that

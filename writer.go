@@ -355,7 +355,7 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		return nil, fmt.Errorf("package %d not found", id)
 	}
 	if err := chunkWritable(c); err != nil {
-		return nil, err
+		return nil, a.refusedStaging(c, err)
 	}
 	// An encrypted package never goes to a drive that holds its key.
 	keyNotice, err := a.checkKeyPlacement(c, destDir, cfg.KeystorePaths, opts.AllowKeyDrive)
@@ -483,6 +483,7 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	}
 
 	progress(0.78, "writing sidecars")
+	unwritten := cloneSidecars(c.Sidecars)
 	for _, e := range entries {
 		if !ok {
 			break
@@ -500,6 +501,10 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		if want, ok := c.Sidecars[n]; ok && sum != want {
 			return mediumFail(fmt.Errorf("staged sidecar %s changed during the write; rebuild the package", n))
 		}
+		delete(unwritten, n)
+	}
+	if ok && len(unwritten) > 0 { // gone from staging since it was checked
+		return mediumFail(fmt.Errorf("staged files went missing during the write: %s; rebuild the package", joinCap(sidecarNames(unwritten), 3)))
 	}
 
 	// Last, this write's own ID: until it is in place, a copy of the same bytes that
@@ -625,20 +630,27 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	if !found {
 		vals = CopyValues{KeyRef: c.KeyRef, PayloadHash: c.EncHash, TarHash: c.TarHash, Sidecars: c.Sidecars}
 	}
-	ok := rb == vals.PayloadHash
+	payloadOK := rb == vals.PayloadHash
+	ok := payloadOK
 	repairable := !ok && a.par2CanRepair(enc)
+	var repair repairCheck
+	if payloadOK {
+		repair = a.checkRepairFiles(c, vals.Sidecars, enc)
+		at.RepairRecord = repair.Record
+	}
 	// A copy is the payload and its sidecars: they are read back too.
 	sideErr := checkCopySidecarsAt(c, vals.Sidecars, filepath.Dir(enc))
-	if sideErr != nil {
+	if sideErr != nil || repair.lost() {
 		ok = false
 	}
+	at.RepairLost = sideErr == nil && repair.lost()
 	now := time.Now().UTC()
 	// Record the result on the copy recorded at the folder that was read, and only
 	// that one; the package status derives from ALL copies, so a single bad medium
 	// never marks the package FAILED while another copy or the staged payload is
 	// intact. A read that matches no recorded copy (the staging folder, say)
 	// credits nothing.
-	credited, why := a.Store.CreditPackageCheck(c, at, ok, repairable)
+	credited, why := a.creditPackageCheck(c, at, ok, repairable)
 	if ok && credited > 0 {
 		c.VerifiedAt = &now
 	}
@@ -646,8 +658,11 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	switch {
 	case sideErr != nil:
 		note = "media verify: " + sideErr.Error()
-	case !ok:
+	case !payloadOK:
 		note = "media verify: hash mismatch medium=" + rb
+	}
+	if n := repair.note(); n != "" {
+		note += " · " + n
 	}
 	if repairable {
 		note += " · repairable with the par2 set on the medium"
@@ -658,8 +673,20 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: ok, Path: enc, Note: note, Advisory: credited == 0})
 	a.refreshChunkStatus(c)
 	a.Store.UpdateChunk(c)
-	return map[string]any{"chunk": c.Name, "path": enc, "verify_ok": ok, "expected": vals.PayloadHash, "actual": rb,
-		"repairable": repairable, "credited": credited, "not_credited": why, "status": c.Status, "verified_copies": c.VerifiedCopyCount()}, nil
+	res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": ok, "expected": vals.PayloadHash, "actual": rb,
+		"repairable": repairable, "credited": credited, "not_credited": why, "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
+	repair.addTo(res, c, payloadOK)
+	return res, nil
+}
+
+// creditPackageCheck is the store's CreditPackageCheck, except that a spanned set
+// rejoined in a folder without its whole par2 set changes no copy: the folder lacks
+// those files, which says nothing of the tape they are on.
+func (a *App) creditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (int, string) {
+	if c.Spanned && at.RepairLost {
+		return 0, "the repair files of this spanned set are not whole in this folder"
+	}
+	return a.Store.CreditPackageCheck(c, at, ok, repairable)
 }
 
 // VerifyCampaign scans dest_dir for chunk folders/payloads whose names match
@@ -744,7 +771,13 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if !found {
 			vals = CopyValues{KeyRef: cd.c.KeyRef, PayloadHash: cd.c.EncHash, TarHash: cd.c.TarHash, Sidecars: cd.c.Sidecars}
 		}
-		ok := herr == nil && h == vals.PayloadHash
+		payloadOK := herr == nil && h == vals.PayloadHash
+		ok := payloadOK
+		var repair repairCheck
+		if payloadOK {
+			repair = a.checkRepairFiles(cd.c, vals.Sidecars, cd.path)
+			at.RepairRecord = repair.Record
+		}
 		repairable := herr == nil && !ok && a.par2CanRepair(cd.path)
 		note := "campaign"
 		if herr != nil {
@@ -756,12 +789,17 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			}
 		} else if serr := checkCopySidecarsAt(cd.c, vals.Sidecars, filepath.Dir(cd.path)); serr != nil {
 			ok, note = false, "campaign: "+serr.Error()
+		} else if repair.lost() {
+			ok, at.RepairLost = false, true
+		}
+		if n := repair.note(); n != "" {
+			note += " · " + n
 		}
 		now := time.Now().UTC()
 		// Copy-level result, on the copy recorded where this payload was read and
 		// only there; package status derives from all copies (a bad medium on this
 		// campaign does not fail a package with other verified copies).
-		credited, why := a.Store.CreditPackageCheck(cd.c, at, ok, repairable)
+		credited, why := a.creditPackageCheck(cd.c, at, ok, repairable)
 		if ok {
 			passed++
 		}
@@ -776,8 +814,10 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		a.refreshChunkStatus(cd.c)
 		a.Store.UpdateChunk(cd.c)
 		release()
-		results = append(results, map[string]any{"chunk": cd.c.Name, "ok": ok, "repairable": repairable, "path": cd.path, "level": VerifyB,
-			"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+		row := map[string]any{"chunk": cd.c.Name, "ok": ok, "repairable": repairable, "path": cd.path, "level": VerifyB,
+			"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()}
+		repair.addTo(row, cd.c, payloadOK)
+		results = append(results, row)
 	}
 	// Mirrors: verified at the chosen level (A/C advisory, B satisfies COMPLETE).
 	mirrorResults := make([]map[string]any, 0, len(mirrorTargets))
@@ -901,8 +941,24 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	par2f := enc + ".par2"
 	progress(0.05, "par2 verify")
 	_, par2Err := os.Stat(par2f)
+	if par2Err != nil && c.Par2 > 0 && filepath.Dir(enc) != work.abs { // a rejoin has already warned
+		restoreWarnings = append(restoreWarnings, "No repair files (par2) were found beside this copy. Its data is checked against the recorded hash and the restore goes on, but damage to this copy could not be repaired. Write a new copy of the package.")
+	}
 	if par2Err == nil {
-		if verr := run(par2Bin, "", "verify", par2f); verr != nil {
+		verr := run(par2Bin, "", "verify", par2f)
+		if verr != nil {
+			// par2 also fails when only the repair files are damaged. The payload's own
+			// hash tells the two apart: data that matches needs no repair.
+			if _, herr := valuesForPayload(c, enc, true); herr == nil {
+				verr = nil
+				restoreWarnings = append(restoreWarnings, "par2 did not accept the repair files beside this copy: they are damaged or incomplete. The data matches its recorded hash and the restore goes on, but damage to this copy could not be repaired. Write a new copy of the package.")
+			}
+		} else if base := filepath.Base(enc); c.Par2 > 0 {
+			if lacks := repairSetLacks(base, repairFilesBeside(filepath.Dir(enc), base)); lacks != "" {
+				restoreWarnings = append(restoreWarnings, "A repair file (par2) is missing beside this copy: "+lacks+". The data matches and the restore goes on, but damage to this copy could not be repaired. Write a new copy of the package.")
+			}
+		}
+		if verr != nil {
 			// Repair works on a copy in the restore's work folder. The medium (and
 			// whatever folder the package is read from, a source included) is only
 			// ever read: par2 rewrites the file it repairs and leaves the damaged

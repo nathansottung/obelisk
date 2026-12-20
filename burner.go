@@ -181,6 +181,7 @@ func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, 
 	// The same gate as a write: the package's last build succeeded and its payload
 	// and sidecars are in staging, unchanged.
 	if err := burnStagedCheck(c); err != nil {
+		_ = a.refusedStaging(c, err)
 		set("FAILED", err.Error())
 		return nil, errors.New(disc.Detail)
 	}
@@ -261,8 +262,9 @@ func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, 
 	// package status. A bad burn fails the DISC (a coaster — re-burn), and marks
 	// only THIS copy failed; it never marks the package FAILED while staging or
 	// another verified copy survives.
+	repairLost := false // the disc's data read back right and its repair files did not
 	recordBurnCopy := func(ok bool) {
-		a.Store.RecordWrittenCopy(c, a.Store.EnsureUnregistered().ID, copyPath, ok, copyID, priorBuild{NotAPlace: true})
+		a.Store.recordWrittenCopy(c, a.Store.EnsureUnregistered().ID, copyPath, ok, repairLost, copyID, priorBuild{NotAPlace: true})
 		a.refreshChunkStatus(c)
 		a.Store.UpdateChunk(c)
 	}
@@ -298,7 +300,24 @@ func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, 
 			recordBurnCopy(false)
 			return nil, errors.New(disc.Detail)
 		}
-		a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: true, Path: payload, Note: "burn verify"})
+		if err := checkCopySidecarsAt(c, c.Sidecars, filepath.Dir(payload)); err != nil {
+			set("FAILED", "the data on the disc matches, but "+err.Error()+" (re-burn on a fresh blank)")
+			a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: payload, Note: "burn verify: " + err.Error()})
+			recordBurnCopy(false)
+			return nil, errors.New(disc.Detail)
+		}
+		note := "burn verify"
+		repair := a.checkRepairFiles(c, c.Sidecars, payload)
+		if n := repair.note(); n != "" {
+			note += ": " + n
+		}
+		a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: !repair.lost(), Path: payload, Note: note})
+		if repair.lost() {
+			repairLost = true
+			set("FAILED", fmt.Sprintf("the data on the disc matches and can be restored, but its repair files (par2) are %s. Damage to the disc could not be repaired later, so it does not count as a verified copy. Re-burn on a fresh blank", repair.problem()))
+			recordBurnCopy(true)
+			return nil, errors.New(disc.Detail)
+		}
 		verified = true
 	}
 
