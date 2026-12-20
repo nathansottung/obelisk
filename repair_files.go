@@ -185,10 +185,15 @@ func checkRecordedRepairFiles(recorded map[string]string, dir string) repairChec
 // found right. It only reads.
 func (a *App) checkRepairFiles(c *Chunk, sidecars map[string]string, payload string) repairCheck {
 	dir, base := filepath.Dir(payload), filepath.Base(payload)
-	if recorded := repairRecord(sidecars); len(recorded) > 0 {
-		return checkRecordedRepairFiles(recorded, dir)
-	}
 	names := repairFilesBeside(dir, base)
+	if recorded := repairRecord(sidecars); len(recorded) > 0 {
+		// A plain payload under its older name (legacyPayloadName) has a set made for
+		// that name, which the record does not describe: par2 judges it instead.
+		_, described := recorded[base+".par2"]
+		if described || len(names) == 0 {
+			return checkRecordedRepairFiles(recorded, dir)
+		}
+	}
 	// An adopted package's percentage may not be known, so files beside it are checked.
 	if c.Par2 <= 0 && !(c.Adopted && len(names) > 0) {
 		return repairCheck{State: repairNone}

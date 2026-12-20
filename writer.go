@@ -503,6 +503,11 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		}
 		delete(unwritten, n)
 	}
+	for n := range unwritten {
+		if stagedOnlyFile(c, n) {
+			delete(unwritten, n) // it never goes on the medium
+		}
+	}
 	if ok && len(unwritten) > 0 { // gone from staging since it was checked
 		return mediumFail(fmt.Errorf("staged files went missing during the write: %s; rebuild the package", joinCap(sidecarNames(unwritten), 3)))
 	}
