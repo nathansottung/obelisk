@@ -63,15 +63,27 @@ jobs:
             CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -tags guionly -o /dev/null .
           done
 
-      # The whole suite on the default engine, the catalog database.
+      # The whole suite on the default engine, the catalog database. The known-failure
+      # gate judges it, and with the safety-test list (scripts/ci/safety-tests.txt)
+      # it also fails when a listed safety test did not run, was skipped or failed.
       - name: go test
-        run: go test -timeout 30m ./... -v
+        run: |
+          status=0
+          go test -json -timeout 30m ./... > go-test-db.json || status=$?
+          node scripts/ci/slowest-tests.mjs go-test-db.json 30 || status=1
+          node scripts/ci/go-known-failures.mjs go-test-db.json --must-run scripts/ci/safety-tests.txt --platform linux --engine db || status=1
+          exit $status
 
       # The whole suite again with the catalog in catalog.json, the engine every
       # version before the database used and OBELISK_CATALOG_ENGINE=json still
       # chooses. Tests about the catalog database itself skip with a reason.
       - name: go test (catalog.json engine)
-        run: OBELISK_CATALOG_ENGINE=json go test -timeout 30m ./...
+        run: |
+          status=0
+          OBELISK_CATALOG_ENGINE=json go test -json -timeout 30m ./... > go-test-json.json || status=$?
+          node scripts/ci/slowest-tests.mjs go-test-json.json 30 || status=1
+          node scripts/ci/go-known-failures.mjs go-test-json.json --must-run scripts/ci/safety-tests.txt --platform linux --engine json || status=1
+          exit $status
 
       # The destination-boundary tests must run, not skip, on Linux: they are the
       # evidence that a mirror never writes into a registered source here.
@@ -104,6 +116,18 @@ jobs:
       - name: prose-lint (advisory)
         continue-on-error: true
         run: bash scripts/prose-lint
+
+      # The go test output of both catalog engines, kept for the run even when a
+      # step above failed, so a gate failure can be read in full.
+      - name: Upload go test JSON
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: linux-go-test-json
+          path: |
+            go-test-db.json
+            go-test-json.json
+          if-no-files-found: warn
 
   # The race detector in its own job, beside the Linux job rather than after it. It
   # needs cgo (a C toolchain), which the Ubuntu runner has but the CGO_ENABLED=0
@@ -261,7 +285,7 @@ jobs:
 
       - name: Known-failure gate
         shell: pwsh
-        run: node scripts/ci/go-known-failures.mjs go-test.json
+        run: node scripts/ci/go-known-failures.mjs go-test.json --must-run scripts/ci/safety-tests.txt --platform windows --engine json
 
       # A package restores by hand with only RESTORE.txt's steps and the stock
       # tools (System32 bsdtar here), byte for byte; gpg output is pinned. Same
@@ -441,7 +465,7 @@ jobs:
 
       - name: Known-failure gate
         shell: pwsh
-        run: node scripts/ci/go-known-failures.mjs go-test.json
+        run: node scripts/ci/go-known-failures.mjs go-test.json --must-run scripts/ci/safety-tests.txt --platform windows --engine db
 
 
   node:
