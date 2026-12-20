@@ -1366,8 +1366,8 @@ go build -o obelisk .
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o obelisk.exe .
 ```
 A few small pure-Go dependencies (see docs/ARCHITECTURE.md); everything else is
-the Go standard library. Requires **Go 1.25+**. See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md)
-and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+the Go standard library. Requires **Go 1.27.2 or newer**. See
+[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Optical burn queue
 Optical media can't stream through the RAM buffer — you feed one blank disc,

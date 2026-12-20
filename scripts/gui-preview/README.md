@@ -159,6 +159,7 @@ Build and fixture setup, from repository root, using the already installed toolc
 ```powershell
 $task = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-fix-20260920-131810'
 $env:GOMODCACHE = 'C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod'
+# go.mod now requires Go 1.27.2 or newer: for a rebuild, use the path of one.
 $go = "$env:GOMODCACHE\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\go.exe"
 $env:GOTOOLCHAIN = 'local'
 $env:GOPROXY = 'off'
