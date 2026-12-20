@@ -16,40 +16,6 @@ type emptyRecordError struct{ what string }
 
 func (e *emptyRecordError) Error() string { return "the catalog is damaged: " + e.what + " is empty" }
 
-// checkStartRecords refuses a catalog with an empty (null) record among those the
-// start reads: the rest of the open would crash on it.
-func checkStartRecords(c *catalog) error {
-	empty := func(what string, n int) error {
-		return &emptyRecordError{fmt.Sprintf("%s %d", what, n+1)}
-	}
-	for i, q := range c.BurnQueues {
-		if q == nil {
-			return empty("burn queue", i)
-		}
-		for j, d := range q.Discs {
-			if d == nil {
-				return empty(fmt.Sprintf("in burn queue %d (%s), disc", q.ID, q.Name), j)
-			}
-		}
-	}
-	for i, ch := range c.Chunks {
-		if ch == nil {
-			return empty("package", i)
-		}
-	}
-	for i, v := range c.Volumes {
-		if v == nil {
-			return empty("volume", i)
-		}
-	}
-	for i, p := range c.Profiles {
-		if p == nil {
-			return empty("protection profile", i)
-		}
-	}
-	return nil
-}
-
 // damagedCatalogError is err about the catalog file at path, with the next step.
 func damagedCatalogError(path string, err error) error {
 	return fmt.Errorf("%s: %w. Nothing was changed. %s", path, err, damagedCatalogHelp(path, err))

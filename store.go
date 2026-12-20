@@ -1611,6 +1611,40 @@ func openOwnedStore(engine, dataDir string, readFile func(string) ([]byte, error
 	return s.finishOpen(readFile)
 }
 
+// checkStartRecords refuses a catalog with an empty (null) record among those the
+// start reads: the rest of the open would crash on it.
+func checkStartRecords(c *catalog) error {
+	empty := func(what string, n int) error {
+		return &emptyRecordError{fmt.Sprintf("%s %d", what, n+1)}
+	}
+	for i, q := range c.BurnQueues {
+		if q == nil {
+			return empty("burn queue", i)
+		}
+		for j, d := range q.Discs {
+			if d == nil {
+				return empty(fmt.Sprintf("in burn queue %d (%s), disc", q.ID, q.Name), j)
+			}
+		}
+	}
+	for i, ch := range c.Chunks {
+		if ch == nil {
+			return empty("package", i)
+		}
+	}
+	for i, v := range c.Volumes {
+		if v == nil {
+			return empty("volume", i)
+		}
+	}
+	for i, p := range c.Profiles {
+		if p == nil {
+			return empty("protection profile", i)
+		}
+	}
+	return nil
+}
+
 // finishOpen runs the open-time recovery and seeding both engines share, then
 // loads the job board.
 func (s *Store) finishOpen(readFile func(string) ([]byte, error)) (*Store, error) {
