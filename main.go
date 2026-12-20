@@ -57,6 +57,11 @@ const (
 )
 
 func main() {
+	// The hidden dialog helper (syspicker_run.go) comes before anything else: it must
+	// not touch a data folder, lock, config, listener or log.
+	if len(os.Args) > 1 && os.Args[1] == pickerChildArg {
+		os.Exit(pickerChildMain(os.Args[1:], os.Stdin, os.Stdout, nativeDialog))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "recover-catalog" {
 		os.Exit(recoverCatalogMain(os.Args[2:], os.Stdout, os.Stderr))
 	}
@@ -182,6 +187,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// The system folder dialog is offered only when nothing outside this computer can
+	// reach Obelisk (syspicker.go). Set before the server starts serving.
+	app.listenLoopback = isLocalhostAddr(listener.Addr().String())
 	auth, err := newSessionAuth(token, listener.Addr().(*net.TCPAddr).Port)
 	if err != nil {
 		log.Fatal(err)
@@ -672,6 +680,7 @@ func api(mux routeRegistrar, app *App) {
 	leftoverRoutes(mux, app)
 	mirrorPreviousRoutes(mux, app)
 	exportRoutes(mux, app)
+	pickerRoutes(mux, app)
 	mux.HandleFunc("POST /api/restore-notice/dismiss", func(w http.ResponseWriter, r *http.Request) {
 		jsonResult(w, map[string]any{"dismissed": true}, app.dismissRestoreNotice())
 	})

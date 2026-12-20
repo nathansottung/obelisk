@@ -118,6 +118,8 @@ formats.go     Format-sustainability registry (embedded formats.json, override i
 browse.go      Read-only server-side folder browser (GET /api/browse) powering
                the path picker: lists a directory's immediate subfolders only,
                never file contents, and only where the operator navigates.
+syspicker*.go  The operating system's own folder/file dialog for the Browse…
+               buttons; see "System folder dialog" below.
 verify_levels.go Tiered verification (A census · B full · C sample): level
                helpers, the first/last-4-MiB sample fingerprint, per-file checks,
                and mirror re-verify. Only level B satisfies protection or refreshes
@@ -1049,6 +1051,53 @@ browser <--poll GET /api/jobs-- Job status (RUNNING/COMPLETED/FAILED)
 Read-only calls (config, search, volume/drift reads) return synchronously;
 anything long (scan, build, write, span-write, verify campaign, reconcile,
 recovery kit) is a Job so the UI stays responsive and survives navigation.
+
+## System folder dialog
+
+`syspicker*.go` opens the operating system's folder (or file) dialog on the computer
+that runs Obelisk, for the Browse… buttons. `GET /api/system-picker` says whether it
+is available; `POST /api/system-picker/folder` and `/file` open it and return
+`chosen` with a path, or `cancelled`. Both use one rule (`pickerVerdict`). When it
+says no, or a dialog cannot be shown (503, "unavailable"), the page keeps the list
+(`GET /api/browse`), so Docker and a browser on another computer are unchanged.
+
+Available only when all of these hold: the request comes over loopback with no proxy
+header; Obelisk listens on loopback only; it is not in a container; it is not WSL or
+an SSH login; a desktop session can show a window (on Windows, the process's window
+station is the visible one, which a service is not); and a dialog program exists.
+
+Limits. An SSH port-forward (`ssh -L`) or a local reverse proxy that adds no header
+reaches Obelisk from 127.0.0.1, so the request looks local although the person is not
+at this machine; the dialog then opens on the machine running Obelisk, and Obelisk
+cannot tell. The dialog only chooses a path and changes nothing. If Obelisk is killed hard (no chance to close the dialog), the dialog stays open until someone closes it. A browser may drop a
+request that stays silent for some minutes, which closes the dialog (it counts as
+cancelled). macOS has no cheap test for a window session; an SSH login is refused.
+
+Rules. It is a POST, so it has the same sign-in, `X-Requested-By` and Origin checks as
+every other POST route. One dialog at a time: a second request gets 409. The dialog
+closes when the request goes away or Obelisk stops. No text from a request reaches a
+shell or script: the start folder is passed only as data, only after it is checked
+to be an existing absolute folder, and the title is fixed. The page blocks itself with
+a small "Choose a folder in the window that opened" modal (Cancel drops the request)
+and gives the answer only to the form that asked.
+
+Helper programs (the only ones started for this, always through
+`helperCommandContext`: the minimal environment, a bounded read of their output, and
+`WaitDelay` 2 s after a kill; they get the display variables and nothing else extra):
+
+- Windows: a child copy of Obelisk, `obelisk.exe --system-dialog-child`, with no
+  console window. The dialog (`IFileOpenDialog` through COM, no cgo) runs there, so a
+  crash in a shell extension cannot end the server. The request (kind and start
+  folder) goes in on stdin as one JSON object; one JSON line comes back on stdout.
+  `main` handles this argument before it touches a data folder, lock, config,
+  listener or log; it refuses any other command line, is not a flag and is not in
+  the help text. Cancel kills the child and waits for it. A child that crashes,
+  prints rubbish or ends without an answer means "not available".
+- macOS: `/usr/bin/osascript` with a fixed script; the start folder is a script
+  argument, never script text.
+- Linux: `zenity`, else `kdialog`, with fixed options and the start folder as one
+  argument (always an absolute path). Exit 1 is "cancelled" unless stderr names a
+  display or start-up error, or the program ended within 300 ms with text on stderr.
 
 ## Name compatibility (Mnemosyne → Obelisk)
 

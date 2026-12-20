@@ -124,7 +124,9 @@ Match the surrounding code — it is intentional, not accidental:
   types a filesystem path (scan source, staging, write/restore/kit destination,
   adopt mount, …) must offer the **Browse…** picker (`browseBtn('id')`) next to
   it. Typing a raw path by hand — v1's only option — is error-prone; the picker
-  (backed by the read-only `GET /api/browse`) is the default, while the field
+  (backed by the read-only `GET /api/browse`) is the list used in Docker and from
+  another computer; on the computer running Obelisk the same button opens the
+  system's own dialog (`syspicker.go`), and the field
   stays editable so a not-yet-existing folder can still be typed.
 - **Protection status is ALWAYS colour + shape + text label together — never
   colour alone.** The six statuses (`UNASSIGNED`, `NOT_BACKED_UP`, `PARTIAL`,
