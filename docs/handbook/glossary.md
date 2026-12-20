@@ -6,8 +6,9 @@ explained. Terms are also defined the first time they appear in each guide.
 ### Adopt (adopt media)
 To bring backups you *already* made — before using this app, or by hand — into the
 app's records **without rewriting anything**. Found on the **Volumes** tab
-("Adopt media…"). The app reads the existing packages, fingerprints them, and
-lists them as verified copies.
+("Adopt media…"). The app reads the existing packages and checks each one
+against its own manifest or repair data. Those that match are listed as verified
+copies. The others are listed as not verified or damaged.
 
 ### Archive
 A body of work you keep together and manage as a unit — for example "Family

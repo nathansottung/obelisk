@@ -774,8 +774,9 @@ never fails.
 ### Find & track
 - **Adopt existing media** — catalog archives written *before* Obelisk (or by
   hand with `tar`+`par2`) without rewriting a byte. Point **Volumes → Adopt
-  media…** at a mount; every `*.tar` / `*.tar.gpg` payload is hashed and recorded
-  as an `ADOPTED-VERIFIED` package with a verified copy on the volume. Adoption
+  media…** at a mount; every `*.tar` / `*.tar.gpg` payload is hashed, checked
+  against its own manifest or par2 set, and recorded with a copy on the volume. One
+  that matches is `ADOPTED-VERIFIED`; the rest are not verified, or damaged. Adoption
   is idempotent (payloads already cataloged are skipped by hash), so pointing it
   at your own written chunks is a safe no-op — *because your legacy 100 TB should
   become first-class without a migration project.* See
@@ -1007,13 +1008,29 @@ You almost certainly have data on disks and tapes from before Obelisk. The
 **Adopt media…** action (Volumes view) brings it into the catalog *in place* —
 nothing is copied, re-tarred, or re-encrypted. Point it at a mount and pick the
 archive + volume; it scans for payloads (`*.tar` / `*.tar.gpg`, flat or one
-folder deep), and for each one hashes the payload and records an
-`ADOPTED-VERIFIED` package with a verified **copy** on that volume.
+folder deep), and for each one reads the payload and records a package with a
+**copy** on that volume.
+
+**What earns credit.** A hash taken today cannot show that a payload is the one that
+was made, so each is checked against something recorded then, without changing the medium:
+
+- the payload hash in its `manifest.json` (`ciphertext_hash`), or in its
+  `manifest.json.gpg` when a key here opens it;
+- otherwise the checksum in its **par2** set, which needs no key.
+
+A payload that matches is **verified** (`ADOPTED-VERIFIED`). One with neither is
+recorded as **not verified**: listed and restorable, but no protection. One that does
+not match is **damaged**: it never counts, and the job says whether par2 can repair it.
+One part of a spanned set is not adopted; join the set first, as its `RESTORE.txt` says.
+
+Versions before this check marked every readable payload as verified. Those records
+stay until you **Verify** the medium, which makes the same check.
 
 **What is always known** (recorded for every adopted package):
 
-- the **payload SHA-256** as it exists on the medium (the integrity anchor —
-  future verifies compare against exactly this);
+- the **payload SHA-256** (the integrity anchor — future verifies compare against
+  exactly this). For a damaged payload it is the true hash from the manifest when
+  there is one, so a later verify passes only after a repair;
 - whether it is **encrypted** (`.tar.gpg`) or **plaintext** (`.tar`);
 - whether a **par2** set rides alongside it;
 - **where it physically lives** (the volume + path).
@@ -1030,7 +1047,7 @@ folder deep), and for each one hashes the payload and records an
   hashes** — the original per-file hashes are unknowable without the manifest.
 - **Key reference** for encrypted payloads comes from the manifest (or the
   keystore key that decrypted it); an encrypted payload with no known key can be
-  cataloged and verified by hash, but not listed or restored until the key turns
+  cataloged, and verified by its par2 set, but not listed or restored until the key turns
   up.
 
 **Idempotent by design:** a payload whose hash is already in the catalog is
