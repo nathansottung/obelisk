@@ -158,5 +158,5 @@ end are checked (fast). Default and recommended is **B**.
 
 ### Volume
 A **physical thing you can hold** and store a copy on: an external hard drive, an
-LTO tape, or a disc. It has a label, a kind (HDD/SSD/TAPE/OPTICAL/OTHER), a
+LTO tape, or a disc. It has a label, a kind (Hard drive, SSD, Flash drive, Tape, Disc or Other; stored as HDD, SSD, FLASH, TAPE, OPTICAL, OTHER), a
 free-text location, and an Onsite/Offsite flag. Managed on the **Volumes** tab.

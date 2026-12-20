@@ -335,6 +335,7 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	if bufferGB <= 0 {
 		bufferGB = cfg.BufferGB
 	}
+	bufferGB, bufferNote := capBuffer(bufferGB)
 	if blockMB <= 0 {
 		blockMB = cfg.BlockMB
 	}
@@ -598,6 +599,9 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		"status": c.Status, "verified_copies": c.VerifiedCopyCount(), "ring_buffer": stats}
 	if keyNotice != "" {
 		res["key_drive_notice"] = keyNotice
+	}
+	if bufferNote != "" {
+		res["buffer_note"] = bufferNote
 	}
 	if n := out.unconfirmedNames(); n != "" {
 		res["destination_notes"] = []string{n}

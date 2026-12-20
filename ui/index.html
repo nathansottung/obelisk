@@ -170,6 +170,10 @@ tr:last-child td{border-bottom:none}
 dialog{border:1px solid var(--line);border-radius:6px;padding:20px 22px;max-width:520px;width:92%}
 dialog::backdrop{background:#1c241f66}
 label{display:block;font:600 12px var(--sans);color:var(--ink-2);margin:12px 0 4px}
+/* A radio button or checkbox sits beside its text, never on a line above it: the box keeps its own size and the text takes the rest of the line. */
+input[type=radio],input[type=checkbox]{width:auto;padding:0;margin:3px 0 0;flex:none}
+label.row{flex-wrap:nowrap}
+label.row>span{flex:1 1 0;min-width:0}
 .full{width:100%}
 @media (max-width:760px){body{flex-direction:column}nav{width:100%;min-height:0}nav a{border-left:none}main{padding:18px}
   nav .grphdr{padding:10px 18px}nav a{padding:9px 18px}}
@@ -1835,7 +1839,7 @@ async function mirrorDlg(id,name,scope){
 }
 function addMirrorTarget(){
   const c=$('#mtargets');if(!c)return;
-  const opts=(window._mvols||[]).map(v=>`<option value="${v.id}">${esc(v.label)}${v.location?' · '+esc(v.location):''}${v.kind?' · '+esc(v.kind):''}</option>`).join('');
+  const opts=(window._mvols||[]).map(v=>`<option value="${v.id}">${esc(v.label)}${v.location?' · '+esc(v.location):''}${v.kind?' · '+esc(kindName(v.kind)):''}</option>`).join('');
   const row=document.createElement('div');row.className='row mtarget';row.style.marginTop='6px';
   row.innerHTML=`<input class="mdest" placeholder="T:\\Mirror  or  /mnt/backup" style="flex:2">
     <select class="mvol" style="flex:1">${opts}</select>
@@ -1888,6 +1892,7 @@ function destChoiceDlg(c){
     const n=c.notice;
     d.innerHTML=`<h1>${esc(n.title)}</h1>
       ${n.lines.map(l=>`<div style="margin:6px 0;white-space:pre-wrap">${esc(l)}</div>`).join('')}
+      ${(n.details||[]).length?`<details style="margin:6px 0"><summary class="dim" style="cursor:pointer">Details</summary>${n.details.map(l=>`<div style="margin:4px 0;font-size:12px;white-space:pre-wrap">${esc(l)}</div>`).join('')}</details>`:''}
       <label style="margin-top:12px">Choose one</label>
       ${n.choices.map(o=>`<label class="row" style="gap:8px;align-items:flex-start;margin-top:6px"><input type="radio" name="dchoice" value="${esc(o.id)}" style="width:auto;margin-top:3px"> <span><b>${esc(o.label)}</b>: ${esc(o.detail)}</span></label>`).join('')}
       <div id="dcextra" style="margin-top:10px"></div>
@@ -1949,7 +1954,7 @@ async function backupChangesDlg(id,name,scope){
   const folderChecks=(folders||[]).length
     ? folders.map(f=>`<label class="row" style="gap:8px;align-items:center"><input type="checkbox" class="bcfolder" value="${f.id}" checked style="width:auto" onchange="bcPreview()"> <span class="mono" style="font-size:11.5px">${esc(f.path)}</span> <span class="dim">· ${f.files} files · ${GB(f.bytes)} GB</span></label>`).join('')
     : '<div class="dim">No folders scanned into this archive yet — scan one first.</div>';
-  const volOpts=(window._bcvols||[]).map(v=>`<option value="${v.id}" data-kind="${esc(v.kind||'')}">${esc(v.label)}${v.location?' · '+esc(v.location):''}${v.kind?' · '+esc(v.kind):''}</option>`).join('');
+  const volOpts=(window._bcvols||[]).map(v=>`<option value="${v.id}" data-kind="${esc(v.kind||'')}">${esc(v.label)}${v.location?' · '+esc(v.location):''}${v.kind?' · '+esc(kindName(v.kind)):''}</option>`).join('');
   const bcBrowse=`<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFolder((($('#bcdest')||{}).value||'').trim(),p=>{const el=$('#bcdest');if(el)el.value=p;bcPreview();})">Browse…</button>`;
   dlg(`<h1>Back up changes — ${esc(name)}</h1>
     ${window._bcscope?`<div class="ftscope">Scoped to <b>${esc(window._bcscope)}</b> — only changed files under this folder are backed up.</div>`:''}
@@ -1961,7 +1966,7 @@ async function backupChangesDlg(id,name,scope){
     <select id="bcvol" class="full" onchange="bcVolChange()">${volOpts}<option value="__new">+ register a new volume…</option></select>
     <div id="bcnew" style="display:none;margin-top:6px" class="row">
       <input id="bcnewlabel" placeholder="new volume label (e.g. ARCH-03)" style="flex:2" oninput="bcPreview()">
-      <select id="bcnewkind" style="flex:1" onchange="bcPreview()"><option value="HDD">HDD</option><option value="SSD">SSD</option><option value="TAPE">TAPE</option><option value="OPTICAL">OPTICAL</option><option value="OTHER">OTHER</option></select>
+      <select id="bcnewkind" style="flex:1" onchange="bcPreview()">${kindOpts('HDD')}</select>
     </div>
     <div id="bcdestrow"><label style="margin-top:10px">Folder on that volume to write into</label>
       <input id="bcdest" class="full" placeholder="T:\\Backups\\Archive  or  /mnt/backup" oninput="bcPreview()">${bcBrowse}</div>
@@ -2105,7 +2110,7 @@ async function vLocations(){
   if(!V.length)h+='<div class="empty">No registered volumes yet. Register a volume (Volumes tab) or adopt a drive, then place it here.</div>';
   else{const opts=cur=>`<option value="0"${!cur?' selected':''}>— unassigned —</option>`+(locs||[]).filter(l=>l.id).map(l=>`<option value="${l.id}"${cur===l.id?' selected':''}>${esc(l.name)}${l.offsite?' (offsite)':''}</option>`).join('');
     h+='<table><tr><th>Volume</th><th>Kind</th><th>Location</th></tr>';
-    for(const v of V)h+=`<tr><td>${esc(v.label)}${v.barcode?` <span class="mono dim">${esc(v.barcode)}</span>`:''}</td><td>${esc(v.kind)}</td>
+    for(const v of V)h+=`<tr><td>${esc(v.label)}${v.barcode?` <span class="mono dim">${esc(v.barcode)}</span>`:''}</td><td>${esc(kindName(v.kind))}</td>
       <td><select onchange="moveVolume(${v.id},this.value)">${opts(v.location_id||0)}</select></td></tr>`;
     h+='</table>'}
   $('#view').innerHTML=h+'</div>';
@@ -2323,7 +2328,7 @@ async function spanWriteDlg(id,name){
   dlg(`<h1>Write segment ${next.index}/${N} of ${esc(name)}</h1>
     <div class="dim" style="margin-bottom:8px">Insert/mount tape <b>${next.index} of ${N}</b>. ${next.par2?'This tape holds the <b>par2 recovery set</b>.':'This tape holds <b>payload segment '+next.index+'</b>.'} Nothing else on the tape is touched.</div>
     <label>Mounted medium for THIS tape (same drive letter each time is fine)</label>
-    <input id="d1" class="full" value="${esc(remembered)}" placeholder="T:\\ or /mnt/ltfs or E:\\span">
+    <input id="d1" class="full" value="${esc(remembered)}" placeholder="T:\\ or /mnt/ltfs or E:\\span" oninput="kindDetectSoon('d1')">
     ${volPicker(vols)}
     <label>Throttle MB/s (blank/0 = setting)</label><input id="d5" class="full" type="number" step="1" placeholder="0 = unthrottled">
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Write + verify this segment</button></div>`,
@@ -2350,14 +2355,19 @@ async function doBuild(id){
     toast('Build started — see Jobs');loc('jobs')});
 }
 async function writeDlg(id,name,payload){
-  const [vols,tape]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/tape/status').catch(()=>({}))]);
+  const [vols,tape,sys,cfgr]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/tape/status').catch(()=>({})),api('GET','/api/sysinfo').catch(()=>({})),api('GET','/api/config').catch(()=>({}))]);
+  // The server never uses more RAM buffer than a safe share of free memory; say what that is now.
+  const bufCap=(sys&&sys.buffer_cap_gb)||0,bufSet=((cfgr&&cfgr.config)||{}).buffer_gb||0;
+  const bufShown=bufCap?Math.min(bufCap,bufSet||bufCap):bufSet;
+  const bufFmt=n=>(Math.round(n*10)/10)+'';
   dlg(`<h1>Write ${esc(name)}</h1>
   <label>Destination (LTFS tape mount, archive drive, burn folder)</label>
-  <input id="d1" class="full" placeholder="T:\\  or  /mnt/ltfs  or  E:\\archive" oninput="checkDest(${id})">${browseBtn('d1')}
+  <input id="d1" class="full" placeholder="T:\\  or  /mnt/ltfs  or  E:\\archive" oninput="checkDest(${id});kindDetectSoon('d1')">${browseBtn('d1')}
   <div id="dwarn"></div>
   <div id="tapenudge">${tapeNudge(tape)}</div>
   ${volPicker(vols)}
-  <div class="row"><div style="flex:1"><label>RAM buffer GB (blank = setting)</label><input id="d2" class="full" type="number" step="0.5" placeholder="16"></div>
+  <div class="row"><div style="flex:1"><label>RAM buffer GB (blank = the setting)</label><input id="d2" class="full" type="number" step="0.5" ${bufCap?`max="${bufFmt(bufCap)}"`:''} placeholder="${bufShown?bufFmt(bufShown):''}">
+      <div class="dim" style="font-size:11.5px;margin-top:3px">${bufCap?(sys.buffer_cap_known?`At most ${bufFmt(bufCap)} GB now: half of the free memory.`:`Free memory could not be read, so at most ${bufFmt(bufCap)} GB is used.`):''}</div></div>
     <div style="flex:1"><label>Block size MB (blank = setting)</label><input id="d4" class="full" type="number" step="1" placeholder="64"></div></div>
   <label>Throttle MB/s (blank/0 = setting; caps write speed to keep destination drives cool)</label>
   <input id="d5" class="full" type="number" step="1" placeholder="0 = unthrottled">
@@ -2542,6 +2552,22 @@ async function doRewriteCopy(id,vol,label){
     let r;if(!(await keyDriveRetry({id:Number(id),volume_id:Number(vol)},async b=>{r=await confirmDestructive('rewrite-copy',b)}))||!r)return;
     toast('Re-write started — see Jobs. When it verifies, the copy is protected again.');loc('jobs')}catch(e){toast(e.message,1)}}
 
+// Volume kinds: the stored value, and the plain name shown. Stored values never change.
+const VOL_KINDS=[['HDD','Hard drive'],['SSD','SSD'],['FLASH','Flash drive'],['TAPE','Tape'],['OPTICAL','Disc'],['OTHER','Other']];
+function kindName(k){const u=String(k||'').toUpperCase();const f=VOL_KINDS.find(x=>x[0]===u);return f?f[1]:(k||'')}
+// Options for a kind list. With no kind chosen it starts on "Choose…" so nothing is assumed.
+function kindOpts(sel){return (sel?'':'<option value="" selected disabled>Choose…</option>')+VOL_KINDS.map(([v,t])=>`<option value="${v}"${v===sel?' selected':''}>${t}</option>`).join('')}
+// When the destination can be recognised (tape, disc, flash drive, SSD, hard drive) preselect its kind;
+// otherwise say so and leave the choice to the person. A kind they picked themselves is left alone.
+let _kindT;
+function kindDetectSoon(pathId,kindId,noteId){clearTimeout(_kindT);_kindT=setTimeout(async()=>{
+  const sel=$('#'+(kindId||'nvkind')),note=$('#'+(noteId||'nvkindnote')),p=(($('#'+pathId)||{}).value||'').trim();
+  if(!sel||!p||(sel.dataset&&sel.dataset.touched))return;
+  let r;try{r=await api('GET','/api/destination-kind?path='+encodeURIComponent(p))}catch(e){return}
+  if(r&&r.kind){sel.value=r.kind;if(note)note.textContent='Looks like: '+kindName(r.kind).toLowerCase()+' ('+r.why+'). Change it if that is wrong.'}
+  else{sel.value='';if(note)note.textContent='Obelisk cannot tell what kind of drive this is. Choose one.'}
+},350)}
+function needKind(v){if(!v)throw new Error('Choose what kind of volume this is: hard drive, SSD, flash drive, tape, disc or other.');return v}
 function volPicker(vols){
   const opts=(vols||[]).map(r=>{const v=r.volume||r;return `<option value="${v.id}">${esc(v.label)}${v.barcode?' · '+esc(v.barcode):''}${v.location?' · '+esc(v.location):''}</option>`}).join('');
   return `<label>Volume this copy lands on</label>
@@ -2550,13 +2576,13 @@ function volPicker(vols){
     <div id="newvol" style="display:${opts?'none':'block'};border-left:2px solid var(--line);padding-left:10px;margin-top:6px">
       <label>Label</label><input id="nvlabel" class="full" placeholder="e.g. NSP-0007">
       <label>Barcode (scan or type)</label><input id="nvbc" class="full" placeholder="scan…">
-      <div class="row"><div style="flex:1"><label>Kind</label><select id="nvkind" class="full"><option>TAPE</option><option>HDD</option><option>SSD</option><option>OPTICAL</option><option>OTHER</option></select></div>
+      <div class="row"><div style="flex:1"><label>Kind</label><select id="nvkind" class="full" onchange="this.dataset.touched=1">${kindOpts('')}</select><div id="nvkindnote" class="dim" style="font-size:11.5px;margin-top:3px"></div></div>
       <div style="flex:1"><label>Location</label><input id="nvloc" class="full" placeholder="office safe"></div></div>
       <label class="row" style="gap:6px;margin-top:8px"><input id="nvoff" type="checkbox" style="width:auto"> Offsite (the “1” in 3-2-1 — a different physical location)</label>
     </div>`}
 function volChoice(){const sel=$('#vol');if(!sel)return {};
   if(sel.value==='new'){const label=($('#nvlabel').value.trim())||($('#nvbc').value.trim());if(!label)throw new Error('New volume needs a label or barcode');
-    return {new_volume:{label,barcode:$('#nvbc').value.trim(),kind:$('#nvkind').value,location:$('#nvloc').value.trim(),offsite:!!($('#nvoff')&&$('#nvoff').checked)}}}
+    return {new_volume:{label,barcode:$('#nvbc').value.trim(),kind:needKind($('#nvkind').value),location:$('#nvloc').value.trim(),offsite:!!($('#nvoff')&&$('#nvoff').checked)}}}
   return {volume_id:parseInt(sel.value)||0}}
 
 async function vVolumes(){
@@ -2574,7 +2600,7 @@ async function vVolumes(){
   else{h+='<table><tr><th>Label</th><th>Barcode</th><th>Kind</th><th>Location</th><th class="num">Packages</th><th class="num">Bytes</th><th>Last verified</th></tr>';
     for(const r of vols){const v=r.volume;
       h+=`<tr style="cursor:pointer" tabindex="0" role="button" aria-label="Open volume ${esc(v.label)}" onclick="volDetail(${v.id})" onkeydown="if(event.key==='Enter')volDetail(${v.id})"><td><b>${esc(v.label)}</b>${v.sealed?' <span class="etag" style="border-color:var(--blue);color:var(--blue)" title="finalized &amp; vault-ready">SEALED</span>':''}${r.has_snapshot?` <span class="etag due" title="Full offline snapshot on file — browsable unplugged (last seen ${esc((r.snapshot_at||'').slice(0,10))})">snapshot</span>`:''}${(v.model||v.serial)?`<div class="dim" style="font-size:10.5px">${esc([v.model,v.serial].filter(Boolean).join(' · '))}</div>`:''}</td><td class="mono">${esc(v.barcode||'—')}</td>
-        <td>${esc(v.kind)}</td><td>${esc(v.location||'—')} ${v.offsite?'<span class="etag enc" title="counts as an offsite copy">offsite</span>':'<span class="etag" style="color:var(--ink-3)">onsite</span>'}</td><td class="num">${r.chunk_count}</td>
+        <td>${esc(kindName(v.kind))}</td><td>${esc(v.location||'—')} ${v.offsite?'<span class="etag enc" title="counts as an offsite copy">offsite</span>':'<span class="etag" style="color:var(--ink-3)">onsite</span>'}</td><td class="num">${r.chunk_count}</td>
         <td class="num">${GB(r.total_bytes)} GB</td><td class="dim" style="font-size:11.5px">${esc(ageStr(r.last_verified_at))}</td></tr>`}
     h+='</table>'}
   $('#view').innerHTML=h+'</div>';
@@ -2699,7 +2725,7 @@ async function checkTape(dev){
 async function volLookup(){const bc=$('#bclookup').value.trim();if(!bc)return;
   try{const v=await api('GET','/api/volumes/by-barcode?barcode='+encodeURIComponent(bc));volDetail(v.id)}catch(e){toast(e.message,1)}}
 async function volDetail(id){const d=await api('GET','/api/volumes/'+id);const v=d.volume;const cs=d.chunks||[];const hasMirror=cs.some(c=>c.mirror);
-  let h=`<h1>${esc(v.label)}${v.sealed?' <span class="etag" style="border-color:var(--blue);color:var(--blue)">SEALED</span>':''}</h1><div class="crumb">${esc(v.kind)} · ${esc(v.location||'no location on file')} · ${v.offsite?'OFFSITE':'ONSITE'} · barcode ${esc(v.barcode||'—')}</div>
+  let h=`<h1>${esc(v.label)}${v.sealed?' <span class="etag" style="border-color:var(--blue);color:var(--blue)">SEALED</span>':''}</h1><div class="crumb">${esc(kindName(v.kind))} · ${esc(v.location||'no location on file')} · ${v.offsite?'OFFSITE':'ONSITE'} · barcode ${esc(v.barcode||'—')}</div>
   ${deviceIdStr(v)}
   ${sealBanner(v)}
   <div class="row" style="margin-bottom:10px"><button class="btn ghost" onclick="loc('volumes')">← all volumes</button>
@@ -2955,9 +2981,9 @@ async function adoptDlg(){
   dlg(`<h1>Adopt existing media</h1>
     <div class="dim" style="margin-bottom:8px">Point at a mounted medium (or folder). Every payload found — <span class="mono">*.tar</span> / <span class="mono">*.tar.gpg</span>, flat or one folder deep — is read in full and cataloged with a copy on the chosen volume. It is marked <b>ADOPTED-VERIFIED</b> only if it matches the records made with it: its manifest, its RESTORE.txt and its par2 set (its repair data). One with none is listed as not verified. Damage is reported, and never counts as a copy. Nothing is rewritten; already-cataloged payloads are skipped by hash.</div>
     <label>Archive to adopt into</label><select id="d0" class="full">${collOpts}</select>
-    <label>Mounted medium / folder to scan</label><input id="d1" class="full" placeholder="T:\\ or E:\\ or /mnt/old-hdd">${browseBtn('d1')}
+    <label>Mounted medium / folder to scan</label><input id="d1" class="full" placeholder="T:\\ or E:\\ or /mnt/old-hdd" oninput="kindDetectSoon('d1')">${browseBtn('d1')}
     ${volPicker(vols)}
-    <label style="display:flex;align-items:center;gap:8px;margin-top:10px"><input type="checkbox" id="ddeep" style="width:auto"> Deep adopt — list contents via <span class="mono">tar -tvf</span> (plaintext tars, or encrypted with a known key). Slower; reads each payload once.</label>
+    <label class="row" style="gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" id="ddeep" style="width:auto"><span>Deep adopt — list contents via <span class="mono">tar -tvf</span> (plaintext tars, or encrypted with a known key). Slower; reads each payload once.</span></label>
     <div class="dim" style="font-size:11px">Without a manifest and without deep adopt, contents stay "listing unknown" until a restore.</div>
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Scan &amp; adopt</button></div>`,
   async()=>{const mount=$('#d1').value.trim();if(!mount)return;
@@ -2969,17 +2995,17 @@ function newVolumeDlg(){dlg(`<h1>Register volume</h1>
 
   <label>Barcode (scan now — this field is focused; scan+Enter registers)</label><input id="d0" class="full" placeholder="scan or type" onkeydown="if(event.key==='Enter')go()">
   <label>Label (defaults to the barcode)</label><input id="d1" class="full" placeholder="e.g. NSP-0007">
-  <div class="row"><div style="flex:1"><label>Kind</label><select id="d2" class="full"><option>TAPE</option><option>HDD</option><option>SSD</option><option>OPTICAL</option><option>OTHER</option></select></div>
+  <div class="row"><div style="flex:1"><label>Kind</label><select id="d2" class="full" onchange="this.dataset.touched=1">${kindOpts('')}</select><div id="d2note" class="dim" style="font-size:11.5px;margin-top:3px"></div></div>
     <div style="flex:1"><label>Location</label><input id="d3" class="full" placeholder="office safe / parents' house"></div></div>
   <label style="margin-top:10px">Onsite / Offsite — the “1” in 3-2-1 (does this medium live in another physical place?)</label>
   <div class="row" style="gap:14px"><label class="row" style="gap:6px;margin:0"><input type="radio" name="d6" value="onsite" checked style="width:auto"> Onsite</label>
     <label class="row" style="gap:6px;margin:0"><input type="radio" name="d6" value="offsite" style="width:auto"> Offsite</label></div>
   <label>Notes</label><input id="d4" class="full">
-  <label>Mounted path (optional) — capture the drive's serial/model/capacity now</label><input id="d5" class="full" placeholder="E:\\  or  /mnt/disk">
+  <label>Mounted path (optional) — capture the drive's serial/model/capacity now</label><input id="d5" class="full" placeholder="E:\\  or  /mnt/disk" oninput="kindDetectSoon('d5','d2','d2note')">
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Register</button></div>`,
   async()=>{const bc=$('#d0').value.trim();const label=$('#d1').value.trim()||bc;if(!label){toast('Scan a barcode or enter a label',1);return}
     const off=(document.querySelector('input[name="d6"]:checked')||{}).value==='offsite';
-    const r=await api('POST','/api/volumes',{barcode:bc,label:label,kind:$('#d2').value,location:$('#d3').value.trim(),offsite:off,notes:$('#d4').value.trim(),mount_path:$('#d5').value.trim()});
+    const r=await api('POST','/api/volumes',{barcode:bc,label:label,kind:needKind($('#d2').value),location:$('#d3').value.trim(),offsite:off,notes:$('#d4').value.trim(),mount_path:$('#d5').value.trim()});
     toast(r.detected&&r.detected.model?('Volume registered · detected '+r.detected.model):'Volume registered');vVolumes()});
   setTimeout(()=>{const e=$('#d0');if(e)e.focus()},60);
 }
@@ -3179,7 +3205,8 @@ async function removeKeptRun(dest,run){
 // destNotes lists what a job's destination was accepted with, and what its drive could
 // not confirm (for example that the names of new files are stored).
 function destNotes(j){const n=(j&&j.result&&j.result.destination_notes)||[];
-  return n.length?`<div style="font-size:11px;margin-top:3px">About the destination: ${n.map(esc).join('; ')}.</div>`:''}
+  const b=j&&j.result&&j.result.buffer_note;
+  return (b?`<div style="font-size:11px;margin-top:3px">${esc(b)}.</div>`:'')+(n.length?`<div style="font-size:11px;margin-top:3px">About the destination: ${n.map(esc).join('; ')}.</div>`:'')}
 // jobMessages is what a finished check has to say about single packages, such as data
 // that matched beside missing repair files.
 function jobMessages(r){

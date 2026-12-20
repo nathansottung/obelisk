@@ -747,6 +747,13 @@ func api(mux routeRegistrar, app *App) {
 		jsonOut(w, out)
 	})
 
+	// Which volume kind a destination looks like (tape, disc, flash drive, SSD, hard
+	// drive), from the system's volume information. Empty when it cannot be told.
+	mux.HandleFunc("GET /api/destination-kind", func(w http.ResponseWriter, r *http.Request) {
+		kind, why := DestinationKind(r.URL.Query().Get("path"))
+		jsonOut(w, map[string]any{"kind": kind, "why": why})
+	})
+
 	// Read-only folder browser for the path picker. ?files=1 also returns the
 	// folder's files so the External-Tools "point me at a binary" picker can select one.
 	mux.HandleFunc("GET /api/browse", func(w http.ResponseWriter, r *http.Request) {
@@ -766,8 +773,9 @@ func api(mux routeRegistrar, app *App) {
 	// CPU count, so the RAM-buffer field can show "your machine: X total, Y free".
 	mux.HandleFunc("GET /api/sysinfo", func(w http.ResponseWriter, r *http.Request) {
 		m := SystemMemory()
+		capGB, capKnown := bufferCapGB()
 		jsonOut(w, map[string]any{
-			"memory": m, "cpus": runtime.NumCPU(), "goos": runtime.GOOS, "goarch": runtime.GOARCH,
+			"memory": m, "buffer_cap_gb": capGB, "buffer_cap_known": capKnown, "cpus": runtime.NumCPU(), "goos": runtime.GOOS, "goarch": runtime.GOARCH,
 			"data_dir": app.DataDir,
 		})
 	})

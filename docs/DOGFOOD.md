@@ -197,7 +197,7 @@ staging folder `Dogfood-C0001` holds the `.tar`, `.tar.par2`, `.tar.vol…par2`,
 
 **A10.** Plug in the drive. **Write to volume…**, **Destination** **Browse…** to the
 drive. Under **Volume this copy lands on** choose **+ register new volume…**: **Label**
-`DOGFOOD-0001`, **Kind** change from `TAPE` to `HDD`, **Location** `test shelf`.
+`DOGFOOD-0001`, **Kind** `Hard drive` (preselected if Obelisk can tell; otherwise choose it), **Location** `test shelf`.
 **Write + read-back verify**. Expected (not tried): a notice "This drive can't record
 who may change files". Choose **Use it anyway**, type `Continue`, **Use this folder**.
 Any other notice or a refusal: write down its exact words. If you see "destination
@@ -292,7 +292,7 @@ line shows `dogfood-<SHA>`; the browser opens. Answer the setup as in A3 (**Stan
 
 **B3.** **Volumes**, **Adopt media…**: **Archive to adopt into** `Dogfood`, **Mounted
 medium / folder to scan** **Browse…** to the drive's top folder, **Volume** **+ register
-new volume…** with **Label** `DOGFOOD-0001`, **Kind** change from `TAPE` to `HDD`,
+new volume…** with **Label** `DOGFOOD-0001`, **Kind** `Hard drive` (choose it if not preselected),
 **Deep adopt** unticked, **Scan & adopt**. Expected: the job finishes and counts one
 adopted package.
 
