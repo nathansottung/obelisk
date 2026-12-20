@@ -386,6 +386,12 @@ push/PR also runs the **CI** workflow: vet + build + `go test ./...`.)
   restore-matches-source result.
 - **No behavior change hidden in a "docs" or "refactor" PR.** If you rename a
   user-visible string, keep JSON tags and routes stable.
+- **Safety tests must run.** `scripts/ci/safety-tests.txt` lists the tests that
+  protect data; CI fails when a listed test did not run, was skipped or failed
+  (some are tagged `windows`, `linux`, `db` or `json` for the one run they
+  need). Removing a name from the list shows up in the diff, so give the reason in
+  the PR. When you rename a listed test, change its name in the list in the same
+  PR; a renamed test the list still names fails CI as "did not run".
 - **Update the docs you touched:** `README.md`, this file, `ARCHITECTURE.md`,
   and — if the on-media layout changes — `RESTORE_RUNBOOK.md`, which is the
   authoritative 30-year document and must stay hand-followable.

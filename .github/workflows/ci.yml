@@ -63,15 +63,27 @@ jobs:
             CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -tags guionly -o /dev/null .
           done
 
-      # The whole suite on the default engine, the catalog database.
+      # The whole suite on the default engine, the catalog database. The known-failure
+      # gate judges it, and with the safety-test list (scripts/ci/safety-tests.txt)
+      # it also fails when a listed safety test did not run, was skipped or failed.
       - name: go test
-        run: go test -timeout 30m ./... -v
+        run: |
+          status=0
+          go test -json -timeout 30m ./... > go-test-db.json || status=$?
+          node scripts/ci/slowest-tests.mjs go-test-db.json 30 || status=1
+          node scripts/ci/go-known-failures.mjs go-test-db.json --must-run scripts/ci/safety-tests.txt --platform linux --engine db || status=1
+          exit $status
 
       # The whole suite again with the catalog in catalog.json, the engine every
       # version before the database used and OBELISK_CATALOG_ENGINE=json still
       # chooses. Tests about the catalog database itself skip with a reason.
       - name: go test (catalog.json engine)
-        run: OBELISK_CATALOG_ENGINE=json go test -timeout 30m ./...
+        run: |
+          status=0
+          OBELISK_CATALOG_ENGINE=json go test -json -timeout 30m ./... > go-test-json.json || status=$?
+          node scripts/ci/slowest-tests.mjs go-test-json.json 30 || status=1
+          node scripts/ci/go-known-failures.mjs go-test-json.json --must-run scripts/ci/safety-tests.txt --platform linux --engine json || status=1
+          exit $status
 
       # The destination-boundary tests must run, not skip, on Linux: they are the
       # evidence that a mirror never writes into a registered source here.
@@ -261,7 +273,7 @@ jobs:
 
       - name: Known-failure gate
         shell: pwsh
-        run: node scripts/ci/go-known-failures.mjs go-test.json
+        run: node scripts/ci/go-known-failures.mjs go-test.json --must-run scripts/ci/safety-tests.txt --platform windows --engine json
 
       # A package restores by hand with only RESTORE.txt's steps and the stock
       # tools (System32 bsdtar here), byte for byte; gpg output is pinned. Same
@@ -426,7 +438,7 @@ jobs:
 
       - name: Known-failure gate
         shell: pwsh
-        run: node scripts/ci/go-known-failures.mjs go-test.json
+        run: node scripts/ci/go-known-failures.mjs go-test.json --must-run scripts/ci/safety-tests.txt --platform windows --engine db
 
 
   node:
