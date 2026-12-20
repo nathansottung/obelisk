@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -199,7 +200,9 @@ func stubDrives(t *testing.T, roots []string, probe func(string) (TargetDrive, b
 	oldR, oldP := targetDriveRoots, targetDriveProbe
 	targetDriveRoots = func() []string { return roots }
 	targetDriveProbe = probe
-	t.Cleanup(func() { targetDriveRoots, targetDriveProbe = oldR, oldP })
+	clearFlights := func() { probeMu.Lock(); probeFlights = map[string]*probeFlight{}; probeMu.Unlock() }
+	clearFlights() // no probe left over from another test answers for this one
+	t.Cleanup(func() { targetDriveRoots, targetDriveProbe = oldR, oldP; clearFlights() })
 }
 
 // A disk that does not answer must not hang the list: it is shown with a reason,
@@ -241,9 +244,12 @@ func TestTargetDrives_HoldsSourceAndRemovable(t *testing.T) {
 func TestTargetDrives_PlansToTheDrivesFreeSpace(t *testing.T) {
 	var probed atomic.Int32
 	var probedPaths []string
+	var pathsMu sync.Mutex // drives are probed at the same time
 	stubDrives(t, []string{"X:/", "Y:/", "W:/"}, func(p string) (TargetDrive, bool) {
 		probed.Add(1)
+		pathsMu.Lock()
 		probedPaths = append(probedPaths, p)
+		pathsMu.Unlock()
 		switch p {
 		case "X:/":
 			return TargetDrive{Path: p, Label: "TESTDRIVE", FS: "exFAT", SizeBytes: 500e9, FreeBytes: 300e6}, true
@@ -264,13 +270,18 @@ func TestTargetDrives_PlansToTheDrivesFreeSpace(t *testing.T) {
 	}
 
 	probed.Store(0)
+	pathsMu.Lock()
 	probedPaths = nil
+	pathsMu.Unlock()
 	m := s.obj("POST", "/api/plan", map[string]any{"collection_id": cid, "drive_path": "Y:/", "encrypted": false})
 	if s.status(m) != 400 || !strings.Contains(fmt.Sprint(m["error"]), "could not be read") {
 		t.Fatalf("unreadable free space must be refused: %v", m)
 	}
-	if probed.Load() != 1 || probedPaths[0] != "Y:/" {
-		t.Fatalf("planning must read only the chosen drive, read %v", probedPaths)
+	pathsMu.Lock()
+	read := append([]string(nil), probedPaths...)
+	pathsMu.Unlock()
+	if probed.Load() != 1 || len(read) != 1 || read[0] != "Y:/" {
+		t.Fatalf("planning must read only the chosen drive, read %v", read)
 	}
 	if m := s.obj("POST", "/api/plan", map[string]any{"collection_id": cid, "drive_path": "Z:/", "encrypted": false}); s.status(m) != 400 {
 		t.Fatalf("an unlisted drive must be refused: %v", m)
