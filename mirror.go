@@ -272,10 +272,7 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	shared := collidingPaths(mrels)
 	// What is already at each path: the same content is left alone; anything
 	// else is kept as a previous version before the new copy takes its name.
-	plan, err := a.planMirrorKeeps(dest, collectionID, vol.ID, files, mrels, shared)
-	if err == nil {
-		err = plan.unreadable()
-	}
+	plan, err := a.planMirrorKeeps(dest, collectionID, vol.ID, files, mrels, shared, nil, nil)
 	if err != nil {
 		return nil, err
 	}

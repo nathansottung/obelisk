@@ -4,13 +4,10 @@ package main
 
 // incremental_damaged_test.go — "Back up changes" leaves out only files with a copy
 // on the drive that counts (the protection rule, copyStanding). A copy that failed
-// its check is planned again, and what is on the drive is kept, never replaced
-// silently.
+// its check is planned again. mirror_settle_test.go has the mirror already on the drive.
 
 import (
-	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -61,17 +58,6 @@ func deltaPreview(t *testing.T, app *App, collID, volID int, base, dest string) 
 		t.Fatal(err)
 	}
 	return d
-}
-
-func failMirrorCheck(t *testing.T, app *App, volID int) {
-	t.Helper()
-	r, err := app.VerifyMirrorVolume(volID, "", VerifyB, noProgMirror)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r["all_ok"] != false {
-		t.Fatalf("setup: the check did not find the damage: %v", r)
-	}
 }
 
 // Which package copies on the drive leave their files out of the run.
@@ -139,130 +125,6 @@ func TestBackupChanges_DamagedPackagePlannedUnderANewName(t *testing.T) {
 	}
 }
 
-// A mirrored file that failed its check is written again. The damaged one is kept as
-// an earlier version, the good ones are read and left alone, and the drive's copy
-// counts again only then.
-func TestBackupChanges_DamagedMirrorFileWrittenAgain(t *testing.T) {
-	app, coll, vol, _, dest := changesFixture(t)
-	runChanges(t, app, coll.ID, vol.ID, dest, "")
-	mustWrite(t, filepath.Join(dest, "a.txt"), "alpXa\n")
-	failMirrorCheck(t, app, vol.ID)
-	good, _ := os.Stat(filepath.Join(dest, "sub", "b.txt"))
-
-	if d := deltaPreview(t, app, coll.ID, vol.ID, BaseVolume, dest); d.AlreadyDone || d.Files == 0 {
-		t.Fatalf("the preview calls a drive with a damaged file current: %+v", d)
-	}
-	res := runChanges(t, app, coll.ID, vol.ID, dest, "")
-	if got := mustRead(t, filepath.Join(dest, "a.txt")); got != "alpha\n" {
-		t.Fatalf("the damaged file was not written again: %q (%+v)", got, res)
-	}
-	if got := mustRead(t, filepath.Join(keptRunDir(t, dest), "a.txt")); got != "alpXa\n" {
-		t.Errorf("the damaged file was not kept: %q", got)
-	}
-	if now, _ := os.Stat(filepath.Join(dest, "sub", "b.txt")); !os.SameFile(good, now) || res.Files != 1 {
-		t.Errorf("a good file was written again: %d file(s) copied, want 1", res.Files)
-	}
-	if n := app.mirrorChunkOn(coll.ID, vol.ID).VerifiedCopyCount(); n != 1 {
-		t.Error("the repaired mirror does not count as a copy")
-	}
-	if d := deltaPreview(t, app, coll.ID, vol.ID, BaseVolume, dest); !d.AlreadyDone {
-		t.Errorf("the repaired drive is not current: %+v", d)
-	}
-}
-
-// A run that did not look at the damaged file never gives the mirror its credit back.
-func TestBackupChanges_PartialRunLeavesAFailedMirrorFailed(t *testing.T) {
-	app, coll, vol, src, dest := changesFixture(t)
-	runChanges(t, app, coll.ID, vol.ID, dest, "")
-	mustWrite(t, filepath.Join(dest, "a.txt"), "alpXa\n")
-	failMirrorCheck(t, app, vol.ID)
-	writeTree(t, src, map[string]string{"sub/new.txt": "new\n"})
-	scanInto(t, app, coll.ID, src)
-
-	runChanges(t, app, coll.ID, vol.ID, dest, filepath.ToSlash(filepath.Join(src, "sub")))
-	if got := mustRead(t, filepath.Join(dest, "sub", "new.txt")); got != "new\n" {
-		t.Errorf("the new file was not copied: %q", got)
-	}
-	if n := app.mirrorChunkOn(coll.ID, vol.ID).VerifiedCopyCount(); n != 0 {
-		t.Fatal("a run over one folder gave a mirror with a damaged file its credit back")
-	}
-	if d := deltaPreview(t, app, coll.ID, vol.ID, BaseVolume, dest); d.Files != 3 {
-		t.Errorf("the preview plans %d file(s), want all 3 until the mirror counts again", d.Files)
-	}
-	runChanges(t, app, coll.ID, vol.ID, dest, "")
-	if n := app.mirrorChunkOn(coll.ID, vol.ID).VerifiedCopyCount(); n != 1 {
-		t.Error("a full run did not settle the mirror")
-	}
-}
-
-// In a failed mirror, another file's good copy at a path is still never replaced.
-func TestBackupChanges_FailedMirrorStillRefusesAnotherFilesPath(t *testing.T) {
-	app, coll, vol, _, dest := changesFixture(t)
-	runChanges(t, app, coll.ID, vol.ID, dest, "")
-	mustWrite(t, filepath.Join(dest, "a.txt"), "bravo\n") // what the record says sub/b.txt holds
-	failMirrorCheck(t, app, vol.ID)
-	res := runChanges(t, app, coll.ID, vol.ID, dest, "")
-	if !reflect.DeepEqual(res.Collisions, []string{"a.txt"}) {
-		t.Errorf("collisions %v, want a.txt", res.Collisions)
-	}
-	assertFileBytes(t, filepath.Join(dest, "a.txt"), "bravo\n")
-	if n := app.mirrorChunkOn(coll.ID, vol.ID).VerifiedCopyCount(); n != 0 {
-		t.Error("the mirror counts again with a.txt not backed up")
-	}
-}
-
-// Only the folder a failed mirror is recorded in holds its damaged files. A file at
-// the same path in another folder is someone else's and is left alone.
-func TestBackupChanges_FailedMirrorElsewhereDoesNotReplace(t *testing.T) {
-	app, coll, vol, _, dest := changesFixture(t)
-	runChanges(t, app, coll.ID, vol.ID, dest, "")
-	mustWrite(t, filepath.Join(dest, "a.txt"), "alpXa\n")
-	failMirrorCheck(t, app, vol.ID)
-	other := t.TempDir()
-	mustWrite(t, filepath.Join(other, "a.txt"), "someone else's\n")
-	res := runChanges(t, app, coll.ID, vol.ID, other, "")
-	if !reflect.DeepEqual(res.Collisions, []string{"a.txt"}) {
-		t.Errorf("collisions %v, want a.txt", res.Collisions)
-	}
-	assertFileBytes(t, filepath.Join(other, "a.txt"), "someone else's\n")
-	if n := app.mirrorChunkOn(coll.ID, vol.ID).VerifiedCopyCount(); n != 0 {
-		t.Error("the mirror counts again with a.txt not backed up")
-	}
-}
-
-// A run that stopped before it was recorded left good files on the drive. The next
-// run finds them, credits them and does not copy them again.
-func TestBackupChanges_InterruptedRunIsPickedUp(t *testing.T) {
-	app, coll, vol, _, dest := changesFixture(t)
-	mustWrite(t, filepath.Join(dest, "a.txt"), "alpha\n")
-	before, _ := os.Stat(filepath.Join(dest, "a.txt"))
-	res := runChanges(t, app, coll.ID, vol.ID, dest, "")
-	after, _ := os.Stat(filepath.Join(dest, "a.txt"))
-	if len(res.Collisions) != 0 || res.Files != 1 || !os.SameFile(before, after) {
-		t.Errorf("copied %d, collisions %v; want sub/b.txt copied and a.txt left alone", res.Files, res.Collisions)
-	}
-	if d := deltaPreview(t, app, coll.ID, vol.ID, BaseVolume, dest); !d.AlreadyDone {
-		t.Errorf("the file found on the drive was not credited: %+v", d)
-	}
-}
-
-// A record of one adopted folder is not the drive's mirror: a run never adds its
-// files to it, so a failed one cannot keep them from counting.
-func TestBackupChanges_AdoptedFolderRecordIsLeftAlone(t *testing.T) {
-	app, coll, vol, _, dest := changesFixture(t)
-	old := t.TempDir()
-	adopted := packageOn(t, app, coll.ID, func(c *Chunk) {
-		c.Name, c.Mirror, c.Adopted, c.MirrorRoot, c.EncHash = "MIRROR-OLD", true, true, old, ""
-	}, Copy{VolumeID: vol.ID, Path: old, VerifyOK: boolPtr(false)})
-	runChanges(t, app, coll.ID, vol.ID, dest, "")
-	if adopted = app.Store.Chunk(adopted.ID); adopted.VerifiedCopyCount() != 0 || adopted.Copies[0].Path != old {
-		t.Errorf("the adopted folder's record changed: %+v", adopted.Copies)
-	}
-	if d := deltaPreview(t, app, coll.ID, vol.ID, BaseVolume, dest); !d.AlreadyDone {
-		t.Errorf("the new copies do not count: %+v", d)
-	}
-}
-
 // The preview says which files rest on copies not checked yet, and which are planned
 // because their copy on the drive no longer counts; the run says it too.
 func TestBackupChanges_SaysWhatItRestsOn(t *testing.T) {
@@ -288,29 +150,6 @@ func TestBackupChanges_SaysWhatItRestsOn(t *testing.T) {
 	}
 }
 
-// Files a failed mirror already holds take no new room, so one bad file on a nearly
-// full drive does not stop the repair.
-func TestBackupChanges_FailedMirrorFitsOnANearlyFullDrive(t *testing.T) {
-	app, coll, vol, src, dest := changesFixture(t)
-	writeTree(t, src, map[string]string{"big.txt": strings.Repeat("x", 1000)})
-	scanInto(t, app, coll.ID, src)
-	runChanges(t, app, coll.ID, vol.ID, dest, "")
-	mustWrite(t, filepath.Join(dest, "a.txt"), "alpXa\n")
-	failMirrorCheck(t, app, vol.ID)
-	keepDiskFree = func(string) (int64, error) { return 100, nil }
-	t.Cleanup(func() { keepDiskFree = diskFree })
-	if d := deltaPreview(t, app, coll.ID, vol.ID, BaseVolume, dest); d.RecheckFiles != 3 || d.RecheckBytes != d.Bytes || d.NotCounted != 3 {
-		t.Errorf("the preview does not say the files are already there to re-read: %+v", d)
-	}
-	if d := deltaPreview(t, app, coll.ID, vol.ID, BaseVolume, t.TempDir()); d.RecheckFiles != 0 {
-		t.Errorf("another folder is said to hold them: %+v", d)
-	}
-	res := runChanges(t, app, coll.ID, vol.ID, dest, "")
-	if !reflect.DeepEqual(res.Damaged, []string{"a.txt"}) || !strings.Contains(res.Message, "a.txt") || !strings.Contains(res.Message, mirrorPreviousDir) {
-		t.Errorf("the run does not say what was damaged and where it went: %v %q", res.Damaged, res.Message)
-	}
-}
-
 const backupChangesUIAssertions = `
 // ============================ assertions ====================================
 const __fail=[];
@@ -319,8 +158,8 @@ let h=bcPreviewHTML({already_current:true});
 ck(h.includes('Already current')&&!h.includes('Warning'),'a current drive says so: '+h);
 h=bcPreviewHTML({already_current:true,unchecked:1200});
 ck(!h.includes('Already current')&&h.includes('Warning:')&&h.includes('1,200'),'unchecked copies are never called current: '+h);
-h=bcPreviewHTML({files:10,bytes:5e9,mode:'mirror',not_counted:9,recheck_files:8,recheck_bytes:4e9,unchecked:3,free_known:true,fits:true,free_bytes:2e9});
-ck(h.includes('9 of these')&&h.includes('_obelisk-previous')&&h.includes('reads 8 of them')&&h.includes('3 file(s) are left out')&&h.includes('at least'),'a mirror run says what it rests on: '+h);
+h=bcPreviewHTML({files:10,bytes:5e9,mode:'mirror',not_counted:9,unchecked:3,free_known:true,fits:false,free_bytes:2e9});
+ck(h.includes('9 of these')&&h.includes('leaves a damaged file where it is')&&h.includes('3 file(s) are left out')&&h.includes('May not fit')&&h.includes('up to'),'a mirror run says what it rests on: '+h);
 h=bcPreviewHTML({files:2,bytes:1,mode:'package',not_counted:2});
 ck(h.includes('new packages'),'a package run says the old copy stays: '+h);
 h=jobArtifact({kind:'incremental',status:'COMPLETED',result:{message:'Warning: <b> was damaged'}});
