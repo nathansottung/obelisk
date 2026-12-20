@@ -552,7 +552,7 @@ func resolveVolume(app *App, b map[string]any) int {
 	}
 	if nv, ok := b["new_volume"].(map[string]any); ok && s(nv, "label") != "" {
 		v := app.Store.AddVolume(Volume{Label: s(nv, "label"), Barcode: s(nv, "barcode"),
-			Kind: s(nv, "kind"), Location: s(nv, "location"), Offsite: bl(nv, "offsite"), Notes: s(nv, "notes")})
+			Kind: normalizeKind(s(nv, "kind")), Location: s(nv, "location"), Offsite: bl(nv, "offsite"), Notes: s(nv, "notes")})
 		return v.ID
 	}
 	return 0
@@ -773,7 +773,12 @@ func api(mux routeRegistrar, app *App) {
 	// CPU count, so the RAM-buffer field can show "your machine: X total, Y free".
 	mux.HandleFunc("GET /api/sysinfo", func(w http.ResponseWriter, r *http.Request) {
 		m := SystemMemory()
-		capGB, capKnown := bufferCapGB()
+		capGB, capKnown := 0.0, false
+		if avail, ok := availableMemory(); ok {
+			capGB, capKnown = float64(avail)*bufferFreeShare/float64(gib), true
+		} else {
+			capGB = float64(bufferUnknownBytes) / float64(gib)
+		}
 		jsonOut(w, map[string]any{
 			"memory": m, "buffer_cap_gb": capGB, "buffer_cap_known": capKnown, "cpus": runtime.NumCPU(), "goos": runtime.GOOS, "goarch": runtime.GOARCH,
 			"data_dir": app.DataDir,
@@ -2802,7 +2807,7 @@ func api(mux routeRegistrar, app *App) {
 			return
 		}
 		v := app.Store.AddVolume(Volume{Label: s(b, "label"), Barcode: s(b, "barcode"),
-			Kind: s(b, "kind"), Location: s(b, "location"), Offsite: bl(b, "offsite"), Notes: s(b, "notes")})
+			Kind: normalizeKind(s(b, "kind")), Location: s(b, "location"), Offsite: bl(b, "offsite"), Notes: s(b, "notes")})
 		// If the operator pointed us at where the drive is mounted, capture the
 		// physical device identity now (best-effort; a masked serial is non-fatal).
 		var detected *DeviceIdentity
@@ -3526,7 +3531,7 @@ func profileFromBody(b map[string]any) Profile {
 		RequiredCopies:             int(f(b, "required_copies")),
 		RequiredDistinctMediaKinds: int(f(b, "required_distinct_media_kinds")),
 		RequiredOffsiteCopies:      int(f(b, "required_offsite_copies")),
-		MediaKindsAllowed:          strList(b, "media_kinds_allowed"),
+		MediaKindsAllowed:          normalizeKinds(strList(b, "media_kinds_allowed")),
 		VerifyDueMonths:            int(f(b, "verify_due_months")),
 	}
 }

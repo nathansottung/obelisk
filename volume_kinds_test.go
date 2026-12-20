@@ -74,7 +74,11 @@ func TestDestinationKind_FromTheSystemsFacts(t *testing.T) {
 		{"disc drive", destFacts{Optical: true}, "OPTICAL"},
 		{"usb stick", destFacts{Removable: true}, "FLASH"},
 		{"removable no moving parts", destFacts{Removable: true, Rotating: &no}, "FLASH"},
-		{"spinning disk", destFacts{Fixed: true, Rotating: &yes}, "HDD"},
+		// Many USB sticks report rotational=1: removable comes first, and a removable
+		// drive that says it spins, or any USB device that does, is not guessed.
+		{"usb stick that says it spins", destFacts{Removable: true, USB: true, Rotating: &yes}, ""},
+		{"usb disk that says it spins", destFacts{Fixed: true, USB: true, Rotating: &yes}, ""},
+		{"fixed spinning disk", destFacts{Fixed: true, Rotating: &yes}, "HDD"},
 		{"fixed flash", destFacts{Fixed: true, Rotating: &no}, "SSD"},
 		{"fixed, cannot tell", destFacts{Fixed: true}, ""},
 		{"network share", destFacts{Network: true}, ""},
@@ -98,5 +102,27 @@ func TestDestinationKind_FromTheSystemsFacts(t *testing.T) {
 	m := s.obj("GET", "/api/destination-kind?path="+abs, nil)
 	if m["kind"] != "FLASH" {
 		t.Errorf("endpoint: %v", m)
+	}
+}
+
+func TestKinds_NamesAndCaseAreStoredAsOneValue(t *testing.T) {
+	for in, want := range map[string]string{
+		"FLASH": "FLASH", "flash": "FLASH", "Flash drive": "FLASH", " flash DRIVE ": "FLASH",
+		"Hard drive": "HDD", "hdd": "HDD", "SSD": "SSD", "ssd": "SSD", "Tape": "TAPE", "tape": "TAPE",
+		"Disc": "OPTICAL", "optical": "OPTICAL", "Other": "OTHER", "": "", "Quantum": "Quantum",
+	} {
+		if got := normalizeKind(in); got != want {
+			t.Errorf("normalizeKind(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := normalizeKinds([]string{"Flash drive", "tape", "hdd", "Quantum"}); fmt.Sprint(got) != "[FLASH TAPE HDD Quantum]" {
+		t.Errorf("allowed-media list: %v", got)
+	}
+	s := newIT(t)
+	for _, c := range []struct{ in, want string }{{"Flash drive", "FLASH"}, {"flash", "FLASH"}, {"Hard drive", "HDD"}} {
+		m := s.obj("POST", "/api/volumes", map[string]any{"label": "V-" + c.want + c.in, "kind": c.in})
+		if v, _ := m["volume"].(map[string]any); v == nil || v["kind"] != c.want {
+			t.Errorf("POST kind %q: stored %v, want %q", c.in, v, c.want)
+		}
 	}
 }

@@ -29,6 +29,9 @@ func readDestFacts(path string) destFacts {
 		return f
 	}
 	dev := filepath.Join("/sys/block", name)
+	if real, err := filepath.EvalSymlinks(dev); err == nil {
+		f.USB = strings.Contains(filepath.ToSlash(real), "/usb")
+	}
 	if b, err := os.ReadFile(filepath.Join(dev, "removable")); err == nil {
 		f.Removable = strings.TrimSpace(string(b)) == "1"
 		f.Fixed = !f.Removable

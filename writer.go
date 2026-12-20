@@ -77,10 +77,7 @@ func ringCopy(src, dst string, offset, length int64, blockMB int, bufferGB, thro
 // the caller.
 func ringCopyTo(src string, out *os.File, offset, length int64, blockMB int, bufferGB, throttleMbps float64, progress func(done, total int64), live func(read, written int64, fillPct, stalls int)) (string, RingStats, error) {
 	block := blockMB << 20
-	depth := int(bufferGB * float64(1<<30) / float64(block))
-	if depth < 2 {
-		depth = 2
-	}
+	depth := ringBlocks(bufferGB, blockMB)
 	stats := RingStats{BufferBlocks: depth, BlockBytes: block, MinFill: depth}
 
 	in, err := os.Open(src)
@@ -335,10 +332,11 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	if bufferGB <= 0 {
 		bufferGB = cfg.BufferGB
 	}
-	bufferGB, bufferNote := capBuffer(bufferGB)
 	if blockMB <= 0 {
 		blockMB = cfg.BlockMB
 	}
+	bufferGB, bufferNote, releaseBuffer := reserveBuffer(bufferGB, blockMB)
+	defer releaseBuffer()
 	if throttleMbps <= 0 { // 0 = use configured default (which is itself 0 = unthrottled)
 		throttleMbps = cfg.ThrottleMbps
 	}

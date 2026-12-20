@@ -13,6 +13,7 @@ type destFacts struct {
 	Removable bool  // the system calls the drive removable
 	Fixed     bool  // the system calls the drive fixed
 	Network   bool  // a share on another machine
+	USB       bool  // the device sits on a USB bus
 	Rotating  *bool // true for spinning disks, false for flash; nil when not known
 }
 
@@ -27,14 +28,22 @@ func kindFromFacts(f destFacts) (kind, why string) {
 		return "OPTICAL", "it is a disc drive"
 	case f.Network:
 		return "", ""
-	case f.Rotating != nil && *f.Rotating:
-		return "HDD", "it is a spinning disk"
 	case f.Removable:
+		// Many USB sticks report that they spin, so a removable drive that says it
+		// does is not guessed; the person chooses.
+		if f.Rotating != nil && *f.Rotating {
+			return "", ""
+		}
 		if f.Rotating != nil {
 			return "FLASH", "it is a removable drive with no moving parts"
 		}
 		return "FLASH", "it is a removable drive"
-	case f.Rotating != nil && !*f.Rotating && f.Fixed:
+	case f.Rotating != nil && *f.Rotating:
+		if f.USB {
+			return "", "" // a USB device that says it spins: stick or disk, not guessed
+		}
+		return "HDD", "it is a spinning disk"
+	case f.Rotating != nil && f.Fixed:
 		return "SSD", "it is a fixed drive with no moving parts"
 	}
 	return "", ""

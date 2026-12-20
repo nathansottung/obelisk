@@ -173,7 +173,7 @@ label{display:block;font:600 12px var(--sans);color:var(--ink-2);margin:12px 0 4
 /* A radio button or checkbox sits beside its text, never on a line above it: the box keeps its own size and the text takes the rest of the line. */
 input[type=radio],input[type=checkbox]{width:auto;padding:0;margin:3px 0 0;flex:none}
 label.row{flex-wrap:nowrap}
-label.row>span{flex:1 1 0;min-width:0}
+label.row>*:not(input){min-width:0;overflow-wrap:anywhere}
 .full{width:100%}
 @media (max-width:760px){body{flex-direction:column}nav{width:100%;min-height:0}nav a{border-left:none}main{padding:18px}
   nav .grphdr{padding:10px 18px}nav a{padding:9px 18px}}
@@ -1810,7 +1810,7 @@ async function mirrorDlg(id,name,scope){
   window._mvols=(vols||[]).map(r=>r.volume||r);
   window._mscope=scope||'';
   const folderChecks=(folders||[]).length
-    ? folders.map(f=>`<label class="row" style="gap:8px;align-items:center"><input type="checkbox" class="mfolder" value="${f.id}" checked style="width:auto"> <span class="mono" style="font-size:11.5px">${esc(f.path)}</span> <span class="dim">· ${f.files} files · ${GB(f.bytes)} GB</span></label>`).join('')
+    ? folders.map(f=>`<label class="row" style="gap:8px;align-items:center"><input type="checkbox" class="mfolder" value="${f.id}" checked style="width:auto"> <span><span class="mono" style="font-size:11.5px">${esc(f.path)}</span> <span class="dim">· ${f.files} files · ${GB(f.bytes)} GB</span></span></label>`).join('')
     : '<div class="dim">No folders scanned into this archive yet — scan one first.</div>';
   dlg(`<h1>Mirror ${esc(name)} to volume(s)</h1>
     ${window._mscope?`<div class="ftscope">Scoped to <b>${esc(window._mscope)}</b> — only files under this folder are mirrored.</div>`:''}
@@ -1952,10 +1952,10 @@ async function backupChangesDlg(id,name,scope){
   window._bcscope=scope||'';
   window._bcvols=(vols||[]).map(r=>r.volume||r).filter(v=>v.label!=='(unregistered)');
   const folderChecks=(folders||[]).length
-    ? folders.map(f=>`<label class="row" style="gap:8px;align-items:center"><input type="checkbox" class="bcfolder" value="${f.id}" checked style="width:auto" onchange="bcPreview()"> <span class="mono" style="font-size:11.5px">${esc(f.path)}</span> <span class="dim">· ${f.files} files · ${GB(f.bytes)} GB</span></label>`).join('')
+    ? folders.map(f=>`<label class="row" style="gap:8px;align-items:center"><input type="checkbox" class="bcfolder" value="${f.id}" checked style="width:auto" onchange="bcPreview()"> <span><span class="mono" style="font-size:11.5px">${esc(f.path)}</span> <span class="dim">· ${f.files} files · ${GB(f.bytes)} GB</span></span></label>`).join('')
     : '<div class="dim">No folders scanned into this archive yet — scan one first.</div>';
   const volOpts=(window._bcvols||[]).map(v=>`<option value="${v.id}" data-kind="${esc(v.kind||'')}">${esc(v.label)}${v.location?' · '+esc(v.location):''}${v.kind?' · '+esc(kindName(v.kind)):''}</option>`).join('');
-  const bcBrowse=`<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFolder((($('#bcdest')||{}).value||'').trim(),p=>{const el=$('#bcdest');if(el)el.value=p;bcPreview();})">Browse…</button>`;
+  const bcBrowse=`<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFolder((($('#bcdest')||{}).value||'').trim(),p=>{const el=$('#bcdest');if(el)el.value=p;bcPreview();kindDetectSoon('bcdest','bcnewkind','bcnewnote');})">Browse…</button>`;
   dlg(`<h1>Back up changes — ${esc(name)}</h1>
     ${window._bcscope?`<div class="ftscope">Scoped to <b>${esc(window._bcscope)}</b> — only changed files under this folder are backed up.</div>`:''}
     <div class="dim" style="margin-bottom:10px">Copies only what's <b>new or changed</b> to a destination volume. The tool tracks every file individually, so there's no full-vs-incremental bookkeeping and an interrupted or skipped run just picks up what's still missing next time. Sources are only read.</div>
@@ -1966,10 +1966,11 @@ async function backupChangesDlg(id,name,scope){
     <select id="bcvol" class="full" onchange="bcVolChange()">${volOpts}<option value="__new">+ register a new volume…</option></select>
     <div id="bcnew" style="display:none;margin-top:6px" class="row">
       <input id="bcnewlabel" placeholder="new volume label (e.g. ARCH-03)" style="flex:2" oninput="bcPreview()">
-      <select id="bcnewkind" style="flex:1" onchange="bcPreview()">${kindOpts('HDD')}</select>
+      <select id="bcnewkind" style="flex:1" onchange="this.dataset.touched=1;bcPreview()">${kindOpts('')}</select>
+      <div id="bcnewnote" class="dim" style="font-size:11.5px;flex-basis:100%"></div>
     </div>
     <div id="bcdestrow"><label style="margin-top:10px">Folder on that volume to write into</label>
-      <input id="bcdest" class="full" placeholder="T:\\Backups\\Archive  or  /mnt/backup" oninput="bcPreview()">${bcBrowse}</div>
+      <input id="bcdest" class="full" placeholder="T:\\Backups\\Archive  or  /mnt/backup" oninput="bcPreview();kindDetectSoon('bcdest','bcnewkind','bcnewnote')">${bcBrowse}</div>
     <details class="adv" style="margin-top:8px"><summary>Limit to specific folders (default: the whole archive)</summary>
       <div style="max-height:130px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px;margin-top:6px">${folderChecks}</div></details>
     <div id="bcpreview" class="panel" style="margin-top:12px"><div class="dim">Computing what’s new…</div></div>
@@ -1980,7 +1981,7 @@ async function backupChangesDlg(id,name,scope){
     const payload={base,dest_dir:(($('#bcdest')||{}).value||'').trim(),folder_ids,scope_prefix:window._bcscope||''};
     const vsel=$('#bcvol').value;
     if(vsel==='__new'){const lbl=($('#bcnewlabel').value||'').trim();if(!lbl){toast('Name the new volume first',1);throw new Error('vol');}
-      payload.new_volume={label:lbl,kind:$('#bcnewkind').value};}
+      payload.new_volume={label:lbl,kind:needKind($('#bcnewkind').value)};}
     else{const vid=parseInt(vsel)||0;if(!vid){toast('Pick a destination volume',1);throw new Error('vol');}payload.volume_id=vid;}
     if(payload.dest_dir&&!(await destGate(payload.dest_dir)))throw new Error('Nothing backed up: choose what to do about '+payload.dest_dir+' first');
     await api('POST','/api/collections/'+id+'/backup-changes',payload);
@@ -2118,7 +2119,7 @@ async function vLocations(){
 async function moveVolume(vid,lid){try{await api('POST','/api/volumes/'+vid+'/location',{location_id:parseInt(lid)});toast('Volume moved');vLocations()}catch(e){toast(e.message,1)}}
 function locationDlg(l){const e=l||{};dlg(`<h1>${e.id?'Edit location':'Add location'}</h1>
   <label>Name</label><input id="lname" class="full" value="${esc(e.name||'')}" placeholder="e.g. Shoe Box #1 or Grandma's house">
-  <label class="row" style="gap:8px;align-items:center;margin-top:10px"><input id="loff" type="checkbox" ${e.offsite?'checked':''}> This place is <b>offsite</b> — a different building than my main copies (this is what makes a drive count as the “1” in 3-2-1).</label>
+  <label class="row" style="gap:8px;align-items:center;margin-top:10px"><input id="loff" type="checkbox" ${e.offsite?'checked':''}> <span>This place is <b>offsite</b> — a different building than my main copies (this is what makes a drive count as the “1” in 3-2-1).</span></label>
   <label style="margin-top:10px">Notes</label><input id="lnotes" class="full" value="${esc(e.notes||'')}" placeholder="e.g. bank deposit box; brother's house across town">
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">${e.id?'Save':'Add'}</button></div>`,
   async()=>{const name=$('#lname').value.trim();if(!name){toast('Name required',1);throw new Error('name');}
@@ -2132,7 +2133,7 @@ async function adoptFolderDlg(id,name){
   dlg(`<h1>Adopt a drive into “${esc(name)}”</h1>
     <div class="dim" style="font-size:11.5px;margin-bottom:8px">Point Obelisk at a folder of loose files (a drive). It hashes every file, folds them into this archive’s <b>union</b> (identical content across drives counts once), and records a verified copy on the drive you choose — so a file on two drives shows two copies across two locations. <b>Read-only:</b> your files are only hashed, never changed.</div>
     <label>Folder to adopt (the drive)</label>
-    <input id="afpath" class="full" placeholder="D:\\ or /mnt/olddrive">${browseBtn('afpath')}
+    <input id="afpath" class="full" placeholder="D:\\ or /mnt/olddrive" oninput="kindDetectSoon('afpath','afkind','afkindnote')">${browseBtn('afpath')}
     <label style="margin-top:10px">Which drive is this? (records where the copy lives)</label>
     <select id="afvol" class="full" onchange="document.getElementById('afnew').style.display=this.value==='new'?'block':'none'">
       ${V.map(v=>`<option value="${v.id}">${esc(v.label)}${v.barcode?' · '+esc(v.barcode):''}</option>`).join('')}
@@ -2140,6 +2141,8 @@ async function adoptFolderDlg(id,name){
     </select>
     <div id="afnew" style="display:${V.length?'none':'block'};margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:6px">
       <label>New drive label</label><input id="afvlabel" class="full" placeholder="e.g. Old Blue USB">
+      <label style="margin-top:6px">Kind</label><select id="afkind" class="full" onchange="this.dataset.touched=1">${kindOpts('')}</select>
+      <div id="afkindnote" class="dim" style="font-size:11.5px;margin-top:3px"></div>
       <label style="margin-top:6px">Location (where this drive lives)</label>
       <select id="afvloc" class="full"><option value="0">— unassigned —</option>${(locs||[]).filter(l=>l.id).map(l=>`<option value="${l.id}">${esc(l.name)}${l.offsite?' (offsite)':''}</option>`).join('')}</select>
     </div>
@@ -2147,7 +2150,7 @@ async function adoptFolderDlg(id,name){
   async()=>{const path=$('#afpath').value.trim();if(!path){toast('Folder required',1);throw new Error('path');}
     let volId=$('#afvol').value;
     if(volId==='new'||!V.length){const label=(($('#afvlabel')||{}).value||'').trim()||'Adopted drive';
-      const nv=(await api('POST','/api/volumes',{label,kind:'HDD'})).volume;volId=nv.id;
+      const nv=(await api('POST','/api/volumes',{label,kind:needKind($('#afkind').value)})).volume;volId=nv.id;
       const lid=$('#afvloc')?parseInt($('#afvloc').value):0;if(lid)await api('POST','/api/volumes/'+nv.id+'/location',{location_id:lid});}
     await api('POST','/api/collections/'+id+'/adopt-folder',{path,volume_id:parseInt(volId)});
     toast('Adopting drive — see Jobs');loc('jobs')});}
@@ -2564,6 +2567,8 @@ function kindDetectSoon(pathId,kindId,noteId){clearTimeout(_kindT);_kindT=setTim
   const sel=$('#'+(kindId||'nvkind')),note=$('#'+(noteId||'nvkindnote')),p=(($('#'+pathId)||{}).value||'').trim();
   if(!sel||!p||(sel.dataset&&sel.dataset.touched))return;
   let r;try{r=await api('GET','/api/destination-kind?path='+encodeURIComponent(p))}catch(e){return}
+  // The person may have picked a kind, or typed another path, while Obelisk was looking.
+  if(sel.dataset.touched||((($('#'+pathId)||{}).value)||'').trim()!==p)return;
   if(r&&r.kind){sel.value=r.kind;if(note)note.textContent='Looks like: '+kindName(r.kind).toLowerCase()+' ('+r.why+'). Change it if that is wrong.'}
   else{sel.value='';if(note)note.textContent='Obelisk cannot tell what kind of drive this is. Choose one.'}
 },350)}
@@ -2683,7 +2688,7 @@ function driveKeyDlg(){dlg(`<h1>Warning: Drive-level encryption key (advanced)</
     <label style="margin-top:8px">Algorithm index (stenc <span class="mono">-a</span>; blank = 1 / AES-256-GCM)</label>
     <input id="dkalg" class="full" type="number" min="1" step="1" placeholder="1">
   </div>
-  <label class="row" style="gap:8px;align-items:center;margin-top:12px"><input id="dkconfirm" type="checkbox"> I understand the drive key is <b>required to ever read these tapes</b> and is <b>not</b> part of the gpg/Recovery-Kit restore story.</label>
+  <label class="row" style="gap:8px;align-items:center;margin-top:12px"><input id="dkconfirm" type="checkbox"> <span>I understand the drive key is <b>required to ever read these tapes</b> and is <b>not</b> part of the gpg/Recovery-Kit restore story.</span></label>
   <div class="row" style="margin-top:16px"><button class="btn danger" onclick="go()">Apply to drive</button></div>`,
   async()=>{
     if(!$('#dkconfirm').checked)throw new Error('Tick the confirmation to proceed');
@@ -3529,7 +3534,7 @@ async function dockStart(){
   <div class="panel"><div class="dim" style="margin-bottom:8px"><b>Read-only, both ways.</b> Obelisk only ever <b>hashes</b> the NAS archive folders to match drive contents, and it never writes to a docked drive either — adopted media stay untouched. The full inventory of each drive is recorded in the <b>catalog snapshot</b>, browsable later with the drive unplugged.</div>
     <h2>Start a session</h2>
     <div class="dim" style="font-size:12px;margin-bottom:6px">Choose the Archive(s) these drives should be compared against (e.g. both a business and a personal archive that live on the NAS), or choose none to only scan and record each drive.</div>`;
-  h+=colls.map(c=>`<label class="row" style="gap:8px;align-items:center"><input type="checkbox" class="dka" value="${c.id}" style="width:auto"> <b>${esc(c.name)}</b> <span class="dim">· ${c.files||0} files</span></label>`).join('');
+  h+=colls.map(c=>`<label class="row" style="gap:8px;align-items:center"><input type="checkbox" class="dka" value="${c.id}" style="width:auto"> <span><b>${esc(c.name)}</b> <span class="dim">· ${c.files||0} files</span></span></label>`).join('');
   h+=`<div class="row" style="margin-top:14px"><button class="btn" onclick="doStartDock()">Start dock session →</button></div>`;
   $('#view').innerHTML=h+'</div>';
 }

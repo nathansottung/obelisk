@@ -128,10 +128,11 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	if bufferGB <= 0 {
 		bufferGB = cfg.BufferGB
 	}
-	bufferGB, bufferNote := capBuffer(bufferGB)
 	if blockMB <= 0 {
 		blockMB = cfg.BlockMB
 	}
+	bufferGB, bufferNote, releaseBuffer := reserveBuffer(bufferGB, blockMB)
+	defer releaseBuffer()
 	if throttleMbps <= 0 {
 		throttleMbps = cfg.ThrottleMbps
 	}
