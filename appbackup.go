@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -534,6 +535,9 @@ var (
 // database's side files and swaps the restored one in.
 var restoreAfterClose func(dataDir string)
 
+// restoreStep is a test seam: it is told each step of a restore once it is done.
+var restoreStep = func(string) {}
+
 var preRestoreWriteFile = func(name string, b []byte, _ os.FileMode) error { return writeSecretFile(name, b) }
 
 func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
@@ -577,13 +581,28 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 			"engine cannot use, so nothing was changed. Restore it with OBELISK_CATALOG_ENGINE=sqlite")
 	}
 
+	// A note in the data folder says a restore is under way, so a start after a crash
+	// can tell the user (restore_notice.go). One that changed nothing takes it away.
+	note := &restoreNote{Backup: tarPath, BackupMade: man.Created, Started: time.Now(), OldSaved: catalogSaved(a.DataDir),
+		Earlier: a.interrupted.Load()}
+	if err := a.saveRestoreNote(note); err != nil {
+		return RestoreResult{}, fmt.Errorf("%w. Nothing was changed", err)
+	}
+	restoreStep("started")
+
 	// The backup's catalog, read and checked before anything changes. On the
 	// database engine it is staged beside the catalog as the database that will
 	// replace it: a catalog.db is written and checked whole; a catalog.json (a
 	// backup an older version made) goes through the importer, with its job board.
 	var incoming *catalog
-	dbStage, swapped := "", false
+	dbStage, swapped, changed := "", false, false
 	defer func() {
+		if !changed {
+			if err := a.dropRestoreNote(); err != nil { // the stage stays too: without it the note would say the catalog was replaced
+				log.Printf("the note that a restore was under way could not be removed: %v", err)
+				return
+			}
+		}
 		if dbStage != "" { // not swapped in: only the stage this restore made is removed
 			_ = removeDBScratch(a.DataDir, dbStage, nil)
 		}
@@ -614,6 +633,7 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 	if cfgErr != nil {
 		return RestoreResult{}, cfgErr
 	}
+	restoreStep("staged")
 	curToken := cfg.AuthToken
 
 	// Validate and prepare the config member before any restore mutation. Restore
@@ -717,6 +737,11 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 	if err := a.copyPreRestore(cfg, preDir); err != nil {
 		return RestoreResult{}, fmt.Errorf("the restore stopped before changing anything: the pre-restore copy in %s failed: %w", preDir, err)
 	}
+	restoreStep("copied")
+	if err := a.markRestoreNote(note, preDir, dbStage, catJSON); err != nil {
+		return RestoreResult{}, fmt.Errorf("the restore stopped before changing anything: %w", err)
+	}
+	restoreStep("marked")
 
 	// On the database engine the catalog database is copied into pre-restore and
 	// the store closed, with no change let in between; then the staged database
@@ -736,11 +761,13 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 			return RestoreResult{}, a.reopenAfterRefusal(fmt.Errorf("the restore stopped before changing the catalog: %w", err))
 		}
 		dbStage = ""
-		swapped = true
+		swapped, changed = true, true
+		restoreStep("swapped")
 	}
 	// After the swap a failure leaves the restored catalog in place: the catalog is
 	// opened again, and the error says where the records it replaced are.
 	fail := func(err error) (RestoreResult, error) {
+		a.settleRestoreNote(note)
 		if swapped {
 			err = a.reopenAfterRefusal(fmt.Errorf("%w (the catalog was already restored; the records it replaced are in %s)", err, preDir))
 		}
@@ -769,6 +796,7 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 		return nil
 	}
 	if !useDB {
+		changed = true
 		// On catalog.json the members replace the store's files under it: from the
 		// first one written, the old store never saves again, even if the restore
 		// stops partway.
@@ -805,6 +833,7 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 				return fail(fmt.Errorf("restore %s: %w", m.Name, err))
 			}
 		}
+		restoreStep(m.Name)
 	}
 
 	if restoredConfig != nil {
@@ -821,6 +850,10 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 		}
 	}
 
+	note.Installed = true
+	_ = a.saveRestoreNote(note) // only the wording of a notice depends on it
+	restoreStep("installed")
+
 	// (6) Reopen the store from the restored files — this runs the migration registry,
 	// bringing an older backup forward — and swap it in.
 	old := a.Store
@@ -829,8 +862,10 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 		// Other members may already have changed. If the on-disk board is now
 		// rejected, prevent this retained Store from publishing its stale history.
 		old.checkJobsAfterFailedReopen()
+		a.settleRestoreNote(note)
 		return RestoreResult{}, fmt.Errorf("reopen catalog after restore (members may already be restored; the records it replaced are in %s): %w", preDir, err)
 	}
+	restoreStep("reopened")
 	a.Store = ns
 	keep("") // replaced: it never takes an edit again
 	// The old store is closed (a swap) or holds the same database; nothing may
@@ -838,6 +873,10 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 	// folder, which the new store now holds (dataowner.go); a catalog.json store
 	// writes nothing on close.
 	_ = old.Close()
+	if err := a.dismissRestoreNotice(); err != nil {
+		log.Printf("the restore finished, but its note could not be removed: %v", err)
+	}
+	restoreStep("done")
 
 	// (7) Summary.
 	res := RestoreResult{

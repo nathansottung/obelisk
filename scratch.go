@@ -134,6 +134,8 @@ var (
 	}}
 	kindScanList    = scratchKind{label: "scan file list", match: func(n string) bool { return validScanFileName(n) }}
 	kindCompareFile = scratchKind{label: "comparison result", match: func(n string) bool { return validCompareFileName(n) }}
+	// kindRestoreNote is the note that an app backup is being restored.
+	kindRestoreNote = scratchKind{label: "restore note", match: func(n string) bool { return n == restoreNoteName }}
 	// kindHeldSettings is the held-settings record, removed when the user applies
 	// or discards it.
 	kindHeldSettings = scratchKind{label: "held settings", match: func(n string) bool { return n == "held-settings.json" }}

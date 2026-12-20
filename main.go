@@ -116,6 +116,7 @@ func main() {
 		log.Fatalf("configuration: %v", err)
 	}
 	app := &App{DataDir: *dataDir, Perf: NewPerfMeter()}
+	interrupted := app.noticeInterruptedRestore() // before the catalog opens and changes
 	// The first start on the catalog database moves catalog.json into it as a job
 	// the UI shows, with the server already up (catalog_upgrade.go). Otherwise the
 	// catalog opens here, before the server starts.
@@ -133,6 +134,9 @@ func main() {
 		app.Store = store
 		if ro, why := store.ReadOnly(); ro {
 			log.Printf("READ-ONLY: %s", why)
+		}
+		if interrupted != "" {
+			store.Log("restore", interrupted)
 		}
 	}
 	setHashAccel(startupConfig.HashAccel) // apply the persisted hash-acceleration preference at startup
@@ -702,10 +706,16 @@ func api(mux routeRegistrar, app *App) {
 	leftoverRoutes(mux, app)
 	mirrorPreviousRoutes(mux, app)
 	exportRoutes(mux, app)
+	mux.HandleFunc("POST /api/restore-notice/dismiss", func(w http.ResponseWriter, r *http.Request) {
+		jsonResult(w, map[string]any{"dismissed": true}, app.dismissRestoreNotice())
+	})
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		out := map[string]any{"ok": true, "version": appVersion, "schema_version": currentSchemaVersion}
 		if ro, why := app.Store.ReadOnly(); ro {
 			out["read_only"], out["read_only_reason"] = true, why
+		}
+		if text := app.restoreNotice(); text != "" {
+			out["restore_notice"] = text
 		}
 		jsonOut(w, out)
 	})
