@@ -91,13 +91,13 @@ After each disc **verifies**, Obelisk reads it back and writes an error-correcti
 
 A **mirror** copies an archive's files onto an external drive as ordinary, browsable files. There is no sealing and no unpacking — you can open the drive on any computer with any file manager, even without Obelisk. This is the best choice for a drive you actually browse.
 
-1. Open the **Vault** tab.
+1. Open the **Archives** tab.
 2. Choose **Mirror backup…**.
 3. Pick the folders you want to copy. Every path box has a **Browse…** button.
 4. Pick the target external drive as the destination.
 5. Start the mirror and watch the **Jobs** tab for progress, MB/s, and ETA.
 
-![Mirror backup dialog in the Vault tab](../img/06-discs-and-drives-mirror.png)
+![Mirror backup dialog in the Archives tab](../img/06-discs-and-drives-mirror.png)
 
 As it works, each file is copied and then **re-read and checked** against its fingerprint, so you know every copied file is perfect — not just that it copied.
 
@@ -117,7 +117,7 @@ Dock is **read-only toward your source folders and toward the old drives' folder
 
 ### Prerequisite: scan the original source first
 
-Dock recognizes files by their **contents** (their fingerprints), not by name. To match the loose files on an old drive, Obelisk needs something to compare them against. So you must have already **scanned the original source folder into an Archive**. If you have not done that yet, do it first (see the earlier vault/scan guide). Without it, there is nothing to match against.
+Dock recognizes files by their **contents** (their fingerprints), not by name. To match the loose files on an old drive, Obelisk needs something to compare them against. So you must have already **scanned the original source folder into an Archive**. If you have not done that yet, do it first (see the earlier archive and scan steps). Without it, there is nothing to match against.
 
 ### Step 1: Start a Dock session
 
@@ -170,6 +170,6 @@ You should now see rising coverage as you work through the box, and a saved repo
 - `../img/06-discs-and-drives-burncmd.png` — Settings tab with the burn command configured.
 - `../img/06-discs-and-drives-queue.png` — Create burn queue dialog with archive and media kind selected.
 - `../img/06-discs-and-drives-squares.png` — Burn tab showing green/amber/red/grey disc squares.
-- `../img/06-discs-and-drives-mirror.png` — Vault tab "Mirror backup…" dialog picking folders and a target drive.
+- `../img/06-discs-and-drives-mirror.png` — Archives tab "Mirror backup…" dialog picking folders and a target drive.
 - `../img/06-discs-and-drives-dock-start.png` — Dock tab starting a session and choosing archives.
 - `../img/06-discs-and-drives-dock-ingest.png` — Dock session with a drive ready to inventory and a coverage bar.

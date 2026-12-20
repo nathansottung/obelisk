@@ -121,8 +121,8 @@ recovery shortcut. Do not remove the data volume to work around an error.
 1. Open your web browser (Chrome, Edge, Firefox, or Safari).
 2. In the address bar, type `http://127.0.0.1:7821` and press Enter.
 
-You should now see the Obelisk page: a column of tabs on the left (Home, Vault,
-Protection, and more) and, because nothing is set up yet, a **"Getting started"**
+You should now see the Obelisk page: a column of tabs on the left (Home, Archives,
+Profiles, and more) and, because nothing is set up yet, a **"Getting started"**
 checklist in the middle.
 
 ![The Getting started checklist on first run](../img/01-getting-started.png)

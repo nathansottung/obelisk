@@ -9,7 +9,7 @@ render as broken-image placeholders, which is expected.
 |------|------|--------------|
 | `home.png` | Home tab (default) | the pipeline-map strip (Catalog → Package → Write → Verify) with live counts, and the per-archive health table showing package-status stamps, protection, drift, and verify-due |
 | `getting-started.png` | Home tab, empty catalog | the Getting Started checklist with a mix of ✓ done and numbered next-step buttons (run against a fresh `-data` dir) |
-| `vault.png` | Vault tab | archives list, the file-search box with a result showing copies/volumes, and a drift badge |
+| `vault.png` | Archives tab | archives list, the file-search box with a result showing copies/volumes, and a drift badge |
 | `packages.png` | Packages tab | a few packages across the lifecycle rail (PLANNED → STAGED → VERIFIED), build timings + copy tags visible |
 | `volumes.png` | Volumes tab | registered volumes with barcode/location/last-verified, and one expanded showing its packages + files |
 | `verify.png` | Packages / a package detail | verify history, an "under-protected (1 of 2 copies)" tag, and ring-buffer telemetry from a throttled write |

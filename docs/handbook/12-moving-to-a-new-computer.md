@@ -34,8 +34,9 @@ Obelisk can hand you three different "lifeboats," and it's worth knowing them ap
   itself*, so even if this computer and its backups are gone, whatever media you
   recover can describe itself and be rebuilt. See [The Recovery Kit](09-the-recovery-kit.md).
 - **Structure export** — *for sharing.* A data-free description of how your archive is
-  organized (hashes, roles, events — no file content), safe to email or hand to a
-  collaborator. See [Your first backup](03-your-first-backup.md).
+  organized (hashes, roles, events — no file content). It does list your file names,
+  folder names, hashes and where copies are, so share it only with people who may see
+  those. See [Your first backup](03-your-first-backup.md).
 
 If you're setting up a new PC and still have your drives, you want the **app backup**.
 

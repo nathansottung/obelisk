@@ -937,8 +937,9 @@ back, and an import reconstructs the graph rather than the bytes.
   **different machine can execute the move** — the serial binding makes it safe: a
   drive only advances the plan when its real serial matches.
 
-- **Zero file content.** Exports carry paths and hashes, never bytes — safe to email
-  or print; they can reconstruct the *map*, never the images. The round-trip is
+- **Zero file content.** Exports carry paths and hashes, never bytes. They do list
+  file names, folder names, hashes and where copies are, so share them only with people
+  who may see those; they can reconstruct the *map*, never the images. The round-trip is
   covered end-to-end (`exports_test.go`): export from one data dir, import into a
   fresh one, and search / locations / plan answers match.
 

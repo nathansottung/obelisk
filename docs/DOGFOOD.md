@@ -16,7 +16,11 @@ a browser for that check, and no second PC was used. Every
 PowerShell block below was run with a folder standing in for the drive. The drive-label
 lookup in 1.3 was **not** run against a real volume: it was tested only by replacing it
 with that folder's path. The bash blocks were run in Git Bash on Windows. Button labels
-come from reading `ui/index.html`. A step marked **(not tried)** had never been run by
+come from reading `ui/index.html`. The wording of the page names, the status lamp, the
+Getting started checklist, the Plan and Write dialogs, the drive-notice, the Jobs
+progress line, the Archives page, the folder window and the Restore button (steps 1.1
+and A3 to A16) was updated afterwards by reading `ui/index.html` again; those steps
+were not clicked through. A step marked **(not tried)** had never been run by
 anyone when this guide was written: Mac, NAS, Docker, a real exFAT drive, a drive really
 unplugged. The owner has since run part of the laptop steps with a real exFAT drive: see
 the table in section 9.
@@ -55,9 +59,22 @@ C (Mac) and D (NAS). Do them in order; later steps need the drive from A.
   <https://github.com/Parchive/par2cmdline/releases> or `choco install par2cmdline`,
   with `par2.exe` on your `PATH`. Mac: `brew install par2`. Debian or Ubuntu:
   `sudo apt install par2`. Alpine: `apk add par2cmdline`. Check with `par2 --version`.
-- **Encryption off.** In **Plan packages…** untick **Encrypt packages (AES-256)** (it is
-  ticked when the dialog opens). In **Settings** leave the keystores box empty and
-  **Paranoid mode** unticked. The status lamp then reads "setup needed", which is fine.
+- **Encryption off.** Never set up encryption on these machines: in **Settings** leave
+  the keystores box empty and **Paranoid mode** unticked. The status lamp at the foot of
+  the left column then reads "tar · par2 ready · encryption not set up" (with no gpg
+  installed it reads "tar · par2 ready · encryption unavailable (no gpg)"; both are
+  fine). "setup needed — see Settings" means `tar` or `par2` was not found. In
+  **Plan packages…** **Encrypt packages (AES-256)** is then unticked and cannot be ticked,
+  and a line under it reads "Encryption is not set up, so packages are planned without
+  it."
+- **Names in the left column.** The pages are Home, **Archives**, Packages, Volumes,
+  Jobs, Settings and others. **How much to show** at the foot has three buttons,
+  **Guided**, **Standard** and **Everything**. **Standard** (all the tools) is the one
+  this guide uses. The old link `#vault` still opens **Archives**.
+- **Browse…** opens your computer's own folder window when Obelisk runs on that
+  computer (Windows, Mac). Choose the folder there. The box stays editable, so a folder
+  that does not exist yet can still be typed. Only in Docker, or when you reach Obelisk
+  from another computer, does the page show its own **Choose a folder** list instead.
 
 ### 1.2 One build from one commit
 
@@ -172,13 +189,16 @@ hidden files; so does the scan) and size.
 **A2.** Start Obelisk (1.3, with `-init-config`). Expected: `Obelisk dogfood-<SHA> — http://127.0.0.1:7821 …`, and the browser opens signed in. Check `<SHA>`.
 
 **A3.** Click **Start fresh** and answer: any, **One main place**, **External drives**
-only, **Standard** (shows **Volumes** and **Jobs**), **Most careful**; **Next →**, then
-**Finish setup ✓**, then **Start the checklist →**. Expected: **Getting started**.
+only, **Standard** under "How much do you want to see?" (shows **Volumes** and
+**Jobs**), **Most careful**; **Next →**, then **Finish setup ✓**, then **Start the
+checklist →**. Expected: **Getting started**, a checklist whose first unfinished step
+has a button. Once an archive exists it moves to the top of **Home**, and it stays
+there until one copy has been verified (after A11 it should be gone from **Home**).
 
 **A4.** **Settings**, panel **External tools**. Expected: `tar` and `par2` **found**.
 
-**A5.** **Settings**, **Work folder for building backups (staging)**: **Browse…**, pick
-`dogfood\staging`, **Save storage settings**. Expected: a saved message and a free-space
+**A5.** **Settings**, **Work folder for building backups (staging)**: **Browse…** (a
+Windows folder window opens), pick `dogfood\staging` and confirm the window, **Save storage settings**. Expected: a saved message and a free-space
 line.
 
 **A6.** **Archives**: type `Dogfood` in **New archive name**, **Create archive**, keep
@@ -188,9 +208,12 @@ line.
 Expected: **Jobs** shows the scan COMPLETED with "N files cataloged", and the row shows
 your file count. If the count differs from A1, write down which files.
 
-**A8.** **Plan packages…**: **Target medium** **Custom size…**, **Custom size (GB…)** a
-number above your data (`50` for 2 GB), **par2 redundancy %** `10`, **untick Encrypt
-packages (AES-256)**, **Plan**. Expected: **Plan created**, "1 package(s)".
+**A8.** **Plan packages…**: **Target medium** starts on **Choose…**, and **Plan** does
+nothing until you pick. The list shows **Plugged-in drives** first, then **Tape and
+disc**, then **Other**. Pick **Custom size…** under **Other**, then **Custom size (GB…)**
+a number above your data (`50` for 2 GB), **par2 redundancy %** `10`. **Encrypt packages
+(AES-256)** is unticked and greyed out (see 1.1); leave it. **Plan**. Expected:
+**Plan created**, "1 package(s)".
 
 **A9.** **Packages**: the row `Dogfood-C0001` has a **plaintext** tag. **Build package**,
 **Build now**. Expected: the build job COMPLETES and the rail reads **STAGED**. The
@@ -199,13 +222,24 @@ staging folder `Dogfood-C0001` holds the `.tar`, `.tar.par2`, `.tar.vol…par2`,
 
 **A10.** Plug in the drive. **Write to volume…**, **Destination** **Browse…** to the
 drive. Under **Volume this copy lands on** choose **+ register new volume…**: **Label**
-`DOGFOOD-0001`, **Kind** change from `TAPE` to `HDD`, **Location** `test shelf`.
-**Write + read-back verify**. Expected (not tried): a notice "This drive can't record
-who may change files". Choose **Use it anyway**, type `Continue`, **Use this folder**.
-Any other notice or a refusal: write down its exact words. If you see "destination
-volume is busy", wait and try again.
+`DOGFOOD-0001`, **Location** `test shelf`. **Kind** starts on **Choose…**; Obelisk may
+fill it in from the drive and write "Looks like: … Change it if that is wrong." The
+kinds are **Hard drive**, **SSD**, **Flash drive**, **Tape**, **Disc** and **Other**.
+Choose the one that fits your spare drive (**Hard drive** or **Flash drive**); leaving
+**Choose…** gives "Choose what kind of volume this is". **Write + read-back verify**.
+Expected (not tried): a window titled "This drive can't record who may change files",
+saying "What we found: … is on an exFAT drive, which can't record who may change
+files", "What that means: any account, on any PC this drive is plugged into, could
+change or delete your backup copies. Obelisk still reads every copy back and compares
+it with the original." and "Who it's fine for: If this drive stays with you and only
+your own PCs use it, this is usually fine." A **Details** line is folded away. Under
+**Choose one**, pick **Use it anyway**, type `Continue`, **Use this folder**. Any other
+notice or a refusal: write down its exact words. If you see "destination volume is
+busy", wait and try again.
 
-**A11.** Watch **Jobs**. Expected: `Write Dogfood-C0001 → … — verified` COMPLETED; the
+**A11.** Watch **Jobs**. While a job runs, its line shows a percentage and, in small
+type, files done, MB/s, GB done and a time left: "ETA …", "about … left in this step",
+or "time unknown" (never blank). Expected: `Write Dogfood-C0001 → … — verified` COMPLETED; the
 rail reads **VERIFIED** and the row says **under-protected (1 of 2 copies)**, which is
 normal here.
 
@@ -229,14 +263,17 @@ if ((Test-Path -LiteralPath $pkg) -and $lines.Count -gt 0) {
 
 Expected: your file count. Obelisk ignores this file.
 
-**A15.** (Not tried with a drive really unplugged.) Eject and unplug the drive. **Archives**, **Find a file**, type part of a file
+**A15.** (Not tried with a drive really unplugged.) Eject and unplug the drive. Open
+**Archives**: **Find a file** is the first box on the page, above the exports and the
+list, and says it also finds files on drives that are not plugged in. Type part of a file
 name. Expected: a row with the path, a **Partial** badge, and "1/1 B-verified ·
 DOGFOOD-0001 (test shelf) — ✓ verified". **Volumes**, `DOGFOOD-0001`: click the package
 name to list its files.
 
 **A16.** Plug the drive back in. **Restore package…**: **Source** blank (or the package
 folder if the letter changed), **Restore into** `…\dogfood\restore-A` (full path, must
-**not exist**), **Only these paths** empty, **par2 → decrypt → extract**. Expected: a
+**not exist**), **Only these paths** empty, **Restore** (a line under it says "Repairs with par2 if
+needed, decrypts if encrypted, then unpacks."). Expected: a
 **Create …\restore-A?** window; click **Create**. The job COMPLETES.
 
 **A17.** Run the 1.3 variables and 1.4 functions, then
@@ -294,7 +331,7 @@ line shows `dogfood-<SHA>`; the browser opens. Answer the setup as in A3 (**Stan
 
 **B3.** **Volumes**, **Adopt media…**: **Archive to adopt into** `Dogfood`, **Mounted
 medium / folder to scan** **Browse…** to the drive's top folder, **Volume** **+ register
-new volume…** with **Label** `DOGFOOD-0001`, **Kind** change from `TAPE` to `HDD`,
+new volume…** with **Label** `DOGFOOD-0001`, **Kind** **Hard drive**,
 **Deep adopt** unticked, **Scan & adopt**. Expected: the job finishes and counts one
 adopted package.
 

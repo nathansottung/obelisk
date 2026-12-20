@@ -331,7 +331,7 @@ type Volume struct {
 	// hash verification — SMART hints at failure risk, it never proves data intact.
 	SmartHistory []SmartSnapshot `json:"smart_history,omitempty"`
 	// Finalize / seal state — the "close the box and label it" ceremony. A SEALED
-	// volume is declared DONE and vault-ready; further writes are refused until an
+	// volume is declared DONE and ready to store away; further writes are refused until an
 	// explicit, audit-logged unseal. Finalizations is the append-only ceremony
 	// history (SEALED / UNSEALED events), newest last.
 	Sealed        bool           `json:"sealed,omitempty"`

@@ -41,7 +41,7 @@ Use this when you deleted or lost a single file and you know which package it li
 6. In the box labeled **Only these paths (optional, one per line)**, type the path of the single file you want, exactly as it appears in the package. For example: `photos/2019/beach.jpg`. One file per line.
    You should now see that one path listed.
 
-7. Click the **par2 → decrypt → extract** button.
+7. Click the **Restore** button.
    Restoring starts. You should now see a message telling you to check the **Jobs** tab.
 
 8. Click the **Jobs** tab to watch progress.
@@ -58,7 +58,7 @@ Use this when you want everything in a package — for example, restoring an ent
 
 ### The easy way (with the app)
 
-Follow Scenario A above, but in **step 6 leave the "Only these paths" box empty**. That tells Obelisk to restore the **whole** package. Everything else is the same: pick a fresh empty output folder, click **par2 → decrypt → extract**, and watch the **Jobs** tab.
+Follow Scenario A above, but in **step 6 leave the "Only these paths" box empty**. That tells Obelisk to restore the **whole** package. Everything else is the same: pick a fresh empty output folder, click **Restore**, and watch the **Jobs** tab.
 
 You should now see all of the package's files appear in your output folder.
 
@@ -130,9 +130,9 @@ This is the worst day: the machine that ran Obelisk is dead, lost, or stolen, an
 This rebuilds Obelisk's catalog (its list of what you have and where) **from the media themselves**, without changing a single byte on your drives.
 
 1. Install Obelisk again on any computer and open it in your browser.
-   You should now see the familiar tabs: Home, Vault, Protection, and the rest.
+   You should now see the familiar tabs: Home, Archives, Profiles, and the rest.
 
-2. Click the **Vault** tab, type the **same archive name** you used before into the **Create archive** box, and click **Create archive**.
+2. Click the **Archives** tab, type the **same archive name** you used before into the **Create archive** box, and click **Create archive**.
    You should now see your (empty) archive listed.
 
 3. Plug in your first backup drive (or load the disc/tape) so it mounts.
