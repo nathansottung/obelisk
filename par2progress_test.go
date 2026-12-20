@@ -242,7 +242,7 @@ func TestPar2Progress_RealPar2CreateVerifyRepair(t *testing.T) {
 	assertRising(t, cr.f)
 
 	var vr readings
-	if err := runPar2(par2, par2LabelVerify, vr.add, "verify", payload+".par2"); err != nil {
+	if err := runPar2(par2, par2LabelVerify, par2Rising(vr.add), "verify", payload+".par2"); err != nil {
 		t.Fatal(err)
 	}
 	if len(vr.f) < 3 {
@@ -260,10 +260,10 @@ func TestPar2Progress_RealPar2CreateVerifyRepair(t *testing.T) {
 	}
 	fh.Close()
 	var vr2, rr readings
-	if err := runPar2(par2, par2LabelVerify, vr2.add, "verify", payload+".par2"); err == nil {
+	if err := runPar2(par2, par2LabelVerify, par2Rising(vr2.add), "verify", payload+".par2"); err == nil {
 		t.Fatal("verify passed on damaged data")
 	}
-	if err := runPar2(par2, par2LabelRepair, rr.add, "repair", payload+".par2"); err != nil {
+	if err := runPar2(par2, par2LabelRepair, par2Rising(rr.add), "repair", payload+".par2"); err != nil {
 		t.Fatal(err)
 	}
 	if len(rr.f) < 2 {

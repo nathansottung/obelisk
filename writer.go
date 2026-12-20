@@ -955,7 +955,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	emit, stage := progress, "restore"
 	progress = func(p float64, msg string) { emit(p, progStep(stage, -1, msg)) }
 	par2Step := func(name string, from, span float64) func(float64) {
-		return func(f float64) { emit(from+span*f, progStep(name, f, fmt.Sprintf("%s %.0f%%", name, f*100))) }
+		return par2Rising(func(f float64) { emit(from+span*f, progStep(name, f, fmt.Sprintf("%s %.0f%%", name, f*100))) })
 	}
 	c := a.Store.Chunk(id)
 	if c == nil {

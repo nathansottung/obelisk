@@ -9,6 +9,9 @@ package main
 // text that is not exactly one of those lines changes nothing, the output is
 // still kept (its tail, bounded) for the error message, and reading never fails,
 // blocks or slows the process.
+//
+// Only par2cmdline 1.4.0 output was seen. par2cmdline-turbo was not tried; it is
+// expected to print the same lines, and where it does not nothing is reported.
 
 import (
 	"fmt"
@@ -35,12 +38,11 @@ type par2Output struct {
 	report func(float64)
 	seg    []byte
 	skip   bool // the current segment is too long to be a reading
-	last   float64
 	tailB  []byte
 }
 
 func newPar2Output(label string, report func(float64)) *par2Output {
-	return &par2Output{label: label, report: report, last: -1}
+	return &par2Output{label: label, report: report}
 }
 
 func (w *par2Output) Write(p []byte) (int, error) {
@@ -80,8 +82,7 @@ func (w *par2Output) tail() []byte {
 }
 
 // reading takes one segment of output. Only "<label>: <number>%" counts, and the
-// number must be plain digits with at most one point, from 0 to 100. A step never
-// goes back: a lower number (a second file, or a second try) changes nothing.
+// number must be plain digits with at most one point, from 0 to 100.
 func (w *par2Output) reading(seg string) {
 	rest, ok := strings.CutPrefix(seg, w.label+": ")
 	if !ok {
@@ -95,16 +96,11 @@ func (w *par2Output) reading(seg string) {
 	if err != nil || v < 0 || v > 100 {
 		return
 	}
-	f := v / 100
-	if f <= w.last {
-		return
-	}
-	w.last = f
 	if w.report == nil {
 		return
 	}
 	defer func() { _ = recover() }() // a reader of progress must never fail the work
-	w.report(f)
+	w.report(v / 100)
 }
 
 func plainPercent(s string) bool {
@@ -125,7 +121,8 @@ func plainPercent(s string) bool {
 }
 
 // runPar2 runs par2 as run does (same start, same output kept for the error) and
-// passes on the percentage of its step (see par2Output). report may be nil.
+// passes on the percentage of its step (see par2Output). report may be nil; a
+// caller that shows a bar wraps it in par2Rising so the bar does not go back.
 func runPar2(bin, label string, report func(float64), args ...string) error {
 	cmd := helperCommand(bin, args...)
 	out := newPar2Output(label, report)
@@ -134,4 +131,16 @@ func runPar2(bin, label string, report func(float64), args ...string) error {
 		return fmt.Errorf("%s failed: %v: %s", filepath.Base(bin), err, toolOutputTail(out.tail()))
 	}
 	return nil
+}
+
+// par2Rising passes on only readings higher than every one before, so a second file
+// or a second try of par2 never makes a bar go back.
+func par2Rising(send func(float64)) func(float64) {
+	top := -1.0
+	return func(f float64) {
+		if f > top {
+			top = f
+			send(f)
+		}
+	}
 }

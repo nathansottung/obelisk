@@ -18,6 +18,9 @@ import (
 
 const stepMark = "\x1d"
 
+// jobRateGap is the longest gap between readings that still counts as one recent window.
+const jobRateGap = 10.0 // seconds
+
 // progStep tags a progress message with the step it belongs to and how far through
 // the step the work is (0 to 1; below 0 when that is not known).
 func progStep(step string, frac float64, human string) string {
@@ -33,6 +36,7 @@ type jobEstimate struct {
 	lastDone int64
 	lastT    time.Time
 	lastRate float64
+	lastAt   time.Time // when the last reading arrived
 
 	staged  bool // the job tags its steps
 	topP    float64
@@ -40,6 +44,7 @@ type jobEstimate struct {
 	stepF0  float64
 	stepT0  time.Time
 	stepHas bool
+	stepAt  time.Time
 }
 
 func newJobEstimate(start time.Time) *jobEstimate { return &jobEstimate{start: start} }
@@ -65,9 +70,6 @@ func (e *jobEstimate) observe(p float64, msg string, now time.Time) jobReading {
 			if f, err := strconv.ParseFloat(parts[1], 64); err == nil && !math.IsNaN(f) && f >= 0 && f <= 1 {
 				frac = f
 			}
-		} else {
-			msg = rest // a tag that is not whole is only text
-			msg = strings.ReplaceAll(msg, stepMark, " ")
 		}
 	}
 	human := msg
@@ -97,7 +99,12 @@ func (e *jobEstimate) observe(p float64, msg string, now time.Time) jobReading {
 	case r.size > 0:
 		if e.lastT.IsZero() {
 			e.lastDone, e.lastT = r.done, now
-		} else if dt := now.Sub(e.lastT).Seconds(); dt >= 0.5 {
+		} else if dt := now.Sub(e.lastT).Seconds(); dt >= jobRateGap {
+			// After a long gap (the PC slept, the job stalled) the average over the gap
+			// says nothing about now: start a new window and show no rate until it ends.
+			e.lastRate = 0
+			e.lastDone, e.lastT = r.done, now
+		} else if dt >= 0.5 {
 			if rate := float64(r.done-e.lastDone) / 1e6 / dt; rate >= 0 {
 				e.lastRate = round1(rate)
 			}
@@ -116,10 +123,12 @@ func (e *jobEstimate) observe(p float64, msg string, now time.Time) jobReading {
 		if frac < 0 {
 			break
 		}
-		if !e.stepHas {
-			e.stepF0, e.stepT0, e.stepHas = frac, now, true
+		if !e.stepHas || now.Sub(e.stepAt).Seconds() >= jobRateGap {
+			// First reading of the step, or one after a long gap: a new window.
+			e.stepF0, e.stepT0, e.stepHas, e.stepAt = frac, now, true, now
 			break
 		}
+		e.stepAt = now
 		dt := now.Sub(e.stepT0).Seconds()
 		if frac < 1 && frac-e.stepF0 >= 0.02 && dt >= 1 {
 			r.eta, r.scope = (1-frac)*dt/(frac-e.stepF0), "step"

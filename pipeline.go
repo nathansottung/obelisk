@@ -1718,13 +1718,7 @@ func runPar2CreateProgress(par2Bin, extraArgs string, redundancy int, par2File, 
 		return err
 	}
 	if report != nil {
-		top, send := -1.0, report
-		report = func(f float64) {
-			if f > top {
-				top = f
-				send(f)
-			}
-		}
+		report = par2Rising(report) // also across the retry below
 	}
 	base := []string{"create", fmt.Sprintf("-r%d", redundancy), "-n1"}
 	extra := strings.Fields(extraArgs)
