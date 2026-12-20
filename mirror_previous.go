@@ -102,6 +102,7 @@ type keepPlan struct {
 	sizes    map[string]int64       // mrel -> its size
 	own      map[string]bool        // mrel -> it is Obelisk's own earlier copy
 	same     map[string]bool        // mrel -> identical to what would be copied
+	unread   map[string]error       // mrel -> why the file there could not be read
 	keep     []string               // mrels whose file there will be kept
 	kept     []KeptVersion          // kept so far, in order
 	started  bool                   // RUN.json written
@@ -112,12 +113,13 @@ type keepPlan struct {
 }
 
 // planKeeps looks at each destination path the run would write: nothing there,
-// the same content (left alone), or something else (kept). want maps each mrel
+// the same content (left alone), something that cannot be read (left alone; the
+// caller decides what to do about it), or something else (kept). want maps each mrel
 // to the catalog hash it would get, size to its size, and own reports whether
 // what is there is Obelisk's own earlier copy (by recorded hash).
 func planKeeps(dest *DestRoot, mrels []string, want map[string]string, size map[string]int64, own func(mrel, hash string) bool) (*keepPlan, error) {
 	p := &keepPlan{run: time.Now().UTC().Format("20060102T150405Z"), existing: map[string]string{}, sizes: map[string]int64{},
-		own: map[string]bool{}, same: map[string]bool{}, keptBy: map[string]KeptVersion{}}
+		own: map[string]bool{}, same: map[string]bool{}, unread: map[string]error{}, keptBy: map[string]KeptVersion{}}
 	var tooLong []string
 	for _, mrel := range mrels {
 		fi, err := dest.Stat(mrel)
@@ -130,7 +132,8 @@ func planKeeps(dest *DestRoot, mrels []string, want map[string]string, size map[
 		}
 		h, err := dest.HashRel(mrel)
 		if err != nil {
-			return nil, fmt.Errorf("reading %s on the destination, to keep it before it is replaced: %w", mrel, err)
+			p.unread[mrel] = fmt.Errorf("reading %s on the destination, to keep it before it is replaced: %w", mrel, err)
+			continue
 		}
 		p.existing[mrel], p.sizes[mrel] = h, fi.Size()
 		if strings.EqualFold(h, want[mrel]) {
@@ -154,6 +157,17 @@ func planKeeps(dest *DestRoot, mrels []string, want map[string]string, size map[
 			len(tooLong), mirrorPreviousDir, strings.Join(shown, ", "))
 	}
 	return p, nil
+}
+
+// unreadable is the first file on the destination that could not be read, or nil.
+func (p *keepPlan) unreadable() error {
+	first := ""
+	for mrel := range p.unread {
+		if first == "" || mrel < first {
+			first = mrel
+		}
+	}
+	return p.unread[first]
 }
 
 // keptRel is where the version at mrel is kept.

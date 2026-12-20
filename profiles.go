@@ -174,6 +174,68 @@ type physCopy struct {
 	verifiedAt *time.Time
 }
 
+// copyVerified is the bar a copy that is not a tape set must meet to count: current,
+// and its last full check passed.
+func copyVerified(cp *Copy) bool {
+	return !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK
+}
+
+// setVerified is whether every tape of a set was read back and verified.
+func setVerified(set []Segment) bool {
+	for _, sg := range set {
+		if sg.Status != "VERIFIED" {
+			return false
+		}
+	}
+	return len(set) > 0
+}
+
+// copyStanding is what a copy on record says about whether its files are backed up.
+type copyStanding int
+
+const (
+	copyNotCounted copyStanding = iota // history, or something is known or feared wrong with it
+	copyUnchecked                      // not checked since it stopped counting; nothing found wrong
+	copyCounts                         // counts toward protection
+)
+
+// standing applies the bars chunkPhysCopies uses to one copy, and tells a copy that
+// only waits for a full check (written before copy IDs, or a conflict the user has
+// settled) from one a check or a write left in doubt. It is never looser than the
+// protection count: a tape set whose own record says failed does not count here.
+func (c *Chunk) standing(cp *Copy) copyStanding {
+	if c.Status == "FAILED" || cp.Superseded || (cp.VerifyOK != nil && !*cp.VerifyOK) {
+		return copyNotCounted
+	}
+	if c.Spanned {
+		set := cp.Segments
+		if len(set) == 0 {
+			set = c.Segments
+		}
+		if !setVerified(set) {
+			return copyNotCounted
+		}
+	}
+	if copyVerified(cp) {
+		return copyCounts
+	}
+	waiting := cp.Unidentified == idNone || cp.Unidentified == idUnchecked
+	if waiting && (cp.LastCheckOK == nil || *cp.LastCheckOK) {
+		return copyUnchecked
+	}
+	return copyNotCounted
+}
+
+// countsOn is whether the package has a copy that counts on the volume.
+func (c *Chunk) countsOn(volumeID int) bool {
+	for i := range c.Copies {
+		if cp := &c.Copies[i]; cp.VolumeID == volumeID && c.standing(cp) == copyCounts {
+			return true
+		}
+	}
+	return false
+}
+
 // chunkPhysCopies returns the verified physical copies of a chunk, keyed by a
 // signature that dedups the same volume across chunks. Only VerifyOK copies (and
 // fully-verified spanned chunks) qualify — the "counts toward requirements" bar.
@@ -184,15 +246,12 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 		// A spanned set is ONE logical copy spread across its segment media. A rebuild
 		// leaves older sets standing, each its own copy.
 		for _, set := range ch.spanSets() {
-			allVerified := len(set) > 0
+			allVerified := setVerified(set)
 			kinds := map[string]bool{}
 			locationSet := map[int]bool{}
 			offsite := false
 			var segVols []int
 			for _, sg := range set {
-				if sg.Status != "VERIFIED" {
-					allVerified = false
-				}
 				if v := vols[sg.VolumeID]; v != nil {
 					kinds[v.Kind] = true
 					locationSet[v.LocationID] = true
@@ -214,7 +273,7 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 		return out
 	}
 	for _, cp := range ch.Copies {
-		if cp.Superseded || cp.VerifyOK == nil || !*cp.VerifyOK {
+		if !copyVerified(&cp) {
 			continue
 		}
 		v := vols[cp.VolumeID]

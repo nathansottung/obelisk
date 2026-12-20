@@ -1473,7 +1473,8 @@ func api(mux routeRegistrar, app *App) {
 			}
 			out := map[string]any{"files": res.Files, "bytes": res.Bytes, "mode": res.Mode, "base": res.Base,
 				"name": res.Name, "session_id": res.SessionID, "sidecar": res.Sidecar, "planned": res.Planned,
-				"message": res.Message, "dest": res.Dest, "changed": res.Changed, "failed": res.Failed}
+				"message": res.Message, "dest": res.Dest, "changed": res.Changed, "failed": res.Failed,
+				"collisions": res.Collisions, "damaged": res.Damaged, "unreadable": res.Unreadable, "unconfirmed": res.Unconfirmed, "unchecked": res.Unchecked}
 			res.KeptSummary.addTo(out)
 			return out, err
 		})

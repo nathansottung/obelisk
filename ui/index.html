@@ -1999,10 +1999,17 @@ function bcPreview(){clearTimeout(_bcT);_bcT=setTimeout(async()=>{
 },250);}
 const BC_ROLE={ORIGINALS:'Originals',DELIVERABLES:'Deliverables',SIDECARS:'Sidecars','PROJECT-FILES':'Project files',OTHER:'Other'};
 function bcPreviewHTML(d){
-  if(d.already_current)return '<div style="color:var(--ok)">✓ Already current — nothing new to back up to this volume.</div>';
+  const note=t=>`<div style="margin-top:6px;font-size:12px;color:var(--warn)"><b>Warning:</b> ${t}</div>`;
+  const unchecked=d.unchecked?note(`${commaN(d.unchecked)} file(s) are left out because this volume has a copy of them, but Obelisk has not confirmed that copy. Run a full Verify of it to be sure; a tape set has to be written again.`):'';
+  if(d.already_current)return unchecked?'<div>Nothing new to back up to this volume.</div>'+unchecked:'<div style="color:var(--ok)">✓ Already current — nothing new to back up to this volume.</div>';
   let h=`<div style="font-size:14px"><b>${commaN(d.files)}</b> file(s) · <b>${GB(d.bytes)} GB</b> to copy <span class="dim">· as ${d.mode==='package'?'media-sized packages (tape/optical)':'plain files (mirror)'}</span></div>`;
   if((d.roles||[]).length)h+=`<div class="dim" style="font-size:11.5px;margin-top:4px">${d.roles.map(r=>`${BC_ROLE[r.role]||r.role}: ${commaN(r.files)} (${GB(r.bytes)} GB)`).join(' · ')}</div>`;
-  if(d.free_known)h+=`<div style="margin-top:6px;font-size:12px;color:${d.fits?'var(--ok)':'var(--bad)'}">${d.fits?'✓ Fits':'✗ Too big'} — needs ${GB(d.bytes)} GB, ${GB(d.free_bytes)} GB free on the destination.</div>`;
+  if(d.not_counted)h+=note(`${commaN(d.not_counted)} of these have a copy on this volume that failed a check or cannot be relied on, so they are backed up again. `
+    +(d.mode==='package'?'They go in new packages; the old copy is left as it is.':'A damaged file is kept aside under _obelisk-previous, never replaced without a trace.'));
+  if(d.recheck_files)h+=`<div class="dim" style="margin-top:6px;font-size:11.5px">Obelisk reads ${commaN(d.recheck_files)} of them on the drive first and copies only those that no longer match.</div>`;
+  if(d.unchecked_planned)h+=note(`${commaN(d.unchecked_planned)} of these already have a copy that Obelisk has not confirmed. Run a full Verify of it first and they may not need another.`);
+  h+=unchecked;
+  if(d.free_known)h+=`<div style="margin-top:6px;font-size:12px;color:${d.fits?'var(--ok)':'var(--bad)'}">${d.fits?'✓ Fits':'✗ Too big'} — needs ${d.recheck_bytes?'at least ':''}${GB(d.bytes-(d.recheck_bytes||0))} GB, ${GB(d.free_bytes)} GB free on the destination.</div>`;
   else if(d.mode!=='package')h+=`<div class="dim" style="margin-top:6px;font-size:11.5px">Enter a destination folder to check it fits.</div>`;
   if(d.mode==='package')h+=`<div class="dim" style="margin-top:6px;font-size:11.5px">Tape/optical: this plans the delta into packages; build &amp; write them from <b>Packages</b> to land verified copies.</div>`;
   return h;
@@ -3159,7 +3166,7 @@ function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j
   if(jobSkippedNote(j))return jobSkippedNote(j);
   if(j.kind==='recoverykit'&&r.output_dir)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick='showKitResult(${JSON.stringify(r)})'>Show kit</button>`;
   if(j.kind==='mirror'&&r.sidecar!=null)return ` <span class="dim" style="font-size:10.5px">${r.mirrored||0} files${r.failed?' · '+r.failed+' failed':''}${r.sidecar?' · sidecar written':''}</span>`+keptNote(r);
-  if(j.kind==='incremental'&&r.kept_run)return keptNote(r);
+  if(j.kind==='incremental')return (r.message?`<div style="font-size:11px;margin-top:3px">${esc(r.message)}</div>`:'')+keptNote(r);
   if(j.kind==='reconcile'&&r.collection_id)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick="vDrift(${r.collection_id},'')">View drift (${r.changes||0}${r.unknown?' · '+r.unknown+' unknown':''})</button>`;
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
