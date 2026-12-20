@@ -542,8 +542,10 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 	if len(legacy) == 0 {
 		// A copy from before copy IDs on a drive now mounted somewhere else: only the
 		// one the drive's serial and partition and the bytes read all point to.
-		if !ok || at.Hash == "" || at.Serial == "" || at.Partition == "" || filepath.Base(at.Path) != c.Name {
-			return 0, "no copy on record was read here"
+		// An adopted one can be found so and still fail: its hash on record may be of
+		// damaged bytes.
+		if (!ok && !c.Adopted) || at.Hash == "" || at.Serial == "" || at.Partition == "" || filepath.Base(at.Path) != c.Name {
+			return 0, noCopyReadHere(c, at)
 		}
 		found := -1
 		for i := range c.Copies {
@@ -562,7 +564,7 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 			found = i
 		}
 		if found < 0 {
-			return 0, "no copy on record was read here"
+			return 0, noCopyReadHere(c, at)
 		}
 		c.Copies[found].Path = at.Path
 		credit(found)
@@ -589,6 +591,40 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		credit(i)
 	}
 	return done(len(legacy), "")
+}
+
+const noCopyRead = "no copy on record was read here"
+
+// noCopyReadHere is that reason, with the way on for an adopted package.
+func noCopyReadHere(c *Chunk, at CopyAt) string {
+	if next := connectWhereItWas(c, at.Path); c.Adopted && !c.Mirror && next != "" {
+		return noCopyRead + ". " + next
+	}
+	return noCopyRead
+}
+
+// connectWhereItWas is how to check a drive that cannot be told to be the one on record.
+func connectWhereItWas(c *Chunk, here string) string {
+	for _, cp := range c.Copies {
+		if !cp.Superseded && normPath(cp.Path) != normPath(here) {
+			return "If this is the drive on record, connect it so that the package is at " + cp.Path + " again, and verify it there"
+		}
+	}
+	return ""
+}
+
+// RecordAdoptedKey records the key that opened an adopted package's own manifest, on the
+// package and its copies of that payload.
+func (s *Store) RecordAdoptedKey(c *Chunk, payloadHash, ref string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c.KeyRef = ref
+	for i := range c.Copies {
+		if cp := &c.Copies[i]; cp.KeyRef == "" && cp.PayloadHash == payloadHash {
+			cp.KeyRef = ref
+		}
+	}
+	_ = s.save()
 }
 
 // onePlaceCopies is the current copies with an ID that fit a check's place.

@@ -3160,7 +3160,7 @@ async function removeKeptRun(dest,run){
   try{const r=await confirmDestructive('mirror-previous-remove',{dest,run});if(r)toast('Removed the kept versions in '+run)}
   catch(e){toast(e.message,1)}}
 function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j.result;
-  if(jobSkippedNote(j))return jobSkippedNote(j);
+  if(jobSkippedNote(j))return jobSkippedNote(j)+lostCredit(r);
   if(j.kind==='recoverykit'&&r.output_dir)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick='showKitResult(${JSON.stringify(r)})'>Show kit</button>`;
   if(j.kind==='mirror'&&r.sidecar!=null)return ` <span class="dim" style="font-size:10.5px">${r.mirrored||0} files${r.failed?' · '+r.failed+' failed':''}${r.sidecar?' · sidecar written':''}</span>`+keptNote(r);
   if(j.kind==='incremental'&&r.kept_run)return keptNote(r);
@@ -3371,7 +3371,7 @@ async function vJobDetail(id){
         <div><span class="stamp ${jobStamp(j)}">${esc(jobStampText(j))}</span> <span class="dim" style="font-size:12px;margin-left:6px">${esc(j.kind)}</span></div>
         <button class="btn ghost" style="font-size:11px;padding:2px 12px" onclick="loc('jobs')">← All jobs</button></div>
       <div class="dim" style="font-size:12px;margin-top:8px">Started ${esc((j.created_at||'').slice(0,19).replace('T',' '))} UTC${dur?` · ${running?'running for':'took'} ${dur}`:''}</div>
-      ${jobSkippedNote(j)}${['adopt','verify','restore'].includes(j.kind)&&!jobSkippedNote(j)?jobArtifact(j):''}${jobRecordingNote(j)}
+      ${(['adopt','verify','restore'].includes(j.kind)&&jobArtifact(j))||jobSkippedNote(j)}${jobRecordingNote(j)}
       ${jobWrites(j,cfg)}
       ${running?`<div style="margin-top:10px"><div class="bar"><div style="width:${Math.round((j.progress||0)*100)}%"></div></div>${jobTelemetry(j)}</div>
       <div id="perfstrip" class="perfstrip" style="margin-top:12px;margin-bottom:0"></div>`:''}`;

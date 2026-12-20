@@ -918,12 +918,18 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	// An adopted package's recorded hash decides, as no other check says the par2 set is
 	// its own. One adopted before adoption checked anything may have a damaged hash.
 	hashDecides := c.Adopted && !adoptedUnchecked(c)
-	par2Passed := false
+	// For such a one the manifest or RESTORE.txt says whether the payload or what par2
+	// makes of it is right. recordsAgree: what is restored is what they name.
+	recordsAgree := false
 	if par2Err == nil {
 		verr := run(par2Bin, "", "verify", par2f)
-		par2Passed = verr == nil
 		if verr != nil && hashDecides {
 			if _, herr := valuesForPayload(c, enc, true); herr == nil {
+				verr = nil
+			}
+		} else if verr != nil && c.Adopted {
+			var named bool
+			if named, recordsAgree = a.recordsGive(c, enc, enc); named {
 				verr = nil
 			}
 		}
@@ -940,6 +946,9 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			if rerr := run(par2Bin, "", "repair", copied+".par2"); rerr != nil {
 				return nil, fmt.Errorf("par2 repair failed: %v", rerr)
 			}
+			if c.Adopted {
+				_, recordsAgree = a.recordsGive(c, enc, copied)
+			}
 			enc = copied
 			repaired = true
 		}
@@ -953,8 +962,12 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 		}
 		return nil, fmt.Errorf("the payload under %s is not a copy of %s on record: %w%s", sourceDir, c.Name, verr, adoptedRestoreHelp(c))
 	}
-	if c.Adopted && !repaired && !par2Passed && !adoptionProven(c, vals.PayloadHash) {
-		restoreWarnings = append(restoreWarnings, unprovenRestore)
+	if c.Adopted && !recordsAgree && !adoptionProven(c, vals.PayloadHash) {
+		warning := unprovenRestore
+		if !repaired && foundDamaged(c) {
+			warning = damagedRestore
+		}
+		restoreWarnings = append(restoreWarnings, warning)
 	}
 
 	// A new restore folder (no destination guard) is unpacked into by path: it

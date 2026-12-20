@@ -282,6 +282,7 @@ func TestAdoptCheck_States(t *testing.T) {
 		{"encrypted, no key, RESTORE.txt only", frozenEncDir, false, onlyNote, false, "verified", true, ""},
 		{"encrypted, no key, manifest only", frozenEncDir, false, noPar2, false, "not_verified", true, ""},
 		{"old plain .tar.gpg", frozenOldPlainDir, false, nil, false, "verified", true, "clean"},
+		{"old plain .tar.gpg, damaged", frozenOldPlainDir, false, nil, true, "damaged", true, "repaired"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newAdoptFix(t, tc.key)
@@ -471,6 +472,9 @@ func TestAdoptCheck_Par2FilesOfTwoBuilds(t *testing.T) {
 		if !strings.Contains(fmt.Sprint(res), "more than one build") {
 			t.Errorf("the reason: %v", res)
 		}
+		if p := f.app.proveAdopted(payload, payloadSums{MD5: "a"}, adoptNote{}, []adoptPar2Entry{{MD5: "a"}, {MD5: "b"}}, nil, nil, nil); strings.Contains(p.Reason, "checksum") || !strings.Contains(p.Reason, "more than one build") {
+			t.Errorf("a payload that matches one build's set: %s", p.Reason)
+		}
 		if manifest {
 			if res, right, err := f.restore(f.pkg().ID, frozenPlainDir); err == nil && !right {
 				t.Errorf("restored another build's content: %v", res)
@@ -534,16 +538,18 @@ func TestAdoptCheck_EveryKeyIsTriedTheNamedOneFirst(t *testing.T) {
 		if _, _, err := f.restore(f.pkg().ID, frozenEncDir); err != nil {
 			t.Errorf("named=%v: restore: %v", named, err)
 		}
-		// Verify of an older adoption settles it by par2 without trying every key.
+		// Verify of an older adoption settles it by par2, and tries only the key on record.
 		g := newAdoptFix(t, false)
 		g.keystore(12)
-		g.oldAdoption(g.put(frozenEncDir, isNote))
+		old := g.oldAdoption(g.put(frozenEncDir, isNote))
+		old.KeyRef = f.pkg().KeyRef
+		g.app.Store.UpdateChunk(old)
 		tried = 0
 		if _, err := g.app.VerifyCampaign(g.mount, VerifyB, func(_ float64, m string) {
 			if strings.Contains(m, "trying key") {
 				tried++
 			}
-		}); err != nil || tried != 0 || g.pkg().VerifiedCopyCount() != 1 {
+		}); err != nil || tried != 1 || g.pkg().VerifiedCopyCount() != 1 {
 			t.Errorf("verify tried %d keys: %v", tried, err)
 		}
 	}
@@ -671,6 +677,235 @@ func TestAdoptCheck_ProofOutlivesTheRecords(t *testing.T) {
 	}
 }
 
+// anotherBuildsPar2 replaces the par2 set with one made over other content.
+func anotherBuildsPar2(t *testing.T, payload string) {
+	t.Helper()
+	good := readText(t, payload)
+	b := []byte(good)
+	b[12000] ^= 0xff
+	writeText(t, payload, string(b))
+	dropFiles(t, filepath.Dir(payload), isAdoptPar2)
+	if err := runPar2Create(nativeTools(t)["par2"], "", 10, payload+".par2", payload); err != nil {
+		t.Fatal(err)
+	}
+	writeText(t, payload, good)
+}
+
+// A par2 set made over damage passes, and proves nothing: the restore warns, before and
+// after Verify has said that the records disagree.
+func TestAdoptCheck_Par2MadeOverDamageWarns(t *testing.T) {
+	for _, old := range []bool{false, true} {
+		f := newAdoptFix(t, false)
+		payload := f.put(frozenPlainDir, nil)
+		anotherBuildsPar2(t, payload)
+		b := []byte(readText(t, payload))
+		b[12000] ^= 0xff
+		writeText(t, payload, string(b))
+		if old {
+			f.oldAdoption(payload)
+		} else {
+			f.want(f.adopt(), "not_verified", true)
+		}
+		for i := 0; i < 2; i++ {
+			if res, _, err := f.restore(f.pkg().ID, frozenPlainDir); err != nil || !unprovenWarning(res) {
+				t.Errorf("old=%v: no warning: %v %v", old, res, err)
+			}
+			if _, err := f.app.VerifyChunk(f.pkg().ID, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// For an older adoption the manifest or RESTORE.txt says whether the payload or what
+// par2 makes of it is the right one. With neither, the restore warns.
+func TestAdoptCheck_OlderAdoptionRestoresWhatItsRecordsName(t *testing.T) {
+	both := anyOf(isManifest, isNote)
+	for _, tc := range []struct {
+		name            string
+		drop            func(string) bool
+		stale           bool // another build's par2 set, beside a good payload
+		right, repaired bool
+		warns           bool
+	}{
+		{"another build's par2", nil, true, true, false, false},
+		{"another build's par2, manifest only", isNote, true, true, false, false},
+		{"another build's par2, RESTORE.txt only", isManifest, true, true, false, false},
+		{"another build's par2, no hash", both, true, false, true, true},
+		{"damaged", nil, false, true, true, false},
+		{"damaged, no hash", both, false, true, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAdoptFix(t, false)
+			payload := f.put(frozenPlainDir, tc.drop)
+			if tc.stale {
+				anotherBuildsPar2(t, payload)
+			} else {
+				flipByte(t, payload)
+			}
+			f.oldAdoption(payload)
+			for i := 0; i < 2; i++ {
+				res, right, err := f.restore(f.pkg().ID, frozenPlainDir)
+				if err != nil || right != tc.right || res["repaired"] != tc.repaired || unprovenWarning(res) != tc.warns {
+					t.Errorf("run %d: right=%v %v %v", i, right, res, err)
+				}
+				if _, err := f.app.VerifyChunk(f.pkg().ID, ""); err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// With no par2 set, an older adoption that Verify found damaged restores what there is
+// and says it is damaged.
+func TestAdoptCheck_KnownDamageIsNamedOnRestore(t *testing.T) {
+	f := newAdoptFix(t, false)
+	payload := f.put(frozenPlainDir, isAdoptPar2)
+	flipByte(t, payload)
+	f.oldAdoption(payload)
+	if _, err := f.app.VerifyChunk(f.pkg().ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if res, _, err := f.restore(f.pkg().ID, frozenPlainDir); err != nil || !strings.Contains(fmt.Sprint(res["warnings"]), "found this copy damaged") {
+		t.Errorf("restore: %v %v", res, err)
+	}
+	if s := fmt.Sprint(f.adopt()["skipped_duplicate"]); !strings.Contains(s, "last check found it damaged") {
+		t.Errorf("adopting again: %s", s)
+	}
+}
+
+// moved gives the drive another mount path.
+func (f *adoptFix) moved(to string) {
+	f.t.Helper()
+	if err := os.Rename(f.mount, to); err != nil {
+		f.t.Fatal(err)
+	}
+	f.mount = to
+}
+
+// A damaged copy loses its credit when the drive has another letter too. A drive that
+// cannot be told to be the one on record changes nothing, and the steps given work.
+func TestAdoptCheck_DamagedCopyOnAMovedDrive(t *testing.T) {
+	wasP, wasS := partitionIDAt, driveSerialAt
+	defer func() { partitionIDAt, driveSerialAt = wasP, wasS }()
+	partitionIDAt = func(string) string { return "gpt:one" }
+	driveSerialAt = func(string) string { return "SER1" }
+	for _, known := range []bool{true, false} {
+		for _, campaign := range []bool{true, false} {
+			f := newAdoptFix(t, false)
+			if known {
+				f.vol = f.app.Store.AddVolume(Volume{Label: "FOUND-9", Kind: "HDD", Serial: "SER1", PartitionID: "gpt:one"})
+			}
+			payload := f.put(frozenPlainDir, nil)
+			flipByte(t, payload)
+			f.oldAdoption(payload)
+			was := f.mount
+			f.moved(filepath.Join(t.TempDir(), "new"))
+			check := func() string {
+				if campaign {
+					r, err := f.app.VerifyCampaign(f.mount, VerifyB, noProg)
+					if err != nil {
+						t.Fatal(err)
+					}
+					return fmt.Sprint(r["results"].([]map[string]any)[0]["reason"])
+				}
+				r, err := f.app.VerifyChunk(f.pkg().ID, f.mount)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return fmt.Sprint(r["reason"])
+			}
+			reason := check()
+			if !strings.Contains(reason, "does not match the hash in its manifest") {
+				t.Errorf("known=%v: %s", known, reason)
+			}
+			if !known {
+				if !strings.Contains(reason, filepath.Join(was, "FROZEN-PLAIN")) || f.pkg().VerifiedCopyCount() != 1 {
+					t.Errorf("no way on, or the record changed: %s", reason)
+				}
+				f.moved(was)
+				check()
+			}
+			c := f.pkg()
+			if c.VerifiedCopyCount() != 0 || c.Copies[0].VerifyOK == nil || *c.Copies[0].VerifyOK || !c.Copies[0].Repairable ||
+				normPath(c.Copies[0].Path) != normPath(filepath.Join(f.mount, "FROZEN-PLAIN")) {
+				t.Errorf("known=%v campaign=%v: the damaged copy kept its credit: %+v", known, campaign, c.Copies[0])
+			}
+		}
+	}
+
+	// A good one already proven, on a drive nothing identifies, is told the same.
+	g := newAdoptFix(t, false)
+	g.put(frozenPlainDir, nil)
+	g.vol = g.app.Store.AddVolume(Volume{Label: "FOUND-3", Kind: "NETWORK"})
+	partitionIDAt, driveSerialAt = func(string) string { return "" }, func(string) string { return "" }
+	g.adopt()
+	was := g.mount
+	g.moved(filepath.Join(t.TempDir(), "new"))
+	r, err := g.app.VerifyCampaign(g.mount, VerifyB, noProg)
+	if err != nil || !strings.Contains(fmt.Sprint(r["results"]), "at "+filepath.Join(was, "FROZEN-PLAIN")+" again") {
+		t.Errorf("a proven copy on a moved drive: %v %v", r, err)
+	}
+
+	// The same read of a package Obelisk wrote still changes no copy.
+	f := newAdoptFix(t, false)
+	v, ok, h := f.app.Store.AddVolume(Volume{Label: "OWN", Kind: "HDD", Serial: "SER1", PartitionID: "gpt:one"}), true, strings.Repeat("ab", 32)
+	c, err := f.app.Store.AddChunkErr(Chunk{CollectionID: f.coll.ID, Name: "OWN-1", EncHash: h,
+		Copies: []Copy{{VolumeID: v.ID, Path: filepath.Join(f.mount, "a", "OWN-1"), VerifyOK: &ok, PayloadHash: h}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := CopyAt{Path: filepath.Join(f.mount, "b", "OWN-1"), Serial: "SER1", Partition: "gpt:one", Hash: h}
+	if n, why := f.app.Store.CreditPackageCheck(c, at, false, false); n != 0 || why != "no copy on record was read here" || c.VerifiedCopyCount() != 1 {
+		t.Errorf("a package Obelisk wrote: %d %q, %d verified", n, why, c.VerifiedCopyCount())
+	}
+}
+
+// A damaged copy on a second drive has no record to update, and is not told it has.
+func TestAdoptCheck_DamagedCopyOnASecondDrive(t *testing.T) {
+	f := newAdoptFix(t, false)
+	f.put(frozenPlainDir, nil)
+	f.want(f.adopt(), "verified", true)
+	f.vol = f.app.Store.AddVolume(Volume{Label: "FOUND-2", Kind: "HDD"})
+	f.mount = t.TempDir()
+	flipByte(t, f.put(frozenPlainDir, nil))
+	if s := fmt.Sprint(f.adopt()["skipped_duplicate"]); strings.Contains(s, "Verify the medium") || !strings.Contains(s, "has no copy on record on this drive") {
+		t.Errorf("adopting the second drive: %s", s)
+	}
+	if f.pkg().VerifiedCopyCount() != 1 {
+		t.Error("the first drive's copy lost its credit")
+	}
+}
+
+// A package adopted without its key can be restored once the keystore is connected and
+// the package verified.
+func TestAdoptCheck_KeyFoundLater(t *testing.T) {
+	for name, drop := range map[string]func(string) bool{
+		"all": nil, "manifest only": anyOf(isAdoptPar2, isNote), "manifest and par2": isNote, "manifest and RESTORE.txt": isAdoptPar2,
+	} {
+		for _, old := range []bool{false, true} {
+			f := newAdoptFix(t, false)
+			payload := f.put(frozenEncDir, drop)
+			if old {
+				f.oldAdoption(payload)
+			} else if res := f.adopt(); name == "manifest only" {
+				f.want(res, "not_verified", true)
+				if s := fmt.Sprint(res); !strings.Contains(s, "Connect the keystore that holds its key") || strings.Contains(s, "put them back") {
+					t.Errorf("the next step: %s", s)
+				}
+			}
+			f.keystore(0)
+			if r, err := f.app.VerifyChunk(f.pkg().ID, ""); err != nil || f.pkg().VerifiedCopyCount() != 1 || f.pkg().KeyRef == "" || f.pkg().Copies[0].KeyRef != f.pkg().KeyRef {
+				t.Errorf("%s, old=%v: key %q: %v %v", name, old, f.pkg().KeyRef, r, err)
+			}
+			if _, _, err := f.restore(f.pkg().ID, frozenEncDir); err != nil {
+				t.Errorf("%s, old=%v: restore: %v", name, old, err)
+			}
+		}
+	}
+}
+
 // ---- packages Obelisk wrote -------------------------------------------------------------
 
 // nativePackageResults is what Verify, Verify a medium and Restore said of packages
@@ -762,6 +997,8 @@ ck(row.includes('was not added'),'a package that was not added says so: '+row);
 ck(jobStampText(bad)==='CHECK FAILED','damage must not read COMPLETED: '+jobStampText(bad));
 const ver=jobArtifact(job('verify',{checked:2,ok:1,passed:2,results:[{chunk:'KEPT',ok:true,reason:''},{chunk:'LOST',ok:true,credited:0,reason:'nothing recorded. Package it again'}]}));
 ck(ver.includes('LOST')&&ver.includes('Package it again')&&!ver.includes('KEPT'),'a check names what lost credit: '+ver);
+const held=jobArtifact(job('verify',{checked:1,skipped:1,results:[{chunk:'BUSY',ok:false,skipped:'busy'},{chunk:'LOST',ok:true,credited:0,reason:'nothing recorded'}]}));
+ck(held.includes('BUSY')&&held.includes('nothing recorded'),'a busy package does not hide what lost credit: '+held);
 ck(jobArtifact(job('restore',{warnings:['Nothing has shown this copy to be intact']})).includes('Nothing has shown'),'a restore shows its warning');
 ck(jobArtifact(job('restore',{}))===''&&jobArtifact(job('verify',{results:[{chunk:'A',ok:false}]}))==='','nothing to say');
 ck(rail({status:'WRITTEN',verify_ok:false,copies:[{}]}).includes('NOT VERIFIED'),'an unproven copy is not a failed one');

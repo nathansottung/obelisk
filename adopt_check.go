@@ -264,6 +264,8 @@ func (a *App) proveAdopted(payload string, sums payloadSums, note adoptNote, set
 		judge("the checksum in its par2 set", e.MD5 == sums.MD5 && e.Size == sums.Size)
 	}
 	switch {
+	case len(yes) > 0 && slices.Equal(yes, no):
+		return adoptProof{State: adoptUnverified, Reason: "its records disagree: the par2 files beside it are from more than one build", Next: useByHand}
 	case len(yes) > 0 && len(no) > 0:
 		return adoptProof{State: adoptUnverified, Reason: "its records disagree: it matches " + yes[0] + " and does not match " + no[0],
 			Next: "Use another copy if you have one, or restore this one, check its files yourself and package them again"}
@@ -282,6 +284,8 @@ func (a *App) proveAdopted(payload string, sums payloadSums, note adoptNote, set
 		p.Reason = "its manifest could not be read (" + manErr.Error() + "), and no RESTORE.txt or par2 set for this file shows what it should be"
 		if note.key != "" {
 			p.Next = "Connect a keystore that holds key " + note.key + ", then verify it"
+		} else if errors.Is(manErr, errNoManifestKey) {
+			p.Next = "Connect the keystore that holds its key, then verify it"
 		}
 	}
 	return p
@@ -364,24 +368,33 @@ func adoptedUnchecked(c *Chunk) bool {
 // checkAdoptedCopy is what Verify adds for an adopted package: sums is what was just
 // read and want what the catalog recorded. A zero proof means the recorded hash settles
 // it. When a record that needs no key settles it, the manifest is opened only with a
-// key named for the package, in case it disagrees.
+// key named for the package, in case it disagrees; with no key on record, every key is
+// tried and the one that opens it is recorded.
 func (a *App) checkAdoptedCopy(c *Chunk, payload string, sums payloadSums, want string, progress func(float64, string)) adoptProof {
-	if !c.Adopted || c.Mirror || (sums.SHA256 == want && adoptionProven(c, want)) {
+	noKey := c.Encrypted && c.KeyRef == ""
+	proven := sums.SHA256 == want && adoptionProven(c, want)
+	if !c.Adopted || c.Mirror || (proven && !noKey) {
 		return adoptProof{}
 	}
 	note, sets := readAdoptNote(payload), adoptPar2For(payload)
 	settled := a.proveAdopted(payload, sums, note, sets, nil, nil, nil).State == adoptVerified
-	m, _, _, manErr := a.readAdoptManifest(filepath.Dir(payload), c.Name, a.adoptKeyRefs(!settled, note.key, c.KeyRef), progress)
+	m, kr, _, manErr := a.readAdoptManifest(filepath.Dir(payload), c.Name, a.adoptKeyRefs(!settled || noKey, note.key, c.KeyRef), progress)
+	if noKey && kr != "" && manifestHash(m, filepath.Base(payload)) != "" {
+		a.Store.RecordAdoptedKey(c, want, kr) // without it the package could not be restored
+	}
+	if proven {
+		return adoptProof{}
+	}
 	p := a.proveAdopted(payload, sums, note, sets, m, manErr, progress)
 	switch {
 	case sums.SHA256 == want || p.State == adoptDamaged:
 	case p.State == adoptVerified:
-		p.Reason, p.Next = "the file has changed since it was adopted, and now matches its own records", "Adopt this medium again to list the file that is there now"
+		p.Reason, p.Next = "the file has changed since it was adopted, and now matches its own records", "Adopt this medium again if the file that is there now is not listed yet"
 	case adoptionProven(c, want):
 		p.Reason, p.Next = "it does not match the hash on record", useByHand
 	default:
 		p.Reason = "the file has changed since it was adopted, and nothing recorded when it was made says which is right"
-		p.Next = "Adopt this medium again to list the file that is there now"
+		p.Next = "Adopt this medium again if the file that is there now is not listed yet"
 	}
 	return p
 }
@@ -412,12 +425,38 @@ func (p adoptProof) note(hash string) string {
 // lostCredit is why a check gave an adopted copy no credit and what to do next, or "".
 func (p adoptProof) lostCredit(ok bool, credited int, why string) string {
 	switch {
+	case ok && credited == 0 && strings.HasPrefix(why, noCopyRead+". "): // an adopted one, already proven or not
+		return why
 	case p.State == "" || (ok && credited > 0):
 		return ""
 	case ok:
 		return why
+	case credited == 0 && strings.HasPrefix(why, noCopyRead):
+		return p.Reason + ". This result changed no record: " + why
 	}
 	return p.text()
+}
+
+// recordsGive compares file with the hashes the manifest and RESTORE.txt beside payload
+// give for it: whether one of them matches, and whether none of them differs either.
+func (a *App) recordsGive(c *Chunk, payload, file string) (some, all bool) {
+	note := readAdoptNote(payload)
+	m, _, _, _ := a.readAdoptManifest(filepath.Dir(payload), c.Name, a.adoptKeyRefs(false, note.key, c.KeyRef), nil)
+	inManifest := manifestHash(m, filepath.Base(payload))
+	if inManifest == "" && note.hash == "" {
+		return false, false
+	}
+	h, err := hashFileHex(file)
+	if err != nil {
+		return false, false
+	}
+	some = h == inManifest || h == note.hash
+	return some, some && (inManifest == "" || inManifest == h) && (note.hash == "" || note.hash == h)
+}
+
+// foundDamaged is whether the last check of a current copy failed.
+func foundDamaged(c *Chunk) bool {
+	return slices.ContainsFunc(c.Copies, func(cp Copy) bool { return !cp.Superseded && cp.VerifyOK != nil && !*cp.VerifyOK })
 }
 
 // adoptedRestoreHelp is the way on when a restore refuses an adopted package.
@@ -429,3 +468,5 @@ func adoptedRestoreHelp(c *Chunk) string {
 }
 
 const unprovenRestore = "Nothing has shown this copy to be intact, so some restored files may be damaged. Check them before you rely on them, and verify the package to see why."
+
+const damagedRestore = "The last check found this copy damaged, so some restored files may be damaged. Check them before you rely on them."

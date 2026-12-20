@@ -14,6 +14,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -71,6 +72,8 @@ func hasPar2Set(cand adoptCand) bool {
 	return false
 }
 
+var errNoManifestKey = errors.New("found an encrypted manifest but no keystore passphrase decrypts it")
+
 // readAdoptManifest loads NAME.manifest.json (plaintext), or decrypts
 // NAME.manifest.json.gpg by trying each key in refs. Returns the parsed
 // manifest, the key_ref that decrypted it (if any), and whether one was found.
@@ -105,7 +108,7 @@ func (a *App) readAdoptManifest(dir, name string, refs []string, progress func(f
 			return m, ref, true, nil
 		}
 	}
-	return nil, "", true, fmt.Errorf("found an encrypted manifest but no keystore passphrase decrypts it")
+	return nil, "", true, errNoManifestKey
 }
 
 // filesFromManifest converts a manifest "files" array into ChunkFileRefs.
@@ -320,6 +323,9 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 			var p adoptProof
 			if dup.Adopted && dup.VerifiedCopyCount() == 0 {
 				p = adoptProof{State: adoptUnverified, Reason: "it is on record and has no verified copy", Next: "Verify it to check this one"}
+				if adoptedUnchecked(dup) && foundDamaged(dup) {
+					p = adoptProof{State: adoptDamaged, Reason: "it is on record and the last check found it damaged", Next: useByHand}
+				}
 			}
 			skip(dup, p)
 			continue
@@ -345,6 +351,9 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 			proof.State == adoptUnverified && here != nil && (!here.Adopted || adoptionProven(here, here.EncHash)):
 			proof.Reason = "it differs from the copy on record, which was not changed: " + proof.Reason
 			proof.Next = "Verify the medium to update the record"
+			if here == nil {
+				proof.Next = "The package has no copy on record on this drive at this place, so this one does not count. " + connectWhereItWas(known, cand.dir)
+			}
 			skip(known, proof)
 			continue
 		case proof.State == adoptDamaged && proof.Want == "":
@@ -352,7 +361,7 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 			continue
 		}
 		// The first builds named a plain payload .tar.gpg too: its manifest says so.
-		if enc, said := m["encrypted"].(bool); said && !enc && manifestHash(m, filepath.Base(cand.payloadPath)) == h {
+		if enc, said := m["encrypted"].(bool); said && !enc && manifestHash(m, filepath.Base(cand.payloadPath)) == nonEmpty(proof.Want, h) {
 			cand.encrypted = false
 		}
 
