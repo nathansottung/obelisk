@@ -1363,7 +1363,6 @@ function setupSteps(cfg,pre,facts,st){
   items.push(['Register 2 keystores (optional)','Optional: only for encrypted backups. Put them on different devices; encrypted builds refuse to run without them. Secrets never touch the catalog.',keystores,'keys','Open Keys →',true]);
   return {items,toWhere,onlyExtra};
 }
-// The first step still to do that is not optional, or null when there is none.
 // A step's button: go to its page, and when it names a field there, scroll to it and focus it.
 // On the same page only the scroll and focus happen (setting the same hash does nothing).
 function setupGo(page,field){
@@ -1371,10 +1370,12 @@ function setupGo(page,field){
   if(!field)return;
   const tick=()=>{const el=$('#'+field);
     if(!el||location.hash!=='#'+page)return false;
-    if(el.setAttribute)el.setAttribute('tabindex','-1');el.scrollIntoView({block:'center'});el.focus();return true};
+    if(el.tabIndex<0)el.setAttribute('tabindex','-1'); // a box is not focusable by itself; an input already is
+    el.scrollIntoView({block:'center'});el.focus();return true};
   if(tick())return;
   let tries=0;const t=setInterval(()=>{if(tick()||++tries>40)clearInterval(t)},50); // the page may still be drawing
 }
+// The first step still to do that is not optional, or null when there is none.
 function nextSetupStep(items){return items.find(it=>!it[2]&&!it[5])||null}
 function gettingStarted(cfg,pre,facts,st,embedded){
   const {items,toWhere}=setupSteps(cfg,pre,facts,st);

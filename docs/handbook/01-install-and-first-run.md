@@ -175,7 +175,7 @@ The rest of this handbook walks through them.
 - The black window (or Terminal) shows a line with `http://127.0.0.1:7821`.
 - The browser page loads and shows the tabs on the left.
 - After installing the tools, the status lamp reads **"tar · gpg · par2 · keys
-  ready."** With encryption, or **"tar · par2 ready · encryption not set up"**
+  ready"** with encryption, or **"tar · par2 ready · encryption not set up"**
   without it.
 
 ## If something went wrong
