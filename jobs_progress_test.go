@@ -303,3 +303,28 @@ func TestJobEstimate_StepLimitFollowsThePace(t *testing.T) {
 		}
 	}
 }
+
+// A step whose readings start fast and then settle far apart gets its time back.
+func TestJobEstimate_StepThatSlowsDownKeepsATime(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	e := newJobEstimate(now)
+	shown, n := 0, 0
+	for i := 0; i <= 500; i++ {
+		f := float64(i) / 1000
+		r := e.observe(f, progStep("par2", f, "x"), now)
+		if i > 100 {
+			n++
+			if r.eta > 0 {
+				shown++
+			}
+		}
+		if i < 2 {
+			now = now.Add(300 * time.Millisecond)
+		} else {
+			now = now.Add(13 * time.Second)
+		}
+	}
+	if shown != n {
+		t.Fatalf("a time on %d of %d readings", shown, n)
+	}
+}

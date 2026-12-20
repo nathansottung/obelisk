@@ -127,6 +127,7 @@ func (e *jobEstimate) observe(p float64, msg string, now time.Time) jobReading {
 		if !e.stepHas || (e.stepGap > 0 && gap >= math.Max(jobRateGap, 4*e.stepGap)) {
 			// First reading of the step, or one far later than this step's usual gap
 			// (the PC slept): a new window, with no time until it has moved.
+			e.stepGap = math.Min(gap, 4*e.stepGap) // stays 0 on the first reading; else follows a step that slowed down
 			e.stepF0, e.stepT0, e.stepHas, e.stepAt = frac, now, true, now
 			break
 		}
