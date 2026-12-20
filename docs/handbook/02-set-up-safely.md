@@ -60,7 +60,7 @@ Important: Obelisk never stores the passphrase itself in its catalog. It only ke
 3. Click **Save settings**.
    You should now see both keystore paths listed.
 
-4. Look at the status **lamp** at the bottom-left. When your setup is complete it reads **"tar · gpg · par2 · keys ready"**. If it still says **"setup needed — see Settings"**, something is missing — recheck your paths.
+4. Look at the status **lamp** at the bottom-left. When your setup is complete it reads **"tar · gpg · par2 · keys ready"**. Without encryption, keystores are optional and it reads **"tar · par2 ready · encryption not set up"**. If it still says **"setup needed — see Settings"**, something is missing — recheck your paths.
 
 5. Click the **Keys** tab to confirm both keystores are found.
    You should see both keystores listed, each with a green **reachable** tag. (If one shows **unreachable**, its file could not be found — recheck that path.)
