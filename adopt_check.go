@@ -392,6 +392,8 @@ func (a *App) checkAdoptedCopy(c *Chunk, payload string, sums payloadSums, want 
 	p := a.proveAdopted(payload, sums, note, sets, m, manErr, progress)
 	if enc, said := m["encrypted"].(bool); said && !enc && c.Encrypted && p.State == adoptDamaged {
 		p.Next = "An older version recorded it as encrypted, which it is not, so Obelisk cannot restore it. " + useByHand
+	} else if c.Encrypted && c.KeyRef == "" && p.State == adoptDamaged {
+		p.Next = "No key is on record for it, so Obelisk cannot restore it. " + useByHand
 	}
 	switch {
 	case sums.SHA256 == want || p.State == adoptDamaged:

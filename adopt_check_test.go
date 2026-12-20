@@ -972,6 +972,18 @@ func TestAdoptCheck_EarlyPlainRecordedAsEncrypted(t *testing.T) {
 	}
 }
 
+// With no key on record a restore stops, so Verify does not offer one for damaged data.
+func TestAdoptCheck_DamagedWithNoKeyOnRecord(t *testing.T) {
+	f := newAdoptFix(t, true)
+	payload := f.put(frozenEncDir, nil)
+	flipByte(t, payload)
+	f.oldAdoption(payload)
+	r, err := f.app.VerifyChunk(f.pkg().ID, "")
+	if s := fmt.Sprint(r["reason"]); err != nil || strings.Contains(s, "Restoring it repairs") || !strings.Contains(s, "No key is on record") || !strings.Contains(s, "by hand") {
+		t.Errorf("%s %v", s, err)
+	}
+}
+
 // With no par2 set, an older adoption that Verify found damaged restores what there is
 // and says it is damaged.
 func TestAdoptCheck_KnownDamageIsNamedOnRestore(t *testing.T) {
