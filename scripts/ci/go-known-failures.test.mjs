@@ -174,3 +174,13 @@ test('safety list: the checked-in list is well formed on every platform and engi
     }
   }
 });
+
+test('rejects --must-run with no list file', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'obelisk-gate-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'events.jsonl');
+  writeFileSync(file, '');
+  const result = spawnSync(process.execPath, [gate, file, '--platform', 'linux', '--engine', 'db', '--must-run'], { encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stderr, /--must-run needs the list file/);
+});

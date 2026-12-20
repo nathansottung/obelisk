@@ -73,8 +73,9 @@ function readSafetyList(path, platform, engine) {
   return required;
 }
 let safety = [];
-if (options['must-run']) {
+if ('must-run' in options) {
   try {
+    if (!options['must-run']) throw Error('--must-run needs the list file');
     safety = readSafetyList(options['must-run'], options.platform, options.engine);
   } catch (err) {
     console.error('Gate failed: ' + err.message);
@@ -134,8 +135,8 @@ for (const t of activeTests) console.log('  TEST DID NOT FINISH: ' + t);
 for (const p of buildFailures) console.log('  BUILD FAILED: ' + p);
 
 if (unexpected.length || missing.length || failingPackagesWithoutTests.length || notPassed.length || safetyNotPassed.length || !packages.size || activePackages.size || activeTests.size || buildFailures.size) {
-  console.error(`Gate failed: ${unexpected.length} new failure(s), ${missing.length} known failure(s) did not fail, ${notPassed.length} must-pass test(s) did not pass, ${safetyNotPassed.length} of ${safety.length} safety test(s) did not pass,${failingPackagesWithoutTests.length} package(s) failed without a failing test.`);
+  console.error(`Gate failed: ${unexpected.length} new failure(s), ${missing.length} known failure(s) did not fail, ${notPassed.length} must-pass test(s) did not pass, ${safetyNotPassed.length} of ${safety.length} safety test(s) did not pass, ${failingPackagesWithoutTests.length} package(s) failed without a failing test.`);
   process.exit(1);
 }
 console.log(`Gate passed: failures are exactly the ${known.length} known Windows failures, and the ${mustPass.length} must-pass tests passed.`);
-if (options['must-run']) console.log(`All ${safety.length} safety tests for ${options.platform}/${options.engine} passed.`);
+if ('must-run' in options) console.log(`All ${safety.length} safety tests for ${options.platform}/${options.engine} passed.`);
