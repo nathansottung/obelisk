@@ -50,8 +50,10 @@ func TestRestore_KeepsTimesAndModes(t *testing.T) {
 				t.Errorf("old.txt restored with time %v, want %v", fi.ModTime().UTC(), when)
 			}
 			if runtime.GOOS != "windows" {
-				if fi, err := os.Stat(filepath.Join(out, "bin", "run.sh")); err != nil || fi.Mode().Perm() != 0o750 {
-					t.Errorf("run.sh restored with mode %v (err %v), want 0750", fi.Mode().Perm(), err)
+				if fi, err := os.Stat(filepath.Join(out, "bin", "run.sh")); err != nil {
+					t.Errorf("stat the restored run.sh: %v", err)
+				} else if fi.Mode().Perm() != 0o750 {
+					t.Errorf("run.sh restored with mode %v, want 0750", fi.Mode().Perm())
 				}
 			}
 		})
@@ -74,7 +76,9 @@ func TestPlan_PlacedFilesKeepTheSourceMode(t *testing.T) {
 	if _, err := app.ExecutePlanFromDrive(plan.ID, mount, "MODE", func(float64, string) {}); err != nil {
 		t.Fatal(err)
 	}
-	if fi, err := os.Stat(filepath.Join(destRoot, "photos", "a.jpg")); err != nil || fi.Mode().Perm() != 0o644 {
-		t.Errorf("placed with mode %v (err %v), want 0644", fi.Mode().Perm(), err)
+	if fi, err := os.Stat(filepath.Join(destRoot, "photos", "a.jpg")); err != nil {
+		t.Errorf("stat the placed file: %v", err)
+	} else if fi.Mode().Perm() != 0o644 {
+		t.Errorf("placed with mode %v, want 0644", fi.Mode().Perm())
 	}
 }
