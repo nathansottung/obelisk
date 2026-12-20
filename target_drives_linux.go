@@ -16,13 +16,19 @@ func listTargetRoots() []string {
 	if err != nil {
 		return nil
 	}
-	return parseMountRoots(string(b))
+	return parseMountRoots(string(b), func(mp string) bool {
+		st, err := os.Stat(mp)
+		return err == nil && st.IsDir()
+	})
 }
 
 // probeTargetDrive reads one mount's file system, size and free space, and whether
 // its disk is removable. Volume information only.
 func probeTargetDrive(root string) (TargetDrive, bool) {
-	d := TargetDrive{Path: root, Label: filepath.Base(root), FS: volumeFSName(root), FreeBytes: -1, System: root == "/"}
+	d := TargetDrive{Path: root, Label: filepath.Base(root), FS: volumeFSName(root), FreeBytes: -1}
+	if b, err := os.ReadFile("/proc/self/mounts"); err == nil {
+		d.System = mountOnSystemDevice(string(b), root)
+	}
 	if root == "/" {
 		d.Label = "System"
 	}

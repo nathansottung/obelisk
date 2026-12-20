@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -81,11 +82,20 @@ func driveTargetBytes(free int64, fs string, par2 int) (int64, error) {
 	return target, nil
 }
 
+func nonASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return true
+		}
+	}
+	return false
+}
+
 // tarCost is what a file takes inside a tar: its header block, its data padded to
 // 512 bytes, and an extended header when the name is too long for the plain one.
 func tarCost(size int64, name string) int64 {
 	c := int64(512) + (size+511)/512*512
-	if len(name) > 100 {
+	if len(name) > 100 || nonASCII(name) {
 		c += 1024
 	}
 	return c
@@ -102,28 +112,53 @@ var targetDriveProbe = probeTargetDrive
 // targetDriveTimeout is how long one drive may take to answer.
 var targetDriveTimeout = 4 * time.Second
 
+// probeFlight is a probe of one drive that is still running. Later callers for the
+// same drive wait on it instead of starting another, so a disk that is slow to
+// answer is asked once.
+type probeFlight struct {
+	started time.Time
+	done    chan struct{}
+	d       TargetDrive
+	ok      bool
+}
+
+// probeStale is how long a probe may run before one new probe is allowed for its drive.
+var probeStale = 5 * time.Minute
+
+var (
+	probeMu      sync.Mutex
+	probeFlights = map[string]*probeFlight{}
+)
+
 func probeWithin(root string) (TargetDrive, bool) {
-	type answer struct {
-		d  TargetDrive
-		ok bool
+	probeMu.Lock()
+	f := probeFlights[root]
+	if f == nil || time.Since(f.started) > probeStale {
+		f = &probeFlight{started: time.Now(), done: make(chan struct{})}
+		probeFlights[root] = f
+		go func(f *probeFlight) {
+			f.d, f.ok = targetDriveProbe(root)
+			probeMu.Lock()
+			if probeFlights[root] == f {
+				delete(probeFlights, root)
+			}
+			probeMu.Unlock()
+			close(f.done)
+		}(f)
 	}
-	ch := make(chan answer, 1)
-	go func() {
-		d, ok := targetDriveProbe(root)
-		ch <- answer{d, ok}
-	}()
+	probeMu.Unlock()
 	select {
-	case a := <-ch:
-		return a.d, a.ok
+	case <-f.done:
+		return f.d, f.ok
 	case <-time.After(targetDriveTimeout):
 		return TargetDrive{Path: root, Label: root, FreeBytes: -1, Reason: "this drive did not answer in time"}, true
 	}
 }
 
 // finishDrive adds what planning decides about a probed drive.
-func finishDrive(d TargetDrive, par2 int, sources []string) TargetDrive {
+func finishDrive(d TargetDrive, par2 int, sources, roots []string) TargetDrive {
 	for _, s := range sources {
-		if underPath(s, d.Path) {
+		if underPath(s, d.Path) && !longerRootHolds(s, d.Path, roots) {
 			d.HoldsSource = true
 		}
 	}
@@ -137,6 +172,17 @@ func finishDrive(d TargetDrive, par2 int, sources []string) TargetDrive {
 	}
 	d.TargetBytes = t
 	return d
+}
+
+// longerRootHolds reports whether another drive root, longer than root, also
+// contains p: a source belongs to the longest mount that contains it.
+func longerRootHolds(p, root string, roots []string) bool {
+	for _, r := range roots {
+		if len(normPath(r)) > len(normPath(root)) && underPath(p, r) {
+			return true
+		}
+	}
+	return false
 }
 
 // underPath reports whether p is root or inside it.
@@ -161,7 +207,7 @@ func PlugInDrives(par2 int, sources []string) []TargetDrive {
 		go func() {
 			defer wg.Done()
 			if d, ok := probeWithin(r); ok {
-				d = finishDrive(d, par2, sources)
+				d = finishDrive(d, par2, sources, roots)
 				got[i] = &d
 			}
 		}()
@@ -185,41 +231,120 @@ func targetDriveByPath(path string, par2 int, sources []string) (TargetDrive, bo
 			if !ok {
 				return TargetDrive{}, false
 			}
-			return finishDrive(d, par2, sources), true
+			return finishDrive(d, par2, sources, targetDriveRoots()), true
 		}
 	}
 	return TargetDrive{}, false
 }
 
-// parseMountRoots reads the mount table (/proc/self/mounts format) and returns
-// the mount points that are real drives: a block device mounted somewhere a person
-// would plug a drive in. Plain folders, network and memory file systems, snap and
-// boot mounts are left out.
-func parseMountRoots(text string) []string {
-	var out []string
-	seen := map[string]bool{}
+// mountEntry is one line of the mount table.
+type mountEntry struct{ Source, Path, FS, Opts string }
+
+func parseMounts(text string) []mountEntry {
+	var out []mountEntry
 	for _, line := range strings.Split(text, "\n") {
 		f := strings.Fields(line)
-		if len(f) < 3 || !strings.HasPrefix(f[0], "/dev/") {
+		if len(f) < 3 {
 			continue
 		}
-		mp := strings.ReplaceAll(f[1], `\040`, " ")
-		switch f[2] {
-		case "squashfs", "overlay", "tmpfs", "devtmpfs":
-			continue
+		e := mountEntry{Source: f[0], Path: filepath.ToSlash(strings.ReplaceAll(f[1], `\040`, " ")), FS: f[2]}
+		if len(f) > 3 {
+			e.Opts = f[3]
 		}
-		if mp == "/boot" || strings.HasPrefix(mp, "/boot/") || strings.HasPrefix(mp, "/snap/") ||
-			strings.HasPrefix(mp, "/var/lib/") || strings.HasPrefix(mp, "/efi") {
-			continue
-		}
-		if seen[mp] {
-			continue
-		}
-		seen[mp] = true
-		out = append(out, filepath.ToSlash(mp))
+		out = append(out, e)
 	}
 	return out
 }
+
+// mountOnSystemDevice reports whether the mount at path is on the same device as /:
+// every mount on that device (a btrfs subvolume, say) belongs to the system.
+func mountOnSystemDevice(text, path string) bool {
+	var root, dev string
+	for _, e := range parseMounts(text) {
+		if e.Path == "/" {
+			root = e.Source
+		}
+		if e.Path == path {
+			dev = e.Source
+		}
+	}
+	return root != "" && root == dev
+}
+
+// parseMountRoots reads the mount table (/proc/self/mounts format) and returns the
+// mount points that are real drives: a block device mounted read-write somewhere a
+// person would plug a drive in, each device once (a btrfs device with several
+// subvolumes is one drive). Plain folders, network and memory file systems, read-only
+// mounts, and snap, boot and container-runtime mounts are left out. ZFS datasets have
+// no device path and are not listed.
+func parseMountRoots(text string, isDir func(string) bool) []string {
+	var out []string
+	devs := map[string]bool{}
+	for _, e := range parseMounts(text) {
+		if !strings.HasPrefix(e.Source, "/dev/") || devs[e.Source] {
+			continue
+		}
+		switch e.FS {
+		case "squashfs", "overlay", "tmpfs", "devtmpfs":
+			continue
+		}
+		ro := false
+		for _, o := range strings.Split(e.Opts, ",") {
+			ro = ro || o == "ro"
+		}
+		mp := e.Path
+		if ro || mp == "/boot" || strings.HasPrefix(mp, "/boot/") || strings.HasPrefix(mp, "/snap/") ||
+			strings.HasPrefix(mp, "/var/lib/") || strings.HasPrefix(mp, "/efi") {
+			continue
+		}
+		if !isDir(mp) { // a file mounted over (resolv.conf) does not use the device up
+			continue
+		}
+		devs[e.Source] = true
+		out = append(out, mp)
+	}
+	return out
+}
+
+// drivesHidden reports whether Obelisk runs in a container, where the host's drives
+// are not visible. A variable so tests can stand in.
+var drivesHidden = detectContainer
+
+// containerFacts is what the system says about where Obelisk runs.
+type containerFacts struct {
+	DockerEnvFile, ContainerEnvFile bool
+	Cgroup                          string // /proc/1/cgroup
+	EnvContainer, K8sHost           string // $container, $KUBERNETES_SERVICE_HOST
+	Mounts                          string // the mount table
+}
+
+func detectContainer() bool {
+	_, d := os.Stat("/.dockerenv")
+	_, p := os.Stat("/run/.containerenv")
+	cg, _ := os.ReadFile("/proc/1/cgroup")
+	mt, _ := os.ReadFile("/proc/self/mounts")
+	return containerFromFacts(containerFacts{DockerEnvFile: d == nil, ContainerEnvFile: p == nil, Cgroup: string(cg),
+		EnvContainer: os.Getenv("container"), K8sHost: os.Getenv("KUBERNETES_SERVICE_HOST"), Mounts: string(mt)})
+}
+
+func containerFromFacts(f containerFacts) bool {
+	if f.DockerEnvFile || f.ContainerEnvFile || f.EnvContainer != "" || f.K8sHost != "" {
+		return true
+	}
+	for _, k := range []string{"/docker/", "/kubepods", "/containerd", "/libpod-"} {
+		if strings.Contains(f.Cgroup, k) {
+			return true
+		}
+	}
+	for _, e := range parseMounts(f.Mounts) { // an overlay file system at / is a container's
+		if e.Path == "/" && e.FS == "overlay" {
+			return true
+		}
+	}
+	return false
+}
+
+const containerDriveNote = "Obelisk runs in a container and cannot see plugged-in drives. Use Custom size."
 
 // sourceFolders are the folders an archive was scanned from.
 func (a *App) sourceFolders(collectionID int) []string {

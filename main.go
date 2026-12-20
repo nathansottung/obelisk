@@ -2295,7 +2295,11 @@ func api(mux routeRegistrar, app *App) {
 		}
 		sources = app.sourceFolders(cid)
 		leave()
-		jsonOut(w, PlugInDrives(par2, sources))
+		if drivesHidden() {
+			jsonOut(w, map[string]any{"drives": []TargetDrive{}, "note": containerDriveNote})
+			return
+		}
+		jsonOut(w, map[string]any{"drives": PlugInDrives(par2, sources)})
 	})
 	register(mux, "GET /api/chunks", func(w http.ResponseWriter, r *http.Request) {
 		cid, _ := strconv.Atoi(r.URL.Query().Get("collection_id"))
