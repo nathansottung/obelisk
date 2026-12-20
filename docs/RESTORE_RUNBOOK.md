@@ -175,7 +175,7 @@ The catalog is as old as the export. Copies made after it are not listed.
   you whether the file changed since the export.
 - **A newer version wrote it**: use that version of Obelisk or a later one.
 - **The catalog is damaged and a record "is empty", and you have no other
-  export**: no catalog engine opens it as it is. Copy the export, open the copy in
+  export**: neither catalog engine can use it as it is. Copy the export, open the copy in
   a text editor, and delete the word `null` where that record should be, with one
   comma beside it if there is one. Then recover the copy. Its SHA-256 is a new
   one, so get it with `sha256sum` or `Get-FileHash`.
@@ -194,25 +194,32 @@ gone.
 ## If Obelisk says the catalog is damaged
 
 Your packages are not affected, and you can restore them without a catalog. The
-message names the damaged file. Stop Obelisk first, and keep the damaged file:
-move it to another folder rather than deleting it.
+message names the damaged file. Stop Obelisk first, and copy the damaged file to
+another folder to keep it.
 
 1. **A daily backup.** Look beside the damaged file for `catalog.db.bak-` or
-   `catalog.json.bak-` and a date. Move the damaged file away. For `catalog.db`,
-   also move `catalog.db-wal` and `catalog.db-shm` if they are there. Copy the
-   newest backup to the damaged file's name and start Obelisk. If it is refused
-   too, try the one before it. Copies made after the backup are not listed in it.
+   `catalog.json.bak-` and a date. Copy the newest one to another folder and rename
+   that copy to the damaged file's name. For `catalog.db`, also move
+   `catalog.db-wal` and `catalog.db-shm` away if they are there. Then copy the
+   renamed file over the damaged one. Check that the copy has exactly this name
+   before you start. Without it, Obelisk can start a new, empty catalog. If the
+   copy is refused too, try the one before it. Media written after the backup are
+   not listed in it.
 2. **An app backup or an export.** Use it in a new data folder, as in "Recovering
    the catalog on a clean machine" above.
-3. **Neither, and `catalog.json` has a record that "is empty".** Keep a copy of the
+3. **An older copy.** A file beside it named `catalog.json.pre-sqlite-` and a date is
+   the catalog from before it moved to `catalog.db`. Copy it into a new, empty
+   folder under the name `catalog.json`, and start Obelisk with `-data` and that
+   folder and `-init-config`. Anything recorded since is not in it.
+4. **None of these, and `catalog.json` has a record that "is empty".** Keep a copy of the
    file, open it in a text editor, and delete the word `null` where that record
    should be, with one comma beside it if there is one. Start Obelisk again.
-4. **Nothing else works.** Keep the damaged file, and start Obelisk with
+5. **Nothing else works.** Keep the damaged file, and start Obelisk with
    `-data /path/to/new-data -init-config` for a new catalog. The `RESTORE.txt` with
    each package says how to restore it.
 
 Use the catalog.json engine (`OBELISK_CATALOG_ENGINE=json`) only when the message
-says so. It refuses the same damage.
+says so. It reads the same file, with the same damage.
 
 ## Media-specific notes
 

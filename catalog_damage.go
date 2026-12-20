@@ -8,10 +8,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"strings"
 )
 
-// emptyRecordError is a catalog with a null where a record belongs. No engine opens it.
+// emptyRecordError is a catalog with a null where a record belongs. The database cannot
+// hold one, and the catalog.json engine refuses it at the start or fails on it later.
 type emptyRecordError struct{ what string }
 
 func (e *emptyRecordError) Error() string { return "the catalog is damaged: " + e.what + " is empty" }
@@ -27,50 +28,73 @@ func damagedCatalogError(path string, err error) error {
 func damagedCatalogHelp(path string, why error) string {
 	const runbook = `docs/RESTORE_RUNBOOK.md, "If Obelisk says the catalog is damaged", has every step`
 	dir, name := filepath.Split(path)
-	move := path
-	if name != "catalog.json" {
-		move += fmt.Sprintf(" (and %s-wal and %s-shm, if they are there)", name, name)
-	}
+	_, err := os.Lstat(path)
+	missing := errors.Is(err, os.ErrNotExist)
 	if newest := newestDailyBackup(path); newest != "" {
-		return fmt.Sprintf("Stop Obelisk, move %s to another folder, copy %s to the name %s, and start again. "+
-			"If that copy is refused too, use the one before it. %s", move, newest, path, runbook)
+		// The damaged file stays until the copy replaces it, so a step left out ends in
+		// this refusal again and not in a new, empty catalog.
+		keep := ""
+		if !missing {
+			keep = fmt.Sprintf("Copy %s to another folder to keep it. ", path)
+		}
+		if name != "catalog.json" {
+			keep += fmt.Sprintf("Move %s-wal and %s-shm to another folder, if they are there. ", name, name)
+		}
+		return fmt.Sprintf("Stop Obelisk. %sThen copy %s to another folder, rename that copy to %s, and copy it into %s, replacing any file of that name. "+
+			"Check that the copy has exactly this name before you start: without it, Obelisk can start a new, empty catalog. "+
+			"If that copy is refused too, use the one before it. %s", keep, newest, name, filepath.Clean(dir), runbook)
+	}
+	older := ""
+	if kept := newestKeptCatalogJSON(dir); kept != "" {
+		older = fmt.Sprintf("If not, %s is an older copy, from before the catalog moved to catalog.db: copy it into a new, empty folder "+
+			"under the name catalog.json and start Obelisk with -data <that folder> -init-config. ", kept)
+	}
+	held := path
+	if missing {
+		held = "everything in " + filepath.Clean(dir)
 	}
 	last := fmt.Sprintf("start Obelisk with -data <a new folder> -init-config for a new catalog, and keep %s. "+
-		"Your packages are not affected: the RESTORE.txt with each one says how to restore it", path)
+		"Your packages are not affected: the RESTORE.txt with each one says how to restore it", held)
 	var empty *emptyRecordError
 	if name == "catalog.json" && errors.As(why, &empty) {
 		last = fmt.Sprintf("stop Obelisk, keep a copy of %s, open it in a text editor, and delete the word null where that record should be, with one comma beside it if there is one", path)
 	}
 	return fmt.Sprintf("There is no daily backup in %s. If you have an app backup or an export of the portable catalog, "+
-		"use it in a new data folder. If not, %s. %s", filepath.Clean(dir), last, runbook)
+		"use it in a new data folder. %sIf not, %s. %s", filepath.Clean(dir), older, last, runbook)
 }
 
 // newestDailyBackup is the newest daily backup beside the catalog at path, or "".
 func newestDailyBackup(path string) string {
-	all, _ := filepath.Glob(path + ".bak-*")
-	sort.Strings(all) // the date in the name sorts by time
-	for i := len(all) - 1; i >= 0; i-- {
-		if fi, err := os.Lstat(all[i]); err == nil && fi.Mode().IsRegular() && validDailyBackupName(filepath.Base(all[i]), filepath.Base(path)) {
-			return all[i]
+	dir, name := filepath.Split(path)
+	return newestNamed(dir, func(n string) string {
+		if !validDailyBackupName(n, name) {
+			return ""
 		}
-	}
-	return ""
+		return n
+	})
 }
 
-// catalogJSONOpens is why the catalog.json engine would refuse the file at path, or
-// nil when it would open it. unread is an error reading the file, which says nothing
-// about what is in it.
-func catalogJSONOpens(path string) (refusal, unread error) {
-	raw, err := readFileRetrying(path)
-	if err != nil {
-		return nil, err
+// newestKeptCatalogJSON is the newest catalog.json a move to the database kept in
+// dir, or "".
+func newestKeptCatalogJSON(dir string) string {
+	return newestNamed(dir, func(n string) string {
+		rest, ok := strings.CutPrefix(n, "catalog.json.pre-sqlite-v")
+		if _, made, dated := strings.Cut(rest, "-"); ok && dated { // after the schema number
+			return made
+		}
+		return ""
+	})
+}
+
+// newestNamed is the file in dir with the greatest date, as date reads it from the
+// name, or "". date returns "" for other files.
+func newestNamed(dir string, date func(name string) string) (newest string) {
+	entries, _ := os.ReadDir(dir) // not Glob: the folder's name may hold a [
+	last := ""
+	for _, e := range entries {
+		if d := date(e.Name()); d > last && e.Type().IsRegular() {
+			last, newest = d, filepath.Join(dir, e.Name())
+		}
 	}
-	if len(raw) == 0 {
-		return errors.New("it is empty"), nil
-	}
-	c := &catalog{}
-	if err := decodeCatalogJSON(raw, c); err != nil {
-		return err, nil
-	}
-	return checkStartRecords(c), nil
+	return newest
 }

@@ -683,3 +683,47 @@ func TestRecoverCatalog_StalledSourcesWaitTogether(t *testing.T) {
 		}
 	}
 }
+
+// A source that has stopped answering does not hide what is known about another.
+func TestRecoverCatalog_StalledSourceHidesNoOther(t *testing.T) {
+	root := t.TempDir()
+	photos := filepath.Join(root, "real", "Photos")
+	if err := os.MkdirAll(photos, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	linkFolder(t, filepath.Join(root, "link"), filepath.Join(root, "real"))
+	stalled, denied := filepath.Join(root, "nas", "x"), filepath.Join(root, "link", "Photos")
+	open, missing, limit := openSourceRoot, sourceCanonicalOfMissing, sourceLookupLimit
+	stall := make(chan struct{})
+	t.Cleanup(func() {
+		close(stall)
+		openSourceRoot, sourceCanonicalOfMissing, sourceLookupLimit = open, missing, limit
+	})
+	openSourceRoot = func(p string) (*os.File, error) {
+		if normPath(p) == normPath(stalled) {
+			<-stall
+		}
+		return nil, fs.ErrPermission
+	}
+	sourceCanonicalOfMissing = func(p string) string {
+		if normPath(p) == normPath(filepath.Dir(stalled)) {
+			<-stall
+		}
+		return missing(p)
+	}
+	sourceLookupLimit = 500 * time.Millisecond
+	for _, volume := range []string{pathVolumeID(root), "old-machine-volume"} {
+		nas := &Folder{ID: 1, Path: stalled, VolumeID: "nas-volume"}
+		unreadable := &Folder{ID: 2, Path: denied, VolumeID: volume}
+		for order, list := range map[string][]*Folder{"stalled first": {nas, unreadable}, "stalled second": {unreadable, nas}} {
+			if _, err := checkRecoveryOutsideSources(context.Background(), filepath.Join(photos, "data"), list); err == nil {
+				t.Errorf("%s, volume %s: a folder inside a source was accepted", order, volume)
+			}
+			if volume != "old-machine-volume" {
+				if _, err := checkRecoveryOutsideSources(context.Background(), filepath.Join(root, "elsewhere"), list); err != nil {
+					t.Errorf("%s, volume %s: a folder outside the sources was refused: %v", order, volume, err)
+				}
+			}
+		}
+	}
+}

@@ -439,6 +439,12 @@ func checkRecoveryOutsideSources(ctx context.Context, dir string, folders []*Fol
 				return nil, errRecoveryStopped
 			}
 		}
+		if expired { // another source used up the wait; this one may have answered
+			select {
+			case at = <-u.answer:
+			default:
+			}
+		}
 		note := "Going by its parent folder, the new data folder is not in it."
 		switch {
 		case at.share:

@@ -195,7 +195,7 @@ func TestDamagedCatalog_TheAdviceWorks(t *testing.T) {
 					}
 				}
 				if backup {
-					mustAdvise("catalog.json.bak-20260102", "the one before it")
+					mustAdvise("catalog.json.bak-20260102", "the one before it", "exactly this name", "new, empty catalog")
 					put("catalog.json", damagedDisc) // as told: the newest, then the one before it
 					mustAdvise("catalog.json.bak-20260102", "the one before it")
 				} else {
@@ -262,7 +262,7 @@ func TestDamagedCatalog_TheAdviceWorksForADatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	why = startReason(t, "sqlite", dir)
-	for _, w := range []string{path + ".bak-20260102", "catalog.db-wal", "catalog.db-shm"} {
+	for _, w := range []string{path + ".bak-20260102", "catalog.db-wal", "catalog.db-shm", "exactly this name"} {
 		if !strings.Contains(why, w) {
 			t.Errorf("the reason does not say %q: %s", w, why)
 		}
@@ -273,11 +273,58 @@ func TestDamagedCatalog_TheAdviceWorksForADatabase(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Started with the copy not in place, catalog.json is only the pointer to it: no
+	// engine has a catalog to open, and the same backup is the way back.
+	why = startReason(t, "sqlite", dir)
+	if !strings.Contains(why, path+".bak-20260102") || strings.Contains(why, catalogEngineEnv) || strings.Contains(why, "still the catalog") {
+		t.Errorf("the advice for a missing database: %s", why)
+	}
 	if err := os.WriteFile(path, good, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if why := startReason(t, "sqlite", dir); why != "" {
 		t.Fatalf("the advice did not work: %s", why)
+	}
+}
+
+// With no daily backup, the catalog.json kept by the move to the database is named,
+// and it starts in a new folder as told.
+func TestDamagedCatalog_NamesTheKeptCatalogJSON(t *testing.T) {
+	dir := t.TempDir()
+	kept := filepath.Join(dir, catalogPreSQLite+"9-20260301-000000.000000000")
+	for name, data := range map[string]string{
+		kept: repairedDisc,
+		filepath.Join(dir, catalogPreSQLite+"8-20260201-000000.000000000"): "{}",
+		filepath.Join(dir, catalogDBName):                                  "not a database",
+	} {
+		if err := os.WriteFile(name, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	why := damagedCatalogHelp(filepath.Join(dir, catalogDBName), errors.New("damaged"))
+	if !strings.Contains(why, kept) || !strings.Contains(why, "older") {
+		t.Errorf("the kept copy is not named: %s", why)
+	}
+	fresh := t.TempDir()
+	if err := os.WriteFile(filepath.Join(fresh, "catalog.json"), []byte(repairedDisc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if why := startReason(t, "sqlite", fresh); why != "" {
+		t.Fatalf("the advice did not work: %s", why)
+	}
+}
+
+func TestDamagedCatalog_FindsBackupsInAnyFolderName(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "[Archive] data")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "catalog.json")
+	if err := os.WriteFile(path+".bak-20260102", []byte(repairedDisc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := newestDailyBackup(path); got != path+".bak-20260102" {
+		t.Errorf("newest backup = %q", got)
 	}
 }
 
