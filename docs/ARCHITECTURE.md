@@ -37,6 +37,9 @@ privacy.go     ReadMediumManifest: decrypt a private manifest.json.gpg off a
 adopt.go       AdoptMedia: catalog pre-existing *.tar/*.tar.gpg media in place —
                hash payloads, import manifests, "deep adopt" via tar -tvf,
                idempotent by payload hash. Never rewrites the medium.
+adopt_check.go What an adopted payload is checked against: the hashes
+               in its manifest and RESTORE.txt and the checksum in its par2
+               set. Used by adoption and by Verify.
 dock.go        DockSession ingest: watch for a docked drive, SMART-gate a failing
                one, then in one read pass SNAPSHOT every file (role + EXIF) AND
                mirror-adopt it by CONTENT hash against selected archives. Writes
@@ -301,14 +304,23 @@ custody chain at whatever link the medium can prove — no more, no less:
 
 ```
   adopted medium
-        |  SHA-256 of the payload as it exists now   ← Chunk.EncHash (ALWAYS known)
+        |  SHA-256 of the payload as it exists now
+        |  compared with the hash in its manifest and RESTORE.txt, and (MD5)
+        |  its par2 set: each names this file, and all that are there must agree
         v
-  ADOPTED-VERIFIED package + a verified Copy on the operator's volume
+  matches   → ADOPTED-VERIFIED package + a verified Copy on the operator's volume
+  nothing   → WRITTEN package + a Copy with no verify result (no credit)
+  differs   → WRITTEN package under its true hash + a failed Copy; not added at
+              all when only par2 shows it, so no hash known to be bad is recorded
 ```
 
-- **Payload hash is the anchor.** Adoption records the payload's current SHA-256
-  as `EncHash` and treats it as truth (`ADOPTED-VERIFIED`). Later verifies and
-  restores compare against exactly this, identical to native packages.
+- **Payload hash is the anchor, once proven.** `EncHash` is the payload's SHA-256, or
+  for a damaged payload the true one from its records. The passing
+  verify event that proved it says so (`proven sha256 …`), and later verifies then
+  compare with `EncHash` alone, as for native packages. Without that event (a package
+  adopted before this check, or one nothing could prove) `EncHash` is only what was on
+  the medium that day, so Verify makes the adoption check again and gives no credit
+  for a match nothing proves.
 - **Upward links are imported only if present.** A `manifest.json` (or a
   `.gpg` one, decrypted by trying keystore passphrases) supplies the *source-file
   hashes*, `tar_hash`, `key_ref`, and par2 percentage. Without it those links are
