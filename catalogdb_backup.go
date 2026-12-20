@@ -17,7 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -58,12 +57,7 @@ func init() {
 // connection never folds the -wal or removes it, but without query_only, which
 // would refuse VACUUM INTO.
 func copyDSN(path string) string {
-	p := filepath.ToSlash(path)
-	if !strings.HasPrefix(p, "/") {
-		p = "/" + p
-	}
-	u := url.URL{Scheme: "file", Path: p}
-	return u.String() + "?mode=ro&_pragma=busy_timeout(10000)"
+	return sqliteFileURI(path) + "?mode=ro&_pragma=busy_timeout(10000)"
 }
 
 // vacuumCopy writes a consistent copy of the database at src to dest, which must

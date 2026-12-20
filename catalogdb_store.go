@@ -78,6 +78,7 @@ func openDBBackend(dataDir string) (catalogBackend, *catalog, string, error) {
 	} else if err != nil {
 		return nil, nil, "", catalogDBUnreadable(dbPath, err)
 	}
+	rollBackModeChange(dbPath)
 	d, err := openCatalogDB(dbPath, true)
 	if err != nil {
 		return nil, nil, "", err

@@ -457,7 +457,12 @@ both engines.
   Windows) is refused, because WAL needs shared memory and locks those cannot
   give. On Windows, SQLite's own I/O layer waits out a scanner holding the
   database or its `-wal` for a moment; a lasting hold is refused with nothing
-  changed.
+  changed. A crash while SQLite changes the journal mode (a restore closing the old
+  catalog, or the first open of one that came in another mode) leaves a live
+  `catalog.db-journal`. A start, and nothing else, then lets SQLite roll it back
+  (`catalogdb_journal.go`), but only when the journal's one page is this catalog's
+  own first page and this version can change the catalog; any other is refused
+  unchanged.
 - **S2 — move, check, export** (`catalogdb_schema.go`, `catalogdb_rows.go`,
   `catalogdb_migrate.go`). Schema v1: the high-volume records (files and their
   versions, package listings, copies, segments, verify events, drive snapshots,
