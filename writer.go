@@ -969,8 +969,11 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	case verr != nil:
 		return nil, fmt.Errorf("reading the data to check it against its recorded hash: %w", verr)
 	}
+	confirmed := !offRecord // by the recorded hash, or by the package's own records
 	if c.Adopted && !adoptionProven(c, h) {
-		if _, clean := a.recordsGive(c, payload, nonEmpty(was, h), h); !clean {
+		if _, clean := a.recordsGive(c, payload, nonEmpty(was, h), h); clean {
+			confirmed = true
+		} else {
 			warning := unprovenRestore
 			if !repaired && foundDamaged(c) {
 				warning = damagedRestore
@@ -1037,8 +1040,8 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	gerr := gpg.Wait()
 	// gpg's own failure comes first: a wrong passphrase gives an empty stream,
 	// which the tar reader would otherwise report as a missing member.
-	if offRecord && (gerr != nil || terr != nil) {
-		return nil, fmt.Errorf("%w (gpg: %s)", hashRefusal(c, sourceDir, false), nonEmpty(tail(strings.TrimSpace(gpgErr.String()), 200), "its content is not a package"))
+	if gerr != nil && !killed && !confirmed {
+		return nil, fmt.Errorf("%w (%s)", hashRefusal(c, sourceDir, false), nonEmpty(tail(strings.TrimSpace(gpgErr.String()), 200), "gpg: "+gerr.Error()))
 	}
 	if gerr != nil && !killed {
 		return nil, fmt.Errorf("gpg decrypt failed: %s", tail(gpgErr.String(), 400))

@@ -208,6 +208,88 @@ func TestRestoreHash_AdoptedPrivateWithOtherData(t *testing.T) {
 	wantRestoreRefused(t, f.app, c.ID, filepath.Dir(payload))
 }
 
+// Only a failure of gpg itself, on data nothing confirms, is called the wrong data. Any
+// other error is named as it is.
+func TestRestoreHash_OtherErrorsKeepTheirText(t *testing.T) {
+	const key = "K-977128B4"
+	older := func(t *testing.T, ref string) (*adoptFix, *Chunk, string) {
+		f := newAdoptFix(t, false)
+		f.keystore(1)
+		payload := f.put(frozenEncDir, nil)
+		flipByte(t, payload)
+		c := f.oldAdoption(payload)
+		c.KeyRef = ref
+		f.app.Store.UpdateChunk(c)
+		return f, c, payload
+	}
+	check := func(t *testing.T, f *adoptFix, c *Chunk, members []string, want string) {
+		t.Helper()
+		_, err := f.app.RestoreChunk(c.ID, "", t.TempDir(), members, noProg)
+		if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "does not match the recorded hash") {
+			t.Errorf("want %q: %v", want, err)
+		}
+	}
+	// sealed puts a tar with one member, encrypted with the package's own key, in its place.
+	sealed := func(t *testing.T, f *adoptFix, payload string, content []byte) {
+		t.Helper()
+		dir := t.TempDir()
+		plain, pass := filepath.Join(dir, "t.tar"), filepath.Join(dir, "pass")
+		mustWrite(t, plain, string(content))
+		phrase, err := f.app.Passphrase(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mustWrite(t, pass, phrase)
+		dropFiles(t, filepath.Dir(payload), dropRecords)
+		removeNamed(t, payload)
+		if err := run(nativeTools(t)["gpg"], "", "--batch", "--yes", "--pinentry-mode", "loopback", "--passphrase-file", pass, "-c", "-o", payload, plain); err != nil {
+			t.Fatal(err)
+		}
+		if err := runPar2Create(nativeTools(t)["par2"], "", 10, payload+".par2", payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("a file not in the package", func(t *testing.T) {
+		f, c, payload := older(t, key)
+		dropFiles(t, filepath.Dir(payload), anyOf(isManifest, isNote))
+		check(t, f, c, []string{"no-such-file.txt"}, "not in the package: no-such-file.txt")
+	})
+	t.Run("a file that cannot be written", func(t *testing.T) {
+		f, c, payload := older(t, key)
+		name := strings.Repeat("n", 300)
+		var b bytes.Buffer
+		w := tar.NewWriter(&b)
+		if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		sealed(t, f, payload, b.Bytes())
+		check(t, f, c, nil, name)
+	})
+	t.Run("a tar that cannot be read", func(t *testing.T) {
+		f, c, payload := older(t, key)
+		sealed(t, f, payload, bytes.Repeat([]byte("not a tar "), 500))
+		check(t, f, c, nil, "reading the package tar")
+	})
+	t.Run("the wrong key, data its records confirm", func(t *testing.T) {
+		f, c, _ := older(t, "K-00000000")
+		check(t, f, c, nil, "gpg decrypt failed")
+	})
+	t.Run("the wrong data", func(t *testing.T) {
+		f, c, payload := older(t, key)
+		swapPayload(t, filepath.Dir(payload), payload)
+		_, err := f.app.RestoreChunk(c.ID, "", t.TempDir(), nil, noProg)
+		if err == nil || !strings.Contains(err.Error(), "does not match the recorded hash") || !strings.Contains(err.Error(), "(gpg: ") || strings.Contains(err.Error(), "gpg: gpg:") {
+			t.Errorf("%v", err)
+		}
+	})
+}
+
 // With no par2 set the message still gives the steps by hand.
 func TestRestoreHash_NoPar2GivesTheStepsByHand(t *testing.T) {
 	app, _ := newTestApp(t, nativeTools(t))
