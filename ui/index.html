@@ -2221,22 +2221,47 @@ function scanDlg(id,name){dlg(`<h1>Scan into “${esc(name)}”</h1>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Start scan</button></div>`,
   async()=>{const p=$('#d1').value.trim();if(!p)return;
     await api('POST',`/api/collections/${id}/scan`,{path:p});toast('Scan started — see Jobs');loc('jobs')});}
-function planDlg(id,name,scope){dlg(`<h1>Plan packages for “${esc(name)}”</h1>
+// Free space for the Plan dialog's drive list: whole GB, or TB with one decimal.
+function planFree(b){return b>=1e12?(b/1e12).toFixed(1)+' TB':Math.round(b/1e9)+' GB'}
+// "DOGFOOD (E:) · 412 GB free" — label, letter or mount point, real free space.
+function planDriveText(d){
+  const where=/^[A-Za-z]:/.test(d.path)?d.path.slice(0,2):d.path;
+  const free=d.free_bytes>=0?planFree(d.free_bytes)+' free':'free space unreadable';
+  return `${d.label||'Drive'} (${where}) · ${free}${d.fs?' · '+d.fs:''}${d.system?' · system drive':''}`}
+async function planDlg(id,name,scope){
+  const [drives,keys]=await Promise.all([api('GET','/api/plan/drives?collection_id='+id).catch(()=>null),api('GET','/api/keys').catch(()=>null)]);
+  const ks=keys&&keys.status;const noKeys=!!ks&&ks.ok===false;
+  let firstDrive=true;
+  const driveOpts=(drives||[]).map(d=>{const ok=d.target_bytes>0;
+    const sel=ok&&!d.system&&firstDrive;if(sel)firstDrive=false;
+    return `<option value="drive:${esc(d.path)}" data-gb="${ok?GB(d.target_bytes):''}" ${ok?'':'disabled'} ${sel?'selected':''}>${esc(planDriveText(d))}${ok?'':' — '+esc(d.reason||'cannot plan')}</option>`}).join('');
+  dlg(`<h1>Plan packages for “${esc(name)}”</h1>
   ${scope?`<div class="ftscope">Scoped to <b>${esc(scope)}</b> — only files under this folder are planned into packages.</div>`:''}
-  <label>Target medium</label><select id="d1" class="full">
+  <label>Target medium</label><select id="d1" class="full" onchange="planDriveHint()">
+    ${driveOpts?`<optgroup label="Plugged-in drives">${driveOpts}</optgroup>`:''}
+    <optgroup label="Tape and disc">
     <option value="LTO8">LTO-8 tape (11 TB usable)</option><option value="LTO9">LTO-9 tape (16.5 TB)</option>
     <option value="BD-R25">Blu-ray 25 GB</option><option value="BD-R50">Blu-ray 50 GB</option>
     <option value="BD-R100">Blu-ray 100 GB</option>
-    <option value="DVD-R">DVD-R 4.7 GB</option><option value="DVD-DL">DVD-DL 8.5 GB</option>
-    <option value="CUSTOM">Custom size…</option></select>
-  <label>Custom size (GB, only for Custom/HDD)</label><input id="d2" class="full" type="number" step="0.001" placeholder="e.g. 3500">
+    <option value="DVD-R">DVD-R 4.7 GB</option><option value="DVD-DL">DVD-DL 8.5 GB</option></optgroup>
+    <optgroup label="Other"><option value="CUSTOM">Custom size…</option></optgroup></select>
+  <div id="d1hint" class="dim" style="font-size:12px;margin-top:4px" data-base="${drives===null?'Could not read the list of plugged-in drives.':(drives.length?'':'No plugged-in drive found.')}"></div>
+  <label>Custom size (GB, only for Custom)</label><input id="d2" class="full" type="number" step="0.001" placeholder="e.g. 3500">
   <label>par2 redundancy %</label><input id="d3" class="full" type="number" value="10">
-  <label class="row" style="gap:8px;align-items:center;margin-top:10px"><input id="d4" type="checkbox" checked> Encrypt packages (AES-256)</label>
+  <label class="row" style="gap:8px;align-items:center;margin-top:10px"><input id="d4" type="checkbox" ${noKeys?'disabled':'checked'}> Encrypt packages (AES-256)</label>
+  ${noKeys?`<div class="dim" id="d4why" style="font-size:12px;margin-top:2px">Encryption is not ready: ${esc(ks.reason||'no keys are set up')} Packages will be planned without it. <a href="#keys" onclick="document.querySelector('#dlg').close();loc('keys');return false">Set up Keys</a></div>`:''}
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Plan</button></div>`,
-  async()=>{const r=await api('POST','/api/plan',{collection_id:id,media_kind:$('#d1').value,
-      target_gb:parseFloat($('#d2').value)||0,par2_redundancy:parseInt($('#d3').value)||0,encrypted:$('#d4').checked,scope_prefix:scope||''});
+  async()=>{const v=$('#d1').value;const drive=v.startsWith('drive:')?v.slice(6):'';
+    const r=await api('POST','/api/plan',{collection_id:id,media_kind:drive?'':v,drive_path:drive,
+      target_gb:drive?0:(parseFloat($('#d2').value)||0),par2_redundancy:parseInt($('#d3').value)||0,encrypted:$('#d4').checked&&!$('#d4').disabled,scope_prefix:scope||''});
     const adv=await api('GET','/api/space-advice?collection_id='+id).catch(()=>null);
-    renderPlanResult(r,adv);});}
+    renderPlanResult(r,adv);});
+  planDriveHint();}
+// A chosen drive plans packages up to what its free space allows, less a margin
+// for repair files and the small files beside a package (and FAT32's 4 GB file limit).
+function planDriveHint(){const o=$('#d1').selectedOptions[0],h=$('#d1hint');if(!o||!h)return;
+  if(!o.value.startsWith('drive:')){h.textContent=h.dataset.base||'';return}
+  h.textContent=`Packages up to ${o.dataset.gb} GB each, so they fit this drive's free space with a margin. Nothing is written by planning.`}
 function renderPlanResult(r,adv){
   const n=r.chunks_created?.length||0; const sp=r.spanned_chunks||[]; const pl=(adv&&adv.plan)||{};
   let h=`${hdr('Plan created','staging is reused per package — you only need room for the biggest one, not the whole archive','packages')}

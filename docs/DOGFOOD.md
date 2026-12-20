@@ -54,7 +54,7 @@ C (Mac) and D (NAS). Do them in order; later steps need the drive from A.
   with `par2.exe` on your `PATH`. Mac: `brew install par2`. Debian or Ubuntu:
   `sudo apt install par2`. Alpine: `apk add par2cmdline`. Check with `par2 --version`.
 - **Encryption off.** In **Plan packages…** untick **Encrypt packages (AES-256)** (it is
-  ticked when the dialog opens). In **Settings** leave the keystores box empty and
+  ticked when the dialog opens once keys are set up; with none set up it is unticked and greyed out). In **Settings** leave the keystores box empty and
   **Paranoid mode** unticked. The status lamp then reads "setup needed", which is fine.
 
 ### 1.2 One build from one commit

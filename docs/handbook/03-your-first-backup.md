@@ -62,14 +62,15 @@ Now Obelisk groups your files into "packages" — media-sized sealed units, each
 1. On the `Family Photos` row, click **Plan packages…**.
    A dialog opens.
 
-2. Choose a **target medium** (the size to aim for). Your choices include LTO-8 or LTO-9 tape, Blu-ray 25/50/100 GB, DVD-R or DVD-DL, or **Custom size**.
-   - If you are backing up to an **external hard drive**, pick **Custom size** and set it to match your drive (or a comfortable chunk of it).
+2. Choose a **target medium** (the size to aim for). Plugged-in drives come first, each with its free space (for example "BACKUP (E:) · 412 GB free"); then LTO-8 or LTO-9 tape, Blu-ray 25/50/100 GB, DVD-R or DVD-DL, and **Custom size**.
+   - If you are backing up to an **external hard drive**, pick it from the list. Packages are sized to fit its free space, with a margin. Nothing is written to it by planning.
    - If you are burning **discs**, pick the matching Blu-ray or DVD size.
 
 3. Leave the **par2** setting at its default of **10%**. "par2" is extra recovery data (about 10% more) that can repair the package if part of it gets damaged later. More is safer but takes more room; 10% is a good balance.
 
 4. Choose whether to **encrypt** (scramble) the packages.
    - For your very first backup, it is fine to choose **no encryption** to keep things simple.
+   - If no keys are set up yet, the box is unticked and greyed out, with a link to **Keys**.
    - If you choose **yes**, remember the app **requires two keystores** (two copies of the secret) before it will build. If you have not set those up, see the "Set up safely" guide.
 
 5. Confirm the plan.

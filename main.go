@@ -2247,12 +2247,44 @@ func api(mux routeRegistrar, app *App) {
 		if v, ok := b["encrypted"].(bool); ok {
 			encrypted = v
 		}
-		res, err := app.Plan(int(f(b, "collection_id")), s(b, "media_kind"), f(b, "target_gb"), int(f(b, "par2_redundancy")), encrypted, s(b, "scope_prefix"))
+		cid, par2, kind, targetGB := int(f(b, "collection_id")), int(f(b, "par2_redundancy")), s(b, "media_kind"), f(b, "target_gb")
+		if dp := s(b, "drive_path"); dp != "" {
+			// Plan for a plugged-in drive: packages sized to its real free space.
+			// Nothing is written; only the drive's volume information is read.
+			if par2 <= 0 {
+				if cfg, cerr := app.LoadConfig(); cerr == nil {
+					par2 = app.effectiveIntegrity(cid, cfg).Par2Redundancy
+				}
+			}
+			d, ok := targetDriveByPath(dp, par2)
+			switch {
+			case !ok:
+				jsonErr(w, 400, fmt.Errorf("that drive is not plugged in any more: refresh the list and choose it again"))
+				return
+			case d.TargetBytes <= 0:
+				jsonErr(w, 400, fmt.Errorf("cannot plan for %s: %s; choose another medium or a custom size", dp, d.Reason))
+				return
+			}
+			kind, targetGB = "HDD", float64(d.TargetBytes/1_000_000)/1000
+		}
+		res, err := app.Plan(cid, kind, targetGB, par2, encrypted, s(b, "scope_prefix"))
 		if err != nil {
 			jsonErr(w, 400, err)
 			return
 		}
 		jsonOut(w, res)
+	})
+	// Plugged-in drives to plan for, with real free space and the package size each
+	// would get. Volume information only; nothing is opened or written.
+	mux.HandleFunc("GET /api/plan/drives", func(w http.ResponseWriter, r *http.Request) {
+		par2, _ := strconv.Atoi(r.URL.Query().Get("par2"))
+		if par2 <= 0 {
+			if cfg, err := app.LoadConfig(); err == nil {
+				cid, _ := strconv.Atoi(r.URL.Query().Get("collection_id"))
+				par2 = app.effectiveIntegrity(cid, cfg).Par2Redundancy
+			}
+		}
+		jsonOut(w, PlugInDrives(par2))
 	})
 	register(mux, "GET /api/chunks", func(w http.ResponseWriter, r *http.Request) {
 		cid, _ := strconv.Atoi(r.URL.Query().Get("collection_id"))
