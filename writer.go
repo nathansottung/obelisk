@@ -314,6 +314,12 @@ func chunkWritable(c *Chunk) error {
 // package (its build failed, or its staged payload was found damaged) is rebuilt
 // first.
 func chunkStagedForWrite(c *Chunk) error {
+	if emptiedAdoption(c) {
+		return adoptedBuildRefusal(c)
+	}
+	if c.Adopted && c.Status == "FAILED" {
+		return fmt.Errorf("package %s is FAILED; %s", c.Name, restageStep(c))
+	}
 	if c.StagedDir == "" || (c.Status != "STAGED" && c.Status != "WRITTEN" && c.Status != "VERIFIED") {
 		return fmt.Errorf("package %s is %s; build it first", c.Name, c.Status)
 	}
@@ -460,7 +466,7 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	}
 	if streamHash != c.EncHash {
 		out.Discard(tmp)
-		return stagedFail(fmt.Errorf("stream hash mismatch while writing (staged payload corrupted — rebuild)"))
+		return stagedFail(fmt.Errorf("stream hash mismatch while writing (staged payload corrupted — %s)", restageStep(c)))
 	}
 
 	// Read-back verify: the payload gets its name only once it reads back off the
@@ -536,7 +542,7 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 			if isRepairFile(n) {
 				return mediumFail(fmt.Errorf("repair file %s in staging changed during the write, so no copy was recorded. Use Make repair files again on the Packages tab, then write the package again", n))
 			}
-			return mediumFail(fmt.Errorf("staged sidecar %s changed during the write; rebuild the package", n))
+			return mediumFail(fmt.Errorf("staged sidecar %s changed during the write; %s", n, restageStep(c)))
 		}
 		delete(unwritten, n)
 	}

@@ -469,7 +469,7 @@ func copySidecars(stagedDir string, out *outFolder, c *Chunk) error {
 			return fmt.Errorf("sidecar %s: %w", base, err)
 		}
 		if want, ok := c.Sidecars[base]; ok && sum != want {
-			return fmt.Errorf("staged sidecar %s changed since the build; rebuild the package", base)
+			return fmt.Errorf("staged sidecar %s changed since the build; %s", base, restageStep(c))
 		}
 	}
 	return nil
