@@ -22,8 +22,9 @@ import (
 var writeAfterPayloadHook func() error
 
 // checkCopySidecarsAt reads back the manifest and RESTORE.txt recorded for one copy
-// beside a payload read from dir on a medium (checkRepairFiles checks its par2 set). It checks only copies with recorded hashes, and only in
-// a folder of the package's own name, where RESTORE.txt is its own.
+// beside a payload read from dir on a medium; checkRepairFiles checks its par2 set. It
+// checks only copies with recorded hashes, and only in a folder of the package's own
+// name, where RESTORE.txt is its own.
 func checkCopySidecarsAt(c *Chunk, sidecars map[string]string, dir string) error {
 	sidecars = withoutRepairFiles(sidecars)
 	if len(sidecars) == 0 || filepath.Base(dir) != c.Name {

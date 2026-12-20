@@ -193,22 +193,29 @@ func (a *App) checkRepairFiles(c *Chunk, sidecars map[string]string, payload str
 	if c.Par2 <= 0 && !(c.Adopted && len(names) > 0) {
 		return repairCheck{State: repairNone}
 	}
-	if len(names) == 0 {
-		return repairCheck{State: unrecordedRepairRule(false, false), Why: "none were found beside the data"}
-	}
-	bad := func(what string) repairCheck {
-		r := repairCheck{State: unrecordedRepairRule(true, true), Why: "a check found a problem with " + what}
-		if r.lost() {
-			r.Damaged = []string{what}
+	// judged is the rule's answer, naming files when it takes the credit.
+	judged := func(foundFiles, shownBad bool, why string, files ...string) repairCheck {
+		r := repairCheck{State: unrecordedRepairRule(foundFiles, shownBad), Why: why}
+		switch r.State {
+		case repairMissing:
+			r.Missing = files
+		case repairDamaged:
+			r.Damaged = files
 		}
 		return r
+	}
+	bad := func(what string) repairCheck {
+		return judged(true, true, "a check found a problem with "+what, what)
+	}
+	if len(names) == 0 {
+		return judged(false, false, "none were found beside the data", base+".par2")
 	}
 	problem, unsure := a.unrecordedSetProblem(c, payload, names)
 	if problem != "" {
 		return bad(problem)
 	}
 	if unsure != "" {
-		return repairCheck{State: unrecordedRepairRule(true, false), Why: unsure}
+		return judged(true, false, unsure, names...)
 	}
 	record := map[string]string{}
 	for _, n := range names {
