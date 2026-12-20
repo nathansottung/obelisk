@@ -118,7 +118,7 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 		return nil, err
 	}
 	if !strings.EqualFold(h, c.EncHash) { // the same verdict a write gives, and it may be built again
-		err := fmt.Errorf("the staged data of %s does not match its record, so it is damaged and no repair files were made from it. Build the package again, or use Refill staging on a verified copy", c.Name)
+		err := fmt.Errorf("the staged data of %s does not match its record, so it is damaged and no repair files were made from it. %s", c.Name, restageStepOr(c))
 		c.Status, c.Error = "FAILED", storedErrorText(err.Error())
 		a.Store.UpdateChunk(c)
 		return nil, err
@@ -163,12 +163,14 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 			c.Status = "STAGED"
 			a.refreshChunkStatus(c)
 		}
+	case c.Status == "FAILED" && c.Adopted:
+		message += " The package still cannot be written: " + restageStep(c) + "."
 	case c.Status == "FAILED":
 		message += " The package still cannot be written. Build it again."
 	case notes != nil && chunkCanBuild(c, true):
 		message += " The package still cannot be written: " + notes.Error() + "."
 	case notes != nil:
-		message += " The package still cannot be written: " + strings.TrimSuffix(notes.Error(), "; rebuild the package") +
+		message += " The package still cannot be written: " + strings.TrimSuffix(notes.Error(), "; "+restageStep(c)) +
 			", and Obelisk does not build a package that is " + c.Status + " again. Put the original file back in " + c.StagedDir + " to write it."
 	default:
 		message += " Every tape of its set is already written."

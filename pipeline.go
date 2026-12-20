@@ -1234,6 +1234,9 @@ func packageWorkKey(id int) string { return fmt.Sprintf("package:%d", id) }
 // build failed, or one whose copies all failed and whose staging is gone, which has
 // no other way forward.
 func chunkCanBuild(c *Chunk, staged bool) bool {
+	if c.Adopted {
+		return false // nothing to build it from: see adopted_build.go
+	}
 	return c.Status == "PLANNED" || c.Status == "FAILED" || chunkNeedsRestaging(c) && !staged
 }
 
@@ -1258,12 +1261,19 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 		return err
 	}
 	defer releasePackage()
+	if err := adoptedBuildRefusal(c); err != nil {
+		return err
+	}
 	staged := a.stagedPayloadPresent(c)
 	if !chunkCanBuild(c, staged) {
 		if chunkNeedsRestaging(c) {
 			return fmt.Errorf("package %s is still staged; write it to a volume again instead of rebuilding", c.Name)
 		}
 		return fmt.Errorf("package %s is %s; only PLANNED/FAILED can build", c.Name, c.Status)
+	}
+	// A package with no files would build into a package with nothing in it.
+	if files, err := a.Store.ChunkFiles(c.ID); err == nil && len(files) == 0 {
+		return fmt.Errorf("package %s lists no files, so there is nothing to build. Nothing was changed", c.Name)
 	}
 	a.Store.pinCopyValues(c)
 	// If this build fails, the package goes back to describing what it did before.
@@ -1889,10 +1899,10 @@ func checkStagedNotes(c *Chunk) error {
 	for _, name := range requiredSidecars(c) {
 		h, err := hashFileHex(filepath.Join(c.StagedDir, name))
 		if err != nil {
-			return fmt.Errorf("staged sidecar %s of %s is missing (%v); rebuild the package", name, c.Name, err)
+			return fmt.Errorf("staged sidecar %s of %s is missing (%v); %s", name, c.Name, err, restageStep(c))
 		}
 		if want, ok := c.Sidecars[name]; ok && h != want {
-			return fmt.Errorf("staged sidecar %s of %s changed since the build; rebuild the package", name, c.Name)
+			return fmt.Errorf("staged sidecar %s of %s changed since the build; %s", name, c.Name, restageStep(c))
 		}
 	}
 	return nil

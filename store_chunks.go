@@ -526,6 +526,9 @@ func (s *Store) RefilledFrom(c *Chunk, vals CopyValues, encBytes int64, stagedDi
 	c.KeyRef, c.EncHash, c.TarHash, c.EncBytes = vals.KeyRef, vals.PayloadHash, vals.TarHash, encBytes
 	c.Sidecars = cloneSidecars(vals.Sidecars)
 	c.StagedDir = stagedDir
+	if c.Adopted { // an adopted package's data is its copy's: it carries no build's attestation
+		c.BuildVerified, c.BuildTimings = nil, nil
+	}
 	for name := range vals.Sidecars {
 		if strings.HasSuffix(name, ".manifest.json.gpg") {
 			c.PrivateManifest = true

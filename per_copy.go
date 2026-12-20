@@ -226,7 +226,7 @@ func (a *App) RefillStaging(id, volumeID int, sourceDir string, progress func(fl
 			private = private || strings.HasSuffix(name, ".manifest.json.gpg")
 		}
 		if !private {
-			return nil, fmt.Errorf("this copy of %s carries a plain file list and the package is private, so writing from it would put file names on a new medium; rebuild the package instead", c.Name)
+			return nil, fmt.Errorf("this copy of %s carries a plain file list and the package is private, so writing from it would put file names on a new medium; %s", c.Name, restageInstead(c))
 		}
 	}
 	src := sourceDir
