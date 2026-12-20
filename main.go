@@ -2248,15 +2248,16 @@ func api(mux routeRegistrar, app *App) {
 			encrypted = v
 		}
 		cid, par2, kind, targetGB := int(f(b, "collection_id")), int(f(b, "par2_redundancy")), s(b, "media_kind"), f(b, "target_gb")
+		var drive *TargetDrive
 		if dp := s(b, "drive_path"); dp != "" {
 			// Plan for a plugged-in drive: packages sized to its real free space.
-			// Nothing is written; only the drive's volume information is read.
+			// Nothing is written; only that one drive's volume information is read.
 			if par2 <= 0 {
 				if cfg, cerr := app.LoadConfig(); cerr == nil {
 					par2 = app.effectiveIntegrity(cid, cfg).Par2Redundancy
 				}
 			}
-			d, ok := targetDriveByPath(dp, par2)
+			d, ok := targetDriveByPath(dp, par2, app.sourceFolders(cid))
 			switch {
 			case !ok:
 				jsonErr(w, 400, fmt.Errorf("that drive is not plugged in any more: refresh the list and choose it again"))
@@ -2265,26 +2266,46 @@ func api(mux routeRegistrar, app *App) {
 				jsonErr(w, 400, fmt.Errorf("cannot plan for %s: %s; choose another medium or a custom size", dp, d.Reason))
 				return
 			}
+			drive = &d
 			kind, targetGB = "HDD", float64(d.TargetBytes/1_000_000)/1000
 		}
-		res, err := app.Plan(cid, kind, targetGB, par2, encrypted, s(b, "scope_prefix"))
+		res, err := app.planSized(cid, kind, targetGB, par2, encrypted, s(b, "scope_prefix"), drive != nil)
 		if err != nil {
 			jsonErr(w, 400, err)
 			return
+		}
+		if drive != nil {
+			fit := &PlanDriveFit{Path: drive.Path, Label: drive.Label, FreeBytes: drive.FreeBytes, Packages: len(res.Chunks)}
+			for _, c := range res.Chunks {
+				fit.TotalBytes += mediaFootprintBytes(c)
+			}
+			fit.Fits = fit.TotalBytes <= fit.FreeBytes
+			res.Drive = fit
 		}
 		jsonOut(w, res)
 	})
 	// Plugged-in drives to plan for, with real free space and the package size each
 	// would get. Volume information only; nothing is opened or written.
 	mux.HandleFunc("GET /api/plan/drives", func(w http.ResponseWriter, r *http.Request) {
-		par2, _ := strconv.Atoi(r.URL.Query().Get("par2"))
+		q := r.URL.Query()
+		cid, _ := strconv.Atoi(q.Get("collection_id"))
+		par2, _ := strconv.Atoi(q.Get("par2"))
+		// This route is outside the swap gate so a slow disk cannot hold a swap; the
+		// catalog is read inside it, briefly, before any drive is touched.
+		var sources []string
+		leave, err := app.enterCatalog()
+		if err != nil {
+			jsonErr(w, http.StatusConflict, err)
+			return
+		}
 		if par2 <= 0 {
 			if cfg, err := app.LoadConfig(); err == nil {
-				cid, _ := strconv.Atoi(r.URL.Query().Get("collection_id"))
 				par2 = app.effectiveIntegrity(cid, cfg).Par2Redundancy
 			}
 		}
-		jsonOut(w, PlugInDrives(par2))
+		sources = app.sourceFolders(cid)
+		leave()
+		jsonOut(w, PlugInDrives(par2, sources))
 	})
 	register(mux, "GET /api/chunks", func(w http.ResponseWriter, r *http.Request) {
 		cid, _ := strconv.Atoi(r.URL.Query().Get("collection_id"))

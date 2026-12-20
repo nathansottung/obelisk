@@ -22,6 +22,9 @@ func outsideCatalog(r *http.Request) bool {
 	if r.Method != http.MethodGet {
 		return false
 	}
+	if r.URL.Path == "/api/plan/drives" { // reads drives, never the catalog; a slow disk must not hold a swap
+		return true
+	}
 	switch r.URL.Path {
 	case "/api/browse", "/api/pathinfo", "/api/media":
 		return true
