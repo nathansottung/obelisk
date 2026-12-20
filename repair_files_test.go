@@ -510,6 +510,12 @@ func TestRepairFiles_OldCopies(t *testing.T) {
 		if c.VerifiedCopyCount() != 1 || c.repairFilesLabel(&c.Copies[0]) != repairUnrecorded {
 			t.Errorf("the copy: %+v", c.Copies[0])
 		}
+		// The same files in a folder that is no copy on record: nothing counts there.
+		elsewhere := filepath.Join(t.TempDir(), c.Name)
+		copyFolderFiles(t, dir, elsewhere, all)
+		if r, err := app.VerifyChunk(c.ID, elsewhere); err != nil || r["credited"] != 0 || r["message"] != nil {
+			t.Errorf("a folder that is no copy: %v %v", r, err)
+		}
 		res, err := app.VerifyCampaign(medium, VerifyB, noProg)
 		if err != nil {
 			t.Fatal(err)

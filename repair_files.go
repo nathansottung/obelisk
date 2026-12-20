@@ -353,14 +353,15 @@ func (r repairCheck) message(c *Chunk) string {
 }
 
 // addTo puts what the check found of the repair files in a verify result. payloadOK
-// says whether the data itself matched.
-func (r repairCheck) addTo(res map[string]any, c *Chunk, payloadOK bool) {
+// says whether the data itself matched. What was read may be no copy on record (the
+// staging folder, say), and then nothing is said of a copy that counts.
+func (r repairCheck) addTo(res map[string]any, c *Chunk, payloadOK bool, credited int) {
 	res["payload_ok"] = payloadOK
 	if r.State == "" {
 		return // the data did not match, so the repair files were not judged
 	}
 	res["repair_files"] = r.State
-	if m := r.message(c); m != "" {
+	if m := r.message(c); m != "" && (r.lost() || credited > 0) {
 		res["message"] = m
 	}
 }

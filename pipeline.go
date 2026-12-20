@@ -1252,8 +1252,8 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 		return err
 	}
 	defer releasePackage()
-	staged := a.stagedPayloadPresent(c) && checkStagedRepairFiles(c, true) == nil
-	if !chunkCanBuild(c, staged) {
+	staged := a.stagedPayloadPresent(c)
+	if !chunkCanBuild(c, staged && checkStagedRepairFiles(c, true) == nil) {
 		if chunkNeedsRestaging(c) {
 			return fmt.Errorf("package %s is still staged; write it to a volume again instead of rebuilding", c.Name)
 		}

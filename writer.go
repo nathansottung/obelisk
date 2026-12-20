@@ -675,7 +675,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	a.Store.UpdateChunk(c)
 	res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": ok, "expected": vals.PayloadHash, "actual": rb,
 		"repairable": repairable, "credited": credited, "not_credited": why, "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
-	repair.addTo(res, c, payloadOK)
+	repair.addTo(res, c, payloadOK, credited)
 	return res, nil
 }
 
@@ -816,7 +816,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		release()
 		row := map[string]any{"chunk": cd.c.Name, "ok": ok, "repairable": repairable, "path": cd.path, "level": VerifyB,
 			"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()}
-		repair.addTo(row, cd.c, payloadOK)
+		repair.addTo(row, cd.c, payloadOK, credited)
 		results = append(results, row)
 	}
 	// Mirrors: verified at the chosen level (A/C advisory, B satisfies COMPLETE).
