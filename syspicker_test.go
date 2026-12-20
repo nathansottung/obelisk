@@ -382,7 +382,8 @@ func TestSystemPicker_ClosedWhenObeliskStops(t *testing.T) {
 	})
 	go r.post(t, "folder", `{}`, nil)
 	<-r.starts
-	r.app.picker.stop()
+	r.app.picker.cancelNow()
+	r.app.picker.wait(3 * time.Second)
 	select {
 	case <-ended:
 	case <-time.After(5 * time.Second):

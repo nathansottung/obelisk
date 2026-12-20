@@ -1069,7 +1069,7 @@ station is the visible one, which a service is not); and a dialog program exists
 Limits. An SSH port-forward (`ssh -L`) or a local reverse proxy that adds no header
 reaches Obelisk from 127.0.0.1, so the request looks local although the person is not
 at this machine; the dialog then opens on the machine running Obelisk, and Obelisk
-cannot tell. The dialog only chooses a path and changes nothing. A browser may drop a
+cannot tell. The dialog only chooses a path and changes nothing. If Obelisk is killed hard (no chance to close the dialog), the dialog stays open until someone closes it. A browser may drop a
 request that stays silent for some minutes, which closes the dialog (it counts as
 cancelled). macOS has no cheap test for a window session; an SSH login is refused.
 

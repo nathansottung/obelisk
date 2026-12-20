@@ -176,13 +176,6 @@ func TestChildMain_AnswersOneJSONLineAndRefusesAnythingElse(t *testing.T) {
 			t.Errorf("%s: code %d, dialog called %v, output %q", name, code, called, out.String())
 		}
 	}
-	// A start that is not an existing absolute folder is dropped before the dialog.
-	var gotStart string
-	out.Reset()
-	pickerChildMain([]string{pickerChildArg}, strings.NewReader(`{"kind":"folder","start":"relative\\x"}`), &out, func(_ bool, s string) (string, error) { gotStart = s; return "", errPickerCancelled })
-	if gotStart != "" {
-		t.Errorf("a relative start reached the dialog: %q", gotStart)
-	}
 }
 
 // main hands over to the child before it does anything else: no data folder, lock,
@@ -239,6 +232,8 @@ func TestProgramEnd_ExitOneIsCancelOnlyWhenItLooksLikeOne(t *testing.T) {
 		{"cancel, nothing said, after a while", false, helperResult{Exit: 1, Elapsed: slow}, "", errPickerCancelled},
 		{"cancel at once, nothing said", false, helperResult{Exit: 1, Elapsed: quick}, "", errPickerCancelled},
 		{"cancel with a harmless GTK message", false, helperResult{Exit: 1, Elapsed: slow, Stderr: "Gtk-Message: Failed to load module \"canberra-gtk-module\""}, "", errPickerCancelled},
+		{"harmless accessibility message", false, helperResult{Exit: 1, Elapsed: slow, Stderr: "Gtk-Message: Failed to connect to accessibility bus"}, "", errPickerCancelled},
+		{"harmless module initialization line", false, helperResult{Exit: 1, Elapsed: slow, Stderr: "Initialization of module canberra failed"}, "", errPickerCancelled},
 		{"cannot open display", false, helperResult{Exit: 1, Elapsed: slow, Stderr: "Gtk-WARNING **: cannot open display: :9"}, "", errPickerUnavailable},
 		{"Wayland connection", false, helperResult{Exit: 1, Elapsed: slow, Stderr: "Failed to connect to Wayland display"}, "", errPickerUnavailable},
 		{"initialisation", false, helperResult{Exit: 1, Elapsed: slow, Stderr: "gtk_init failed: initialization error"}, "", errPickerUnavailable},

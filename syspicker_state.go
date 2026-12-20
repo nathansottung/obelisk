@@ -72,9 +72,3 @@ func (p *pickerState) wait(d time.Duration) {
 	case <-time.After(d):
 	}
 }
-
-// stop cancels an open dialog and waits briefly for it to close.
-func (p *pickerState) stop() {
-	p.cancelNow()
-	p.wait(3 * time.Second)
-}

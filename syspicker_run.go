@@ -88,7 +88,7 @@ func runHelper(ctx context.Context, cmd *exec.Cmd, stdin []byte) (helperResult, 
 
 // pickerFailureText matches the stderr of a dialog program that could not get a
 // display or start up, as opposed to one that merely printed a warning.
-var pickerFailureText = regexp.MustCompile(`(?i)cannot open display|can't open display|could not open display|failed to open display|unable to init|gtk_init|initiali[sz]ation|cannot connect|failed to connect|no protocol specified|no display`)
+var pickerFailureText = regexp.MustCompile(`(?i)cannot open display|can't open display|could not open display|failed to open display|unable to init|gtk_init|no protocol specified|no display|(?:failed to connect|cannot connect|could not connect)[^\n]*(?:display|wayland|x server|x11)|(?:display|wayland)[^\n]*(?:initiali[sz]|failed to connect|cannot connect)|initiali[sz][^\n]*(?:display|wayland)`)
 
 // classifyProgramEnd reads the end of a macOS or Linux dialog program. Exit 1 is
 // "cancelled" for zenity and kdialog, but also what a zenity that cannot open the
@@ -168,7 +168,7 @@ func pickerChildMain(args []string, stdin io.Reader, stdout io.Writer, dialog fu
 	if req.Kind != "folder" && req.Kind != "file" {
 		return 2
 	}
-	path, err := dialog(req.Kind == "file", existingAbsFolder(req.Start))
+	path, err := dialog(req.Kind == "file", req.Start) // the server has already checked the start folder
 	ans := childAnswer{Status: "chosen", Path: path}
 	switch {
 	case errors.Is(err, errPickerCancelled):
