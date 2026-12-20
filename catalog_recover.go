@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -130,7 +131,7 @@ func runCatalogRecovery(ctx context.Context, args []string, stdout, stderr io.Wr
 	if errors.Is(err, errRecoveryStopped) {
 		return err
 	} else if err != nil {
-		return fmt.Errorf("%w. Nothing was created. Choose a data folder outside the source folders in this catalog", err)
+		return fmt.Errorf("%w. Nothing was created", err)
 	}
 	for _, n := range notes {
 		fmt.Fprintln(stderr, "Note:", n)
@@ -242,7 +243,7 @@ func readPortableCatalog(ctx context.Context, path, want string) (_ []byte, _ []
 	}
 	c, _, err := readCatalogForMove(raw)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read portable catalog: %w. Nothing was created", err)
+		return nil, nil, fmt.Errorf("read portable catalog: %w. Nothing was created. Try another export; docs/RESTORE_RUNBOOK.md says what to do if this is the only one", err)
 	}
 	return raw, c.Folders, nil
 }
@@ -304,6 +305,10 @@ func trialCatalogOpenOn(ctx context.Context, engine, parent, pattern string, raw
 		var refused *catalogMoveRefused
 		if errors.As(err, &refused) {
 			err = refused.err // without "catalog.json is still the catalog": there is none
+		}
+		var empty *emptyRecordError
+		if errors.As(err, &empty) {
+			err = empty // without the steps for a data folder: this is a scratch one
 		}
 		return fmt.Errorf("this catalog will not open: a test start on a copy of it failed: %w. Nothing was recovered. Try another export; docs/RESTORE_RUNBOOK.md says what to do if this is the only one", err)
 	}
@@ -383,58 +388,137 @@ func checkRecoveryOutsideSources(ctx context.Context, dir string, folders []*Fol
 		sources = append(sources, here)
 		lookups = append(lookups, s.startSourceLookup(here))
 	}
-	// within waits for done as long as a job would wait for a source.
-	within := func(started time.Time, done <-chan struct{}) (answered bool, err error) {
-		timer := time.NewTimer(time.Until(started.Add(sourceLookupLimit)))
-		defer timer.Stop()
-		select {
-		case <-done:
-			return true, nil
-		case <-timer.C:
-			return false, nil
-		case <-ctx.Done():
-			return false, errRecoveryStopped
-		}
-	}
 	snap := &sourceSnapshot{at: time.Now().UTC()}
+
+	// The lookups run side by side, and so do the second looks below, so however many
+	// sources have stopped answering, each of the two waits is one limit long.
+	var unread []unreadSource
+	late := time.After(sourceLookupLimit)
+	expired := false
 	for i, l := range lookups {
-		answered, err := within(l.started, l.done)
-		if err != nil {
-			return nil, err
+		u := unreadSource{folder: sources[i], cause: errors.New("it is not answering")}
+		if !expired {
+			select {
+			case <-l.done:
+			case <-late:
+				expired = true
+			case <-ctx.Done():
+				return nil, errRecoveryStopped
+			}
 		}
-		if answered && l.err == nil {
-			snap.srcs = append(snap.srcs, l.refs...)
-			continue
+		select {
+		case <-l.done:
+			if u.cause = l.err; l.err == nil && !awayOnThisComputer(u.folder.Path, l.refs) {
+				snap.srcs = append(snap.srcs, l.refs...)
+				continue
+			}
+			if l.err == nil {
+				u.cause = errors.New("this computer does not share it now")
+			}
+		default:
 		}
-		cause := errors.New("it is not answering")
-		if answered {
-			cause = l.err
-		}
-		f := sources[i]
-		var ref sourceRef
-		located, done := false, make(chan struct{})
-		canonical := sourceCanonicalOfMissing
-		go func() {
-			defer close(done)
-			ref, located = locateUnreadSource(f, cause, dir, canonical)
-		}()
-		answered, err = within(time.Now(), done)
-		if err != nil {
-			return nil, err
-		}
-		if !answered {
-			ref, located = unavailableSourceRef(f, f.Path, func(string) string { return "" }), false
-		}
-		// Where it is could not be told. It is still not in the way if it was on
-		// another drive than the data folder's.
-		if !located && (f.VolumeID == "" || destVolume == "" || f.VolumeID == destVolume) {
-			return nil, fmt.Errorf("refusing: source folder %s could not be read on this computer, and where it really is could not be established, so Obelisk cannot tell whether %s is inside it (%w). Give your account access to that folder, or connect or disconnect its drive, and try again", f.Path, dir, cause)
-		}
-		ref.why = "it could not be read on this computer"
-		snap.srcs = append(snap.srcs, ref)
-		notes = append(notes, fmt.Sprintf("source folder %s could not be read on this computer. Going by its path and its drive, the new data folder is not in it.", f.Path))
+		// The answer comes over a channel with room for it, so a look that ends after
+		// the wait is over touches nothing used here.
+		u.answer = make(chan locatedSource, 1)
+		unread = append(unread, u)
 	}
-	return notes, snap.decideFolder(where, dir, dir, destVolume)
+	canonical := sourceCanonicalOfMissing
+	for _, u := range unread {
+		go func() { u.answer <- locateUnreadSource(u.folder, u.cause, dir, canonical) }()
+	}
+	late, expired = time.After(sourceLookupLimit), false
+	for _, u := range unread {
+		f := u.folder
+		at := locatedSource{ref: unavailableSourceRef(f, f.Path, func(string) string { return "" })}
+		if !expired {
+			select {
+			case at = <-u.answer:
+			case <-late:
+				expired = true
+			case <-ctx.Done():
+				return nil, errRecoveryStopped
+			}
+		}
+		note := "Going by its parent folder, the new data folder is not in it."
+		switch {
+		case at.share:
+			note = "It is on a network share that cannot be reached, so Obelisk could not confirm where it is. The new data folder is on this computer's own drive."
+		case at.known:
+		case f.VolumeID != "" && destVolume != "" && f.VolumeID != destVolume:
+			note = fmt.Sprintf("Obelisk could not confirm where it really is. It went on because the catalog recorded that folder on another drive. If %s is inside it after all, don't start Obelisk there: recover into another folder.", dir)
+		default:
+			// A folder on another drive is accepted only when the source's was recorded.
+			next := "Have an administrator give your account access to that folder, or connect or disconnect the drive or share it is on, and try again"
+			if shareOnThisComputer(f.Path) {
+				next = "Share that folder again under the same name, so that its path opens (if the folder is gone, an empty one in its place will do), and try again"
+			}
+			if f.VolumeID != "" {
+				next = "Choose a data folder on another drive, or have an administrator give your account access to that folder"
+			}
+			return nil, fmt.Errorf("refusing: source folder %s could not be read on this computer (%w), and where it really is could not be established, so Obelisk cannot tell whether %s is inside it. %s", f.Path, u.cause, dir, next)
+		}
+		at.ref.why = "it could not be read on this computer"
+		snap.srcs = append(snap.srcs, at.ref)
+		notes = append(notes, fmt.Sprintf("source folder %s could not be read on this computer. %s", f.Path, note))
+	}
+	if err := snap.decideFolder(where, dir, dir, destVolume); err != nil {
+		return nil, fmt.Errorf("%w. Choose a data folder outside the source folders in this catalog", err)
+	}
+	return notes, nil
+}
+
+// unreadSource is a source that could not be read, and why.
+type unreadSource struct {
+	folder Folder
+	cause  error
+	answer chan locatedSource
+}
+
+// locatedSource is where an unread source is. known means its place is settled; share
+// means it is on a network share, which is not a folder on this computer.
+type locatedSource struct {
+	ref          sourceRef
+	known, share bool
+}
+
+// awayOnThisComputer reports a source on this computer's own share that was not there
+// to open. Its folder may still be here, no longer shared under that name.
+func awayOnThisComputer(path string, refs []sourceRef) bool {
+	for _, r := range refs {
+		if r.fromHandle {
+			return false
+		}
+	}
+	return shareOnThisComputer(path)
+}
+
+// shareOnThisComputer reports whether path is on a network share of this computer,
+// by its name or address. Another name given to it on the network is not recognized.
+func shareOnThisComputer(path string) bool {
+	p := strings.ReplaceAll(path, `\`, "/")
+	if rest, ok := strings.CutPrefix(strings.ToUpper(p), "//?/UNC/"); ok {
+		p = "//" + rest
+	}
+	rest, ok := strings.CutPrefix(p, "//")
+	if !ok {
+		return false
+	}
+	host, _, _ := strings.Cut(rest, "/")
+	if ip := net.ParseIP(host); ip != nil {
+		addrs, _ := net.InterfaceAddrs()
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok && n.IP.Equal(ip) {
+				return true
+			}
+		}
+		return ip.IsLoopback()
+	}
+	first := func(name string) string {
+		name, _, _ = strings.Cut(name, ".")
+		return name
+	}
+	name, err := os.Hostname()
+	return strings.EqualFold(host, "localhost") || err == nil && strings.EqualFold(first(host), first(name))
 }
 
 // sourcePathHere is a source path from the catalog as a full path on this computer. A
@@ -451,31 +535,36 @@ func sourcePathHere(path, dir string) (full string, ok bool) {
 }
 
 // locateUnreadSource is where a source that could not be read is, by where its parent
-// folder really is. located is false when that does not settle it. It does disk work.
-func locateUnreadSource(f Folder, cause error, dir string, canonical func(string) string) (ref sourceRef, located bool) {
-	ref = unavailableSourceRef(f, f.Path, canonical)
-	if sourceNetworkError(cause) && !pathOnNetwork(filepath.Dir(dir)) {
-		return ref, true // a share that cannot be reached is not a folder on this computer
+// folder really is. It does disk work.
+func locateUnreadSource(f Folder, cause error, dir string, canonical func(string) string) locatedSource {
+	at := locatedSource{ref: unavailableSourceRef(f, f.Path, canonical)}
+	if shareOnThisComputer(f.Path) {
+		return at // a folder of this computer's, with nothing to say which
 	}
-	if ref.viaParent == "" {
-		return ref, false
+	if sourceNetworkError(cause) && !pathOnNetwork(filepath.Dir(dir)) {
+		at.share = true
+		return at
+	}
+	if at.ref.viaParent == "" {
+		return at
 	}
 	// The name itself may be a link, and then its parent says nothing.
 	if st, err := os.Lstat(f.Path); err != nil || isLinkMode(st.Mode()) {
-		return ref, false
+		return at
 	}
-	ref.realAbs = ref.viaParent
+	at.ref.realAbs = at.ref.viaParent
 	if f.VolumeID != "" {
 		switch pathVolumeID(filepath.Dir(f.Path)) {
 		case "":
-			return ref, false
+			return at
 		case f.VolumeID:
 			// On its own drive, at its own place: only its place is in the way, not
 			// the whole drive, as for a source attached somewhere else.
-			ref.volumeID = ""
+			at.ref.volumeID = ""
 		}
 	}
-	return ref, true
+	at.known = true
+	return at
 }
 
 // recoveryFolder is a data folder this run made, and what it made in it.

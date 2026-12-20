@@ -109,7 +109,14 @@ export that passes will open.
 
 Both commands read the whole catalog into memory, as the first start does. A
 catalog of a million files (a 300 MB export) used about 5 GB of memory and took
-about three minutes; the first start used almost as much. Allow free disk space of about four times the export's size.
+about three minutes; the first start used almost as much. A smaller catalog needs
+less, roughly in proportion. Allow free disk space of about four times the
+export's size.
+
+For a catalog that large, use a computer with at least 8 GB of memory and close
+other programs first. If memory runs out, the command may just stop. Nothing is
+lost: the export is only read. Use a computer with more memory, or restore
+without the catalog: no package needs it.
 
 **2. Recover it into a new data folder** on a local drive. The command makes the
 folder, so it must not exist yet:
@@ -121,8 +128,10 @@ obelisk recover-catalog -from /path/to/obelisk-catalog.json -sha256 YOUR_EXPORT_
 It runs the same checks again. It also refuses a data folder that is inside, or
 holds, a source folder listed in the catalog. Source drives don't need to be
 connected. If it can't tell where a source folder is, because your account can't
-read it, it says which one and stops. Give your account access to that folder,
-or connect or disconnect its drive.
+read it, it says which one, and goes on only if the catalog recorded that folder
+on another drive than the new data folder's. If it stops, do what the message
+says: choose a data folder on another drive, when it offers that, or have an
+administrator give your account access to that folder.
 
 **3. Start Obelisk on it.** Use `-init-config` the first time only. Give `-data`
 every time: without it, Obelisk looks in its usual folder and not in this one.
@@ -165,7 +174,13 @@ The catalog is as old as the export. Copies made after it are not listed.
   own. Using that still checks that the catalog opens, but it cannot tell
   you whether the file changed since the export.
 - **A newer version wrote it**: use that version of Obelisk or a later one.
-- **"This catalog will not open", and you have no other export**: make a new,
+- **The catalog is damaged and a record "is empty", and you have no other
+  export**: no catalog engine opens it as it is. Copy the export, open the copy in
+  a text editor, and delete the word `null` where that record should be, with one
+  comma beside it if there is one. Then recover the copy. Its SHA-256 is a new
+  one, so get it with `sha256sum` or `Get-FileHash`.
+- **"This catalog will not open" for another reason, and you have no other
+  export**: make a new,
   empty folder, copy the file into it under the name `catalog.json`, set the
   environment variable `OBELISK_CATALOG_ENGINE=json` for every start, and start Obelisk with
   `-data` and `-init-config` as above. That skips the catalog database and its
@@ -175,6 +190,29 @@ The catalog is as old as the export. Copies made after it are not listed.
 
 Keep the export and its SHA-256 where you can reach them when this computer is
 gone.
+
+## If Obelisk says the catalog is damaged
+
+Your packages are not affected, and you can restore them without a catalog. The
+message names the damaged file. Stop Obelisk first, and keep the damaged file:
+move it to another folder rather than deleting it.
+
+1. **A daily backup.** Look beside the damaged file for `catalog.db.bak-` or
+   `catalog.json.bak-` and a date. Move the damaged file away. For `catalog.db`,
+   also move `catalog.db-wal` and `catalog.db-shm` if they are there. Copy the
+   newest backup to the damaged file's name and start Obelisk. If it is refused
+   too, try the one before it. Copies made after the backup are not listed in it.
+2. **An app backup or an export.** Use it in a new data folder, as in "Recovering
+   the catalog on a clean machine" above.
+3. **Neither, and `catalog.json` has a record that "is empty".** Keep a copy of the
+   file, open it in a text editor, and delete the word `null` where that record
+   should be, with one comma beside it if there is one. Start Obelisk again.
+4. **Nothing else works.** Keep the damaged file, and start Obelisk with
+   `-data /path/to/new-data -init-config` for a new catalog. The `RESTORE.txt` with
+   each package says how to restore it.
+
+Use the catalog.json engine (`OBELISK_CATALOG_ENGINE=json`) only when the message
+says so. It refuses the same damage.
 
 ## Media-specific notes
 

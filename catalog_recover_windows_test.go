@@ -64,3 +64,52 @@ func TestRecoverCatalog_UnreachableShare(t *testing.T) {
 		t.Fatalf("err = %v, output %s", err, out)
 	}
 }
+
+// A share on this computer's own name is a folder on this computer, whatever the error
+// says, so it can be in the way.
+func TestRecoverCatalog_ShareOnThisComputer(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := windows.ERROR_BAD_NET_NAME
+	old := openSourceRoot
+	openSourceRoot = func(p string) (*os.File, error) { return nil, &fs.PathError{Op: "open", Path: p, Err: code} }
+	t.Cleanup(func() { openSourceRoot = old })
+	for _, code = range []windows.Errno{windows.ERROR_BAD_NET_NAME, windows.ERROR_BAD_NETPATH} {
+		share := `\\` + host + `\obelisk-no-such-share\Photos`
+		from, sum := saveSources(t, Folder{Path: share})
+		_, err := recoverCLI("-from", from, "-sha256", sum, "-data", filepath.Join(t.TempDir(), "data"))
+		if err == nil || !strings.Contains(err.Error(), "where it really is") {
+			t.Errorf("%v, no volume recorded: err = %v", code, err)
+		}
+		from, sum = saveSources(t, Folder{Path: share, VolumeID: "old-machine-volume"})
+		out, err := recoverCLI("-from", from, "-sha256", sum, "-data", filepath.Join(t.TempDir(), "data"))
+		if err != nil || !strings.Contains(out, "could not confirm") {
+			t.Errorf("%v, another volume: err = %v, output %s", code, err, out)
+		}
+	}
+}
+
+func TestShareOnThisComputer(t *testing.T) {
+	host, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]bool{
+		`\\` + host + `\s\x`:                    true,
+		`\\` + strings.ToLower(host) + `.lan\s`: true,
+		`\\localhost\s\x`:                       true,
+		`\\127.0.0.1\s`:                         true,
+		`\\?\UNC\` + host + `\s\x`:              true,
+		`//localhost/s/x`:                       true,
+		`\\` + host + `x\s`:                     false,
+		`\\nas\photos`:                          false,
+		`\\192.0.2.1\photos`:                    false,
+		`C:\Users`:                              false,
+	} {
+		if got := shareOnThisComputer(path); got != want {
+			t.Errorf("%s = %v, want %v", path, got, want)
+		}
+	}
+}

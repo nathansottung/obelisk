@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // recoverCLI runs recover-catalog and returns everything it printed.
@@ -242,12 +243,19 @@ func TestRecoverCatalog_UnreadableSource(t *testing.T) {
 					if err == nil || !strings.Contains(err.Error(), "where it really is") || !strings.Contains(err.Error(), source) {
 						t.Errorf("a source that could be anywhere: %v", err)
 					}
+					// A drive other than this one helps only when the source's was recorded.
+					if err != nil && strings.Contains(err.Error(), "on another drive") != (volume == "same") {
+						t.Errorf("volume %s: the next step would not work: %v", volume, err)
+					}
 					return
 				}
 				if err != nil {
 					t.Errorf("a folder outside the source was refused: %v", err)
 				} else if !strings.Contains(out, source) {
 					t.Errorf("the user was not told: %s", out)
+				}
+				if sure := !strings.Contains(out, "could not confirm"); sure == unknown {
+					t.Errorf("the note is sure = %v, but its place is unknown = %v: %s", sure, unknown, out)
 				}
 			})
 		}
@@ -623,5 +631,55 @@ func TestTrialCatalogOpen_RunsTheWholeStartOnEachEngine(t *testing.T) {
 			t.Errorf("%s: %v", engine, err)
 		}
 		mustBeEmpty(t, parent)
+	}
+}
+
+// The way out the runbook gives for the only export there is, when a record in it is
+// empty: take the null out of a copy and recover that.
+func TestRecoverCatalog_RepairedCopyRecovers(t *testing.T) {
+	from, sum := saveExportBytes(t, []byte(damagedDisc))
+	_, err := recoverCLI("-from", from, "-sha256", sum, "-check")
+	if err == nil || !strings.Contains(err.Error(), "disc 1 is empty") || !strings.Contains(err.Error(), "RESTORE_RUNBOOK.md") {
+		t.Fatalf("err = %v", err)
+	}
+	from, sum = saveExportBytes(t, []byte(repairedDisc))
+	if _, err := recoverCLI("-from", from, "-sha256", sum, "-data", filepath.Join(t.TempDir(), "data")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Sources that all stop answering are waited for together, not one after another.
+func TestRecoverCatalog_StalledSourcesWaitTogether(t *testing.T) {
+	open, missing, limit := openSourceRoot, sourceCanonicalOfMissing, sourceLookupLimit
+	stall := make(chan struct{})
+	t.Cleanup(func() {
+		close(stall)
+		openSourceRoot, sourceCanonicalOfMissing, sourceLookupLimit = open, missing, limit
+	})
+	openSourceRoot = func(p string) (*os.File, error) { <-stall; return nil, fs.ErrPermission }
+	sourceCanonicalOfMissing = func(string) string { <-stall; return "" }
+	sourceLookupLimit = 300 * time.Millisecond
+	root := t.TempDir()
+	var folders []Folder
+	for i := range 8 {
+		folders = append(folders, Folder{Path: filepath.Join(root, "stalled", string(rune('a'+i))), VolumeID: "old-machine-volume"})
+	}
+	from, sum := saveSources(t, folders...)
+	raw, list, err := readPortableCatalog(context.Background(), from, sum)
+	if err != nil || len(raw) == 0 {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	notes, err := checkRecoveryOutsideSources(context.Background(), filepath.Join(root, "data"), list)
+	if took := time.Since(start); took > 4*sourceLookupLimit {
+		t.Errorf("eight stalled sources took %v", took)
+	}
+	if err != nil || len(notes) != 8 {
+		t.Fatalf("notes = %q, err = %v", notes, err)
+	}
+	for _, n := range notes {
+		if !strings.Contains(n, "could not confirm") {
+			t.Errorf("the note says more than is known: %s", n)
+		}
 	}
 }

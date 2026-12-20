@@ -85,8 +85,7 @@ func (a *App) runCatalogUpgrade(u *catalogUpgrade) {
 		if _, serr := os.Lstat(filepath.Join(a.DataDir, catalogDBName)); serr == nil {
 			err = fmt.Errorf("%w. The catalog database was already published; the next start of Obelisk finishes the upgrade", err)
 		} else {
-			err = fmt.Errorf("%w. catalog.json is unchanged and is still the catalog: start Obelisk with "+
-				"OBELISK_CATALOG_ENGINE=json to keep using it as before", err)
+			err = refusedUpgradeError(filepath.Join(a.DataDir, "catalog.json"), err)
 		}
 		log.Printf("the catalog upgrade was refused: %v", err)
 		now := time.Now().UTC()
@@ -108,6 +107,23 @@ func (a *App) runCatalogUpgrade(u *catalogUpgrade) {
 	a.Store = store
 	g.what, g.upgrade = "", nil
 	g.mu.Unlock()
+}
+
+// refusedUpgradeError is err, the refusal of the catalog.json at path, with the next
+// step. The catalog.json engine is named only when it would open the file.
+func refusedUpgradeError(path string, err error) error {
+	var empty *emptyRecordError
+	if errors.As(err, &empty) {
+		return fmt.Errorf("%w. %s", err, damagedCatalogHelp(path, err))
+	}
+	switch refusal, unread := catalogJSONOpens(path); {
+	case unread != nil:
+		return fmt.Errorf("%w. %s could not be read (%v): check its permissions and its drive, then start Obelisk again", err, path, unread)
+	case refusal != nil:
+		return fmt.Errorf("%w. %s", err, damagedCatalogHelp(path, refusal))
+	}
+	return fmt.Errorf("%w. catalog.json is unchanged and is still the catalog: start Obelisk with "+
+		"OBELISK_CATALOG_ENGINE=json to keep using it as before", err)
 }
 
 // answerDuringUpgrade answers an API request while the move runs or after it was

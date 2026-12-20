@@ -580,7 +580,7 @@ func checkNoEmptyRecords(c *catalog) error {
 		for j := 0; j < list.Len(); j++ {
 			if list.Index(j).IsNil() {
 				name, _, _ := strings.Cut(v.Type().Field(i).Tag.Get("json"), ",")
-				return fmt.Errorf("the catalog is damaged: record %d of %s is empty", j+1, name)
+				return &emptyRecordError{fmt.Sprintf("record %d of %s", j+1, name)}
 			}
 		}
 	}

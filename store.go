@@ -1567,11 +1567,10 @@ func openOwnedStore(engine, dataDir string, readFile func(string) ([]byte, error
 		existed = true
 		raw = b
 		if err := decodeCatalogJSON(b, &s.c); err != nil {
-			return nil, fmt.Errorf("catalog.json is damaged: %w", err)
+			return nil, damagedCatalogError(s.path, fmt.Errorf("catalog.json is damaged: %w", err))
 		}
 		if err := checkStartRecords(&s.c); err != nil { // before anything is written
-			return nil, fmt.Errorf("%s: %w. Nothing was changed. Put back a catalog.json.bak-YYYYMMDD copy "+
-				"from the same folder", s.path, err)
+			return nil, damagedCatalogError(s.path, err)
 		}
 	case errors.Is(readErr, fs.ErrNotExist):
 		// Genuinely absent: initialize a new catalog, exactly as before. Note what this
@@ -1612,45 +1611,11 @@ func openOwnedStore(engine, dataDir string, readFile func(string) ([]byte, error
 	return s.finishOpen(readFile)
 }
 
-// checkStartRecords refuses a catalog with an empty (null) record among those the
-// start reads: the rest of the open would crash on it.
-func checkStartRecords(c *catalog) error {
-	empty := func(what string, n int) error {
-		return fmt.Errorf("the catalog is damaged: %s %d is empty", what, n+1)
-	}
-	for i, q := range c.BurnQueues {
-		if q == nil {
-			return empty("burn queue", i)
-		}
-		for j, d := range q.Discs {
-			if d == nil {
-				return empty(fmt.Sprintf("in burn queue %d (%s), disc", q.ID, q.Name), j)
-			}
-		}
-	}
-	for i, ch := range c.Chunks {
-		if ch == nil {
-			return empty("package", i)
-		}
-	}
-	for i, v := range c.Volumes {
-		if v == nil {
-			return empty("volume", i)
-		}
-	}
-	for i, p := range c.Profiles {
-		if p == nil {
-			return empty("protection profile", i)
-		}
-	}
-	return nil
-}
-
 // finishOpen runs the open-time recovery and seeding both engines share, then
 // loads the job board.
 func (s *Store) finishOpen(readFile func(string) ([]byte, error)) (*Store, error) {
 	if err := checkStartRecords(&s.c); err != nil {
-		return nil, err
+		return nil, damagedCatalogError(s.path, err)
 	}
 	// Reboot recovery: a disc caught mid-burn/mid-verify when the process
 	// died is unknowable — the physical disc may be a coaster. Send it back

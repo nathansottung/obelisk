@@ -133,3 +133,184 @@ func TestCatalogMove_PanicLeavesNoStage(t *testing.T) {
 		t.Errorf("the next move: %+v %v", res, err)
 	}
 }
+
+const (
+	damagedDisc  = `{"schema_version":9,"collections":[{"id":1,"name":"A"}],"burn_queues":[{"id":1,"name":"q","discs":[null]}]}`
+	repairedDisc = `{"schema_version":9,"collections":[{"id":1,"name":"A"}],"burn_queues":[{"id":1,"name":"q","discs":[]}]}`
+)
+
+// startReason starts Obelisk's catalog in dir on engine, as the app does, and returns
+// the reason it gives when it refuses, or "".
+func startReason(t *testing.T, engine, dir string) string {
+	t.Helper()
+	t.Setenv(catalogEngineEnv, engine)
+	if needed, err := catalogUpgradeNeeded(dir); err != nil {
+		t.Fatal(err)
+	} else if needed {
+		app := &App{DataDir: dir}
+		<-app.beginCatalogUpgrade()
+		defer app.Shutdown()
+		if app.Store == nil {
+			return app.swap.upgrade.refusal().Error()
+		}
+		return ""
+	}
+	s, err := OpenStore(dir)
+	if err != nil {
+		return err.Error()
+	}
+	s.Close()
+	return ""
+}
+
+// The reason for a damaged catalog names the file and a step that works: each message
+// is followed here, on both engines, with and without a daily backup. None sends the
+// user to the catalog.json engine, which refuses the same file.
+func TestDamagedCatalog_TheAdviceWorks(t *testing.T) {
+	for _, engine := range []string{"json", "sqlite"} {
+		for _, backup := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s backup %v", engine, backup), func(t *testing.T) {
+				dir := t.TempDir()
+				path := filepath.Join(dir, "catalog.json")
+				put := func(name, data string) {
+					if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				put("catalog.json", damagedDisc)
+				if backup { // the newest holds the same damage: the one before it is good
+					put("catalog.json.bak-20260101", repairedDisc)
+					put("catalog.json.bak-20260102", damagedDisc)
+				}
+				mustAdvise := func(want ...string) {
+					t.Helper()
+					why := startReason(t, engine, dir)
+					for _, w := range append(want, path, "disc 1 is empty", "RESTORE_RUNBOOK.md") {
+						if !strings.Contains(why, w) {
+							t.Errorf("the reason does not say %q: %s", w, why)
+						}
+					}
+					if strings.Contains(why, catalogEngineEnv) {
+						t.Errorf("sent to an engine that refuses the file: %s", why)
+					}
+				}
+				if backup {
+					mustAdvise("catalog.json.bak-20260102", "the one before it")
+					put("catalog.json", damagedDisc) // as told: the newest, then the one before it
+					mustAdvise("catalog.json.bak-20260102", "the one before it")
+				} else {
+					mustAdvise("no daily backup", "text editor", "null", "comma")
+				}
+				put("catalog.json", repairedDisc)
+				if why := startReason(t, engine, dir); why != "" {
+					t.Fatalf("the advice did not work: %s", why)
+				}
+			})
+		}
+	}
+}
+
+// The same for a catalog database, whose backups are databases.
+func TestDamagedCatalog_TheAdviceWorksForADatabase(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "catalog.json"), []byte(repairedDisc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if why := startReason(t, "sqlite", dir); why != "" {
+		t.Fatal(why)
+	}
+	path := filepath.Join(dir, catalogDBName)
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	backups, _ := filepath.Glob(path + ".bak-*")
+	for _, b := range backups {
+		if err := os.Remove(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, err := openCatalogDB(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Write(func(tx *sql.Tx) error {
+		r, err := tx.Exec(`UPDATE burn_queue SET doc = '{"id":1,"name":"q","discs":[null]}'`)
+		if err != nil {
+			return err
+		}
+		if n, _ := r.RowsAffected(); n != 1 {
+			return fmt.Errorf("changed %d queues", n)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+
+	why := startReason(t, "sqlite", dir)
+	for _, w := range []string{path, "disc 1 is empty", "no daily backup", "-init-config", "RESTORE_RUNBOOK.md"} {
+		if !strings.Contains(why, w) {
+			t.Errorf("the reason does not say %q: %s", w, why)
+		}
+	}
+	if strings.Contains(why, "text editor") || strings.Contains(why, catalogEngineEnv) {
+		t.Errorf("a step that cannot work on a database: %s", why)
+	}
+
+	if err := os.WriteFile(path+".bak-20260102", good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	why = startReason(t, "sqlite", dir)
+	for _, w := range []string{path + ".bak-20260102", "catalog.db-wal", "catalog.db-shm"} {
+		if !strings.Contains(why, w) {
+			t.Errorf("the reason does not say %q: %s", w, why)
+		}
+	}
+	aside := t.TempDir()
+	for _, n := range []string{"catalog.db", "catalog.db-wal", "catalog.db-shm"} {
+		if err := os.Rename(filepath.Join(dir, n), filepath.Join(aside, n)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(path, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if why := startReason(t, "sqlite", dir); why != "" {
+		t.Fatalf("the advice did not work: %s", why)
+	}
+}
+
+// A refused upgrade names the catalog.json engine only when that engine opens the
+// file, and it does then.
+func TestCatalogUpgrade_JSONEngineAdviceOnlyWhenItWorks(t *testing.T) {
+	for _, tc := range []struct {
+		name, raw string
+		opens     bool
+	}{
+		{"a part this version does not know", `{"schema_version":9,"new_part":1}`, true},
+		{"two archives with one ID", `{"schema_version":9,"collections":[{"id":1,"name":"A"},{"id":1,"name":"B"}]}`, true},
+		{"cut short", `{"schema_version":9,"collections":[`, false},
+		{"no bytes", ``, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "catalog.json"), []byte(tc.raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			why := startReason(t, "sqlite", dir)
+			if why == "" {
+				t.Fatal("upgraded")
+			}
+			if !tc.opens && (!strings.Contains(why, filepath.Join(dir, "catalog.json")) || !strings.Contains(why, "-init-config")) {
+				t.Errorf("no file or next step: %s", why)
+			}
+			if got := strings.Contains(why, catalogEngineEnv+"=json"); got != tc.opens {
+				t.Errorf("names the json engine: %v, want %v: %s", got, tc.opens, why)
+			}
+			if opened := startReason(t, "json", dir) == ""; opened != tc.opens {
+				t.Errorf("the json engine opens it: %v, want %v", opened, tc.opens)
+			}
+		})
+	}
+}
