@@ -2277,6 +2277,19 @@ func api(mux routeRegistrar, app *App) {
 			return app.RefillStaging(id, volumeID, sourceDir, p, keyOpt)
 		}))
 	})
+	// Make a package's repair files again in staging, from staged data that matches its
+	// record. Only staging is written.
+	register(mux, "POST /api/chunks/{id}/repair-files", func(w http.ResponseWriter, r *http.Request) {
+		id := pathID(r)
+		c := app.Store.Chunk(id)
+		if c == nil {
+			jsonErr(w, 404, fmt.Errorf("package not found"))
+			return
+		}
+		startedOn(w).write(runJob(app, "repair-files", "Make repair files again — "+c.Name, func(p func(float64, string)) (map[string]any, error) {
+			return app.MakeRepairFiles(id, p)
+		}))
+	})
 	// Settle a copy whose ID two media hold: the medium at its recorded place is the
 	// copy ("recorded"), or the one found elsewhere is ("found").
 	register(mux, "POST /api/chunks/{id}/copies/settle", func(w http.ResponseWriter, r *http.Request) {
@@ -2912,6 +2925,7 @@ func api(mux routeRegistrar, app *App) {
 					on = true
 					row["path"], row["last_verified_at"], row["verify_ok"] = cp.Path, cp.LastVerifiedAt, cp.VerifyOK
 					row["last_check_level"], row["last_check_ok"], row["last_check_at"] = cp.LastCheckLevel, cp.LastCheckOK, cp.LastCheckAt
+					row["repair_files"] = c.repairFilesLabel(&cp)
 				}
 			}
 			for _, sg := range c.allTapes() {

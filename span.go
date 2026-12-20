@@ -141,6 +141,9 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	if !c.Spanned || len(c.Segments) == 0 {
 		return nil, fmt.Errorf("package %s is not a spanned package", c.Name)
 	}
+	if err := a.remakeUnrecordedRepairFiles(id, progress); err != nil {
+		return nil, err
+	}
 	// A rebuild would clear the folder this reads.
 	releasePackage, err := a.Store.shareWork(packageWorkKey(id), fmt.Sprintf("package %s is already being built or burned; wait for that job to finish", c.Name))
 	if err != nil {
@@ -427,8 +430,10 @@ func copyPar2Set(stagedDir string, out *outFolder, c *Chunk) (wrote int, err err
 	if len(files) == 0 {
 		return 0, fmt.Errorf("no par2 files found in staged dir for %s", c.Name)
 	}
+	recorded := repairRecord(c.Sidecars)
 	for _, src := range files {
-		if _, err := out.CopyIn(src, c.Name+"/"+filepath.Base(src), 0o644); err != nil {
+		sum, err := out.CopyIn(src, c.Name+"/"+filepath.Base(src), 0o644)
+		if err != nil {
 			if errors.Is(err, errPublishedNotDurable) {
 				wrote++ // it has replaced what was there
 			}
@@ -438,6 +443,13 @@ func copyPar2Set(stagedDir string, out *outFolder, c *Chunk) (wrote int, err err
 			return wrote, err
 		}
 		wrote++
+		if want, ok := recorded[filepath.Base(src)]; ok && sum != want {
+			return wrote, fmt.Errorf("repair file %s in staging changed since it was made. Use Make repair files again, then write this tape again", filepath.Base(src))
+		}
+		delete(recorded, filepath.Base(src))
+	}
+	if len(recorded) > 0 {
+		return wrote, fmt.Errorf("repair files are missing from staging: %s. Use Make repair files again, then write this tape again", joinCap(sidecarNames(recorded), 3))
 	}
 	return wrote, nil
 }

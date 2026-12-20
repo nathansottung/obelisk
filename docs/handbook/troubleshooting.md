@@ -69,6 +69,18 @@ A couple of words used below:
 **Why:** The medium is damaged, or the source path points at the wrong folder. par2 can only repair a limited amount of damage.
 **Fix:** Re-check that the **Source** path points at the real package folder on the medium. If a drive is badly failing, restore from another copy of the same package on a different medium.
 
+**Symptom:** A check says the **data matches**, but the **repair files (par2) are missing or damaged**.
+**Why:** The packed files on that copy are right, and you can restore from it today. Its repair files are the part that fixes later damage, and they are not all there, so Obelisk does not count it as a verified copy.
+**Fix:** The message ends with the step that fits. If the package is still in staging, click **Write to volume** on the **Packages** tab and make a new copy. You should now see a copy marked **verified**. If this is the only copy, and the package and its source files are gone, restore the files from it and back them up as a new package.
+
+**Symptom:** A copy shows **"Warning: repair files not recorded"**.
+**Why:** The copy was written before Obelisk kept a record of repair files, or you adopted it. It still counts as a copy. Obelisk does not check its repair files.
+**Fix:** You do not have to do anything. If you want a copy with a record, use **Write to volume** to make a new one. If the package is no longer in staging, use **Refill staging** on this copy first.
+
+**Symptom:** A write or burn stops because the **repair files (par2) in staging** are missing or damaged.
+**Why:** A copy written without them could not be repaired later. The packed data in staging may still be good.
+**Fix:** On the **Packages** tab, click **Make repair files again**. Obelisk checks the staged data first, then makes new files from it. Files that did not match are kept in a folder beside the package, named in the job's result. Then write the package.
+
 **Symptom:** You are hunting for an **"import my catalog"** or **"rebuild"** button after losing your computer, and cannot find one.
 **Why:** There isn't one — by design. Obelisk has no automatic catalog-import feature.
 **Fix:** Rebuild your catalog by re-adopting your media instead: install Obelisk fresh, create an Archive with the same name, then on the **Volumes** tab use **"Adopt existing media"** on each backup drive. Or restore by hand with par2 → gpg → tar per the `RESTORE.txt` on each medium. See guide 08.

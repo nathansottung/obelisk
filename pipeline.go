@@ -1376,7 +1376,7 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 	oldStaged := c.StagedDir
 	// The earlier build is kept, and the record put back, when the catalog
 	// records it in place.
-	keepOld = overCopies || (oldStaged == work && a.stagedPayloadPresent(c) && len(oldSidecars) > 0)
+	keepOld = overCopies || (oldStaged == work && a.stagedPayloadPresent(c) && len(withoutRepairFiles(oldSidecars)) > 0)
 	// Pre-flight against this ONE package's build peak (shared with /api/space-advice
 	// so the pre-build advice and this refusal never disagree).
 	if free, err := diskFree(cfg.StagingDir); err == nil {
@@ -1609,7 +1609,11 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 		}
 		sidecars[name] = h
 	}
-	nb.Sidecars = sidecars
+	repairFiles, err := hashRepairFiles(nb, buildDir)
+	if err != nil {
+		return fail(fmt.Errorf("recording the repair files: %w", err))
+	}
+	nb.Sidecars = withRepairRecord(sidecars, repairFiles)
 	// BagIt tag files beside the package (institutional legibility). These are a
 	// description layer, not needed to restore — so a write failure does NOT fail the
 	// build, but it must not be swallowed: log it and record it on the package so the
@@ -1868,9 +1872,17 @@ func fileListNote(c *Chunk) string {
 	return mediumManifestName(c)
 }
 
-// checkStagedSidecars requires each of c's sidecars in its staged folder, and
-// unchanged since the build when its hash was recorded.
+// checkStagedSidecars requires each of c's sidecars and repair files in its staged
+// folder, and unchanged since the build when its hash was recorded.
 func checkStagedSidecars(c *Chunk) error {
+	if err := checkStagedNotes(c); err != nil {
+		return err
+	}
+	return checkStagedRepairFiles(c, !spanStarted(c))
+}
+
+// checkStagedNotes is checkStagedSidecars for the manifest and RESTORE.txt alone.
+func checkStagedNotes(c *Chunk) error {
 	for _, name := range requiredSidecars(c) {
 		h, err := hashFileHex(filepath.Join(c.StagedDir, name))
 		if err != nil {

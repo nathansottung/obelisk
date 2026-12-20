@@ -299,6 +299,9 @@ func (a *App) cardCopiesOnce(dev cardDevice) (*cardCopyIndex, error) {
 				}
 				v := vols[cp.VolumeID]
 				cc, why := judge(v, cp.Path, cp.VerifyOK, cp.LastVerifiedAt, cp.LastCheckOK, cp.LastCheckAt)
+				if was, failed := strings.CutSuffix(why, "last verification failed"); failed && cp.repairFilesLost() {
+					why = was + repairLostText
+				}
 				if why != "" {
 					pkg.notCounted = append(pkg.notCounted, why)
 					continue

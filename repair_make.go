@@ -1,0 +1,205 @@
+package main
+
+// repair_make.go — making a package's repair files (par2 set) again from its staged
+// payload, when they were lost or damaged and the payload was not, or when the package
+// was staged before repair files were recorded.
+//
+// Only staging is written, and only from a payload that hashes to the package's record.
+// The set is made in a folder of its own with the settings a build uses. Files it takes
+// the place of are moved beside the package's folder and named to the user, never removed.
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// MakeRepairFiles makes the staged repair files of a package again and records them.
+func (a *App) MakeRepairFiles(id int, progress func(float64, string)) (map[string]any, error) {
+	c := a.Store.Chunk(id)
+	if c == nil {
+		return nil, fmt.Errorf("package %d not found", id)
+	}
+	release, err := a.Store.claimWork(packageWorkKey(id), fmt.Sprintf("package %s is being built, written or burned; wait for that job to finish", c.Name))
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if c = a.Store.Chunk(id); c == nil { // read again: a build may have just finished
+		return nil, fmt.Errorf("package %d not found", id)
+	}
+	return a.makeRepairFiles(c, progress)
+}
+
+// needsRepairSet is whether a package that could be written now was staged before repair
+// files were recorded.
+func needsRepairSet(c *Chunk) bool {
+	return c.Par2 > 0 && len(repairRecord(c.Sidecars)) == 0 && (!c.Spanned || spanTapeLeft(c)) && chunkStagedForWrite(c) == nil
+}
+
+// remakeUnrecordedRepairFiles gives such a package a new set before its first write, from
+// its hash-checked payload. The old files are not judged.
+func (a *App) remakeUnrecordedRepairFiles(id int, progress func(float64, string)) error {
+	if c := a.Store.Chunk(id); c == nil || !needsRepairSet(c) {
+		return nil
+	}
+	_, err := a.MakeRepairFiles(id, progress)
+	return err
+}
+
+// makeRepairFiles is MakeRepairFiles for a caller that has claimed the package.
+func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[string]any, error) {
+	cfg, err := a.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	if c.Par2 <= 0 {
+		return nil, fmt.Errorf("package %s is not recorded as built with repair files (par2); nothing was changed", c.Name)
+	}
+	if !a.stagedPayloadPresent(c) || c.EncHash == "" {
+		return nil, fmt.Errorf("package %s has no data in staging to make repair files from; nothing was changed", c.Name)
+	}
+	payload, parent := payloadPathIn(c.StagedDir, c), filepath.Dir(c.StagedDir)
+	// The folder written to is the package's own in staging, and not one a link leads to.
+	for _, p := range []string{c.StagedDir, payload} {
+		if fi, err := os.Lstat(p); err != nil {
+			return nil, err
+		} else if isLinkMode(fi.Mode()) {
+			return nil, fmt.Errorf("%s is a link to another place, so nothing was changed. Put the package's real folder there, or build the package again", p)
+		}
+	}
+	for _, dir := range []string{c.StagedDir, parent} {
+		if err := a.Store.CheckOutsideSources(dir); err != nil {
+			return nil, err
+		}
+	}
+	releaseStaging, err := a.Store.reserveOutputPaths(c.StagedDir, parent)
+	if err != nil {
+		return nil, err
+	}
+	defer releaseStaging()
+
+	progress(0.01, "checking the staged data before making its repair files")
+	h, err := hashFileHex(payload)
+	if err != nil {
+		return nil, fmt.Errorf("the staged data of %s could not be read: %w. Nothing was changed; try again", c.Name, err)
+	}
+	if !strings.EqualFold(h, c.EncHash) { // the same verdict a write gives, and it may be built again
+		err := fmt.Errorf("the staged data of %s does not match its record, so it is damaged and no repair files were made from it. Build the package again, or use Refill staging on a verified copy", c.Name)
+		c.Status, c.Error = "FAILED", storedErrorText(err.Error())
+		a.Store.UpdateChunk(c)
+		return nil, err
+	}
+	res := map[string]any{"chunk": c.Name, "staged_dir": c.StagedDir, "made": false}
+	message := fmt.Sprintf("The repair files (par2) of %s are whole, so none were made.", c.Name)
+	if len(repairRecord(c.Sidecars)) == 0 || checkStagedRepairFiles(c, true) != nil {
+		progress(0.01, "making the repair files of "+c.Name+" with par2")
+		aside := ""
+		record, err := a.makeRepairSet(c, payload, cfg.Par2ExtraArgs, func() (string, error) {
+			var err error
+			if aside == "" {
+				aside, err = os.MkdirTemp(parent, c.Name+".old-repair-files-*")
+			}
+			return aside, err
+		})
+		if err != nil {
+			if aside != "" {
+				err = fmt.Errorf("%w. The earlier ones are in %s", err, aside)
+			}
+			return nil, err
+		}
+		if err := a.Store.SetStagedRepairFiles(c, record); err != nil {
+			return nil, fmt.Errorf("the repair files are in staging, but the catalog could not record them: %w. Run this again once it can save", err)
+		}
+		res["made"] = true
+		message = fmt.Sprintf("The repair files (par2) of %s were made again in staging.", c.Name)
+		if aside != "" {
+			res["moved_aside"] = aside
+			message += " The ones that did not match were kept in " + aside + "."
+		}
+	}
+	notes := checkStagedNotes(c)
+	ready := notes == nil && (!c.Spanned || spanTapeLeft(c))
+	switch {
+	case ready:
+		message += " The package can be written."
+		if c.Status == "FAILED" { // its staging holds the recorded build again
+			c.Status = "STAGED"
+			a.refreshChunkStatus(c)
+		}
+	case c.Status == "FAILED":
+		message += " The package still cannot be written. Build it again."
+	case notes != nil:
+		message += " The package still cannot be written: " + notes.Error() + "."
+	default:
+		message += " Every tape of its set is already written."
+	}
+	if err := a.Store.UpdateChunkErr(c); err != nil {
+		return nil, err
+	}
+	a.Store.Log("repair-files", message)
+	progress(1.0, "done")
+	res["status"], res["message"] = c.Status, message
+	return res, nil
+}
+
+// makeRepairSet makes a par2 set for a payload and puts it beside the payload, which is
+// in staging and known to be right. A file already there under one of the set's names, or
+// another file of an earlier set, stays if it is the same and is otherwise moved to the
+// folder aside gives. It returns the name and hash of each file of the set.
+func (a *App) makeRepairSet(c *Chunk, payload, extraArgs string, aside func() (string, error)) (map[string]string, error) {
+	bin, err := a.tool("par2")
+	if err != nil {
+		return nil, err
+	}
+	dir, base := filepath.Dir(payload), filepath.Base(payload)
+	work, err := os.MkdirTemp(filepath.Dir(dir), "."+c.Name+".refill-*")
+	if err != nil {
+		return nil, err
+	}
+	made, err := madeDir(work)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = made.Remove() }() // this work folder, by identity
+	// par2 protects only files beside the set it makes. A second name for the payload
+	// costs no space; where the disk has none to give, a copy does.
+	twin := filepath.Join(work, base)
+	if os.Link(payload, twin) != nil {
+		if err := copyFile(payload, twin); err != nil {
+			return nil, err
+		}
+	}
+	if err := runPar2Create(bin, extraArgs, c.Par2, twin+".par2", twin); err != nil {
+		return nil, err
+	}
+	record, err := hashRepairSet(base, work)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range repairFilesBeside(dir, base) {
+		if h, err := hashFileHex(filepath.Join(dir, n)); err == nil && h == record[n] {
+			continue
+		}
+		to, err := aside()
+		if err != nil {
+			return nil, err
+		}
+		if err := renameNew(filepath.Join(dir, n), filepath.Join(to, n)); err != nil {
+			return nil, fmt.Errorf("moving the earlier repair file %s aside: %w", n, err)
+		}
+	}
+	for _, n := range sidecarNames(record) {
+		if _, err := os.Lstat(filepath.Join(dir, n)); err == nil {
+			continue // the same file, left as it was
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if err := renameNew(filepath.Join(work, n), filepath.Join(dir, n)); err != nil {
+			return nil, fmt.Errorf("putting the repair file %s in place: %w", n, err)
+		}
+	}
+	return record, nil
+}

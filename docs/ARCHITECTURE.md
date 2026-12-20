@@ -28,6 +28,10 @@ writer.go      RAM ring buffer (goroutines + bounded channel), write-throttle,
                VerifyCampaign, RestoreChunk (par2 → gpg → tar, + rejoin).
 span.go        Spanning: segment plan, SpanWriteNext (one tape at a time),
                rejoinSegments for restore.
+repair_files.go  A package's par2 set: recorded at build beside the other sidecar
+               hashes, required in staging, checked on every full verify.
+repair_make.go Makes that set again in staging from a payload that still
+               matches its record.
 burner.go      Optical burn queue: persistent per-disc queue, shell-out to a
                burn command template, read-back verify.
 drift.go       Inventory reconciliation: rescan source vs. packaged state,
@@ -206,7 +210,7 @@ Both are now **proven at build time**, before a package can ever reach media:
         |                                            ← BuildVerified.DecryptRoundtrip
         v
   par2 parity  (computed OVER the payload)
-        |
+        |  SHA-256 of each par2 file   ← Chunk.Sidecars, then each Copy.Sidecars
         v
   [spanning only] payload byte-split into segments
         |  SHA-256 of each segment's bytes            ← Segment.Hash

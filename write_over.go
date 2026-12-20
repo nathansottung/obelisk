@@ -3,10 +3,12 @@ package main
 // write_over.go — a package write never replaces what is already at its target.
 //
 // Before a plain write puts a package in <dest>/<name>, it looks at what is
-// there. Three answers, each said plainly, and the write stops:
+// there. Four answers, each said plainly, and the write stops:
 //
 //   - intact:  the same build, whole: its payload and sidecars hash to what the
 //     catalog records. Verify it instead; writing it again changes nothing.
+//   - repair:  the same build and its data is whole, but repair files (par2) are
+//     missing or damaged. Writing it again makes it whole.
 //   - partial: a write of this build that stopped part-way (a payload shorter
 //     than the build's, a sidecar missing, an unfinished stage), and nothing
 //     there contradicts this build.
@@ -28,7 +30,7 @@ import (
 
 // WriteOverError is a write that found something at its target.
 type WriteOverError struct {
-	State   string   `json:"state"` // intact | partial | other
+	State   string   `json:"state"` // intact | repair | partial | other
 	Dir     string   `json:"dir"`
 	Files   []string `json:"files"`
 	Message string   `json:"message"`
@@ -66,8 +68,9 @@ func inspectWriteTarget(c *Chunk, dir string) *WriteOverError {
 			}
 		}
 	}
-	sidecarsOK, contradicts := len(c.Sidecars) > 0, false
-	for name, want := range c.Sidecars {
+	sidecars := withoutRepairFiles(c.Sidecars)
+	sidecarsOK, contradicts := len(sidecars) > 0, false
+	for name, want := range sidecars {
 		h, err := hashFileHex(filepath.Join(dir, name))
 		switch {
 		case os.IsNotExist(err):
@@ -76,8 +79,15 @@ func inspectWriteTarget(c *Chunk, dir string) *WriteOverError {
 			sidecarsOK, contradicts = false, true
 		}
 	}
+	there, repair := copyRecordedAt(c, dir), "" // the copy on record there; what is wrong with its repair files
+	if payloadOK && sidecarsOK && !stage && (there == nil || !c.repairFilesUnrecorded(there)) {
+		repair = checkRecordedRepairFiles(repairRecord(c.Sidecars), dir).problem()
+	}
 	switch {
-	case payloadOK && sidecarsOK && !stage && !copyRecordedAt(c, dir):
+	case repair != "":
+		wo.State = "repair"
+		wo.Message = fmt.Sprintf("%s already holds this build of %s. Its data matches and can be restored, but its repair files (par2) are %s, so damage to it could not be repaired later. Nothing was written; to make it whole, use Overwrite, which lists the %d file(s) it would replace", dir, c.Name, repair, len(files))
+	case payloadOK && sidecarsOK && !stage && there == nil:
 		wo.State = "intact"
 		wo.Message = fmt.Sprintf("%s already holds this build of %s, intact (its payload and sidecars match the catalog), but no copy of it is recorded in this folder: the write that put it there may not have finished, or the drive did not confirm it. Nothing was written. To have it recorded, use Overwrite, which lists the %d file(s) there and writes the copy again", dir, c.Name, len(files))
 	case payloadOK && sidecarsOK && !stage:
@@ -93,16 +103,16 @@ func inspectWriteTarget(c *Chunk, dir string) *WriteOverError {
 	return wo
 }
 
-// copyRecordedAt reports whether the catalog records a current copy of c in dir: by
-// the copy ID the folder holds, or at that path.
-func copyRecordedAt(c *Chunk, dir string) bool {
+// copyRecordedAt is the current copy of c the catalog records in dir, or nil: by the
+// copy ID the folder holds, or at that path.
+func copyRecordedAt(c *Chunk, dir string) *Copy {
 	id, state := readCopyID(dir)
 	for _, cp := range c.Copies {
 		if !cp.Superseded && (state == "ok" && cp.CopyID == id || normPath(cp.Path) == normPath(dir)) {
-			return true
+			return &cp
 		}
 	}
-	return false
+	return nil
 }
 
 // packageWriteNames are the names a write of c puts in its folder: what its

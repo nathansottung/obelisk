@@ -506,6 +506,18 @@ func (s *Store) verifiedCopyOn(c *Chunk, volumeID int) (Copy, bool) {
 	return Copy{}, false
 }
 
+// SetStagedRepairFiles records the repair files of the staged build. Copies that still
+// share the package's record keep the one they were written with.
+func (s *Store) SetStagedRepairFiles(c *Chunk, record map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range c.Copies {
+		c.stampIfBare(&c.Copies[i])
+	}
+	c.Sidecars = withRepairRecord(c.Sidecars, record)
+	return s.save()
+}
+
 // RefilledFrom makes the package describe staging refilled from a copy with values
 // vals. A spanned package gets that set's layout, with every tape still to write.
 func (s *Store) RefilledFrom(c *Chunk, vals CopyValues, encBytes int64, stagedDir string, segs []Segment) error {
