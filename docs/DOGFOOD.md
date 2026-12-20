@@ -8,11 +8,16 @@ and optical are not part of it.
 Every step has an expected result. If you see something else, stop, mark the cell ✗ in
 the table at the end, and write down what you saw ("When something fails").
 
-**How this was checked.** Written against commit `dd271ca`. The Windows steps were run
-on a Windows PC through the app's own web calls, on small made-up files; every
-PowerShell block below was run as written. The bash blocks were run in Git Bash on
-Windows. Button labels come from reading `ui/index.html`. A step marked **(not tried)**
-has never been run by anyone: Mac, NAS, Docker, a real exFAT drive.
+**How this was checked.** Written against commit `dd271ca`. The app was driven through
+its web API (not the browser) on one Windows PC, with small made-up files and a folder
+standing in for the drive; a second and third copy of Obelisk on the same PC, each with
+its own empty catalog, stood in for the other machines. No one has clicked through the
+steps in a browser, no second PC was used, and no real exFAT drive was used. Every
+PowerShell block below was run with a folder standing in for the drive. The drive-label
+lookup in 1.3 was **not** run against a real volume: it was tested only by replacing it
+with that folder's path. The bash blocks were run in Git Bash on Windows. Button labels
+come from reading `ui/index.html`. A step marked **(not tried)** has never been run by
+anyone: Mac, NAS, Docker, a real exFAT drive, a drive really unplugged.
 
 **Order.** First evening: steps A, H, B and S, on the two Windows PCs. Second evening:
 C (Mac) and D (NAS). Do them in order; later steps need the drive from A.
@@ -82,6 +87,8 @@ Every device's start-up line must read `Obelisk dogfood-<SHA>`.
 
 - First start on a device: `.\obelisk.exe -init-config -listen 127.0.0.1:7821 -data "$HOME\dogfood\data"`.
   Later starts: the same without `-init-config`. Stop with Ctrl+C in its window.
+  Obelisk keeps its window busy. Use a second window for every other command, on the
+  Mac too.
 - If the browser tab closes and asks you to sign in, run the same program with
   `-signin` in a second terminal.
 
@@ -152,8 +159,6 @@ compare_hashes() {
 }
 ```
 
-Save a list with `hashes "$HOME/dogfood/source" > "$HOME/originals.txt"`.
-
 ## 2. First evening, step A: the laptop writes the drive
 
 In PowerShell, in the folder with `obelisk.exe`.
@@ -208,18 +213,21 @@ files, `.manifest.json`, `RESTORE.txt`, `COPY-ID.txt` and the three BagIt files.
 
 **A13.** **Packages**, **Verify medium**. Expected: **Medium verified ✓**.
 
-**A14.** Save the originals' hashes on the drive. Run the 1.3 variables and the 1.4
-functions, then:
+**A14.** Laptop only. Save the originals' hashes on the drive. Run the 1.3 variables
+and the 1.4 functions, then:
 
 ```powershell
 $src = "$w\source"
-[IO.File]::WriteAllText((Join-Path $drive 'originals-hashes.txt'), ((Get-TreeHash $src) -join "`n") + "`n")
-(Get-Content (Join-Path $drive 'originals-hashes.txt')).Count
+$lines = @(Get-TreeHash $src)
+if ((Test-Path -LiteralPath $pkg) -and $lines.Count -gt 0) {
+  [IO.File]::WriteAllText((Join-Path $drive 'originals-hashes.txt'), ($lines -join "`n") + "`n")
+  $lines.Count
+} else { "STOP: nothing was saved. Check the drive letter and that $src holds your files." }
 ```
 
 Expected: your file count. Obelisk ignores this file.
 
-**A15.** Eject and unplug the drive. **Archives**, **Find a file**, type part of a file
+**A15.** (Not tried with a drive really unplugged.) Eject and unplug the drive. **Archives**, **Find a file**, type part of a file
 name. Expected: a row with the path, a **Partial** badge, and "1/1 B-verified ·
 DOGFOOD-0001 (test shelf) — ✓ verified". **Volumes**, `DOGFOOD-0001`: click the package
 name to list its files.
@@ -246,9 +254,11 @@ has never had Obelisk. Install `par2` if needed.
 **H2.** Run the 1.3 variables, then:
 
 ```powershell
-New-Item -ItemType Directory "$w\hand-restore" | Out-Null
-par2 verify "$pkg\Dogfood-C0001.tar.par2"
-& "$env:SystemRoot\System32\tar.exe" -xf "$pkg\Dogfood-C0001.tar" -C "$w\hand-restore"
+if (Test-Path -LiteralPath "$pkg\Dogfood-C0001.tar") {
+  New-Item -ItemType Directory "$w\hand-restore" | Out-Null
+  par2 verify "$pkg\Dogfood-C0001.tar.par2"
+  & "$env:SystemRoot\System32\tar.exe" -xf "$pkg\Dogfood-C0001.tar" -C "$w\hand-restore"
+} else { "STOP: run the 1.3 variables first and check the drive is plugged in." }
 ```
 
 Expected: par2 prints `All files are correct, repair is not required.` (exit 0). The
@@ -291,7 +301,7 @@ adopted package.
 gaps (G3): **Archives** shows 0 files, and **Find a file** finds nothing.
 
 **B5.** **Verify medium**. Expected: **Medium verified ✓**, and the rail reads
-**VERIFIED**. This build may accept a damaged package (G4), so H3 is the real check.
+**VERIFIED**. This build may accept a damaged package (G4), so the hash check in H3, C4 or D3 is the real check.
 
 **B6.** **Restore package…** as in A16 with `restore-B`. Expected: the same.
 
@@ -346,9 +356,11 @@ Expected: `Target: "Dogfood-C0001.tar" - damaged. Found … data blocks.`,
 **S6.** Restore from the repaired copy and compare (1.4 functions loaded):
 
 ```powershell
-New-Item -ItemType Directory "$w\damage-restore" | Out-Null
-& "$env:SystemRoot\System32\tar.exe" -xf "$w\damage\Dogfood-C0001.tar" -C "$w\damage-restore"
-Show-HashResult ([IO.File]::ReadAllLines((Join-Path $drive 'originals-hashes.txt'))) (Get-TreeHash "$w\damage-restore")
+if (Test-Path -LiteralPath "$w\damage\Dogfood-C0001.tar") {
+  New-Item -ItemType Directory "$w\damage-restore" | Out-Null
+  & "$env:SystemRoot\System32\tar.exe" -xf "$w\damage\Dogfood-C0001.tar" -C "$w\damage-restore"
+  Show-HashResult ([IO.File]::ReadAllLines((Join-Path $drive 'originals-hashes.txt'))) (Get-TreeHash "$w\damage-restore")
+} else { "STOP: run the 1.3 variables first and check S1 made the damaged copy." }
 ```
 
 Expected: `MATCH: all N files are identical`.
@@ -379,12 +391,9 @@ mkdir -p "$HOME/dogfood/data"
 
 The `xattr` line may say there is no such attribute; that is fine. (not tried)
 
-**C4.** Start: `./obelisk-darwin-arm64 -init-config -listen 127.0.0.1:7821 -data "$HOME/dogfood/data"`.
-Expected: `Obelisk dogfood-<SHA> …` and the browser opens. If macOS refuses, allow it in
-**System Settings → Privacy & Security**. (not tried)
-
-**C5.** Do the hand restore first, with the drive's own files. Paste the 1.4 bash block
-first; `compare_hashes` needs `originals-hashes.txt` from the drive:
+**C4.** Do the hand restore first, before Obelisk runs, with the drive's own files.
+Paste the 1.4 bash block first; `compare_hashes` needs `originals-hashes.txt` from the
+drive:
 
 ```bash
 PKG="/Volumes/DOGFOOD/Dogfood-C0001"
@@ -398,15 +407,21 @@ Expected: par2 prints `All files are correct, repair is not required.`; the `sha
 hash equals the one after `payload` on the `Integrity` line; `MATCH: all N files are
 identical`. (not tried)
 
-**C6.** In Obelisk do B1 to B5 as written, with **Mounted medium / folder to scan**
-`/Volumes/DOGFOOD`. Expected: the same results. (not tried)
+**C5.** Start Obelisk: `./obelisk-darwin-arm64 -init-config -listen 127.0.0.1:7821 -data "$HOME/dogfood/data"`.
+Expected: `Obelisk dogfood-<SHA> …` and the browser opens. If macOS refuses, allow it in
+**System Settings → Privacy & Security**. (not tried)
+
+**C6.** Answer the setup as in A3 (**Standard**), then do B2 to B5 as written, with
+**Mounted medium / folder to scan** `/Volumes/DOGFOOD`. Expected: the same results.
+(not tried)
 
 **C7.** **Restore package…**, **Restore into** `/Users/<your-account>/dogfood/restore-C`
 **typed by hand** (**Browse…** lists only existing folders). It must not exist; `dogfood`
 must. Expected: no **Create** window; the job COMPLETES. An existing folder is refused:
 that is G2, not a failure. (not tried)
 
-**C8.** `compare_hashes /Volumes/DOGFOOD/originals-hashes.txt "$HOME/dogfood/restore-C"`.
+**C8.** In a second Terminal window (paste the 1.4 block again if it is a new window):
+`compare_hashes /Volumes/DOGFOOD/originals-hashes.txt "$HOME/dogfood/restore-C"`.
 Expected: `MATCH`. Stop Obelisk. (not tried)
 
 ## 7. Second evening, step D: the NAS in Docker
@@ -424,11 +439,12 @@ test and mount only that one.
 for the restore. Run, with the two paths replaced and checked:
 
 ```bash
-docker run --rm -it --mount type=bind,source=/PATH/TO/THE/MOUNTED/DRIVE,target=/drive,readonly --mount type=bind,source=/PATH/TO/A/NEW/RESTORE/FOLDER,target=/out alpine:3.20 sh -c 'apk add --no-cache par2cmdline tar && par2 verify /drive/Dogfood-C0001/Dogfood-C0001.tar.par2 && tar -xf /drive/Dogfood-C0001/Dogfood-C0001.tar -C /out'
+docker run --rm -it --mount type=bind,source=/PATH/TO/THE/MOUNTED/DRIVE,target=/drive,readonly --mount type=bind,source=/PATH/TO/A/NEW/RESTORE/FOLDER,target=/out alpine:3.20 sh -c 'test -z "$(ls -A /out)" || { echo "STOP: the restore folder is not empty"; exit 1; }; apk add --no-cache par2cmdline tar && par2 verify /drive/Dogfood-C0001/Dogfood-C0001.tar.par2 && tar -xf /drive/Dogfood-C0001/Dogfood-C0001.tar -C /out'
 ```
 
-The drive's mount must end in `readonly`. Docker creates a missing folder without an
-error, so a typo gives an empty `/drive`: check both paths. Expected: par2 prints `All
+The drive's mount must end in `readonly`. Docker stops with an error if either path
+does not exist. It cannot tell a wrong folder from the right one, so check both. If the
+restore folder is not empty, the command prints STOP and restores nothing. Expected: par2 prints `All
 files are correct, repair is not required.` and the restore folder fills. (not tried)
 
 **D2.** On the NAS host, with the 1.4 bash block pasted:
@@ -436,12 +452,13 @@ files are correct, repair is not required.` and the restore folder fills. (not t
 Expected: `MATCH`. (not tried)
 
 **D3.** `grep Integrity` on the drive's `RESTORE.txt` and `sha256sum` of the `.tar`, as
-in C5. Expected: the hashes agree. (not tried)
+in C4. Expected: the hashes agree. (not tried)
 
 **D4 (optional).** Build the image from the same commit. On the laptop
 `git archive --format=tar.gz -o obelisk-<SHA>.tar.gz <SHA>`; copy it to the NAS, then:
 
 ```bash
+mkdir -p ~/dogfood
 mkdir -p ~/obelisk-src && tar -xzf obelisk-<SHA>.tar.gz -C ~/obelisk-src
 cd ~/obelisk-src && docker build --build-arg VERSION=dogfood-<SHA> -t obelisk-dogfood:<SHA> .
 printf 'OBELISK_AUTH_TOKEN=%s\n' "$(openssl rand -hex 32)" > ~/dogfood/obelisk.env
@@ -468,16 +485,18 @@ docker run -d --name obelisk-dogfood --pull never --env-file ~/dogfood/obelisk.e
 ```
 
 Expected: `docker logs obelisk-dogfood` shows `auth: ON — access token required`. Open
-`http://<nas-address>:7821` and paste the token. Do B2 to B5 with **Mounted medium**
-`/drive`. (not tried)
+`http://<nas-address>:7821` and paste the token. Answer the setup as in A3
+(**Standard**), then do B2 to B5 with **Mounted medium** `/drive`. (not tried)
 
 **D7 (optional).** Run `docker info --format '{{.Driver}}'` and write down the answer.
 Then try the restore into `/restore/restore-D`. Expected with `overlay2`, `overlayfs`,
 `fuse-overlayfs`, `aufs` or `zfs`: Obelisk **refuses**, no **Create** window opens and no
 job starts (G5). Write down the exact message and mark the cell n/a (G5). With `btrfs` it
-can work, if the folder is owned by root and others cannot write to it. (not tried)
+can work, if the folder is owned by root and others cannot write to it. If it works,
+run `compare_hashes /PATH/TO/THE/MOUNTED/DRIVE/originals-hashes.txt /PATH/TO/A/NEW/RESTORE/FOLDER/restore-D`.
+(not tried)
 
-**D8.** Clean up the optional part: `docker stop obelisk-dogfood`,
+**D8.** (not tried) Clean up the optional part: `docker stop obelisk-dogfood`,
 `docker rm obelisk-dogfood`, `docker volume rm dogfood-data dogfood-staging`, and delete
 `~/dogfood/obelisk.env`.
 
@@ -488,7 +507,7 @@ can work, if the folder is owned by root and others cannot write to it. (not tri
 | G1 | **The Mac cannot be the writing machine.** Mirror, Back up changes and plan jobs are refused on macOS (`destpolicy_other.go`). A package **Write to volume…** takes another path (`openOutFolderUnguarded`, `outfolder.go`) that the guard does not refuse. It does not check the file system or who else can change the folder. CI only builds for macOS. Untested, so this guide does not use it. |
 | G2 | **A Mac restore must go into a folder that does not exist.** **Browse…** cannot pick one. `restore_guard.go`. |
 | G3 | **The drive carries no catalog.** A second machine can only adopt it. Its **Archives** table shows 0 files and **Find a file** finds nothing; the files show only under **Volumes**. |
-| G4 | **This build may accept a damaged package.** Adoption records the hash of the bytes it reads and may not compare it with the manifest or `RESTORE.txt`, so a damaged package can show verified. Restore still repairs it through par2. H3 and C5 compare by hand for that reason; they stay a useful independent check even after this is fixed. |
+| G4 | **This build may accept a damaged package.** Adoption records the hash of the bytes it reads and may not compare it with the manifest or `RESTORE.txt`, so a damaged package can show verified. Restore still repairs it through par2. H3, C4 and D3 compare by hand for that reason; they stay a useful independent check even after this is fixed. |
 | G5 | **Obelisk in a container cannot restore or write to a mounted folder on Docker's usual storage.** `destpolicy_linux.go` checks every parent up to `/`, and `/` in a container is the overlay. Found by reading, not tried. The README and the refusal text still say to mount a host folder. |
 | G6 | **A NAS that cannot mount exFAT cannot be tested with the drive.** Not an Obelisk limit. Mark the cell ✗ with the reason; do not copy the folder to a NAS volume and call it a pass. |
 | G7 | **A moved drive letter makes "Verify medium" and "Restore package…" report "payload not found"** (they use the recorded place). Type the new package folder in **Source**, or use **Verify a medium…**. |
@@ -507,15 +526,15 @@ can work, if the folder is owned by root and others cannot write to it. (not tri
 | Drive holds the expected files (A12) | | | | |
 | Verify medium passes (A13, B5, C6, D6) | | | | n/a if only D1 to D3 |
 | Find a file by name, drive unplugged (A15) | | n/a (G3) | n/a (G3) | n/a (G3) |
-| Hand restore: par2 verify, tar, hash matches RESTORE.txt (H2, H3, C5, D1, D3) | n/a | | | |
-| Hand restore hashes equal the originals (H4, C5, D2) | n/a | | | |
+| Hand restore: par2 verify, tar, hash matches RESTORE.txt (H2, H3, C4, D1, D3) | n/a | | | |
+| Hand restore hashes equal the originals (H4, C4, D2) | n/a | | | |
 | Adopt: one adopted package (B3, C6, D6) | n/a | | | n/a if only D1 to D3 |
-| Full restore into a new folder (A16, B6, C7, D7) | | | | n/a (G5) |
-| Restored hashes match (A17, B7, C8) | | | | n/a (G5) |
+| Full restore into a new folder (A16, B6, C7, D7) | | | | n/a (G5) unless D7 works |
+| Restored hashes match (A17, B7, C8, D7) | | | | n/a (G5) unless D7 works |
 | Damaged copy: par2 verify fails (S3) | | | n/a | n/a |
 | par2 repair, then verify passes (S4, S5) | | | n/a | n/a |
 | Restore from repaired copy matches (S6) | | | n/a | n/a |
-| Obelisk repairs during restore (S7, optional) | | n/a | n/a | n/a |
+| Obelisk repairs during restore (S7, optional) | | | n/a | n/a |
 
 par2 repair is proven on Windows only, so the Mac and NAS cells for the damage rows are
 n/a. Step S runs on either Windows PC; put the result in that PC's column.
