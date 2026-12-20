@@ -255,6 +255,8 @@ func TestFailedMirror_TwoArchivesInOneFolder(t *testing.T) {
 	two := app.Store.AddCollection("Two")
 	scanInto(t, app, two.ID, src2)
 	runInPlace(t, app, one.ID, vol.ID, nil, dest, "a.txt", "sub/b.txt")
+	// Put there outside Obelisk, then found in place: nothing tells the first's record.
+	mustWrite(t, filepath.Join(dest, "a.txt"), "the second archive's\n")
 	if _, err := app.MirrorToVolume(two.ID, nil, dest, vol.ID, 0, "", noProgMirror); err != nil {
 		t.Fatal(err)
 	}
@@ -267,6 +269,68 @@ func TestFailedMirror_TwoArchivesInOneFolder(t *testing.T) {
 	}
 	wantCounts(t, app, one.ID, vol.ID, true)
 	verifyMirror(t, app, vol.ID, true)
+}
+
+// Both archives' mirrors have failed, each for another file. The file at the first's
+// path is still the second's, and may be its only copy: nobody is told to move it out.
+func TestFailedMirror_TheOtherBackupFailedToo(t *testing.T) {
+	app, one, vol, _, dest := changesFixture(t)
+	src2 := t.TempDir()
+	writeTree(t, src2, map[string]string{"a.txt": "the second archive's\n", "q.txt": "quebec\n"})
+	two := app.Store.AddCollection("Two")
+	scanInto(t, app, two.ID, src2)
+	runInPlace(t, app, one.ID, vol.ID, nil, dest, "a.txt", "sub/b.txt")
+	if _, err := app.MirrorToVolume(two.ID, nil, dest, vol.ID, 0, "", noProgMirror); err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, filepath.Join(dest, "q.txt"), "quebXc\n")
+	mustWrite(t, filepath.Join(dest, "sub", "b.txt"), "braXo\n")
+	verifyMirror(t, app, vol.ID, false)
+	wantCounts(t, app, one.ID, vol.ID, false)
+	wantCounts(t, app, two.ID, vol.ID, false)
+	res := runInPlace(t, app, one.ID, vol.ID, nil, dest)
+	wantSays(t, res, "a.txt", stepNewFolder)
+	if strings.Contains(res.Message, "move it out") || strings.Contains(res.Message, "to the same folder") {
+		t.Errorf("the step would take the other backup's file away: %q", res.Message)
+	}
+}
+
+// Two files of the archive share a path. The step may need a second run, says so, and
+// then works.
+func TestBackUpChanges_SharedPathStep(t *testing.T) {
+	app := dockApp(t)
+	coll := app.Store.AddCollection("Photos")
+	a, b := filepath.Join(t.TempDir(), "Photos"), filepath.Join(t.TempDir(), "photos")
+	writeTree(t, a, map[string]string{"x.jpg": "FIRST"})
+	writeTree(t, b, map[string]string{"x.jpg": "SECOND"})
+	scanInto(t, app, coll.ID, a)
+	scanInto(t, app, coll.ID, b)
+	vol, dest := app.Store.AddVolume(Volume{Label: "V", Kind: "HDD"}), t.TempDir()
+	wantSays(t, runInPlace(t, app, coll.ID, vol.ID, nil, dest), "Rename one of the files that share a path", "may take a second run")
+	if err := os.Rename(filepath.Join(b, "x.jpg"), filepath.Join(b, "y.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	scanInto(t, app, coll.ID, b)
+	var res *BackupChangesResult
+	for range 2 {
+		var err error
+		if res, err = app.BackupChanges(coll.ID, nil, vol.ID, BaseVolume, ModeMirror, dest, 0, "", noProgMirror); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if strings.Contains(res.Message, "Warning") {
+		t.Errorf("after the rename and two runs: %q", res.Message)
+	}
+}
+
+// A file deleted from the source before it was ever copied: running again does not
+// bring it back, and the message says so.
+func TestBackUpChanges_DeletedSourceFile(t *testing.T) {
+	app, coll, vol, src, dest := changesFixture(t)
+	if err := os.Remove(filepath.Join(src, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	wantSays(t, runInPlace(t, app, coll.ID, vol.ID, nil, dest, "sub/b.txt"), "then run Back up changes again", "deleted from the source cannot be copied")
 }
 
 // An adopted drive: the good file is under another name, and the user's own edit is at

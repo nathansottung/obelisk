@@ -89,13 +89,14 @@ func normMode(v string, vol *Volume) string {
 }
 
 // hashesOnVolume is the set of content hashes already recorded as a current copy on
-// a volume, and not in one that failed — the "volume" base subtracts these.
-func (a *App) hashesOnVolume(volumeID int) (map[string]bool, error) {
+// a volume, and not in one that failed — the "volume" base subtracts these. claimed
+// also takes failed copies and files held back: whatever some backup has on record.
+func (a *App) hashesOnVolume(volumeID int, claimed bool) (map[string]bool, error) {
 	set := map[string]bool{}
 	for _, c := range a.Store.Chunks(0) {
 		on := false
 		for _, cp := range c.Copies {
-			if cp.VolumeID == volumeID && !cp.Superseded && !copyFailed(c, cp) {
+			if cp.VolumeID == volumeID && !cp.Superseded && (claimed || !copyFailed(c, cp)) {
 				on = true
 				break
 			}
@@ -106,6 +107,13 @@ func (a *App) hashesOnVolume(volumeID int) (map[string]bool, error) {
 		listed, err := a.Store.ChunkFiles(c.ID)
 		if err != nil {
 			return nil, err
+		}
+		if claimed {
+			unknown, err := a.Store.ChunkUnknownFiles(c.ID)
+			if err != nil {
+				return nil, err
+			}
+			listed = append(listed, unknown...)
 		}
 		for _, r := range listed {
 			if r.Hash != "" {
@@ -164,7 +172,7 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 			return st != StatusComplete && st != StatusOverComplete
 		}
 	default: // volume
-		onVol, err := a.hashesOnVolume(volumeID)
+		onVol, err := a.hashesOnVolume(volumeID, false)
 		if err != nil {
 			return nil, err
 		}

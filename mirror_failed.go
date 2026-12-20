@@ -88,19 +88,19 @@ func (a *App) mirrorMessage(dest *DestRoot, vol *Volume, m failedMirror, clash i
 	say(len(res.Collisions), "were not copied, because another file has the same path: %s.", res.Collisions)
 	say(res.Failed, "could not be copied or confirmed; the log says why.%s", nil)
 	say(len(m.owed), "on this mirror's record are not known to be right, so it does not count as a copy.%s", nil)
-	onVol, err := a.hashesOnVolume(vol.ID)
+	claimed, err := a.hashesOnVolume(vol.ID, true)
 	left := append(slices.Clone(m.left), res.Collisions...)
 	switch {
 	case clash > 0:
-		msg += " Rename one of the files that share a path, scan the archive, then run Back up changes again."
-	case slices.ContainsFunc(left, func(rel string) bool { h, herr := dest.HashRel(rel); return herr == nil && onVol[h] }):
-		msg += " Another backup has some of these on its record, so leave them there. Use Mirror backup to put this archive in a new folder on this drive."
+		msg += " Rename one of the files that share a path, scan the archive, then run Back up changes again. It may take a second run."
+	case slices.ContainsFunc(left, func(rel string) bool { h, herr := dest.HashRel(rel); return herr == nil && claimed[h] }):
+		msg += " A backup on this drive has some of these on its record, so leave them there. Use Mirror backup to put this archive in a new folder on this drive."
 	case len(left) > 0:
 		msg += " Look at each of these, move it out of this folder, then run Back up changes again."
 	case len(m.owed) > 0:
 		msg += " Check that the source and the drive are connected, then use Mirror backup to mirror the whole archive to this folder."
 	case res.Failed > 0:
-		msg += " Check that the source and the drive are connected, then run Back up changes again."
+		msg += " Check that the source and the drive are connected, then run Back up changes again. A file deleted from the source cannot be copied."
 	}
 	return msg, err
 }
