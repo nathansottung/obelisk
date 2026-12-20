@@ -135,6 +135,15 @@ ck(__el('#d_go').disabled===true&&(__el('#d_go').textContent||'').includes('Chec
 __el('#dlg').open=false; // cancelled meanwhile
 await pp;await new Promise(r=>setTimeout(r,400)); // the stopped click never settles, by design
 ck(posts.length===0,'a cancelled dialog must not create the plan: '+posts.length);
+// cancelled and opened again while the old click still waits: the old click makes no plan
+_els.clear();
+pp=planDlg(1,'F','');await new Promise(r=>setTimeout(r,10));
+__el('#d1').value='LTO8';
+dlgGo();await new Promise(r=>setTimeout(r,20));
+const pp2=planDlg(2,'G','');await new Promise(r=>setTimeout(r,10));
+__el('#d1').value='LTO8';
+await pp;await pp2;await new Promise(r=>setTimeout(r,400));
+ck(posts.length===0,'a click in a cancelled dialog must not plan after the dialog is opened again: '+posts.length);
 KEYS_DELAY=0;
 console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
 process.exit(__fail.length?1:0);

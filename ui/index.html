@@ -2293,9 +2293,10 @@ async function planDlg(id,name,scope){
   <div class="row" style="margin-top:16px"><button class="btn" id="d_go" onclick="go()">Plan</button></div>`,
   async()=>{
     // Encrypt is decided by the key check, which has a time limit: wait for it, visibly.
-    if(!_planKeysDone){const b=$('#d_go');b.disabled=true;b.textContent='Checking keys…';await _planKeysP;b.disabled=false;b.textContent='Plan'}
+    const mine=_planKeysP; // this dialog's own check: a dialog opened later has another
+    if(!_planKeysDone){const b=$('#d_go');b.disabled=true;b.textContent='Checking keys…';await mine;b.disabled=false;b.textContent='Plan'}
     // Cancelled or replaced while waiting: do nothing, and never close whatever is there now.
-    const dd=$('#dlg');if(dd.open===false||!dd.querySelector('#d_go'))return new Promise(()=>{});
+    const dd=$('#dlg');if(mine!==_planKeysP||dd.open===false||!dd.querySelector('#d_go'))return new Promise(()=>{});
     const v=$('#d1').value;if(!v)throw new Error('Choose a target medium first.');
     const drive=v.startsWith('drive:')?v.slice(6):'';
     const r=await api('POST','/api/plan',{collection_id:id,media_kind:drive?'':v,drive_path:drive,
