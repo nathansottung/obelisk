@@ -345,7 +345,8 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	if c == nil {
 		return nil, fmt.Errorf("package %d not found", id)
 	}
-	if err := a.remakeUnrecordedRepairFiles(id, progress); err != nil {
+	repairSet, err := a.remakeUnrecordedRepairFiles(id, progress)
+	if err != nil {
 		return nil, err
 	}
 	// Other writes of this package may run too, but a rebuild would clear its folder.
@@ -602,6 +603,9 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		res["destination_notes"] = []string{n}
 		a.Store.Log("write", dest+": "+n)
 	}
+	if repairSet != "" {
+		res["repair_set"] = repairSet
+	}
 	return res, nil
 }
 
@@ -726,7 +730,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	a.Store.UpdateChunk(c)
 	res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": ok, "expected": vals.PayloadHash, "actual": rb,
 		"repairable": repairable, "credited": credited, "not_credited": why, "reason": adoptedAs.lostCredit(payloadOK, credited, why), "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
-	a.addRepairResult(res, repair, c, payloadOK, credited)
+	a.addRepairResult(res, repair, c, payloadOK, credited, sideErr)
 	return res, nil
 }
 
@@ -838,6 +842,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		}
 		ok := payloadOK
 		note := "campaign"
+		var sideErr error
 		if herr != nil {
 			note = "campaign: " + herr.Error()
 		} else if !ok {
@@ -845,8 +850,8 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			if repairable {
 				note += " · repairable with the par2 set on the medium"
 			}
-		} else if serr := checkCopySidecarsAt(cd.c, vals.Sidecars, filepath.Dir(cd.path)); serr != nil {
-			ok, note = false, "campaign: "+serr.Error()
+		} else if sideErr = checkCopySidecarsAt(cd.c, vals.Sidecars, filepath.Dir(cd.path)); sideErr != nil {
+			ok, note = false, "campaign: "+sideErr.Error()
 		} else if repair.lost() {
 			ok, at.RepairLost = false, true
 		}
@@ -876,7 +881,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		row := map[string]any{"chunk": cd.c.Name, "ok": ok, "repairable": repairable, "path": cd.path, "level": VerifyB,
 			"credited": credited, "reason": adoptedAs.lostCredit(payloadOK, credited, why),
 			"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()}
-		a.addRepairResult(row, repair, cd.c, payloadOK, credited)
+		a.addRepairResult(row, repair, cd.c, payloadOK, credited, sideErr)
 		results = append(results, row)
 	}
 	// Mirrors: verified at the chosen level (A/C advisory, B satisfies COMPLETE).

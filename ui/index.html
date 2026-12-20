@@ -3199,6 +3199,7 @@ function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j
   if(j.kind==='reconcile'&&r.collection_id)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick="vDrift(${r.collection_id},'')">View drift (${r.changes||0}${r.unknown?' · '+r.unknown+' unknown':''})</button>`;
   if(j.kind==='adopt'&&r.verified!=null)return adoptResult(r);
   if(j.kind==='restore')return lostCredit(r);
+  if((j.kind==='write'||j.kind==='burn')&&r.repair_set)return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.repair_set)}</div>`;
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
 // Each adopted package a check left without credit, why, and what to do; and what a
@@ -3212,6 +3213,8 @@ function adoptResult(r){
   let h=`<div style="font-size:11.5px;margin-top:3px">${['verified','not_verified','damaged'].map(k=>`<span style="color:var(--${col[k]})">${name[k]}: ${r[k]||0}</span>`).join(' · ')}</div>`;
   for(const p of [...(r.adopted||[]),...(r.not_added||[]),...(r.skipped_duplicate||[])].filter(p=>p.state&&p.state!=='verified'))
     h+=`<div class="dim" style="font-size:11px;margin-top:2px"><span style="color:var(--${col[p.state]})">${name[p.state]}</span> <span class="mono">${esc(p.name)}</span>: ${esc(p.reason)}.${p.duplicate_of?'':p.id?' It is listed, and does not count as a verified copy.':' It was not added to the catalog.'}</div>`;
+  const bare=(r.adopted||[]).filter(p=>p.repair_files==='unrecorded').length;
+  if(bare)h+=`<div style="font-size:11px;margin-top:2px;color:var(--warn)">Warning: the repair files (par2) of ${bare} verified package(s) are not on record, so they are not checked, and damage to these copies may not be repairable.</div>`;
   return h}
 // Honesty on the Jobs row: plainly name what a job WRITES and where — by kind, so
 // it's true whether the job is running or done. A concrete output path (from the

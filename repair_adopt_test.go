@@ -56,16 +56,22 @@ func TestRepairAdopt_DataIsJudgedRepairFilesAreNot(t *testing.T) {
 						s(t, payload)
 					}
 				}
+				var res map[string]any
 				switch how {
 				case "spoiled before adoption":
 					spoil()
-					f.want(f.adopt(), map[bool]string{true: "verified", false: "damaged"}[tc.good], true)
+					res = f.adopt()
+					f.want(res, map[bool]string{true: "verified", false: "damaged"}[tc.good], true)
 				case "spoiled after adoption":
-					f.want(f.adopt(), "verified", true)
+					res = f.adopt()
+					f.want(res, "verified", true)
 					spoil()
 				default:
 					spoil()
 					f.oldAdoption(payload)
+				}
+				if tc.good && res != nil && adoptedList(t, res, "adopted")[0]["repair_files"] != repairUnrecorded {
+					t.Errorf("the adoption does not say that repair files are not on record: %v", res)
 				}
 				if rec := repairRecord(f.pkg().Copies[0].Sidecars); len(rec) != 0 {
 					t.Errorf("adoption recorded repair files it cannot vouch for: %v", rec)
@@ -141,7 +147,7 @@ func TestRepairAdopt_MovedDrive(t *testing.T) {
 func TestRepairAdopt_TheWayOnIsSaidOnce(t *testing.T) {
 	app, _ := newTestApp(t, nativeTools(t))
 	res := map[string]any{"reason": noCopyRead + ". Connect it at X again"}
-	app.addRepairResult(res, repairCheck{State: repairMissing, Missing: []string{"A.par2"}}, &Chunk{Name: "A", Adopted: true}, true, 0)
+	app.addRepairResult(res, repairCheck{State: repairMissing, Missing: []string{"A.par2"}}, &Chunk{Name: "A", Adopted: true}, true, 0, nil)
 	if msg := fmt.Sprint(res["message"]); res["reason"] != "" || !strings.HasSuffix(msg, "Connect it at X again.") || strings.Count(strings.ToLower(msg), noCopyRead) != 0 && strings.Count(msg, "Connect it") != 1 {
 		t.Errorf("%v", res)
 	}
@@ -243,6 +249,10 @@ ck(say({verify_ok:false,message:'Data matches.',reason:''})==='Data matches.','r
 ck(say({verify_ok:false,reason:'it does not match its manifest'}).includes('does not match its manifest'),'bad data');
 ck(say({verify_ok:true,credited:0,not_credited:'nothing recorded'}).includes('nothing recorded'),'no credit');
 ck(say({verify_ok:true,credited:1,message:'Warning: not recorded.',reason:''})==='Warning: not recorded.','an old copy');
+const adopted=jobArtifact(job('adopt',{verified:2,adopted:[{id:1,name:'A',state:'verified',repair_files:'unrecorded'},{id:2,name:'B',state:'verified'}]}));
+ck(count(adopted,'Warning:')===1&&adopted.includes('1 verified package(s)'),'an adoption says repair files are not on record: '+adopted);
+ck(!jobArtifact(job('adopt',{verified:1,adopted:[{id:2,name:'B',state:'verified'}]})).includes('Warning'),'no repair files, no warning');
+for(const kind of ['write','burn'])ck(jobArtifact(job(kind,{repair_set:'kept in <X>'})).includes('kept in &lt;X&gt;'),kind+' says what was made');
 if(__fail.length){console.error('FAIL: '+__fail.join(' | '));process.exit(1)}
 console.log('PASS');process.exit(0);
 `

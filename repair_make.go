@@ -33,20 +33,40 @@ func (a *App) MakeRepairFiles(id int, progress func(float64, string)) (map[strin
 	return a.makeRepairFiles(c, progress)
 }
 
+// repairSetUnsafe is whether the recorded hash may be of damaged bytes, and the repair
+// files there may be what would still repair them: an unchecked adoption that this
+// version has made no set for. Such files are left exactly as they are.
+func repairSetUnsafe(c *Chunk) bool {
+	return adoptedUnchecked(c) && len(repairRecord(c.Sidecars)) == 0
+}
+
 // needsRepairSet is whether a package that could be written now was staged before repair
 // files were recorded.
 func needsRepairSet(c *Chunk) bool {
-	return c.Par2 > 0 && len(repairRecord(c.Sidecars)) == 0 && (!c.Spanned || spanTapeLeft(c)) && chunkStagedForWrite(c) == nil
+	return !repairSetUnsafe(c) && c.Par2 > 0 && len(repairRecord(c.Sidecars)) == 0 && (!c.Spanned || spanTapeLeft(c)) && chunkStagedForWrite(c) == nil
 }
 
 // remakeUnrecordedRepairFiles gives such a package a new set before its first write, from
-// its hash-checked payload. The old files are not judged.
-func (a *App) remakeUnrecordedRepairFiles(id int, progress func(float64, string)) error {
+// its hash-checked payload. The old files are not judged. It returns what the job's
+// result says of it (repairSetMade).
+func (a *App) remakeUnrecordedRepairFiles(id int, progress func(float64, string)) (string, error) {
 	if c := a.Store.Chunk(id); c == nil || !needsRepairSet(c) {
-		return nil
+		return "", nil
 	}
-	_, err := a.MakeRepairFiles(id, progress)
-	return err
+	res, err := a.MakeRepairFiles(id, progress)
+	return repairSetMade(res), err
+}
+
+// repairSetMade is what a write or burn says of the set made before it, or "".
+func repairSetMade(res map[string]any) string {
+	if res["made"] != true {
+		return ""
+	}
+	msg := fmt.Sprintf("New repair files (par2) were made for %v in staging first.", res["chunk"])
+	if dir, ok := res["moved_aside"].(string); ok {
+		msg += " The earlier ones that did not match were kept in " + dir + "."
+	}
+	return msg
 }
 
 // makeRepairFiles is MakeRepairFiles for a caller that has claimed the package.
@@ -57,6 +77,9 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 	}
 	if c.Par2 <= 0 {
 		return nil, fmt.Errorf("package %s is not recorded as built with repair files (par2); nothing was changed", c.Name)
+	}
+	if repairSetUnsafe(c) {
+		return nil, fmt.Errorf("package %s was adopted by a version of Obelisk that did not check it, so its data may be damaged. New repair files could make that permanent, so none were made and nothing was changed. Use Verify medium on a copy first. If that shows the data is right, use Make repair files again. If not, restore the package: the repair files it came with may still repair it", c.Name)
 	}
 	if !a.stagedPayloadPresent(c) || c.EncHash == "" {
 		return nil, fmt.Errorf("package %s has no data in staging to make repair files from; nothing was changed", c.Name)

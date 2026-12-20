@@ -75,7 +75,7 @@ A couple of words used below:
 
 **Symptom:** A copy shows **"Warning: repair files not recorded"**.
 **Why:** The copy was written before Obelisk kept a record of repair files, or you adopted it. It still counts as a copy. Obelisk does not check its repair files.
-**Fix:** You do not have to do anything. If you want a copy with a record, use **Write to volume** to make a new one. If the package is no longer in staging, use **Refill staging** on this copy first.
+**Fix:** You do not have to do anything. If you want a copy with a record, click **Verify medium** on the package first. Go on only if the check says the data matches and the package still counts as verified. This matters most for a package you adopted with an older version, which did not check it. Then use **Write to volume** to make a new copy. If the package is no longer in staging, use **Refill staging** on this copy before you write. If the check says the copy is damaged, do not write from it: restore it, because its repair files may still repair the data.
 
 **Symptom:** A write or burn stops because the **repair files (par2) in staging** are missing or damaged.
 **Why:** A copy written without them could not be repaired later. The packed data in staging may still be good.

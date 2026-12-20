@@ -141,7 +141,8 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	if !c.Spanned || len(c.Segments) == 0 {
 		return nil, fmt.Errorf("package %s is not a spanned package", c.Name)
 	}
-	if err := a.remakeUnrecordedRepairFiles(id, progress); err != nil {
+	repairSet, err := a.remakeUnrecordedRepairFiles(id, progress)
+	if err != nil {
 		return nil, err
 	}
 	// A rebuild would clear the folder this reads.
@@ -385,6 +386,9 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	}
 	if n := out.unconfirmedNames(); n != "" {
 		res["destination_notes"] = []string{n}
+	}
+	if repairSet != "" {
+		res["repair_set"] = repairSet
 	}
 	return res, nil
 }

@@ -184,11 +184,14 @@ func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, 
 		set("FAILED", err.Error())
 		return nil, errors.New(disc.Detail)
 	}
+	repairSet := ""
 	if needsRepairSet(c) { // staged before repair files were recorded
-		if _, err := a.makeRepairFiles(c, progress); err != nil {
+		made, err := a.makeRepairFiles(c, progress)
+		if err != nil {
 			set("FAILED", err.Error())
 			return nil, errors.New(disc.Detail)
 		}
+		repairSet = repairSetMade(made)
 	}
 	if _, err := os.Stat(c.StagedDir); err != nil {
 		set("FAILED", "staged folder is unreadable: "+c.StagedDir)
@@ -337,7 +340,7 @@ func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, 
 	recordBurnCopy(verified)
 	a.Store.Log("burn", fmt.Sprintf("%s burned in %q", c.Name, q.Name))
 	progress(1.0, "done")
-	return map[string]any{"queue": q.Name, "chunk": c.Name, "status": "DONE"}, nil
+	return map[string]any{"queue": q.Name, "chunk": c.Name, "status": "DONE", "repair_set": repairSet}, nil
 }
 
 // ResetBurnQueue returns every FAILED disc to PENDING for a retry.

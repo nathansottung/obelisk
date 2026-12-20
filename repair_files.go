@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -231,16 +232,20 @@ func (r repairCheck) message(c *Chunk, credited bool, next string) string {
 }
 
 // addRepairResult puts what the check found of the repair files in a verify result.
-// payloadOK says whether the data itself matched. What was read may be no copy on record
+// payloadOK says whether the data itself matched, and sideErr what is wrong with the
+// manifest or RESTORE.txt, which fails the copy. What was read may be no copy on record
 // (the staging folder, say), and then nothing is said of a copy that counts.
-func (a *App) addRepairResult(res map[string]any, r repairCheck, c *Chunk, payloadOK bool, credited int) {
+func (a *App) addRepairResult(res map[string]any, r repairCheck, c *Chunk, payloadOK bool, credited int, sideErr error) {
 	res["payload_ok"] = payloadOK
 	if r.State == "" {
 		return // the data did not match, so the repair files were not checked
 	}
 	res["repair_files"] = r.State
-	if r.State == repairUnrecorded && (res["verify_ok"] == false || res["ok"] == false) {
-		return // the copy failed for another reason, so it is not said to count
+	if sideErr != nil { // not a copy that counts, nor one that only lost its repair files
+		if r.lost() {
+			res["message"] = fmt.Sprintf("This copy of %s failed its check: %v, and repair files (par2) are %s. It does not count as a verified copy. To get a whole copy, %s", c.Name, sideErr, r.problem(), a.repairNextStep(c))
+		}
+		return
 	}
 	if m := r.message(c, credited > 0, a.repairNextStep(c)); m != "" {
 		// The way on for a drive not known to be the one on record is said once, here.
@@ -348,6 +353,33 @@ func unidentifiedValues(c *Chunk) CopyValues {
 		}
 	}
 	return vals
+}
+
+// againNote says which of files a backup includes although the drive has them: they are in
+// a copy that only lost its repair files, which does not count. "" when there are none.
+func (a *App) againNote(volumeID int, files []*File) (string, error) {
+	want, names := map[string]bool{}, []string{}
+	for _, f := range files {
+		want[f.Hash] = f.Hash != ""
+	}
+	for _, c := range a.Store.Chunks(0) {
+		if !slices.ContainsFunc(c.Copies, func(cp Copy) bool {
+			return cp.VolumeID == volumeID && !cp.Superseded && cp.repairFilesLost()
+		}) {
+			continue
+		}
+		listed, err := a.Store.ChunkFiles(c.ID)
+		if err != nil {
+			return "", err
+		}
+		if slices.ContainsFunc(listed, func(r ChunkFileRef) bool { return want[r.Hash] }) {
+			names = append(names, c.Name)
+		}
+	}
+	if len(names) == 0 {
+		return "", nil
+	}
+	return fmt.Sprintf(" Files that are also in %s on this drive were included again: its data matched, but its repair files (par2) are missing or damaged, so it does not count as a copy.", joinCap(names, 3)), nil
 }
 
 // repairFilesLabel is the state of a copy's repair files for a list row: "lost",
