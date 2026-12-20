@@ -64,7 +64,11 @@ func TestDurableKillHelperProcess(t *testing.T) {
 	}
 	switch job {
 	case "mirror":
-		_, err = app.MirrorToVolume(id, nil, dest, vol, 0, "", noProgMirror)
+		var folders []int
+		if f, _ := strconv.Atoi(os.Getenv("OBELISK_KILL_FOLDER")); f != 0 {
+			folders = []int{f}
+		}
+		_, err = app.MirrorToVolume(id, folders, dest, vol, 0, "", noProgMirror)
 	case "changes":
 		_, err = app.BackupChanges(id, nil, vol, BaseVolume, ModeMirror, dest, 0, "", noProgMirror)
 	case "package":

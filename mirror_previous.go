@@ -86,15 +86,12 @@ func (a *App) planMirrorKeeps(dest *DestRoot, collectionID, volumeID int, files 
 	if err := checkKeepSpace(dest, p); err != nil {
 		return nil, err
 	}
-	p.replaces, p.credited = map[int]bool{}, map[string]bool{}
+	p.credited = map[string]bool{}
 	for mrel, f := range byRel {
-		_, there := p.existing[mrel]
-		if _, ok := rec.credited[f.ID]; ok {
-			p.replaces[f.ID] = !p.same[mrel]
-			p.credited[mrel] = there && p.same[mrel] && p.own[mrel]
-		}
+		_, ok := rec.credited[f.ID]
+		p.credited[mrel] = ok && p.same[mrel] && p.own[mrel]
 	}
-	return p, nil
+	return p, a.planHolds(dest, a.mirrorChunkOn(collectionID, volumeID), volumeID, p, byRel)
 }
 
 // keepPlan is what a mirror run will keep, worked out before anything is copied.
@@ -113,10 +110,11 @@ type keepPlan struct {
 	keepByte int64                  // bytes of the versions to keep
 
 	// The run and the volume's mirror record (mirror_record.go).
-	replaces map[int]bool         // files the record credits whose path gets a new copy
-	credited map[string]bool      // mrel -> the record credits exactly the file there
-	held     map[int]ChunkFileRef // what the record credited, held back during the run
-	heldErr  error                // holding it back could not be saved
+	credited map[string]bool // mrel -> the record credits exactly the file there
+	holds    []heldRef       // what records credit and this run replaces
+	takes    map[string]bool // mrel -> replacing it takes credit from a record
+	held     bool            // holds are held back
+	heldErr  error           // holding them back could not be saved
 	settled  bool
 }
 

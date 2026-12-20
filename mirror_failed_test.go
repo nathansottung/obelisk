@@ -122,9 +122,10 @@ func wantSays(t *testing.T, res *BackupChangesResult, parts ...string) {
 }
 
 const (
-	stepMoveOut   = "move it out of this folder, then run Back up changes again"
-	stepNewFolder = "Use Mirror backup to put this archive in a new folder"
-	stepMirror    = "use Mirror backup to mirror the whole archive to this folder"
+	stepMoveOut    = "move it out of this folder, then run Back up changes again"
+	stepNewFolder  = "Use Mirror backup to put this archive in a new folder"
+	stepSameFolder = "Mirror this archive to the same folder"
+	stepMirror     = "use Mirror backup to mirror the whole archive to this folder"
 )
 
 // The bug: a copy that failed its check still kept its files out of the next backup.
@@ -478,13 +479,61 @@ func TestFailedMirror_SpaceIsForWhatIsCopied(t *testing.T) {
 	wantCounts(t, app, coll.ID, vol.ID, false)
 }
 
-// The Jobs row shows the message, with file names as text.
+// The Jobs row shows the message once, with file names as text, although the job's
+// label ends with it too.
 func TestJobsUI_BackUpChangesMessage(t *testing.T) {
+	if !strings.Contains(uiScript(t), "esc(jobLabel(j))}</a>${jobArtifact(j)}") {
+		t.Error("the Jobs row does not use jobLabel")
+	}
 	runUIHarness(t, "incremental-message.mjs", `
-const h=jobArtifact({status:'COMPLETED',kind:'incremental',result:{message:'Backed up 0 file(s) to X. Warning: 1 file(s) there differ: <img src=x>.'}});
-if(!h.includes('Backed up 0')||!h.includes('Warning:</b>')||h.includes('<img')){console.error(h);process.exit(1)}
+const m='Backed up 0 file(s) to X. Warning: 1 file(s) there differ: <img src=x> $&.';
+const j={id:1,status:'COMPLETED',kind:'incremental',label:'Back up changes: A → X — '+m,result:{message:m}};
+const h=esc(jobLabel(j))+jobArtifact(j);
+if(h.split('Backed up 0').length!==2||!h.includes('Back up changes: A → X')||!h.includes('Warning:</b>')||h.includes('<img')){console.error(h);process.exit(1)}
 console.log('PASS');
 `, "node is not installed")
+}
+
+// The job itself: its label ends with exactly the message in its result, which is what
+// the Jobs row takes off.
+func TestBackUpChanges_LabelEndsWithTheMessage(t *testing.T) {
+	app, coll, vol, _, dest := changesFixture(t)
+	var said string
+	res, err := app.BackupChanges(coll.ID, nil, vol.ID, BaseVolume, ModeMirror, dest, 0, "", func(_ float64, s string) { said = s })
+	if err != nil || said != res.Message || said == "" {
+		t.Errorf("the job says %q, its result %q, %v", said, res.Message, err)
+	}
+}
+
+// When a mirror to the same folder is advised: never with a file that cannot be read,
+// and never when another backup has the file on record.
+func TestBackUpChanges_BlockedByAnotherFile(t *testing.T) {
+	app, coll, vol, src, dest := changesFixture(t)
+	runInPlace(t, app, coll.ID, vol.ID, nil, dest, "a.txt", "sub/b.txt")
+	writeTree(t, src, map[string]string{"c.txt": "charlie\n"})
+	scanInto(t, app, coll.ID, src)
+	mustWrite(t, filepath.Join(dest, "c.txt"), "the user's own\n")
+	wantSays(t, runInPlace(t, app, coll.ID, vol.ID, nil, dest), "c.txt", stepSameFolder)
+
+	src2 := t.TempDir()
+	writeTree(t, src2, map[string]string{"c.txt": "the user's own\n", "q.txt": "quebec\n"})
+	two := app.Store.AddCollection("Two")
+	scanInto(t, app, two.ID, src2)
+	if _, err := app.MirrorToVolume(two.ID, nil, dest, vol.ID, 0, "", noProgMirror); err != nil {
+		t.Fatal(err)
+	}
+	wantSays(t, runInPlace(t, app, coll.ID, vol.ID, nil, dest), stepNewFolder)
+	mustWrite(t, filepath.Join(dest, "q.txt"), "quebXc\n")
+	verifyMirror(t, app, vol.ID, false)
+	wantCounts(t, app, two.ID, vol.ID, false)
+	wantSays(t, runInPlace(t, app, coll.ID, vol.ID, nil, dest), stepNewFolder)
+
+	// Not a readable file: the mirror could not keep it.
+	moveAside(t, filepath.Join(dest, "c.txt"))
+	if err := os.Mkdir(filepath.Join(dest, "c.txt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	wantSays(t, runInPlace(t, app, coll.ID, vol.ID, nil, dest), stepMoveOut)
 }
 
 // A failed mirror at one folder, and a run to another: every file is copied there, and

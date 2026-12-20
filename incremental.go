@@ -480,8 +480,8 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 				continue
 			}
 		}
-		if plan.replaces[f.ID] {
-			if err := a.holdReplaced(collectionID, vol, plan); err != nil {
+		if plan.takes[mrel] {
+			if err := a.holdReplaced(plan); err != nil {
 				a.Store.Log("incremental", fmt.Sprintf("%s: not replaced: %v", mrel, err))
 				res.Failed++
 				continue
@@ -560,7 +560,10 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	if res.Message, err = a.mirrorMessage(dest, vol, failed, clash, res); err != nil {
 		return nil, err
 	}
-	progress(1.0, fmt.Sprintf("backed up %d changed file(s) to %s", res.Files, vol.Label))
+	if strings.Contains(res.Message, "Warning:") {
+		a.Store.Log("incremental", coll.Name+": "+res.Message)
+	}
+	progress(1.0, res.Message)
 	return res, nil
 }
 
