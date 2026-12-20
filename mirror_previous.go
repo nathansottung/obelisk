@@ -62,15 +62,9 @@ var keepDiskFree = diskFree
 // copy when the volume's mirror record holds this file at that path with that
 // hash.
 func (a *App) planMirrorKeeps(dest *DestRoot, collectionID, volumeID int, files []*File, mrels []string, shared map[int]bool) (*keepPlan, error) {
-	earlier := map[int]ChunkFileRef{}
-	if prior := a.mirrorChunkOn(collectionID, volumeID); prior != nil {
-		priorFiles, err := a.Store.ChunkFiles(prior.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range priorFiles {
-			earlier[r.FileID] = r
-		}
+	rec, err := a.mirrorRecordOn(collectionID, volumeID)
+	if err != nil {
+		return nil, err
 	}
 	want, size, byRel := map[string]string{}, map[string]int64{}, map[string]*File{}
 	var rels []string
@@ -83,7 +77,7 @@ func (a *App) planMirrorKeeps(dest *DestRoot, collectionID, volumeID int, files 
 	}
 	p, err := planKeeps(dest, rels, want, size, func(mrel, hash string) bool {
 		f := byRel[mrel]
-		prev, ok := earlier[f.ID]
+		prev, ok := rec.earlier[f.ID]
 		return ok && prev.RelPath == f.RelPath && strings.EqualFold(prev.Hash, hash)
 	})
 	if err != nil {
@@ -92,7 +86,12 @@ func (a *App) planMirrorKeeps(dest *DestRoot, collectionID, volumeID int, files 
 	if err := checkKeepSpace(dest, p); err != nil {
 		return nil, err
 	}
-	return p, nil
+	p.credited = map[string]bool{}
+	for mrel, f := range byRel {
+		_, ok := rec.credited[f.ID]
+		p.credited[mrel] = ok && p.same[mrel] && p.own[mrel]
+	}
+	return p, a.planHolds(dest, a.mirrorChunkOn(collectionID, volumeID), volumeID, p, byRel)
 }
 
 // keepPlan is what a mirror run will keep, worked out before anything is copied.
@@ -109,6 +108,14 @@ type keepPlan struct {
 	keptBy   map[string]KeptVersion // mrel -> kept
 	newBytes int64                  // bytes of new copies to write
 	keepByte int64                  // bytes of the versions to keep
+
+	// The run and the volume's mirror record (mirror_record.go).
+	credited map[string]bool // mrel -> the record credits exactly the file there
+	holds    []heldRef       // what records credit and this run replaces
+	takes    map[string]bool // mrel -> replacing it takes credit from a record
+	held     bool            // holds are held back
+	heldErr  error           // holding them back could not be saved
+	settled  bool
 }
 
 // planKeeps looks at each destination path the run would write: nothing there,
@@ -133,11 +140,11 @@ func planKeeps(dest *DestRoot, mrels []string, want map[string]string, size map[
 			return nil, fmt.Errorf("reading %s on the destination, to keep it before it is replaced: %w", mrel, err)
 		}
 		p.existing[mrel], p.sizes[mrel] = h, fi.Size()
+		p.own[mrel] = own(mrel, h)
 		if strings.EqualFold(h, want[mrel]) {
 			p.same[mrel] = true
 			continue
 		}
-		p.own[mrel] = own(mrel, h)
 		p.keep = append(p.keep, mrel)
 		p.newBytes += size[mrel]
 		p.keepByte += fi.Size()
@@ -277,12 +284,18 @@ func (p *keepPlan) keepThenPublish(dest *DestRoot, tmpRel, mrel string, fileID i
 		return errMirrorCrashed
 	}
 	// The name moves to the new copy; the earlier file stays under its kept name.
-	if err := dest.Publish(tmpRel, mrel); err != nil {
+	err := dest.Publish(tmpRel, mrel)
+	if err != nil && !errors.Is(err, errPublishedNotDurable) {
 		return err
 	}
+	// Published, even when not flushed: the earlier version is now only under its
+	// kept name, so it is recorded as kept either way.
 	k := KeptVersion{FileID: fileID, RelPath: mrel, KeptRel: kept, Hash: p.existing[mrel], Size: p.sizes[mrel], OwnCopy: p.own[mrel]}
 	p.kept = append(p.kept, k)
 	p.keptBy[mrel] = k
+	if err != nil {
+		return err
+	}
 	if mirrorKeepCrash != nil && mirrorKeepCrash("published") {
 		return errMirrorCrashed
 	}
@@ -303,7 +316,8 @@ func keepAside(dest *DestRoot, rel, kept, want string) error {
 	if !mirrorNoLinks {
 		err := dest.root.Link(filepath.FromSlash(r), filepath.FromSlash(k))
 		if err == nil {
-			return nil
+			// Stored before the new copy takes rel: it is then the only name.
+			return dest.flushPresent(k, nil, true)
 		}
 		if errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("%s is already there", kept)

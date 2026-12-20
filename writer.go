@@ -417,6 +417,9 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	mediumFail := func(err error) (map[string]any, error) {
 		a.refreshChunkStatus(c)
 		a.Store.UpdateChunk(c)
+		if errors.Is(err, errPublishedNotDurable) {
+			err = fmt.Errorf("%w. No copy was recorded. Check the drive and its cable, then write the package again: choose Overwrite for this folder, or use another folder", err)
+		}
 		return nil, err
 	}
 	// stagedFail: the staged artifact itself is corrupt (its bytes no longer hash
@@ -462,10 +465,28 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	progress(0.70, "read-back verify")
 	ok := true
 	rb := streamHash
+	if out.replace && prior.Present && volumeID <= 0 {
+		volumeID = a.Store.EnsureUnregistered().ID
+	}
+	credit := &replacedCredit{s: a.Store, c: c, clear: func() bool { return a.Store.uncreditReplacedCopyLocked(c, volumeID, dest, prior) }}
+	if out.replace && prior.Present {
+		out.onReplace(credit.take) // a kill after it may leave the earlier copy's payload gone
+	}
 	if err := out.Commit(tmp, payloadRel, 0o644, streamHash); err != nil {
 		if !errors.Is(err, errStageMismatch) {
+			if errors.Is(err, errPublishedNotDurable) && volumeID > 0 {
+				// The payload that was here has been replaced, by one the drive did
+				// not confirm: a copy recorded here no longer has what earned its credit.
+				credit.settle(func() bool {
+					retired := a.Store.retireOverwrittenCopyLocked(c, volumeID, dest, prior)
+					return a.Store.uncreditReplacedCopyLocked(c, volumeID, dest, prior) || retired
+				})
+			} else {
+				credit.settle(nil) // nothing there was replaced
+			}
 			return mediumFail(err)
 		}
+		credit.settle(nil)
 		ok, rb = false, "(differs from the staged payload)"
 	}
 	if ok {
@@ -474,7 +495,7 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		}
 		// The payload is on the medium. A copy at this folder holding other bytes is
 		// gone, whatever happens next; one holding these same bytes is still good.
-		a.Store.RetireOverwrittenCopy(c, volumeID, dest, prior)
+		credit.settle(func() bool { return a.Store.retireOverwrittenCopyLocked(c, volumeID, dest, prior) })
 		if writeAfterPayloadHook != nil {
 			if err := writeAfterPayloadHook(); err != nil {
 				return mediumFail(err)
@@ -532,6 +553,9 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	// record it on the volume so kits/inventories shout about the drive-key risk.
 	a.noteTapeDriveEncryption(volumeID, cfg)
 	note := "write read-back"
+	if n := out.unconfirmedNames(); n != "" {
+		note += "; " + n
+	}
 	if !ok {
 		note = "write read-back: hash mismatch medium=" + rb
 	}
@@ -548,6 +572,10 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		"status": c.Status, "verified_copies": c.VerifiedCopyCount(), "ring_buffer": stats}
 	if keyNotice != "" {
 		res["key_drive_notice"] = keyNotice
+	}
+	if n := out.unconfirmedNames(); n != "" {
+		res["destination_notes"] = []string{n}
+		a.Store.Log("write", dest+": "+n)
 	}
 	return res, nil
 }

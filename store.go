@@ -227,8 +227,9 @@ type Chunk struct {
 	Error           string         `json:"error"`
 	Files           []ChunkFileRef `json:"files"`
 	// UnknownFiles (mirror packages): archive files an earlier dock scan found on
-	// this drive that a later, partial scan could not read. Not counted as copies
-	// or verified until a scan reads them again.
+	// this drive that a later, partial scan could not read, or that a mirror which was
+	// stopped had set out to replace (mirror_record.go). Not counted as copies or
+	// verified until a scan or a mirror reads them again.
 	UnknownFiles []ChunkFileRef `json:"unknown_files,omitempty"`
 	// Sidecars: the SHA-256 of each sidecar the medium must carry (the manifest it
 	// ships and RESTORE.txt), recorded when the package is built. A write needs
@@ -1807,6 +1808,24 @@ func (s *Store) save() error {
 		}
 	}
 	return s.writeCatalog()
+}
+
+// saveNowLocked is save that always writes, also while a batch is open (this job's or
+// another's) and a write has just been made. It is for a change that must be on disk
+// before the next step is taken. Caller holds s.mu.
+func (s *Store) saveNowLocked() error {
+	if err := s.heldLocked(); err != nil {
+		return err
+	}
+	s.changedLocked()
+	return s.writeCatalog()
+}
+
+// SaveNow is saveNowLocked.
+func (s *Store) SaveNow() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveNowLocked()
 }
 
 func (s *Store) writeCatalog() error {

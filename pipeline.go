@@ -141,9 +141,12 @@ type App struct {
 	// autoExportFailed is the last automatic app-backup failure written to the
 	// event log (period file and reason), so an hourly retry logs it once.
 	autoExportFailed string
-	pfMu             sync.Mutex
-	pfAt             time.Time
-	pfVal            map[string]any
+	// autoExportDone is the period file this process has written, or checked and had
+	// the drive confirm.
+	autoExportDone string
+	pfMu           sync.Mutex
+	pfAt           time.Time
+	pfVal          map[string]any
 	// Per-instance test seams; nil in production. Configure only before use.
 	keystoreReadFile         func(string) ([]byte, error)
 	keystoreMutationObserver func(string)

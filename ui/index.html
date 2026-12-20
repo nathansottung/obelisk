@@ -3155,6 +3155,10 @@ function humanBytesUI(n){const u=['bytes','KB','MB','GB','TB'];let i=0;while(n>=
 async function removeKeptRun(dest,run){
   try{const r=await confirmDestructive('mirror-previous-remove',{dest,run});if(r)toast('Removed the kept versions in '+run)}
   catch(e){toast(e.message,1)}}
+// destNotes lists what a job's destination was accepted with, and what its drive could
+// not confirm (for example that the names of new files are stored).
+function destNotes(j){const n=(j&&j.result&&j.result.destination_notes)||[];
+  return n.length?`<div style="font-size:11px;margin-top:3px">About the destination: ${n.map(esc).join('; ')}.</div>`:''}
 function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j.result;
   if(jobSkippedNote(j))return jobSkippedNote(j);
   if(j.kind==='recoverykit'&&r.output_dir)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick='showKitResult(${JSON.stringify(r)})'>Show kit</button>`;
@@ -3202,7 +3206,7 @@ async function vJobs(){
   let h=`${hdr('Jobs','long operations run in the background — safe to navigate away','jobs')}<div class="panel">`;
   if(!js.length)h+='<div class="empty">No jobs yet — scans, builds, writes and verifies report their progress here.</div>';
   else{h+='<table><tr><th style="width:52%">Job</th><th>Progress</th><th>State</th></tr>';
-    for(const j of js)h+=`<tr><td><a href="#job/${j.id}" style="color:var(--act);font-weight:600">${esc(j.label)}</a>${jobArtifact(j)}${jobWrites(j,cfg)}${jobRecordingNote(j)}</td>
+    for(const j of js)h+=`<tr><td><a href="#job/${j.id}" style="color:var(--act);font-weight:600">${esc(j.label)}</a>${jobArtifact(j)}${destNotes(j)}${jobWrites(j,cfg)}${jobRecordingNote(j)}</td>
       <td><div class="bar"><div style="width:${Math.round((j.progress||0)*100)}%"></div></div>${jobTelemetry(j)}</td>
       <td><span class="stamp ${jobStamp(j)}">${esc(jobStampText(j))}</span></td></tr>`;
     h+='</table>'}

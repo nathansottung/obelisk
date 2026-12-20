@@ -124,13 +124,11 @@ func clearCopyCredit(c *Chunk, idx []int) {
 	}
 }
 
-// RetireOverwrittenCopy runs once a write's payload is on the medium. The copy it
-// replaced is history at once if its bytes differ; one of the same bytes is still
+// retireOverwrittenCopyLocked runs once a write's payload is on the medium. The copy
+// it replaced is history at once if its bytes differ; one of the same bytes is still
 // good until the write is recorded (RecordWrittenCopy). A copy that may have been
-// there loses its credit until checked.
-func (s *Store) RetireOverwrittenCopy(c *Chunk, volumeID int, path string, prior priorBuild) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// there loses its credit until checked. It reports whether anything changed.
+func (s *Store) retireOverwrittenCopyLocked(c *Chunk, volumeID int, path string, prior priorBuild) bool {
 	sure, unsure := s.replacedByWriteLocked(c, volumeID, path, prior)
 	changed := len(unsure) > 0
 	for _, i := range sure {
@@ -140,8 +138,110 @@ func (s *Store) RetireOverwrittenCopy(c *Chunk, volumeID int, path string, prior
 		}
 	}
 	clearCopyCredit(c, unsure)
+	return changed
+}
+
+// uncreditReplacedCopyLocked takes the credit from the copies a write to path
+// replaces. One of the same bytes too: what earned its credit is the file that was
+// there before.
+func (s *Store) uncreditReplacedCopyLocked(c *Chunk, volumeID int, path string, prior priorBuild) bool {
+	sure, unsure := s.replacedByWriteLocked(c, volumeID, path, prior)
+	idx := append(sure, unsure...)
+	clearCopyCredit(c, idx)
+	return len(idx) > 0
+}
+
+// replacedCredit is the credit of the copies a write over a medium replaces, held back
+// while it replaces them. take is on disk before anything is replaced, so a job killed
+// after that leaves no credit for a payload that is gone. The copies stay current, and
+// a check settles them.
+type replacedCredit struct {
+	s     *Store
+	c     *Chunk
+	clear func() bool // takes the credit of the copies the write replaces; caller holds s.mu
+	// status, when set, works out the package's status from its copies.
+	status func()
+	asked  bool
+	taken  map[int]copyCredit
+}
+
+// copyCredit is what decides whether a copy counts.
+type copyCredit struct {
+	superseded, repairable bool
+	unidentified           string
+	ok                     *bool
+}
+
+func creditOf(cp *Copy) copyCredit {
+	return copyCredit{cp.Superseded, cp.Repairable, cp.Unidentified, cp.VerifyOK}
+}
+
+// take holds the credit back, once, and writes that to disk now, whatever other jobs
+// are doing. When it cannot be written the credit is as it was, and nothing may be
+// replaced.
+func (r *replacedCredit) take() error {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	if r.asked {
+		return nil
+	}
+	was := make([]copyCredit, len(r.c.Copies))
+	for i := range r.c.Copies {
+		was[i] = creditOf(&r.c.Copies[i])
+	}
+	r.clear()
+	r.taken = map[int]copyCredit{}
+	for i := range was {
+		if cp := &r.c.Copies[i]; creditOf(cp) != was[i] {
+			cp.Superseded, cp.VerifyOK, cp.Repairable = was[i].superseded, nil, false
+			r.taken[i] = was[i]
+		}
+	}
+	if len(r.taken) > 0 {
+		r.refreshStatus()
+		if err := r.s.saveNowLocked(); err != nil {
+			r.giveBackLocked()
+			return fmt.Errorf("the catalog could not be saved, so nothing was replaced: %w", err)
+		}
+	}
+	r.asked = true
+	return nil
+}
+
+// giveBackLocked returns the credit, except on a copy something else has recorded on
+// since (a check, say).
+func (r *replacedCredit) giveBackLocked() {
+	for i, was := range r.taken {
+		if i < len(r.c.Copies) && creditOf(&r.c.Copies[i]) == (copyCredit{superseded: was.superseded, unidentified: was.unidentified}) {
+			r.c.Copies[i].VerifyOK, r.c.Copies[i].Repairable = was.ok, was.repairable
+		}
+	}
+	if len(r.taken) > 0 {
+		r.taken = nil
+		r.refreshStatus()
+	}
+}
+
+func (r *replacedCredit) refreshStatus() {
+	if r.status != nil {
+		r.status()
+	}
+}
+
+// settle returns the credit and, in the same step, runs then (nil when nothing was
+// replaced), which decides what the replaced copies are from now on. Nothing can save
+// the returned credit between the two.
+func (r *replacedCredit) settle(then func() bool) {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	r.asked = true // what the rest of the write replaces is this write's to record
+	changed := len(r.taken) > 0
+	r.giveBackLocked()
+	if then != nil && then() {
+		changed = true
+	}
 	if changed {
-		_ = s.save()
+		_ = r.s.save()
 	}
 }
 
@@ -194,14 +294,13 @@ func (s *Store) RecordAdoptedCopy(c *Chunk, volumeID int, path, id string) {
 	_ = s.save()
 }
 
-// RetireOverwrittenSpan runs once a write has replaced files on a tape. A set whose
-// ID the tape held is history at once if it is another build, and loses its credit if
-// it is the same build: that tape will hold the new set's ID. For a tape with no ID,
-// only a set from before copy IDs can have been there: the one recorded at exactly
-// that mount, or the one set on that volume the tape's old contents name.
-func (s *Store) RetireOverwrittenSpan(c *Chunk, volumeID int, dest string, prior priorBuild) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// retireOverwrittenSpanLocked runs once a write has replaced files on a tape. A set
+// whose ID the tape held is history at once if it is another build, and loses its
+// credit if it is the same build: that tape will hold the new set's ID. For a tape with
+// no ID, only a set from before copy IDs can have been there: the one recorded at
+// exactly that mount, or the one set on that volume the tape's old contents name. It
+// reports whether anything changed.
+func (s *Store) retireOverwrittenSpanLocked(c *Chunk, volumeID int, dest string, prior priorBuild) bool {
 	changed, exact := false, false
 	var named, others []int
 	retire := func(i int) {
@@ -266,9 +365,7 @@ func (s *Store) RetireOverwrittenSpan(c *Chunk, volumeID int, dest string, prior
 		clearCopyCredit(c, others)
 		changed = true
 	}
-	if changed {
-		_ = s.save()
-	}
+	return changed
 }
 
 // RecordSpanCopy records a whole spanned set as one verified copy with its tapes and

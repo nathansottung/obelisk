@@ -1350,7 +1350,7 @@ func api(mux routeRegistrar, app *App) {
 				mr, err := app.MirrorToVolume(cid, folderIDs, dest, vol, throttle, scope, p)
 				var res map[string]any
 				if mr != nil {
-					res = map[string]any{"mirrored": mr.Mirrored, "bytes": mr.Bytes, "sidecar": mr.Sidecar, "failed": mr.Failed, "dest": mr.Dest}
+					res = map[string]any{"mirrored": mr.Mirrored, "bytes": mr.Bytes, "sidecar": mr.Sidecar, "failed": mr.Failed, "dest": mr.Dest, "destination_notes": mr.DestinationNotes}
 					mr.KeptSummary.addTo(res)
 				}
 				return res, err
@@ -1473,7 +1473,7 @@ func api(mux routeRegistrar, app *App) {
 			}
 			out := map[string]any{"files": res.Files, "bytes": res.Bytes, "mode": res.Mode, "base": res.Base,
 				"name": res.Name, "session_id": res.SessionID, "sidecar": res.Sidecar, "planned": res.Planned,
-				"message": res.Message, "dest": res.Dest, "changed": res.Changed, "failed": res.Failed}
+				"message": res.Message, "dest": res.Dest, "changed": res.Changed, "failed": res.Failed, "destination_notes": res.DestinationNotes}
 			res.KeptSummary.addTo(out)
 			return out, err
 		})
@@ -2038,7 +2038,7 @@ func api(mux routeRegistrar, app *App) {
 			if err != nil {
 				return nil, err
 			}
-			return map[string]any{"result": res, "message": res.Message, "coverage": res.Coverage}, nil
+			return map[string]any{"result": res, "message": res.Message, "coverage": res.Coverage, "destination_notes": res.Notes}, nil
 		}))
 	})
 	mux.HandleFunc("POST /api/plans/{id}/close", func(w http.ResponseWriter, r *http.Request) {

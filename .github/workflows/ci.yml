@@ -310,6 +310,21 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'the exFAT mirror keep test failed' }
           if (-not ($out -match '--- PASS: TestMirrorKeep_OnExFAT')) { throw 'the exFAT mirror keep test did not run' }
 
+      # A package and a mirror written, recorded, read back and restored on that
+      # volume through the real publish path and its flushes. -v keeps exFAT's own
+      # answers to a folder flush in the log. Needs par2 and gpg, as the build does.
+      - name: durable publish test on exFAT (no skips)
+        shell: pwsh
+        env:
+          OBELISK_EXFAT_TEST_DIR: 'X:\'
+          OBELISK_REQUIRE_EXFAT: '1'
+        run: |
+          $env:Path = @("$env:SystemRoot\System32", $env:GNUPG_BIN, (Join-Path $env:RUNNER_TEMP 'par2'), $env:Path) -join ';'
+          $out = go test -count=1 -v -run '^TestDurablePublish_OnExFAT$' . 2>&1
+          $out
+          if ($LASTEXITCODE -ne 0) { throw 'the exFAT durable publish test failed' }
+          if (-not ($out -match '--- PASS: TestDurablePublish_OnExFAT')) { throw 'the exFAT durable publish test did not run' }
+
       - name: Upload go test JSON
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

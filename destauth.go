@@ -548,8 +548,11 @@ type DestRoot struct {
 	seq         atomic.Uint64
 	mu          sync.Mutex
 	stages      map[string]*destStage
-	closeOnce   sync.Once
-	closeErr    error
+	names       nameFlush // which names are flushed (durable_publish.go)
+	// beforeReplace: see outFolder.onReplace.
+	beforeReplace func() error
+	closeOnce     sync.Once
+	closeErr      error
 }
 
 // AuthorizeDestination resolves path to a real directory, opens it, decides
@@ -1043,7 +1046,7 @@ func (d *DestRoot) Notes() []string {
 	for _, c := range d.fs.notChecked {
 		out = append(out, "not checked on this drive: "+c)
 	}
-	return out
+	return append(out, d.names.notes()...)
 }
 
 // CheckFileSizes refuses, before anything is written, a job whose largest file

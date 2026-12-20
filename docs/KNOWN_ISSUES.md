@@ -101,6 +101,22 @@ Each new write now puts a small `COPY-ID.txt` beside the package. It holds a for
 
 If two media hold the same ID, for example after a drive was cloned, neither counts until you choose which one is the copy. Write a new copy to the other medium to give it its own ID.
 
+## Pulling a drive or losing power during a write
+
+Obelisk now records a copy only after the file and the folder entry that names it have been flushed to the drive. It asks the drive to write them. A drive or USB adapter that reports a write as done before it is done can still lose it.
+
+When the drive does not confirm a file, nothing is recorded for it and the file stays where it is. Run the job again: a mirror, "back up changes" or a plan records the file once the drive confirms it. For a package, choose Overwrite or another folder.
+
+On some drives Obelisk cannot ask whether the names of new files are stored, because the file system does not offer it or a folder's permissions refuse it. It still records the copies there. The job's row on the Jobs page and the log say what was not confirmed.
+
+If Obelisk is stopped while it replaces a package copy, the copy it was replacing does not count until you write or verify it again. If it is stopped while a mirror or "back up changes" replaces older versions, the files it set out to replace do not count as backed up until you mirror the archive to the same folder again. "Back up changes" does it too, unless a source file changed again after the stop; it then says the file was not backed up and asks for a mirror. The older versions are still on the drive. If another archive is mirrored to that folder too, its replaced files stop counting in the same way, until you mirror that archive again.
+
+**Mirror each archive to a folder of its own.** If you mirror several source folders together, and a later mirror from another archive replaces a file in one of their subfolders, Obelisk can miss that the older copy is gone and still count it. The reverse can happen as well: if a drive is now at another path or letter, replacing a file can stop a file with the same name and content in another folder from counting, though that copy is untouched. Run Verify to find a copy that is gone. Run the mirror or "back up changes" again to count an untouched one.
+
+**exFAT and FAT32 have no journal.** If an exFAT or FAT32 drive is pulled, or the power fails, during a write, the last file written can be lost or damaged, and the drive's folders can be left needing a repair. A file that was being written when the drive was pulled is not recorded as a copy. Run Verify on a drive that was pulled during a write before you rely on its copies. NTFS keeps a journal and repairs its own folders after a power cut.
+
+This has not yet been tested by pulling a real drive.
+
 ## Being fixed
 
 - Creating the first keystores from the Keys page, key backups, and recognising a put-away keystore drive

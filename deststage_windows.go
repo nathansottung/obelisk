@@ -81,6 +81,10 @@ func publishDestStage(s *destStage, final string, replace bool) error {
 		info.Replace = 1
 	}
 	copy(unsafe.Slice((*uint16)(unsafe.Pointer(&buf[offset])), len(name)), name)
+	// The bytes go to the medium before the name does, whatever the caller did.
+	if err := windows.FlushFileBuffers(windows.Handle(s.file.Fd())); err != nil {
+		return fmt.Errorf("flush the staged file before publishing it: %w", err)
+	}
 	err = retryTransientRename(func() error {
 		var iosb windows.IO_STATUS_BLOCK
 		return handleRename(windows.Handle(s.file.Fd()), &iosb, &buf[0], uint32(len(buf)))
@@ -91,7 +95,117 @@ func publishDestStage(s *destStage, final string, replace bool) error {
 	if !replace && errors.As(err, &status) && status == windows.STATUS_OBJECT_NAME_COLLISION {
 		return fmt.Errorf("%w: %w", fs.ErrExist, err)
 	}
+	if err != nil {
+		return err
+	}
+	// The name now refers to the held object: from here on nothing may delete it,
+	// even when the flush below fails (the caller then records no copy).
+	s.published = true
+	if err := flushPublishedName(s, p, final); errors.Is(err, errFolderFlushUnsupported) {
+		s.nameUnconfirmed = true
+	} else if err != nil {
+		return fmt.Errorf("%w: %w", errPublishedNotDurable, err)
+	}
+	return nil
+}
+
+// flushPublishedName makes a publish durable before the catalog can record it.
+// The rename is done through the handle Obelisk holds on the staged file, which
+// is what keeps any other process from swapping or writing to it, so it cannot
+// be a by-name MoveFileEx. Instead, after the rename:
+//
+//   - the renamed file is flushed (FlushFileBuffers). On NTFS this commits the
+//     log, which holds the rename. On FAT it writes every folder above the file,
+//     and so the entry the rename made (the FAT driver's published source,
+//     FatCommonFlushBuffers); exFAT is taken to do the same;
+//   - the folder holding the new name is flushed through a handle reopened from
+//     the authorized parent handle (never by path). The FAT driver answers success
+//     and does nothing for a folder other than the root, so on FAT and exFAT only
+//     the file's flush counts. A file system that does not offer the flush is
+//     reported as errFolderFlushUnsupported.
+//
+// A failure is returned, so the copy is not recorded. A variable so tests can
+// make the flush fail.
+var flushPublishedName = func(s *destStage, parent *os.File, final string) error {
+	err := windows.FlushFileBuffers(windows.Handle(s.file.Fd()))
+	runtime.KeepAlive(s.file)
+	if err != nil {
+		return fmt.Errorf("flush %s after publishing it: %w", final, err)
+	}
+	if err := flushFolder(parent); err != nil {
+		return fmt.Errorf("flush the folder holding %s: %w", final, err)
+	}
+	return nil
+}
+
+// flushFolder flushes the folder that parent refers to. It reopens that same
+// folder relative to parent with an empty name (no path lookup) and the write
+// access a flush needs, then flushes it.
+func flushFolder(parent *os.File) error {
+	u, err := windows.NewNTUnicodeString("")
+	if err != nil {
+		return err
+	}
+	oa := windows.OBJECT_ATTRIBUTES{RootDirectory: windows.Handle(parent.Fd()), ObjectName: u}
+	oa.Length = uint32(unsafe.Sizeof(oa))
+	var h windows.Handle
+	var iosb windows.IO_STATUS_BLOCK
+	err = windows.NtCreateFile(&h, windows.FILE_WRITE_DATA|windows.SYNCHRONIZE, &oa, &iosb, nil, 0,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, windows.FILE_OPEN,
+		windows.FILE_DIRECTORY_FILE|windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_OPEN_REPARSE_POINT, 0, 0)
+	runtime.KeepAlive(parent)
+	var status windows.NTStatus
+	if errors.As(err, &status) { // as a Windows error, so that "access denied" is known as one
+		err = status.Errno()
+	}
+	if err != nil {
+		return fmt.Errorf("reopen the folder to flush it: %w", err)
+	}
+	defer windows.CloseHandle(h)
+	err = folderFlushCall(h)
+	if folderFlushUnsupported(err) {
+		return fmt.Errorf("%w (%w)", errFolderFlushUnsupported, err)
+	}
 	return err
+}
+
+// folderFlushCall is the flush itself. A variable so tests can give it a file
+// system's answer.
+var folderFlushCall = windows.FlushFileBuffers
+
+// folderFlushUnsupported reports a folder flush that the file system, or a driver or
+// server behind it, does not offer:
+//
+//   - ERROR_INVALID_FUNCTION and ERROR_NOT_SUPPORTED: it has no such operation;
+//   - ERROR_INVALID_PARAMETER: it does not take a folder here (the call has no
+//     other argument);
+//   - ERROR_ACCESS_DENIED: it refuses a folder, as older Samba servers do. Only the
+//     flush's answer is asked about, after the folder was opened with the write
+//     access a flush needs, so this is not a missing permission.
+//
+// Everything else is a failure: a device, seek, CRC, write-protect, disk-full,
+// removed-drive or network error, or one not known here.
+func folderFlushUnsupported(err error) bool {
+	for _, no := range []error{windows.ERROR_INVALID_FUNCTION, windows.ERROR_NOT_SUPPORTED, windows.ERROR_INVALID_PARAMETER, windows.ERROR_ACCESS_DENIED} {
+		if errors.Is(err, no) {
+			return true
+		}
+	}
+	return false
+}
+
+// flushFoldersAbove: folders above need no flush of their own. NTFS keeps one log
+// in order, so the flush that commits a rename commits the folders made before it;
+// the FAT driver writes every folder above a file it flushes.
+const flushFoldersAbove = false
+
+// flushOpenFlag opens a file to flush it: FlushFileBuffers needs write access.
+const flushOpenFlag = os.O_WRONLY
+
+// fileFlushCarriesName reports a file system where a flush of the file, not of its
+// folder, stores the file's name (see flushPublishedName).
+func fileFlushCarriesName(fsName string) bool {
+	return fsName == "exFAT" || fsName == "FAT32" || fsName == "FAT"
 }
 
 // handleRename issues the handle rename. A variable so tests can make it fail the

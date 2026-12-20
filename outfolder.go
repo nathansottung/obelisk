@@ -43,10 +43,14 @@ type outFolder struct {
 	seq    atomic.Uint64
 	mu     sync.Mutex
 	stages map[string]*os.File // elsewhere: staging files this folder owns
+	names  nameFlush           // elsewhere: which names are flushed
 	// replace lets a publish give its name to a new file over an existing one.
 	// Only openOutFolderOver sets it, and only the delete gate's overwrite
 	// operations open a folder that way (removal_rule_test.go, gateOnly).
 	replace bool
+	// beforeReplace, when set, runs just before a publish that may replace a file,
+	// once its bytes are checked; an error stops it. onReplace sets it.
+	beforeReplace func() error
 	// keepOwn, when set for a name, lets a publish replace the file there when
 	// the check says it is Obelisk's own (a seal sidecar, by its content).
 	keepOwn func(rel string, existing []byte) bool
@@ -62,6 +66,15 @@ func (a *App) openOutFolderOver(path string) (*outFolder, error) {
 	}
 	o.replace = true
 	return o, nil
+}
+
+// onReplace sets what must have been done before a file here is replaced.
+func (o *outFolder) onReplace(f func() error) {
+	if o.dest != nil {
+		o.dest.beforeReplace = f
+		return
+	}
+	o.beforeReplace = f
 }
 
 // openOutFolder opens path, an existing folder, for writing. On guard platforms
@@ -185,7 +198,16 @@ func (o *outFolder) Notes() []string {
 	if o.dest != nil {
 		return o.dest.Notes()
 	}
-	return nil
+	return o.names.notes()
+}
+
+// unconfirmedNames says what the drive could not be asked to confirm here, or "".
+func (o *outFolder) unconfirmedNames() string {
+	n := &o.names
+	if o.dest != nil {
+		n = &o.dest.names
+	}
+	return strings.Join(n.notes(), "; ")
 }
 
 // Close releases the folder and removes any staging file not published.
@@ -293,8 +315,10 @@ func (o *outFolder) Commit(tmp, rel string, perm fs.FileMode, sum string) error 
 			st.expected = sum
 			switch {
 			case o.sameAt(v, sum):
+				// Credited without a write: its name is flushed first, as a
+				// publish is (an earlier run may have left it unflushed).
 				_ = o.dest.Discard(tmp)
-				return nil
+				return o.flushPresent(rel, v)
 			case o.replace || o.ownAt(v):
 				err = o.dest.Publish(tmp, v)
 			default:
@@ -347,18 +371,52 @@ func (o *outFolder) Commit(tmp, rel string, perm fs.FileMode, sum string) error 
 	}
 	if o.sameAt(v, sum) {
 		_ = removeMadeInRoot(o.root, tmp, id)
-		return nil
+		return o.flushPresent(rel, v)
 	}
 	if o.replace || o.ownAt(v) {
+		if o.beforeReplace != nil {
+			if err := o.beforeReplace(); err != nil {
+				_ = removeMadeInRoot(o.root, tmp, id)
+				return fmt.Errorf("publish %s: %w", rel, err)
+			}
+		}
 		if err := o.root.Rename(tmp, v); err != nil {
 			_ = removeMadeInRoot(o.root, tmp, id)
 			return fmt.Errorf("publish %s: %w", rel, err)
 		}
-		return nil
+		return o.flushPublished(rel, v)
 	}
 	if err := publishNewInRoot(o.root, tmp, v, id); err != nil {
 		_ = removeMadeInRoot(o.root, tmp, id)
 		return fmt.Errorf("publish %s: %w", rel, err)
+	}
+	return o.flushPublished(rel, v)
+}
+
+// flushPublished flushes the folder holding v, just published without the
+// destination guard, so the name is on the drive before the copy is recorded. The
+// file is left in place on failure.
+func (o *outFolder) flushPublished(rel, v string) error {
+	err := o.names.folders(o.root, path.Dir(v))
+	if err == nil {
+		err = o.names.settle(flushFolderOf(o.root, v))
+	}
+	if err != nil {
+		return fmt.Errorf("publish %s: %w: %w", rel, errPublishedNotDurable, err)
+	}
+	return nil
+}
+
+// flushPresent is flushPublished for v, a file already there with the right bytes.
+func (o *outFolder) flushPresent(rel, v string) error {
+	var err error
+	if o.dest != nil {
+		err = o.dest.flushPresent(v, nil, false)
+	} else {
+		err = o.names.present(o.root, v, false)
+	}
+	if err != nil {
+		return fmt.Errorf("publish %s: %w: %w", rel, errPublishedNotDurable, err)
 	}
 	return nil
 }

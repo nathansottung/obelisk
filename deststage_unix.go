@@ -108,6 +108,10 @@ func publishDestStage(s *destStage, final string, replace bool) error {
 	if err := beforeUnixDestRename(s); err != nil {
 		return err
 	}
+	// The bytes go to the medium before the name does, whatever the caller did.
+	if err := s.file.Sync(); err != nil {
+		return fmt.Errorf("flush the staged file before publishing it: %w", err)
+	}
 	if replace {
 		err = unix.Renameat(int(from.Fd()), "payload"+mirrorTmpSuffix, int(to.Fd()), final)
 	} else {
@@ -115,8 +119,59 @@ func publishDestStage(s *destStage, final string, replace bool) error {
 	}
 	runtime.KeepAlive(from)
 	runtime.KeepAlive(to)
+	if err != nil {
+		return err
+	}
+	// The name now refers to the staged object: from here on nothing may delete
+	// it, even when the flush below fails (the caller then records no copy).
+	s.published = true
+	if err := flushPublishedName(s, to, final); errors.Is(err, errFolderFlushUnsupported) {
+		s.nameUnconfirmed = true
+	} else if err != nil {
+		return fmt.Errorf("%w: %w", errPublishedNotDurable, err)
+	}
+	return nil
+}
+
+// flushPublishedName makes a publish durable before the catalog can record it:
+// a rename is on stable storage only once the folder holding the new name is
+// fsynced. parent is the publication folder, opened through the authorized root.
+// A failure is returned, so the copy is not recorded. A variable so tests can make
+// the flush fail.
+var flushPublishedName = func(s *destStage, parent *os.File, final string) error {
+	if err := flushFolder(parent); err != nil {
+		return fmt.Errorf("flush the folder holding %s: %w", final, err)
+	}
+	return nil
+}
+
+// flushFolder fsyncs the open folder d. A filesystem that does not offer an fsync
+// of a folder at all reports errFolderFlushUnsupported: the file's bytes were
+// already synced, and refusing every publish to such a mount would make it
+// unusable.
+func flushFolder(d *os.File) error {
+	err := d.Sync()
+	if folderFlushUnsupported(err) {
+		return fmt.Errorf("%w (%w)", errFolderFlushUnsupported, err)
+	}
 	return err
 }
+
+// folderFlushUnsupported reports a folder fsync the filesystem does not offer. EIO,
+// ENOSPC, EROFS and the rest are failures.
+func folderFlushUnsupported(err error) bool {
+	return errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EOPNOTSUPP)
+}
+
+// flushFoldersAbove: an fsync of a folder covers the names in it, not its own name
+// in the folder above.
+const flushFoldersAbove = true
+
+// flushOpenFlag opens a file to fsync it, which needs no write access.
+const flushOpenFlag = os.O_RDONLY
+
+// fileFlushCarriesName: an fsync of the folder is what stores a name.
+func fileFlushCarriesName(string) bool { return false }
 
 func discardDestStage(s *destStage) error {
 	var err error

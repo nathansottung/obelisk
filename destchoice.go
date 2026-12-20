@@ -580,6 +580,9 @@ func (s *Store) CreateDestination(path, folder string, confirmed bool) (*Destina
 		return nil, withCreatedNote(err, removeMadeFolders(created, createdIDs))
 	}
 	root.Close()
+	if err := flushMadeFolders(created); err != nil {
+		return nil, withCreatedNote(fmt.Errorf("the drive did not confirm that the new folder is stored: %w", err), removeMadeFolders(created, createdIDs))
+	}
 	s.Log("destination", "created "+strings.Join(created, ", "))
 	after, err := s.inspectDestination(path)
 	if err != nil {

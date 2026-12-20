@@ -671,6 +671,7 @@ type PlanExecResult struct {
 	Bytes        int64        `json:"bytes"`
 	DriveDiffers int          `json:"drive_differs"` // source bytes != snapshot hash — skipped to review
 	Unreadable   int          `json:"unreadable"`
+	Failed       int          `json:"failed"`          // the destination did not take the copy, or did not confirm it is stored: not credited
 	Adopted      int          `json:"adopted"`         // already at its planned path with the planned content: credited, not copied
 	Refused      int          `json:"refused"`         // planned path not confined to the destination, or already taken
 	Notes        []string     `json:"notes,omitempty"` // destination notes (e.g. permissions not checked)
@@ -741,7 +742,8 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 	defer dest.Close()
 	res := &PlanExecResult{PlanID: plan.ID, VolumeID: vol.ID, Drive: vol.Label}
 	res.Notes = dest.Notes()
-	logDestinationNotes(a.Store, "plan", dest)
+	logDestinationNotes(a.Store, "plan", dest, 0)
+	known := len(res.Notes)
 	a.ensurePlanDestVolume(plan)
 	// The run's start is saved before anything is copied: the destination volume,
 	// so a run that stops here does not make another, and the executing status.
@@ -758,6 +760,7 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 	}
 	a.Store.BeginBatch()
 	defer endBatchInto(a.Store, &err)
+	defer logDestinationNotes(a.Store, "plan", dest, known)
 	// The hashes this run marks satisfied, saved every few copies and at the end.
 	newly := map[string]bool{}
 	persist := func(edit func(p *Plan)) error {
@@ -819,6 +822,11 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 			// placed it and stopped before recording it, say), it is credited:
 			// it is only read for that.
 			if h, herr := dest.HashRel(rel); herr == nil && strings.EqualFold(h, sf.Hash) {
+				if ferr := dest.flushPresent(rel, nil, false); ferr != nil {
+					res.Failed++
+					a.Store.Log("plan", fmt.Sprintf("%s: not credited: the planned content is at %s, but the drive did not confirm that it is stored: %v", sf.RelPath, rel, ferr))
+					continue
+				}
 				satisfy(sf.Hash)
 				res.Adopted++
 				if fi, serr := dest.Stat(rel); serr == nil {
@@ -842,7 +850,12 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 				}
 				return nil, stop
 			}
-			res.Unreadable++
+			if errors.Is(err, errCopySource) {
+				res.Unreadable++
+			} else {
+				res.Failed++
+			}
+			a.Store.Log("plan", fmt.Sprintf("%s: not copied to %s: %v", sf.RelPath, rel, err))
 			continue
 		}
 		satisfy(sf.Hash)
@@ -880,6 +893,13 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 	if res.Refused > 0 {
 		res.Message += fmt.Sprintf(" %d file(s) refused (a path outside the destination, or a file already there); see the log.", res.Refused)
 	}
+	if res.Failed > 0 {
+		res.Message += fmt.Sprintf(" %d file(s) were not credited: the destination did not take them or did not confirm that they are stored. See the log, check the drive, then run the plan again.", res.Failed)
+	}
+	if res.Unreadable > 0 {
+		res.Message += fmt.Sprintf(" %d file(s) could not be read from %s; see the log.", res.Unreadable, vol.Label)
+	}
+	res.Notes = dest.Notes()
 	if len(res.Coverage.RemainingDrives) > 0 {
 		res.Message += " Remaining files live on: " + strings.Join(res.Coverage.RemainingDrives, ", ") + "."
 	}

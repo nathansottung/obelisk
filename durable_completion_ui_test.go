@@ -156,6 +156,13 @@ ck(jobRecordingNote(healed).includes('Recorded.'),'the history note must say the
   ck(/stamp COMPLETED/.test(h),'positive control: a clean completion renders the plain COMPLETED stamp');
   ck(!h.includes(JOB_UNRECORDED_MSG),'positive control: a clean completion must carry no warning');
 
+  // What a job's drive could not confirm is on its row, as text.
+  const noted={...clean,kind:'incremental',result:{files:1,destination_notes:['not confirmed on this drive: <names>']}};
+  __routes={'GET /api/jobs':[noted],'GET /api/config':{config:{}}};
+  await vJobs();
+  h=__el('#view').innerHTML;
+  ck(h.includes('not confirmed on this drive: &lt;names&gt;'),'the Jobs row must show the destination notes');
+
   // ---- 3. the real job-detail view ----------------------------------------
   __routes={'GET /api/jobs/2':unrec,'GET /api/config':{config:{}}};
   await vJobDetail(2);
