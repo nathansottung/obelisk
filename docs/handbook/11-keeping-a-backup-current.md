@@ -59,7 +59,7 @@ Every run is recorded as a named **session** — for example, *"Incremental to A
 ## If something looks off
 
 - **"Already current — nothing new to back up."** Good news: this drive already holds everything in scope. Nothing to do.
-- **"Too big."** The delta won't fit on the destination's free space. Free some room, use a larger drive, or narrow the scope with **Limit to specific folders**.
+- **"Too big."** The delta may not fit on the destination's free space. This count includes files that are already there, as after an interrupted run, so you can still start it: Obelisk reads the drive first, and copies nothing if the rest does not fit. Otherwise free some room, use a larger drive, or narrow the scope with **Limit to specific folders**.
 - **The preview shows more than you expected.** If you modified a lot of files (or a re-edit touched many sidecars), they all count as "changed." Check the **Rescan & compare** view to see exactly what differs.
 
 ## Screenshots to capture

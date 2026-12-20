@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -88,13 +89,14 @@ func normMode(v string, vol *Volume) string {
 }
 
 // hashesOnVolume is the set of content hashes already recorded as a current copy on
-// a volume — the "volume" base subtracts these.
-func (a *App) hashesOnVolume(volumeID int) (map[string]bool, error) {
+// a volume, and not in one that failed — the "volume" base subtracts these. claimed
+// also takes failed copies and files held back: whatever some backup has on record.
+func (a *App) hashesOnVolume(volumeID int, claimed bool) (map[string]bool, error) {
 	set := map[string]bool{}
 	for _, c := range a.Store.Chunks(0) {
 		on := false
 		for _, cp := range c.Copies {
-			if cp.VolumeID == volumeID && !cp.Superseded {
+			if cp.VolumeID == volumeID && !cp.Superseded && (claimed || !copyFailed(c, cp)) {
 				on = true
 				break
 			}
@@ -105,6 +107,13 @@ func (a *App) hashesOnVolume(volumeID int) (map[string]bool, error) {
 		listed, err := a.Store.ChunkFiles(c.ID)
 		if err != nil {
 			return nil, err
+		}
+		if claimed {
+			unknown, err := a.Store.ChunkUnknownFiles(c.ID)
+			if err != nil {
+				return nil, err
+			}
+			listed = append(listed, unknown...)
 		}
 		for _, r := range listed {
 			if r.Hash != "" {
@@ -163,7 +172,7 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 			return st != StatusComplete && st != StatusOverComplete
 		}
 	default: // volume
-		onVol, err := a.hashesOnVolume(volumeID)
+		onVol, err := a.hashesOnVolume(volumeID, false)
 		if err != nil {
 			return nil, err
 		}
@@ -351,15 +360,18 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	var totalBytes int64
 	for _, f := range files {
 		usedFolders[f.FolderID] = true
-		totalBytes += f.SizeBytes
-	}
-	// Read-only query against the authorized canonical name; nothing is mutated
-	// through it.
-	if free, err := diskFree(dest.Canonical()); err == nil && free < totalBytes {
-		return nil, fmt.Errorf("destination too small: need %.1f GB, free %.1f GB", float64(totalBytes)/1e9, float64(free)/1e9)
 	}
 	label := mirrorFolderLabels(usedFolders, folderPath)
 	multi := len(usedFolders) > 1
+	flushedDirs, unstored := map[string]bool{}, map[int]bool{} // as in MirrorToVolume
+	failed, err := a.readFailedMirror(dest, collectionID, vol.ID, folderPath, flushedDirs, res, progress)
+	if err != nil {
+		return nil, err
+	}
+	files = slices.DeleteFunc(files, func(f *File) bool { return failed.skip[f.ID] })
+	for _, f := range files {
+		totalBytes += f.SizeBytes
+	}
 
 	if throttleMbps <= 0 {
 		throttleMbps = cfg.ThrottleMbps
@@ -377,8 +389,6 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	}
 
 	refs := make([]ChunkFileRef, 0, len(files))
-	flushedDirs, unstored := map[string]bool{}, map[int]bool{} // as in MirrorToVolume
-	blocked := 0                                               // collisions with a file already there
 	mrels := make([]string, len(files))
 	for i, f := range files {
 		mrels[i] = f.RelPath
@@ -413,11 +423,13 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 			err = errors.Join(err, a.settleRecord(collectionID, vol, plan, unstored, refs))
 		}
 	}()
+	clash := 0
 	for i, f := range files {
 		srcRoot := folderPath[f.FolderID]
 		srcPath := filepath.Join(srcRoot, filepath.FromSlash(f.RelPath))
 		mrel := mrels[i]
 		if shared[i] {
+			clash++
 			res.Collisions = append(res.Collisions, mrel)
 			continue
 		}
@@ -447,7 +459,6 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 			}
 			if !own {
 				res.Collisions = append(res.Collisions, mrel)
-				blocked++
 				continue
 			}
 		}
@@ -524,8 +535,12 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	// inventory files are written, so a stop while writing them never leaves
 	// copies recorded without the backup that made them.
 	res.DestinationNotes = dest.Notes()
-	if len(refs) > 0 {
-		if err := a.mergeMirrorRefs(collectionID, vol, destDir, refs); err != nil {
+	for _, r := range refs {
+		delete(failed.owed, r.FileID)
+	}
+	counts := len(failed.owed) == 0
+	if len(refs) > 0 || counts && len(failed.skip) > 0 {
+		if err := a.mergeMirrorRefs(collectionID, vol, destDir, refs, counts); err != nil {
 			return nil, err
 		}
 	}
@@ -542,13 +557,13 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	}
 	a.Store.Log("incremental", fmt.Sprintf("%s → %s (%s, base=%s): %d files (%.1f GB), %d changed, %d failed",
 		coll.Name, vol.Label, destDir, base, res.Files, float64(res.Bytes)/1e9, res.Changed, res.Failed))
-	done := fmt.Sprintf("backed up %d changed file(s) to %s", res.Files, vol.Label)
-	if blocked > 0 {
-		res.Message = fmt.Sprintf("%d file(s) were not backed up: %s already has another file at that path, or one Obelisk cannot confirm as its own. Mirror this archive to the same folder: that keeps the file that is there as an earlier version and copies the new one", blocked, vol.Label)
-		a.Store.Log("incremental", coll.Name+": "+res.Message)
-		done += ". " + res.Message
+	if res.Message, err = a.mirrorMessage(dest, vol, failed, clash, res); err != nil {
+		return nil, err
 	}
-	progress(1.0, done)
+	if strings.Contains(res.Message, "Warning:") {
+		a.Store.Log("incremental", coll.Name+": "+res.Message)
+	}
+	progress(1.0, res.Message)
 	return res, nil
 }
 
@@ -571,12 +586,13 @@ func (a *App) recordBackupSession(collectionID int, vol *Volume, base, mode stri
 // mergeMirrorRefs unions a delta's verified refs into the volume's mirror chunk
 // (replacing entries for the same file, adding new ones) so the chunk always
 // reflects the FULL set of files now on that volume — the incremental analogue of
-// upsertMirrorChunk (which replaces wholesale for a full mirror).
-func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaRefs []ChunkFileRef) error {
+// upsertMirrorChunk (which replaces wholesale for a full mirror). counts false only
+// lists the files: the mirror failed its check, and not all of it is known to be right.
+func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaRefs []ChunkFileRef, counts bool) error {
 	now := time.Now().UTC()
 	ok := true
 	for _, c := range a.Store.Chunks(archiveID) {
-		if !c.Mirror {
+		if !c.Mirror || c.MirrorRoot != "" { // as mirrorChunkOn
 			continue
 		}
 		onVol := false
@@ -608,7 +624,9 @@ func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaR
 		}
 		sort.Slice(refs, func(i, j int) bool { return refs[i].RelPath < refs[j].RelPath })
 		c.FileCount, c.EncBytes, c.DataBytes = len(refs), sum, sum
-		c.WrittenDest, c.VerifiedAt, c.VerifyOK, c.Status = destDir, &now, &ok, StatusAdoptedVerified
+		if counts {
+			c.WrittenDest, c.VerifiedAt, c.VerifyOK, c.Status = destDir, &now, &ok, StatusAdoptedVerified
+		}
 		unknown, err := a.unknownWithout(archiveID, vol, deltaRefs)
 		if err != nil {
 			return err
@@ -616,8 +634,10 @@ func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaR
 		if err := a.Store.SetChunkLists(c, refs, unknown); err != nil {
 			return err
 		}
-		a.Store.RecordCopy(c, vol.ID, destDir, true)
-		a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: true, Path: destDir, Note: "incremental mirror backup"})
+		if counts {
+			a.Store.RecordCopy(c, vol.ID, destDir, true)
+			a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: true, Path: destDir, Note: "incremental mirror backup"})
+		}
 		a.Store.UpdateChunk(c)
 		return nil
 	}
