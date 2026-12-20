@@ -11,13 +11,14 @@ the table at the end, and write down what you saw ("When something fails").
 **How this was checked.** Written against commit `dd271ca`. The app was driven through
 its web API (not the browser) on one Windows PC, with small made-up files and a folder
 standing in for the drive; a second and third copy of Obelisk on the same PC, each with
-its own empty catalog, stood in for the other machines. No second PC was used. Every
+its own empty catalog, stood in for the other machines. No one clicked through the steps in
+a browser for that check, and no second PC was used. Every
 PowerShell block below was run with a folder standing in for the drive. The drive-label
 lookup in 1.3 was **not** run against a real volume: it was tested only by replacing it
 with that folder's path. The bash blocks were run in Git Bash on Windows. Button labels
 come from reading `ui/index.html`. A step marked **(not tried)** had never been run by
 anyone when this guide was written: Mac, NAS, Docker, a real exFAT drive, a drive really
-unplugged. The owner has since done part of the laptop run with a real exFAT drive: see
+unplugged. The owner has since run part of the laptop steps with a real exFAT drive: see
 the table in section 9.
 
 **Order.** First evening: steps A, H, B and S, on the two Windows PCs. Second evening:
@@ -518,14 +519,14 @@ run `compare_hashes /PATH/TO/THE/MOUNTED/DRIVE/originals-hashes.txt /PATH/TO/A/N
 ✓ pass, ✗ fail, n/a not applicable. An empty cell has no result yet. `G1` and the others
 are in section 8.
 
-Laptop results so far, reported by the owner on 2026-12-20: scan, build, write to an exFAT
-drive, search with the drive unplugged, and restore all passed, and the 105 restored files
-matched the originals.
+Laptop results so far, as the owner reported them on 2026-12-20: "laptop scan, build, exFAT
+write, offline search and restore passed; 105 files matched". Only the cells those words
+cover are ticked.
 
 | Check | A laptop | B desktop | C Mac | D NAS |
 |---|---|---|---|---|
 | Start-up line shows `dogfood-<SHA>` | | | | n/a if only D1 to D3 |
-| Scan count equals source (A1, A7) | ✓ | n/a | n/a | n/a |
+| Scan count equals source (A1, A7) | scan passed; count not reported | n/a | n/a | n/a |
 | Plan encryption off; row says plaintext (A8, A9) | | n/a | n/a | n/a |
 | Build reaches STAGED (A9) | ✓ | n/a | n/a | n/a |
 | Write reaches VERIFIED (A10, A11) | ✓ | n/a | n/a (G1) | n/a |
