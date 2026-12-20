@@ -2710,6 +2710,7 @@ function kindDetectSoon(pathId,kindId,noteId){clearTimeout(_kindT);_kindT=setTim
   if(sel.dataset.touched||((($('#'+pathId)||{}).value)||'').trim()!==p)return;
   if(r&&r.kind){sel.value=r.kind;if(note)note.textContent='Looks like: '+kindName(r.kind).toLowerCase()+' ('+r.why+'). Change it if that is wrong.'}
   else{sel.value='';if(note)note.textContent='Obelisk cannot tell what kind of drive this is. Choose one.'}
+  if((kindId||'nvkind')==='bcnewkind')bcPreview(); // Back up changes shows a different preview for a mirror and a package
 },350)}
 function needKind(v){if(!v)throw new Error('Choose what kind of volume this is: hard drive, SSD, flash drive, tape, disc or other.');return v}
 function volPicker(vols){

@@ -132,7 +132,7 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 		blockMB = cfg.BlockMB
 	}
 	bufferGB, bufferNote, releaseBuffer := reserveBuffer(bufferGB, blockMB)
-	defer releaseBuffer()
+	defer releaseBuffer() // also on an early return; released as soon as the copy ends
 	if throttleMbps <= 0 {
 		throttleMbps = cfg.ThrottleMbps
 	}
@@ -286,6 +286,7 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 				progress(0.05+frac*0.6, progBytes(done, total, fmt.Sprintf("writing segment %d/%d", seg.Index, N)))
 			},
 			a.ringPerfLive(payload, destChunk, volumeID, throttleMbps))
+		releaseBuffer() // the ring is done: do not hold the memory through the read-back
 		c.RingStats = &stats
 		// A ringCopy read error (including a short/truncated source segment) is
 		// reported as the I/O error it is — checked BEFORE the read-back hash
