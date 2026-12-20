@@ -27,7 +27,7 @@ type PortableCatalogResult struct {
 }
 
 // ExportPortableCatalog writes the catalog into destDir as
-// obelisk-catalog-<time>.json.
+// obelisk-catalog-<time>.json, with its SHA-256 beside it in <name>.sha256.
 func (a *App) ExportPortableCatalog(destDir string) (PortableCatalogResult, error) {
 	if strings.TrimSpace(destDir) == "" {
 		return PortableCatalogResult{}, fmt.Errorf("a destination folder is required")
@@ -51,6 +51,11 @@ func (a *App) ExportPortableCatalog(destDir string) (PortableCatalogResult, erro
 	sum := hex.EncodeToString(h.Sum(nil))
 	if err := out.Commit(tmp, name, 0o644, sum); err != nil {
 		return PortableCatalogResult{}, err
+	}
+	// Beside it in sha256sum's format, as for an app backup: recover-catalog asks for
+	// the digest, and this job's record may be gone by then.
+	if err := out.WriteFile(name+".sha256", []byte(sum+"  "+name+"\n"), 0o644); err != nil {
+		return PortableCatalogResult{}, fmt.Errorf("the catalog was exported to %s, but its .sha256 file could not be written: %w", out.Join(name), err)
 	}
 	return PortableCatalogResult{Path: out.Join(name), SHA256: sum, Bytes: cw.n}, nil
 }

@@ -461,7 +461,12 @@ both engines.
   Windows) is refused, because WAL needs shared memory and locks those cannot
   give. On Windows, SQLite's own I/O layer waits out a scanner holding the
   database or its `-wal` for a moment; a lasting hold is refused with nothing
-  changed.
+  changed. A crash while SQLite changes the journal mode (a restore closing the old
+  catalog, or the first open of one that came in another mode) leaves a live
+  `catalog.db-journal`. A start, and nothing else, then lets SQLite roll it back
+  (`catalogdb_journal.go`), but only when the journal's one page is this catalog's
+  own first page and this version can change the catalog; any other is refused
+  unchanged.
 - **S2 — move, check, export** (`catalogdb_schema.go`, `catalogdb_rows.go`,
   `catalogdb_migrate.go`). Schema v1: the high-volume records (files and their
   versions, package listings, copies, segments, verify events, drive snapshots,
@@ -595,6 +600,15 @@ both engines.
   with both catalogs, or `jobs.json` beside `catalog.db`, is refused. A data folder
   move copies the database as a snapshot, not file by file, and closes the
   original. Each restore makes a `pre-restore-…` folder of its own.
+  While a restore runs, `restore-unfinished.json` in the data folder says so
+  (`restore_notice.go`). On either engine the catalog is replaced by one rename, so
+  a start after a crash opens the whole old or the whole restored catalog; settings,
+  keys, `jobs.json` and file lists go in one at a time after it. A start that finds
+  the note works out, before the catalog is opened, which catalog is in place (by the
+  restored database's file identity, or `catalog.json`'s SHA-256), and the log and
+  the page say it until the user dismisses the notice or a restore finishes. When
+  the files changed before the note was first read, the notice says it cannot tell;
+  when the note is damaged, it says that instead.
 - **S9 — cutover** (`swapgate.go`, `catalog_upgrade.go`, `catalog_export.go`).
   First, no catalog edit lands during a restore's or a data folder move's swap,
   job or not, on either engine. The app's swap gate waits for every API request in

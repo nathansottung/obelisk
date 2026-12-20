@@ -1483,14 +1483,20 @@ func openStore(dataDir string, readFile func(string) ([]byte, error), persistObs
 	// rotated, and for as long as the store is open (dataowner.go). Another process
 	// that owns it refuses this open at once. An engine this build does not know is
 	// refused first, before anything is created.
-	if _, err := catalogEngine(); err != nil {
+	engine, err := catalogEngine()
+	if err != nil {
 		return nil, err
 	}
+	return openStoreOn(engine, dataDir, readFile, persistObserver)
+}
+
+// openStoreOn is openStore on a named engine ("sqlite" or "json").
+func openStoreOn(engine, dataDir string, readFile func(string) ([]byte, error), persistObserver func(op, path string)) (*Store, error) {
 	release, err := acquireDataDir(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	s, err := openOwnedStore(dataDir, readFile, persistObserver)
+	s, err := openOwnedStore(engine, dataDir, readFile, persistObserver)
 	if err != nil {
 		release()
 		return nil, err
@@ -1500,7 +1506,7 @@ func openStore(dataDir string, readFile func(string) ([]byte, error), persistObs
 }
 
 // openOwnedStore opens the catalog in a data folder this process owns.
-func openOwnedStore(dataDir string, readFile func(string) ([]byte, error), persistObserver func(op, path string)) (*Store, error) {
+func openOwnedStore(engine, dataDir string, readFile func(string) ([]byte, error), persistObserver func(op, path string)) (*Store, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -1509,10 +1515,6 @@ func openOwnedStore(dataDir string, readFile func(string) ([]byte, error), persi
 	s.persistObserver = persistObserver
 	s.jobs.path = filepath.Join(dataDir, "jobs.json")
 	s.c.NextID = map[string]int{}
-	engine, err := catalogEngine()
-	if err != nil {
-		return nil, err
-	}
 	if engine == "sqlite" {
 		if openCatalogBackend == nil {
 			return nil, errors.New("this build of Obelisk has no catalog database engine")
@@ -1571,7 +1573,10 @@ func openOwnedStore(dataDir string, readFile func(string) ([]byte, error), persi
 		existed = true
 		raw = b
 		if err := decodeCatalogJSON(b, &s.c); err != nil {
-			return nil, fmt.Errorf("catalog.json is damaged: %w", err)
+			return nil, damagedCatalogError(s.path, fmt.Errorf("catalog.json is damaged: %w", err))
+		}
+		if err := checkStartRecords(&s.c); err != nil { // before anything is written
+			return nil, damagedCatalogError(s.path, err)
 		}
 	case errors.Is(readErr, fs.ErrNotExist):
 		// Genuinely absent: initialize a new catalog, exactly as before. Note what this
@@ -1612,9 +1617,46 @@ func openOwnedStore(dataDir string, readFile func(string) ([]byte, error), persi
 	return s.finishOpen(readFile)
 }
 
+// checkStartRecords refuses a catalog with an empty (null) record among those the
+// start reads: the rest of the open would crash on it.
+func checkStartRecords(c *catalog) error {
+	empty := func(what string, n int) error {
+		return &emptyRecordError{fmt.Sprintf("%s %d", what, n+1)}
+	}
+	for i, q := range c.BurnQueues {
+		if q == nil {
+			return empty("burn queue", i)
+		}
+		for j, d := range q.Discs {
+			if d == nil {
+				return empty(fmt.Sprintf("in burn queue %d (%s), disc", q.ID, q.Name), j)
+			}
+		}
+	}
+	for i, ch := range c.Chunks {
+		if ch == nil {
+			return empty("package", i)
+		}
+	}
+	for i, v := range c.Volumes {
+		if v == nil {
+			return empty("volume", i)
+		}
+	}
+	for i, p := range c.Profiles {
+		if p == nil {
+			return empty("protection profile", i)
+		}
+	}
+	return nil
+}
+
 // finishOpen runs the open-time recovery and seeding both engines share, then
 // loads the job board.
 func (s *Store) finishOpen(readFile func(string) ([]byte, error)) (*Store, error) {
+	if err := checkStartRecords(&s.c); err != nil {
+		return nil, damagedCatalogError(s.path, err)
+	}
 	// Reboot recovery: a disc caught mid-burn/mid-verify when the process
 	// died is unknowable — the physical disc may be a coaster. Send it back
 	// to PENDING so the operator re-burns on a fresh blank.
@@ -3224,26 +3266,63 @@ func (s *Store) DeleteEvent(id int) error {
 	if err := s.heldLocked(); err != nil {
 		return err
 	}
-	out := s.c.Events[:0]
-	for _, e := range s.c.Events {
+	events := s.c.Events
+	rest := []*Event{} // a new slice: a failure puts the old one back
+	for _, e := range events {
 		if e.ID != id {
-			out = append(out, e)
+			rest = append(rest, e)
 		}
 	}
-	s.c.Events = out
 	if s.be != nil {
-		s.changedLocked()
-		if err := s.be.fileClearEvent(id); err != nil {
-			return err
-		}
-	} else {
-		for _, f := range s.c.Files {
-			if f.EventID == id {
-				f.EventID = 0
-			}
+		return s.deleteEventDBLocked(id, rest)
+	}
+	s.c.Events = rest
+	var cleared []*File
+	for _, f := range s.c.Files {
+		if f.EventID == id {
+			f.EventID = 0
+			cleared = append(cleared, f)
 		}
 	}
-	return s.save()
+	err := s.save()
+	if err != nil {
+		s.c.Events = events
+		for _, f := range cleared {
+			f.EventID = id
+		}
+	}
+	return err
+}
+
+// deleteEventDBLocked is DeleteEvent on the catalog database; rest is the events
+// that stay. Changes already waiting are saved first, so the deletion has a
+// transaction of its own, and a failure undoes the deletion and nothing else.
+// It commits at once, also in a batch: a put-off commit that failed would undo the
+// clearing on disk and still remove the event later. Caller holds s.mu.
+func (s *Store) deleteEventDBLocked(id int, rest []*Event) error {
+	if err := s.writeCatalog(); err != nil {
+		return err
+	}
+	s.changedLocked()
+	if err := s.be.fileClearEvent(id); err != nil {
+		return err
+	}
+	events := s.c.Events
+	s.c.Events = rest
+	// A record the database refuses fails the whole commit. s.be.commit, not
+	// commitDBLocked: this caller is told of the failure, so nothing was lost unseen.
+	_, err := s.be.commit(&s.c, func(unitErr error) ([]storedJob, map[string]string, error) {
+		return nil, nil, unitErr
+	})
+	if err != nil {
+		s.c.Events = events
+		if lost := (*catalogChangesLost)(nil); errors.As(err, &lost) {
+			err = lost.err
+		}
+		return fmt.Errorf("the event was not deleted, and its files are still in it: %w", err)
+	}
+	s.lastSave, s.dirty = time.Now(), false
+	return nil
 }
 
 // AssignFilesToEvent sets the EventID on the given files (0 to unassign). Returns

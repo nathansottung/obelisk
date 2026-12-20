@@ -85,8 +85,7 @@ func (a *App) runCatalogUpgrade(u *catalogUpgrade) {
 		if _, serr := os.Lstat(filepath.Join(a.DataDir, catalogDBName)); serr == nil {
 			err = fmt.Errorf("%w. The catalog database was already published; the next start of Obelisk finishes the upgrade", err)
 		} else {
-			err = fmt.Errorf("%w. catalog.json is unchanged and is still the catalog: start Obelisk with "+
-				"OBELISK_CATALOG_ENGINE=json to keep using it as before", err)
+			err = refusedUpgradeError(filepath.Join(a.DataDir, "catalog.json"), err)
 		}
 		log.Printf("the catalog upgrade was refused: %v", err)
 		now := time.Now().UTC()
@@ -108,6 +107,49 @@ func (a *App) runCatalogUpgrade(u *catalogUpgrade) {
 	a.Store = store
 	g.what, g.upgrade = "", nil
 	g.mu.Unlock()
+}
+
+// refusedUpgradeError is err, the refusal of the catalog.json at path, with the next
+// step. The catalog.json engine is named only when it would open the file.
+func refusedUpgradeError(path string, err error) error {
+	var empty *emptyRecordError
+	if errors.As(err, &empty) {
+		return fmt.Errorf("%w. %s", err, damagedCatalogHelp(path, err))
+	}
+	switch refusal, unread := catalogJSONOpens(path); {
+	case unread != nil:
+		return fmt.Errorf("%w. %s could not be read (%v): check its permissions and its drive, then start Obelisk again", err, path, unread)
+	case errors.Is(refusal, errCatalogPointer):
+		return fmt.Errorf("%w. %s", err, damagedCatalogHelp(filepath.Join(filepath.Dir(path), catalogDBName), refusal))
+	case refusal != nil:
+		return fmt.Errorf("%w. %s", err, damagedCatalogHelp(path, refusal))
+	}
+	return fmt.Errorf("%w. catalog.json is unchanged and is still the catalog: start Obelisk with "+
+		"OBELISK_CATALOG_ENGINE=json to keep using it as before", err)
+}
+
+// errCatalogPointer is a catalog.json that only says the catalog is in catalog.db.
+var errCatalogPointer = errors.New("it is the pointer to " + catalogDBName)
+
+// catalogJSONOpens is why the catalog.json engine would refuse the file at path, or
+// nil when it would open it. unread is an error reading the file, which says nothing
+// about what is in it.
+func catalogJSONOpens(path string) (refusal, unread error) {
+	raw, err := readFileRetrying(path)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 {
+		return errors.New("it is empty"), nil
+	}
+	if isCatalogStub(raw) {
+		return errCatalogPointer, nil
+	}
+	c := &catalog{}
+	if err := decodeCatalogJSON(raw, c); err != nil {
+		return err, nil
+	}
+	return checkStartRecords(c), nil
 }
 
 // answerDuringUpgrade answers an API request while the move runs or after it was

@@ -242,8 +242,9 @@ In order. Each step starts only when the one before it is done.
 
 ## After the beta
 
-Key handling that starts once the beta is out. Both items begin with a design pass that settles
-their open questions. Passphrase keystores remain a supported choice.
+Key handling that starts once the beta is out, except step one of the password-manager copy, which
+is part of backing up the first key. The work after the beta begins with a design pass that settles
+the open questions. Passphrase keystores remain a supported choice.
 
 ### Hardware-key encryption (YubiKey)
 
@@ -283,16 +284,16 @@ fire.
   - A "Check my saved copy" action: the user pastes the note back and the app confirms the full
     fingerprint, the same way the paper-key check should work. An export nobody has checked does
     not count as a copy.
-  - Step two, optional: create the note through the Bitwarden command-line tool when it is
-    installed and unlocked. Never pass the secret as a command-line argument, and never write it
-    to a log, job record or app-state backup.
+  - Step two, optional and after the beta: create the note through the Bitwarden command-line
+    tool when it is installed and unlocked. Never pass the secret as a command-line argument, and
+    never write it to a log, job record or app-state backup.
 - **Open questions:**
   - Does a vault copy count toward the two devices keystores must be on? The starting answer is
     no: it is a third, off-site copy on top of the two.
   - The private key on a YubiKey cannot be exported, so the vault holds the recovery key instead.
   - Clipboard handling: clear it after a short time, and say so on screen.
   - The paste block should work in any password manager. Bitwarden is the first one tested.
-- **Depends on:** the beta.
+- **Depends on:** nothing for step one; the beta for step two.
 - **Done when:** the design pass has settled these questions, and a key exported to a vault passes
   "Check my saved copy" and opens a package in a hand restore.
 

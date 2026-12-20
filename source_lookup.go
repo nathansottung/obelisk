@@ -169,11 +169,7 @@ func (s *Store) resolveSource(folder Folder, open func(string) (*os.File, error)
 	// With no recorded volume, an unreachable share could be the same place under
 	// another name, so that case still refuses below.
 	if sourceUnavailable(oerr) && (folder.VolumeID != "" || !sourceNetworkError(oerr)) {
-		ref := sourceRef{registered: r, offline: true, volumeID: folder.VolumeID, abs: abs, unavailable: true}
-		if parent := canonicalOfMissing(filepath.Dir(abs)); parent != "" {
-			ref.viaParent = filepath.Join(parent, filepath.Base(abs))
-		}
-		return []sourceRef{ref}, nil
+		return []sourceRef{unavailableSourceRef(folder, abs, canonicalOfMissing)}, nil
 	}
 	if !errors.Is(oerr, fs.ErrNotExist) {
 		return nil, fmt.Errorf("cannot open registered source root %s to establish its real location: %w — refusing to authorize a destination on a guess", r, oerr)
@@ -202,4 +198,14 @@ func (s *Store) resolveSource(folder Folder, open func(string) (*os.File, error)
 	}
 	canon = filepath.Join(append([]string{canon}, missing...)...)
 	return []sourceRef{{registered: r, canonical: canon}}, nil
+}
+
+// unavailableSourceRef is a source at abs that cannot be opened, compared by its path
+// and by where its parent folder really is.
+func unavailableSourceRef(folder Folder, abs string, canonical func(string) string) sourceRef {
+	ref := sourceRef{registered: folder.Path, offline: true, volumeID: folder.VolumeID, abs: abs, unavailable: true}
+	if parent := canonical(filepath.Dir(abs)); parent != "" {
+		ref.viaParent = filepath.Join(parent, filepath.Base(abs))
+	}
+	return ref
 }

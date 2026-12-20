@@ -1,12 +1,17 @@
 module github.com/nathansottung/obelisk
 
-go 1.26.0
+// The oldest Go that may build this module. The destination guard relies on os.Root,
+// and 1.27.2 is the first 1.27 release with both of its escape fixes: GO-2026-4970
+// (Unix symlinks) and GO-2026-6604 (Windows junctions). Keep this below the
+// toolchain line: when the two match, `go mod tidy` deletes the toolchain line,
+// which CI and the Windows package builder read.
+go 1.27.2
 
 // The Go toolchain for CI, release binaries, the container image and the Windows
 // package. The CI and release workflows read this line, CI checks that the
 // Dockerfile's GO_VERSION default matches it, and the Windows package builder
 // refuses any other `go version`.
-toolchain go1.27.0
+toolchain go1.27.5
 
 require (
 	// Code128 barcode rendering for printable volume labels. Small, pure-Go, no
@@ -35,15 +40,14 @@ require (
 	modernc.org/sqlite v1.60.1
 )
 
-// klauspost/cpuid is BLAKE3's only transitive dep — a tiny pure-Go CPU-feature
-// probe used to pick the SIMD path. No CGO.
-require github.com/klauspost/cpuid/v2 v2.0.12 // indirect
-
 // modernc.org/sqlite's transitive deps: its C runtime (libc, memory, mathutil) and
 // small helpers. All pure Go, no CGO.
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/google/uuid v1.6.0 // indirect
+	// klauspost/cpuid is BLAKE3's only transitive dep — a tiny pure-Go CPU-feature
+	// probe used to pick the SIMD path. No CGO.
+	github.com/klauspost/cpuid/v2 v2.0.12 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.0.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect

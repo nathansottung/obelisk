@@ -11,7 +11,7 @@
 
 # ---- build ----------------------------------------------------------------
 # GO_VERSION must equal the `toolchain` line in go.mod; CI checks this.
-ARG GO_VERSION=1.27.0
+ARG GO_VERSION=1.27.5
 FROM golang:${GO_VERSION}-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./

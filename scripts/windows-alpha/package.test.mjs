@@ -84,7 +84,7 @@ test('Packaged binary is launcher-only: other modes refuse promptly, hold no por
   assert.match(manifest.packageID,/^0\.9\.2-dev-comparison\.[0-9a-f]{12}-windows-amd64-local$/);
   assert.equal(manifest.version,'0.9.2-dev-comparison.'+manifest.sourceCommit.slice(0,12));assert.equal(manifest.packageID,manifest.version+'-windows-amd64-local');
   assert.match(manifest.binary,/launcher-only/);assert.ok(manifest.build.flags.includes('guionly'));assert.ok(manifest.build.flags.includes('-X main.appVersion='+manifest.version));assert.equal(manifest.build.GOPROXY,'off');
-  assert.equal(manifest.build.toolchain,'go1.27.0');assert.equal(manifest.build.goVersion,'go version go1.27.0 windows/amd64');
+  assert.equal(manifest.build.toolchain,'go1.27.5');assert.equal(manifest.build.goVersion,'go version go1.27.5 windows/amd64');
   assert.match(manifest.sourceCommit,/^[0-9a-f]{40}$/);assert.equal(manifest.acceptedRuntimeImplementation,undefined);
   assert.equal(manifest.prerequisites.powershell,undefined);
 });

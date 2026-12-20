@@ -118,6 +118,12 @@ re-scanning. The same is true the next time you insert each tape or drive.
   offered as a re-verify, not a re-adopt.
 - **I want my old records back.** They were saved to the `pre-restore-…` folder in the
   data directory before the restore. Nothing was deleted.
+- **The computer stopped, or lost power, during the restore.** Start Obelisk again. It
+  opens either your old catalog or the one from the backup, always a whole one, and a
+  notice at the top of every page says which, with its date. If it cannot tell, for
+  example because an older version of Obelisk was opened in between, it says so. The
+  notice also says what to do next: usually, run the same restore again. It goes away
+  when a restore finishes or when you click **Dismiss**.
 - **"Another program still has the catalog database open."** With the catalog
   database, a restore never replaces it while something else is using it. Close any
   other copy of Obelisk (or a tool reading `catalog.db`) and restore again. Nothing
