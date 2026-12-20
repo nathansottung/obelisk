@@ -14,6 +14,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -897,7 +898,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 		}
 	}
 
-	repaired := false
+	repaired, from := false, filepath.Dir(enc)
 	par2f := enc + ".par2"
 	progress(0.05, "par2 verify")
 	_, par2Err := os.Stat(par2f)
@@ -919,14 +920,24 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			repaired = true
 		}
 	}
-	// Which copy this is decides the key. With no par2 set the hash is also the only
-	// check on the bytes.
-	vals, verr := valuesForPayload(c, enc, par2Err != nil)
-	if verr != nil {
-		if par2Err != nil {
-			return nil, fmt.Errorf("no par2 present and ciphertext hash mismatch — data damaged")
+	// par2 says only that the data fits the set beside it, which may be another
+	// package's. The recorded hash always decides, after a repair too. Which copy this
+	// is also decides the key.
+	progress(0.20, "checking the data against its recorded hash")
+	vals, h, verr := valuesForPayload(c, enc)
+	if errors.Is(verr, errNoCopyMatches) && c.Adopted && par2Err == nil {
+		// The one exception. Adoption records the hash of what was on the medium, damaged
+		// or not, so data that par2 accepts or has repaired may be right and differ from it.
+		vals, verr = recordedValues(c)[0], nil
+		if !a.hashInRecordsBeside(c, from, h) {
+			restoreWarnings = append(restoreWarnings, adoptedHashWarning)
 		}
-		return nil, fmt.Errorf("the payload under %s is not a copy of %s on record: %w", sourceDir, c.Name, verr)
+	}
+	switch {
+	case errors.Is(verr, errNoCopyMatches):
+		return nil, hashRefusal(c, sourceDir, par2Err != nil)
+	case verr != nil:
+		return nil, fmt.Errorf("reading the data to check it against its recorded hash: %w", verr)
 	}
 
 	// A new restore folder (no destination guard) is unpacked into by path: it
@@ -1002,6 +1013,40 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	res, err := a.finishRestore(c, tgt, outputDir, repaired, restoreWarnings, progress)
 	succeeded = err == nil
 	return res, err
+}
+
+const adoptedHashWarning = "This data does not match the hash recorded when the package was adopted. Its par2 set accepts it, but nothing has shown it to be right: no manifest or RESTORE.txt beside it has its hash. Check the restored files before you rely on them."
+
+var restoreNoteIntegrity = regexp.MustCompile(`(?m)^Integrity \(SHA256\): +(?:ciphertext|payload) ([0-9a-f]{64})\b`)
+
+// hashInRecordsBeside is whether the RESTORE.txt or manifest made with the package, in
+// dir beside its payload, records the hash h.
+func (a *App) hashInRecordsBeside(c *Chunk, dir, h string) bool {
+	if note := filepath.Join(dir, "RESTORE.txt"); noteIsFor(note, c.Name) {
+		b, _ := os.ReadFile(note)
+		if m := restoreNoteIntegrity.FindSubmatch(b); m != nil && string(m[1]) == h {
+			return true
+		}
+	}
+	m, _, _, err := a.readAdoptManifest(dir, c.Name)
+	return err == nil && m["ciphertext_hash"] == h
+}
+
+// hashRefusal is a restore stopped because the data matches no copy on record. It may
+// still be good, so the message says how to restore it without Obelisk.
+func hashRefusal(c *Chunk, sourceDir string, noPar2 bool) error {
+	why, byHand := "It may be another package's, or an earlier build the catalog has no record of", "par2 and tar"
+	if c.Encrypted {
+		byHand = "par2, gpg and tar"
+	}
+	if noPar2 {
+		why = "With no par2 present beside it, it is most likely damaged and cannot be repaired from here, so use another copy if you have one"
+		byHand = strings.TrimPrefix(strings.TrimPrefix(byHand, "par2 and "), "par2, ")
+	}
+	if c.Adopted {
+		why += ". This package was adopted, so its recorded hash may also be of data that was damaged that day"
+	}
+	return fmt.Errorf("the data under %s does not match the recorded hash of any copy of %s, so nothing was restored. %s. If you know it is the right data, restore it by hand with %s, as the RESTORE.txt beside it says, and check the files", sourceDir, c.Name, why, byHand)
 }
 
 // finishRestore publishes what was extracted into the work folder to its real
