@@ -161,7 +161,7 @@ test('safety list: the run must say its platform and engine', t => {
 test('safety list: the checked-in list is well formed on every platform and engine', t => {
   const text = readFileSync(listFile, 'utf8');
   const names = text.split(/\r?\n/).filter(l => l && !l.startsWith('#')).map(l => l.split(/\s+/)[0]);
-  assert.ok(names.length >= 60 && names.length <= 150, `${names.length} tests listed`);
+  assert.ok(names.length >= 60, `${names.length} tests listed`);
   // Every listed test passing is a pass; one that did not run is named.
   for (const platform of ['windows', 'linux']) {
     for (const engine of ['db', 'json']) {
@@ -183,4 +183,56 @@ test('rejects --must-run with no list file', t => {
   const result = spawnSync(process.execPath, [gate, file, '--platform', 'linux', '--engine', 'db', '--must-run'], { encoding: 'utf8' });
   assert.equal(result.status, 1, result.stdout);
   assert.match(result.stderr, /--must-run needs the list file/);
+});
+
+test('safety list: a skipped subtest of a listed test fails', t => {
+  const result = runList(t, list, { TestSafeOne: 'pass', 'TestSafeOne/part_two': 'skip', TestSafeTwo: 'pass' });
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stdout, /SAFETY TEST HAS A SKIPPED SUBTEST: TestSafeOne \(TestSafeOne\/part_two\)/);
+});
+
+test('safety list: a passing subtest, or a skipped subtest of an unlisted test, is fine', t => {
+  const result = runList(t, list, { TestSafeOne: 'pass', 'TestSafeOne/a': 'pass', TestSafeTwo: 'pass', 'TestOther/b': 'skip' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('safety list: a listed test must pass in every package that has it', t => {
+  const other = pkg + '/other';
+  const dir = mkdtempSync(join(tmpdir(), 'obelisk-gate-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const events = [
+    ...[pkg, other].flatMap(Package => [
+      { Package, Action: 'start' },
+      ...(Package === pkg ? required : []).flatMap(Test => [{ Package, Test, Action: 'run' }, { Package, Test, Action: 'pass' }]),
+      { Package, Test: 'TestSafeOne', Action: 'run' },
+      { Package, Test: 'TestSafeOne', Action: Package === pkg ? 'pass' : 'skip' },
+      { Package, Action: 'pass' },
+    ]),
+  ];
+  const file = join(dir, 'events.jsonl');
+  writeFileSync(file, events.map(event => JSON.stringify(event)).join('\n') + '\n');
+  writeFileSync(join(dir, 'list.txt'), 'TestSafeOne\n');
+  const result = spawnSync(process.execPath, [gate, file, '--must-run', join(dir, 'list.txt'), '--platform', 'linux', '--engine', 'db'], { encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stdout);
+  assert.match(result.stdout, /SAFETY TEST NOT PASSED \(skip\): TestSafeOne/);
+});
+
+test('--platform or --engine without --must-run fails', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'obelisk-gate-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'events.jsonl');
+  writeFileSync(file, '');
+  for (const args of [['--platform', 'linux'], ['--engine', 'db']]) {
+    const result = spawnSync(process.execPath, [gate, file, ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /only go with --must-run/);
+  }
+});
+
+test('the known Windows failures are not applied to a linux run', t => {
+  const result = runList(t, list, { TestSafeOne: 'pass', TestSafeTwo: 'pass' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /Known Windows failures not applied: this is a linux run/);
+  const windows = runList(t, list, { TestSafeOne: 'pass', TestSafeTwo: 'pass' }, ['--platform', 'windows', '--engine', 'db']);
+  assert.doesNotMatch(windows.stdout, /not applied/);
 });

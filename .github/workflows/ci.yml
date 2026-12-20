@@ -117,6 +117,18 @@ jobs:
         continue-on-error: true
         run: bash scripts/prose-lint
 
+      # The go test output of both catalog engines, kept for the run even when a
+      # step above failed, so a gate failure can be read in full.
+      - name: Upload go test JSON
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: linux-go-test-json
+          path: |
+            go-test-db.json
+            go-test-json.json
+          if-no-files-found: warn
+
   # The race detector in its own job, beside the Linux job rather than after it. It
   # needs cgo (a C toolchain), which the Ubuntu runner has but the CGO_ENABLED=0
   # release build deliberately does not, so every push/PR is checked for data races

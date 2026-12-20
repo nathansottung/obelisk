@@ -392,6 +392,9 @@ push/PR also runs the **CI** workflow: vet + build + `go test ./...`.)
   need). Removing a name from the list shows up in the diff, so give the reason in
   the PR. When you rename a listed test, change its name in the list in the same
   PR; a renamed test the list still names fails CI as "did not run".
+  A new test that protects data goes on the list. A listed test that cannot do
+  its check must call `t.Skip` or `t.Fatal`, never return early: the gate fails
+  on a skip, but it cannot see an early return.
 - **Update the docs you touched:** `README.md`, this file, `ARCHITECTURE.md`,
   and — if the on-media layout changes — `RESTORE_RUNBOOK.md`, which is the
   authoritative 30-year document and must stay hand-followable.

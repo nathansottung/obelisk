@@ -44,6 +44,10 @@ for (let i = 0; i < args.length; i++) {
 }
 const [file] = positional;
 if (!file || positional.length > 1) throw Error(usage);
+if (!('must-run' in options) && ('platform' in options || 'engine' in options)) {
+  console.error('Gate failed: --platform and --engine only go with --must-run');
+  process.exit(1);
+}
 
 // The safety-test list: one top-level test name per line, then optional tags.
 // Returns the names this run must have passed, or throws on a bad list.
@@ -113,29 +117,40 @@ const top = [...final.values()].filter(r => !r.test.includes('/'));
 const count = a => top.filter(r => r.action === a).length;
 const failed = top.filter(r => r.action === 'fail').map(r => r.test);
 const skipped = top.filter(r => r.action === 'skip');
-const status = name => top.find(r => r.test === name)?.action ?? 'did not run';
+// A test counts as passed only if it passed in every package that has it.
+const status = name => {
+  const all = top.filter(r => r.test === name);
+  return all.length ? (all.find(r => r.action !== 'pass')?.action ?? 'pass') : 'did not run';
+};
+// A skipped subtest of a safety test is a skip of part of that test.
+const skippedSubtests = name => [...final.values()].filter(r => r.test.startsWith(name + '/') && r.action === 'skip').map(r => r.test);
 
 console.log(`Top-level tests: ${count('pass')} pass, ${count('fail')} fail, ${count('skip')} skip; packages: ${[...packages].map(([p, a]) => p + '=' + a).join(', ') || 'none reported'}`);
 console.log(`Skipped (not passes): ${skipped.length}`);
 for (const s of skipped) console.log('  SKIP ' + s.test);
 
-const unexpected = failed.filter(t => !known.includes(t));
-const missing = known.filter(t => !failed.includes(t));
+// The known failures are the Windows ones: they are not expected on a Linux run.
+const knownHere = options.platform === 'linux' ? [] : known;
+if (options.platform === 'linux') console.log('Known Windows failures not applied: this is a linux run.');
+const unexpected = failed.filter(t => !knownHere.includes(t));
+const missing = knownHere.filter(t => !failed.includes(t));
 const failingPackagesWithoutTests = [...packages].filter(([p, a]) => a === 'fail' && !top.some(r => r.pkg === p && r.action === 'fail')).map(([p]) => p);
-for (const t of known) console.log(`  KNOWN ${failed.includes(t) ? 'failed as expected' : 'NOT FAILED (' + status(t) + ')'}: ${t}`);
+for (const t of knownHere) console.log(`  KNOWN ${failed.includes(t) ? 'failed as expected' : 'NOT FAILED (' + status(t) + ')'}: ${t}`);
 for (const t of unexpected) console.log('  NEW FAILURE: ' + t);
 for (const p of failingPackagesWithoutTests) console.log('  PACKAGE FAILED WITHOUT A FAILING TEST: ' + p);
 const notPassed = mustPass.filter(t => status(t) !== 'pass');
 for (const t of mustPass) console.log(`  MUST PASS ${status(t) === 'pass' ? 'passed' : 'NOT PASSED (' + status(t) + ')'}: ${t}`);
 const safetyNotPassed = safety.filter(t => status(t) !== 'pass');
 for (const t of safetyNotPassed) console.log(`  SAFETY TEST NOT PASSED (${status(t)}): ${t}`);
+const safetySkippedSubtests = safety.flatMap(t => skippedSubtests(t).map(sub => [t, sub]));
+for (const [t, sub] of safetySkippedSubtests) console.log(`  SAFETY TEST HAS A SKIPPED SUBTEST: ${t} (${sub})`);
 if (!packages.size) console.log('  NO TERMINAL PACKAGE RESULTS');
 for (const p of activePackages) console.log('  PACKAGE DID NOT FINISH: ' + p);
 for (const t of activeTests) console.log('  TEST DID NOT FINISH: ' + t);
 for (const p of buildFailures) console.log('  BUILD FAILED: ' + p);
 
-if (unexpected.length || missing.length || failingPackagesWithoutTests.length || notPassed.length || safetyNotPassed.length || !packages.size || activePackages.size || activeTests.size || buildFailures.size) {
-  console.error(`Gate failed: ${unexpected.length} new failure(s), ${missing.length} known failure(s) did not fail, ${notPassed.length} must-pass test(s) did not pass, ${safetyNotPassed.length} of ${safety.length} safety test(s) did not pass, ${failingPackagesWithoutTests.length} package(s) failed without a failing test.`);
+if (unexpected.length || missing.length || failingPackagesWithoutTests.length || notPassed.length || safetyNotPassed.length || safetySkippedSubtests.length || !packages.size || activePackages.size || activeTests.size || buildFailures.size) {
+  console.error(`Gate failed: ${unexpected.length} new failure(s), ${missing.length} known failure(s) did not fail, ${notPassed.length} must-pass test(s) did not pass, ${safetyNotPassed.length} of ${safety.length} safety test(s) did not pass, ${safetySkippedSubtests.length} skipped safety subtest(s), ${failingPackagesWithoutTests.length} package(s) failed without a failing test.`);
   process.exit(1);
 }
 console.log(`Gate passed: failures are exactly the ${known.length} known Windows failures, and the ${mustPass.length} must-pass tests passed.`);
