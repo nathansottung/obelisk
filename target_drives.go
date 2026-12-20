@@ -297,9 +297,9 @@ func parseMountRoots(text string) []string {
 	return out
 }
 
-// inContainer reports whether Obelisk runs in a container, where the host's drives
+// drivesHidden reports whether Obelisk runs in a container, where the host's drives
 // are not visible. A variable so tests can stand in.
-var inContainer = detectContainer
+var drivesHidden = detectContainer
 
 func detectContainer() bool {
 	_, d := os.Stat("/.dockerenv")

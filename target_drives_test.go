@@ -76,9 +76,9 @@ func TestMountRoots_OnlyRealMounts(t *testing.T) {
 }
 
 func TestContainer_ListsNoDrivesAndSaysWhy(t *testing.T) {
-	old := inContainer
-	inContainer = func() bool { return true }
-	t.Cleanup(func() { inContainer = old })
+	old := drivesHidden
+	drivesHidden = func() bool { return true }
+	t.Cleanup(func() { drivesHidden = old })
 	stubDrives(t, []string{"X:/"}, func(p string) (TargetDrive, bool) {
 		return TargetDrive{Path: p, FS: "NTFS", FreeBytes: 100e9}, true
 	})

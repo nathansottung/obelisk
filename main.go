@@ -2305,7 +2305,7 @@ func api(mux routeRegistrar, app *App) {
 		}
 		sources = app.sourceFolders(cid)
 		leave()
-		if inContainer() {
+		if drivesHidden() {
 			jsonOut(w, map[string]any{"drives": []TargetDrive{}, "note": containerDriveNote})
 			return
 		}
