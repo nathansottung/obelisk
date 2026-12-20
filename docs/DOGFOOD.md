@@ -335,6 +335,8 @@ medium / folder to scan** **Browse…** to the drive's top folder, **Volume** **
 new volume…** with **Label** `DOGFOOD-0001`, **Kind** the same kind as in A10,
 **Deep adopt** unticked, **Scan & adopt**. Expected: the job finishes and its summary reads
 "adopted 1 · verified 1 · not verified 0 · damaged 0 · skipped-duplicate 0 · unreadable 0".
+The package's line in the job's details may also say that the catalog has no record of its
+repair files (par2), as in B5.
 The Adopt window says a package is marked **ADOPTED-VERIFIED** only if it matches its
 manifest, its RESTORE.txt and its par2 set.
 
