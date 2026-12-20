@@ -1450,7 +1450,7 @@ const SETUP_Q3=['drives','nas','tape','optical','cloud'];
 // the nav foot and modeLabel all read it. The saved values stay guided/standard/complete.
 const UI_MODES=[
   ['guided','Guided','The main tools only, with a line on each screen saying what it is for. Advanced settings are folded away.'],
-  ['standard','Standard','All the tools. Advanced settings are folded away.'],
+  ['standard','Standard','All the tools, no explaining lines. Advanced settings are folded away.'],
   ['complete','Everything','All the tools, with advanced settings open and no explaining lines.'],
 ];
 const SETUP_Q4=UI_MODES;
@@ -2576,7 +2576,7 @@ function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Restore</button></div>
   <div class="help">Repairs with par2 if needed, decrypts if encrypted, then unpacks.</div>`,
   async()=>{const out=$('#d2').value.trim();if(!out)return;
-    const mem=$('#d3').value.split('\\n').map(s=>s.trim()).filter(Boolean);
+    const mem=$('#d3').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
     if(!(await restoreGate(out)))throw new Error('Nothing restored: choose what to do about '+out+' first');
     await api('POST',`/api/chunks/${id}/restore`,{source_dir:$('#d1').value.trim(),output_dir:out,members:mem.length?mem:undefined});
     toast('Restore started — see Jobs');loc('jobs')});}
