@@ -280,8 +280,11 @@ func checkSQLiteHeader(path string) error {
 
 // classifyExisting reads the meta table through a connection that cannot write,
 // and decides whether this build may open the database, and whether read-only.
-func (d *catalogDB) classifyExisting() error {
-	probe, err := sql.Open(catalogDBDriver, catalogDBReadOnlyDSN(d.path))
+func (d *catalogDB) classifyExisting() error { return d.classify(catalogDBReadOnlyDSN(d.path)) }
+
+// classify is classifyExisting through dsn, which must not be able to write.
+func (d *catalogDB) classify(dsn string) error {
+	probe, err := sql.Open(catalogDBDriver, dsn)
 	if err != nil {
 		return err
 	}
