@@ -317,10 +317,10 @@ func chunkStagedForWrite(c *Chunk) error {
 	if emptiedAdoption(c) {
 		return adoptedBuildRefusal(c)
 	}
-	if c.Adopted && c.Status == "FAILED" {
-		return fmt.Errorf("package %s is FAILED; %s", c.Name, restageStep(c))
-	}
 	if c.StagedDir == "" || (c.Status != "STAGED" && c.Status != "WRITTEN" && c.Status != "VERIFIED") {
+		if c.Adopted {
+			return fmt.Errorf("package %s is %s; %s", c.Name, c.Status, restageStep(c))
+		}
 		return fmt.Errorf("package %s is %s; build it first", c.Name, c.Status)
 	}
 	if payloadPathIn(c.StagedDir, c) == "" {
@@ -363,6 +363,9 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	defer releasePackage()
 	if c = a.Store.Chunk(id); c == nil { // read again: a build may have just finished
 		return nil, fmt.Errorf("package %d not found", id)
+	}
+	if err := a.settleEmptied(c); err != nil {
+		return nil, err
 	}
 	if err := chunkWritable(c); err != nil {
 		return nil, err
@@ -640,6 +643,9 @@ func (a *App) RewriteCopy(id, volumeID int, bufferGB float64, blockMB int, throt
 	// Check the package and open the folder (deciding it and taking its lease)
 	// first, so a re-write that cannot run changes nothing. WriteChunk rebuilds dest
 	// as destDir/<name>, so the copy folder's parent is opened.
+	if err := a.settleEmptied(c); err != nil {
+		return nil, err
+	}
 	if err := chunkWritable(c); err != nil {
 		return nil, err
 	}

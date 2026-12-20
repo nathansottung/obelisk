@@ -199,6 +199,36 @@ func (a *App) stagingIntact(c *Chunk) bool {
 // own hashes, and only then takes staging's place: a refill that fails changes
 // nothing. The package then describes the copy that was read.
 func (a *App) RefillStaging(id, volumeID int, sourceDir string, progress func(float64, string), opts ...PackageWriteOptions) (map[string]any, error) {
+	res, err := a.refillStaging(id, volumeID, sourceDir, progress, opts...)
+	var empty *emptyCopyError
+	if !errors.As(err, &empty) {
+		return res, err
+	}
+	// That copy holds an empty package: try the others.
+	labels := []string{empty.label}
+	tried := map[int]bool{volumeID: true}
+	if c := a.Store.Chunk(id); c != nil {
+		for _, cp := range append([]Copy(nil), c.Copies...) {
+			if cp.Superseded || cp.VerifyOK == nil || !*cp.VerifyOK || tried[cp.VolumeID] {
+				continue
+			}
+			tried[cp.VolumeID] = true
+			r, rerr := a.refillStaging(id, cp.VolumeID, "", progress, opts...)
+			if rerr == nil {
+				r["empty_volumes"] = labels
+				return r, nil
+			}
+			var also *emptyCopyError
+			if errors.As(rerr, &also) {
+				labels = append(labels, also.label)
+			}
+		}
+	}
+	c := a.Store.Chunk(id)
+	return nil, fmt.Errorf("the copy of %s on %s holds an empty package: an earlier version replaced its data. No other verified copy holds its files, so staging was not changed. %s", c.Name, strings.Join(labels, " and "), a.noRealCopy(c))
+}
+
+func (a *App) refillStaging(id, volumeID int, sourceDir string, progress func(float64, string), opts ...PackageWriteOptions) (map[string]any, error) {
 	cfg, err := a.LoadConfig()
 	if err != nil {
 		return nil, err
@@ -329,6 +359,16 @@ func (a *App) RefillStaging(id, volumeID int, sourceDir string, progress func(fl
 	if err != nil {
 		return nil, err
 	}
+	if emptiedAdoption(c) { // an earlier version may have replaced this copy with an empty package
+		st, why := a.payloadContent(payload, vals.KeyRef, c.Encrypted)
+		switch st {
+		case payloadEmpty:
+			a.noteEmptyCopy(id, volumeID)
+			return nil, &emptyCopyError{volume: volumeID, label: a.volumeLabel(volumeID)}
+		case payloadUnknown:
+			return nil, fmt.Errorf("Obelisk cannot tell whether the copy of %s on %s holds files (%s), and an earlier version may have emptied it. Staging was not changed", c.Name, a.volumeLabel(volumeID), why)
+		}
+	}
 	progress(0.9, "replacing staging")
 	// The damaged staging is moved aside, not removed, until the refill is in
 	// place and recorded; it is recorded by identity before it moves.
@@ -362,8 +402,8 @@ func (a *App) RefillStaging(id, volumeID int, sourceDir string, progress func(fl
 	if prev != nil {
 		_ = prev.Remove() // the replaced staging, by identity, now the refill is recorded
 	}
-	if c.Status == "FAILED" {
-		c.Status = "STAGED"
+	if c.Status == "FAILED" || c.Adopted && (c.Status == "PLANNED" || c.Status == "BUILDING") {
+		c.Status = "STAGED" // an adopted package interrupted mid-build has no other way back
 	}
 	a.refreshChunkStatus(c)
 	if err := a.Store.UpdateChunkErr(c); err != nil {

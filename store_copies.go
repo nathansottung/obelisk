@@ -784,3 +784,20 @@ func (s *Store) SettleCopyConflict(c *Chunk, copyID, keep string) error {
 	}
 	return fmt.Errorf("no current copy of %s has ID %s", c.Name, copyID)
 }
+
+// MarkCopyEmpty records that the package on the copy at volumeID holds no files: the copy
+// no longer counts as verified.
+func (s *Store) MarkCopyEmpty(c *Chunk, volumeID int) {
+	s.mu.Lock()
+	bad, now, paths := false, time.Now().UTC(), []string{}
+	for i := range c.Copies {
+		if cp := &c.Copies[i]; cp.VolumeID == volumeID && !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK {
+			cp.VerifyOK = &bad
+			paths = append(paths, cp.Path)
+		}
+	}
+	s.mu.Unlock()
+	for _, p := range paths {
+		s.AppendVerifyEvent(c, VerifyEvent{At: now, OK: false, Path: p, Note: "the package on this copy holds no files"})
+	}
+}

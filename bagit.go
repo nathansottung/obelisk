@@ -226,6 +226,9 @@ func (a *App) ExportPackageBag(chunkID int, outputDir string, progress func(floa
 	if c.StagedDir == "" {
 		return nil, fmt.Errorf("package %s is not staged locally — its artifacts live only on media, so there is nothing to bag here", c.Name)
 	}
+	if err := a.settleEmptied(c); err != nil {
+		return nil, err
+	}
 	return a.exportBagForChunks(c.Name, []*Chunk{c}, outputDir, progress)
 }
 
