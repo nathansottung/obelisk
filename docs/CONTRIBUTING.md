@@ -14,15 +14,18 @@ The floor, the `go` line of `go.mod`, is 1.27.2 because the destination guard
 - GO-2026-6604, creating a folder through a junction on Windows: fixed in 1.26.9
   and 1.27.2.
 
+The floor covers only these two flaws. Later 1.27 releases fix others that Obelisk's
+code can reach, so build with the version on the `toolchain` line, or a newer one.
+
 A Go older than the `toolchain` line downloads that version by itself. With
 `GOTOOLCHAIN=local` it does not, and one older than the floor refuses to build.
 CI, the release workflow and the Windows package use the exact version on the
 `toolchain` line; CI checks that the `Dockerfile` names the same one. Keep the
 `toolchain` line newer than the `go` line: when they match, `go mod tidy` deletes it.
 
-CI also runs `govulncheck` for Linux and Windows. It fails when the Go vulnerability
+CI also runs `govulncheck` for Linux, Windows and macOS. It fails when the Go vulnerability
 database lists a flaw that Obelisk's code can reach, including one published after
-the last green run.
+the last green run. It also fails when the database cannot be reached; run it again.
 
 ```bash
 go build ./...        # compiles the binary (UI is embedded via //go:embed)
