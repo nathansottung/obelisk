@@ -1244,6 +1244,11 @@ func chunkNeedsRestaging(c *Chunk) bool {
 // BuildChunk builds a package. A rebuild gives the package a new key and hash; each
 // copy already on media keeps the ones it was written with.
 func (a *App) BuildChunk(id int, progress func(float64, string), opts ...PackageWriteOptions) error {
+	// A build works in stages of unrelated length, so its messages are tagged with
+	// the stage (see progStep): no time is guessed from the bar, and par2's own
+	// percentage is the one stage that gives a time left, for that stage.
+	emit, stage := progress, "build"
+	progress = func(p float64, msg string) { emit(p, progStep(stage, -1, msg)) }
 	cfg, cfgErr := a.LoadConfig()
 	if cfgErr != nil {
 		return cfgErr
@@ -1567,10 +1572,15 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 
 	progress(0.75, strings.Join(summary, " · ")+" · par2…")
 	t = time.Now()
-	if err := runPar2Create(par2Bin, cfg.Par2ExtraArgs, nb.Par2,
-		payloadPath+".par2", payloadPath); err != nil {
+	stage = "par2"
+	par2Say := func(f float64) {
+		emit(0.75+0.15*f, progStep("par2", f, strings.Join(summary, " · ")+fmt.Sprintf(" · par2 %.0f%%", f*100)))
+	}
+	if err := runPar2CreateProgress(par2Bin, cfg.Par2ExtraArgs, nb.Par2,
+		payloadPath+".par2", payloadPath, par2Say); err != nil {
 		return fail(err)
 	}
+	stage = "build"
 	finish("par2", t, 0.90)
 	nb.BuildTimings = timings
 	nb.BuildVerified = bv // build-time attestation, carried into the manifest below
@@ -1698,16 +1708,31 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 // use all threads, on par2 builds that support it). If par2 rejects an extra
 // option, it retries once WITHOUT the extras so stock par2cmdline still works.
 func runPar2Create(par2Bin, extraArgs string, redundancy int, par2File, payload string) error {
+	return runPar2CreateProgress(par2Bin, extraArgs, redundancy, par2File, payload, nil)
+}
+
+// runPar2CreateProgress is runPar2Create that also passes on par2's own percentage
+// (0 to 1) as it works. It only rises, also across the retry without the extras.
+func runPar2CreateProgress(par2Bin, extraArgs string, redundancy int, par2File, payload string, report func(float64)) error {
 	if err := checkPar2ExtraArgs(extraArgs); err != nil {
 		return err
+	}
+	if report != nil {
+		top, send := -1.0, report
+		report = func(f float64) {
+			if f > top {
+				top = f
+				send(f)
+			}
+		}
 	}
 	base := []string{"create", fmt.Sprintf("-r%d", redundancy), "-n1"}
 	extra := strings.Fields(extraArgs)
 	args := append(append(append([]string{}, base...), extra...), par2File, payload)
-	err := run(par2Bin, "", args...)
+	err := runPar2(par2Bin, par2LabelCreate, report, args...)
 	if err != nil && len(extra) > 0 && isUnknownOptionErr(err) {
 		fallback := append(append([]string{}, base...), par2File, payload)
-		return run(par2Bin, "", fallback...)
+		return runPar2(par2Bin, par2LabelCreate, report, fallback...)
 	}
 	return err
 }

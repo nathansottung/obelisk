@@ -3054,11 +3054,17 @@ let jobsTimer;
 function fmtETA(s){s=Math.round(s||0);if(s<=0)return '';if(s<60)return s+'s';
   const m=Math.floor(s/60),ss=s%60;if(m<60)return m+'m'+(ss?' '+ss+'s':'');
   const hh=Math.floor(m/60);return hh+'h '+(m%60)+'m'}
+// The time left, said plainly: the whole job's, this step's (a job that works in
+// steps of unrelated length gives one only where a step reports its own percent),
+// or "time unknown". It is never a guess and never left empty.
+function etaText(j){const t=fmtETA(j.eta_seconds);
+  if(!t)return 'time unknown';
+  return j.eta_scope==='step'?'about '+t+' left in this step':'ETA '+t}
 // Live telemetry for a job — file counts, MB/s, ETA, bytes; not just a bar.
 function jobTelemetry(j){if(j.status!=='RUNNING')return '';const bits=[];
   if(j.files_total)bits.push(`${(j.files_done||0).toLocaleString()}/${j.files_total.toLocaleString()} files`);
   if(j.rate_mbps)bits.push(`<b>${j.rate_mbps} MB/s</b>`);
-  if(j.eta_seconds)bits.push('ETA '+fmtETA(j.eta_seconds));
+  bits.push(etaText(j));
   if(j.bytes_total)bits.push(`${GB(j.bytes_done)}/${GB(j.bytes_total)} GB`);
   return bits.length?`<div class="dim mono" style="font-size:10.5px;margin-top:2px">${bits.join(' · ')}</div>`:''}
 /* ---- global live Activity panel: what's running right now, on every tab ---- */
@@ -3068,7 +3074,7 @@ function activityMeta(j){const b=[];
   if(j.files_total)b.push(`<b>${fmtN(j.files_done)}</b>/${fmtN(j.files_total)} files`);
   if(j.rate_mbps)b.push(`<b>${j.rate_mbps}</b> MB/s`);
   if(j.bytes_total)b.push(`${GB(j.bytes_done)}/${GB(j.bytes_total)} GB`);
-  if(j.eta_seconds)b.push('ETA '+fmtETA(j.eta_seconds));
+  b.push(etaText(j));
   return b.join(' · ');}
 async function activity(){
   const el=$('#activity');if(!el)return;

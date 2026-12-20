@@ -606,56 +606,19 @@ func runJob(app *App, kind, label string, fn func(progress func(float64, string)
 		return nil, jerr
 	}
 	go func() {
-		start := time.Now()
-		var lastDone int64
-		var lastT time.Time
-		var lastRate float64
+		est := newJobEstimate(time.Now())
 		prog := func(p float64, msg string) {
-			done, total := int64(0), int64(0) // bytes → throughput + ETA
-			var filesDone, filesTotal int64
-			human := msg
-			if strings.HasPrefix(msg, "\x1f") {
-				if parts := strings.SplitN(msg, "\x1f", 6); len(parts) == 6 {
-					done, _ = strconv.ParseInt(parts[1], 10, 64)
-					total, _ = strconv.ParseInt(parts[2], 10, 64)
-					filesDone, _ = strconv.ParseInt(parts[3], 10, 64)
-					filesTotal, _ = strconv.ParseInt(parts[4], 10, 64)
-					human = parts[5]
-				} else if p2 := strings.SplitN(msg, "\x1f", 4); len(p2) == 4 { // legacy bytes-only
-					done, _ = strconv.ParseInt(p2[1], 10, 64)
-					total, _ = strconv.ParseInt(p2[2], 10, 64)
-					human = p2[3]
-				}
-			}
+			r := est.observe(p, msg, time.Now()) // bar, MB/s and time left; see jobestimate.go
 			l := label
-			if human != "" {
-				l = label + " — " + human
+			if r.human != "" {
+				l = label + " — " + r.human
 			}
-			_ = app.Store.SetJob(j.ID, p, l, "") // progress only: in-memory, never persisted
-			// Telemetry: a recent-window MB/s from byte deltas, ETA from what's left.
-			var rate, eta float64
-			now := time.Now()
-			if total > 0 {
-				if lastT.IsZero() {
-					lastDone, lastT = done, now
-				} else if dt := now.Sub(lastT).Seconds(); dt >= 0.5 {
-					if r := float64(done-lastDone) / 1e6 / dt; r >= 0 {
-						lastRate = round1(r)
-					}
-					lastDone, lastT = done, now
-				}
-				rate = lastRate
-				if rate > 0 && total > done {
-					eta = float64(total-done) / (rate * 1e6)
-				}
-			} else if p > 0.01 && p < 1 {
-				eta = time.Since(start).Seconds() * (1 - p) / p
-			}
-			app.Store.SetJobTelemetry(j.ID, rate, eta, done, total, filesDone, filesTotal)
+			_ = app.Store.SetJob(j.ID, r.p, l, "") // progress only: in-memory, never persisted
+			app.Store.SetJobTelemetry(j.ID, r.rate, r.eta, r.scope, r.done, r.size, r.files, r.filesSize)
 		}
 		gen := app.Store.SaveGen()
 		res, err := fn(prog)
-		app.Store.SetJobTelemetry(j.ID, 0, 0, 0, 0, 0, 0)
+		app.Store.SetJobTelemetry(j.ID, 0, 0, "", 0, 0, 0, 0)
 		if err != nil {
 			// fn's error already carries any final catalog-flush failure, folded in by
 			// endBatchInto, so a job whose work succeeded but whose catalog write did

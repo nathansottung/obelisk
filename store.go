@@ -789,6 +789,7 @@ type Job struct {
 	// and estimated time remaining, surfaced on the job row instead of a bare %.
 	RateMBps   float64        `json:"rate_mbps,omitempty"`
 	ETASeconds float64        `json:"eta_seconds,omitempty"`
+	ETAScope   string         `json:"eta_scope,omitempty"` // what ETASeconds is for: "job" (the whole job) or "step" (the step it is on)
 	BytesDone  int64          `json:"bytes_done,omitempty"`
 	BytesTotal int64          `json:"bytes_total,omitempty"`
 	FilesDone  int64          `json:"files_done,omitempty"`  // count-based progress (scan/drift/dock/mirror)
@@ -4390,7 +4391,7 @@ func (s *Store) FinishJob(id int, progress float64, label, status string, arts [
 		if result != nil {
 			j.Result = result
 		}
-		j.RateMBps, j.ETASeconds = 0, 0
+		j.RateMBps, j.ETASeconds, j.ETAScope = 0, 0, ""
 		if status != "" {
 			j.Status = status
 			now := time.Now().UTC()
@@ -4492,12 +4493,12 @@ func (s *Store) Job(id int) *Job {
 }
 
 // SetJobTelemetry updates a running job's live throughput/ETA (0s clear it).
-func (s *Store) SetJobTelemetry(id int, rateMBps, etaSeconds float64, bytesDone, bytesTotal, filesDone, filesTotal int64) {
+func (s *Store) SetJobTelemetry(id int, rateMBps, etaSeconds float64, etaScope string, bytesDone, bytesTotal, filesDone, filesTotal int64) {
 	s.jobs.mu.Lock()
 	defer s.jobs.mu.Unlock()
 	for _, j := range s.jobs.rows {
 		if j.ID == id {
-			j.RateMBps, j.ETASeconds, j.BytesDone, j.BytesTotal = rateMBps, etaSeconds, bytesDone, bytesTotal
+			j.RateMBps, j.ETASeconds, j.ETAScope, j.BytesDone, j.BytesTotal = rateMBps, etaSeconds, etaScope, bytesDone, bytesTotal
 			j.FilesDone, j.FilesTotal = filesDone, filesTotal
 		}
 	}
@@ -4511,7 +4512,7 @@ func (s *Store) SetJobResult(id int, result map[string]any) error {
 	for _, j := range s.jobs.rows {
 		if j.ID == id {
 			j.Result = result
-			j.RateMBps, j.ETASeconds = 0, 0
+			j.RateMBps, j.ETASeconds, j.ETAScope = 0, 0, ""
 		}
 	}
 	return s.saveJobs()
