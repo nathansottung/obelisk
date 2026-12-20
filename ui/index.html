@@ -169,6 +169,16 @@ tr:last-child td{border-bottom:none}
 #activity .adbg{margin-top:5px;color:var(--idle);font:10.5px var(--mono);white-space:pre-wrap;word-break:break-all;border-top:1px dashed var(--line-2);padding-top:4px}
 dialog{border:1px solid var(--line);border-radius:6px;padding:20px 22px;max-width:520px;width:92%}
 dialog::backdrop{background:#1c241f66}
+/* Small windows: a dialog never outgrows the window. In a dialog made by dlg() the body scrolls
+   and the buttons stay in view (dlgShell); any other dialog scrolls as a whole. Long paths wrap, and a wide
+   table scrolls inside its own box. */
+dialog{max-height:calc(100vh - 24px);overflow-wrap:break-word}
+dialog .mono{overflow-wrap:anywhere}
+dialog table{display:block;max-width:100%;overflow-x:auto}
+dialog table>tbody,dialog table>thead{display:table;width:100%}
+dialog.dsh[open]{display:flex;flex-direction:column;overflow:hidden}
+.dsh .dlgbody{flex:1 1 auto;min-height:0;overflow:auto;padding-right:8px;margin-right:-8px}
+dialog .dlgfoot{flex:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line-2)}
 label{display:block;font:600 12px var(--sans);color:var(--ink-2);margin:12px 0 4px}
 /* A radio button or checkbox sits beside its text, never on a line above it: the box keeps its own size and the text takes the rest of the line. */
 input[type=radio],input[type=checkbox]{width:auto;padding:0;margin:3px 0 0;flex:none}
@@ -465,11 +475,10 @@ function confirmDestructive(op,params){
     let d=$('#ddestructive');if(!d){d=document.createElement('dialog');d.id='ddestructive';document.body.append(d)}
     const shown=p.targets.slice(0,50);
     const row=t=>`<div class="mono" style="font-size:11.5px">${esc(t.kind)} · ${esc(t.path||t.record||'')}${t.size?' · '+commaN(t.size)+' bytes':''}${t.note?' <span class="dim">— '+esc(t.note)+'</span>':''}</div>`;
-    d.innerHTML=`<h1>${esc(p.title)}</h1>
+    dlgShell(d,`<h1>${esc(p.title)}</h1>
       <div style="margin:6px 0">This will ${p.word==='Overwrite'?'overwrite':'delete or move'} exactly these ${commaN(p.targets.length)} item(s):</div>
       <div style="max-height:260px;overflow:auto;border:1px solid var(--line);padding:6px">${shown.map(row).join('')}${p.targets.length>shown.length?`<div class="dim">…and ${commaN(p.targets.length-shown.length)} more</div>`:''}</div>
-      <label style="margin-top:10px">Type <b>${esc(p.word)}</b> to confirm (it expires in 5 minutes)</label><input id="ddword" class="full" autocomplete="off">
-      <div class="row" style="margin-top:12px"><button class="btn" id="ddok" style="background:var(--bad)">${esc(p.word)}</button> <button class="btn ghost" id="ddno">Cancel</button></div>`;
+      <label style="margin-top:10px">Type <b>${esc(p.word)}</b> to confirm (it expires in 5 minutes)</label><input id="ddword" class="full" autocomplete="off">`,`<button class="btn" id="ddok" style="background:var(--bad)">${esc(p.word)}</button> <button class="btn ghost" id="ddno">Cancel</button>`);
     // Once confirmed, the action is running on the server: closing the dialog
     // (Esc) or clicking again must neither report that nothing happened nor send
     // a second execute. The outcome of the one execute decides.
@@ -1933,9 +1942,8 @@ function destCreateDlg(c){
   return new Promise(resolve=>{
     let d=$('#dcreate');if(!d){d=document.createElement('dialog');d.id='dcreate';document.body.append(d)}
     const n=c.notice;
-    d.innerHTML=`<h1>${esc(n.title)}</h1>
-      ${n.lines.map(l=>`<div style="margin:6px 0;white-space:pre-wrap">${esc(l)}</div>`).join('')}
-      <div class="row" style="margin-top:12px"><button class="btn" id="dcrok">Create ${esc(c.folder)}</button> <button class="btn ghost" id="dcrno">Pick another folder</button></div>`;
+    dlgShell(d,`<h1>${esc(n.title)}</h1>
+      ${n.lines.map(l=>`<div style="margin:6px 0;white-space:pre-wrap">${esc(l)}</div>`).join('')}`,`<button class="btn" id="dcrok">Create ${esc(c.folder)}</button> <button class="btn ghost" id="dcrno">Pick another folder</button>`);
     let settled=false;
     const done=v=>{if(settled)return;settled=true;d.close();resolve(v)};
     d.onclose=()=>{if(!settled){settled=true;resolve(false)}};
@@ -1948,13 +1956,12 @@ function destChoiceDlg(c){
   return new Promise(resolve=>{
     let d=$('#dchoice');if(!d){d=document.createElement('dialog');d.id='dchoice';document.body.append(d)}
     const n=c.notice;
-    d.innerHTML=`<h1>${esc(n.title)}</h1>
+    dlgShell(d,`<h1>${esc(n.title)}</h1>
       ${n.lines.map(l=>`<div style="margin:6px 0;white-space:pre-wrap">${esc(l)}</div>`).join('')}
       ${(n.details||[]).length?`<details style="margin:6px 0"><summary class="dim" style="cursor:pointer">Details</summary>${n.details.map(l=>`<div style="margin:4px 0;font-size:12px;white-space:pre-wrap">${esc(l)}</div>`).join('')}</details>`:''}
       <label style="margin-top:12px">Choose one</label>
       ${n.choices.map(o=>`<label class="row" style="gap:8px;align-items:flex-start;margin-top:6px"><input type="radio" name="dchoice" value="${esc(o.id)}" style="width:auto;margin-top:3px"> <span><b>${esc(o.label)}</b>: ${esc(o.detail)}</span></label>`).join('')}
-      <div id="dcextra" style="margin-top:10px"></div>
-      <div class="row" style="margin-top:12px"><button class="btn" id="dcnext" disabled>Next</button> <button class="btn ghost" id="dccancel">Cancel</button></div>`;
+      <div id="dcextra" style="margin-top:10px"></div>`,`<button class="btn" id="dcnext" disabled>Next</button> <button class="btn ghost" id="dccancel">Cancel</button>`);
     let settled=false;
     const done=v=>{if(settled)return;settled=true;d.close();resolve(v)};
     d.onclose=()=>{if(!settled){settled=true;resolve(false)}};
@@ -2507,9 +2514,8 @@ async function keyDriveRetry(body,send){
     body.allow_key_drive=true;await send(body);return true}}
 function keyDriveOffer(msg){return new Promise(res=>{
   let d=$('#dkeydrive');if(!d){d=document.createElement('dialog');d.id='dkeydrive';document.body.append(d)}
-  d.innerHTML=`<h1>The key would sit beside this package</h1><div style="margin:6px 0">${esc(msg)}</div>
-    <div class="dim" style="margin:6px 0">Anyone who has that drive would have the key, and losing it would lose both. If you go ahead, the job reports what to move afterwards.</div>
-    <div class="row" style="margin-top:12px"><button class="btn" id="dkdno">Cancel</button> <button class="btn ghost" id="dkdgo" style="color:var(--bad)">Write here anyway</button></div>`;
+  dlgShell(d,`<h1>The key would sit beside this package</h1><div style="margin:6px 0">${esc(msg)}</div>
+    <div class="dim" style="margin:6px 0">Anyone who has that drive would have the key, and losing it would lose both. If you go ahead, the job reports what to move afterwards.</div>`,`<button class="btn" id="dkdno">Cancel</button> <button class="btn ghost" id="dkdgo" style="color:var(--bad)">Write here anyway</button>`);
   d.querySelector('#dkdno').onclick=()=>{d.close();res(false)};
   d.querySelector('#dkdgo').onclick=()=>{d.close();res(true)};
   d.showModal()})}
@@ -2519,9 +2525,8 @@ function keyDriveOffer(msg){return new Promise(res=>{
 function writeOverOffer(wo,id,op,body){
   let d=$('#dwriteover');if(!d){d=document.createElement('dialog');d.id='dwriteover';document.body.append(d)}
   const head={intact:'This build is already there, intact',repair:'This build is there, without all its repair files',partial:'A partial write from an earlier run is there',other:'Other files are there'}[wo.state]||'Files are already there';
-  d.innerHTML=`<h1>${esc(head)}</h1><div style="margin:6px 0">${esc(wo.message)}</div>
-    <div class="mono" style="max-height:200px;overflow:auto;border:1px solid var(--line);padding:6px;font-size:11.5px">${(wo.files||[]).map(esc).join('<br>')}</div>
-    <div class="row" style="margin-top:12px">${wo.state==='intact'?'<button class="btn" id="dwoverify">Verify it</button> ':''}<button class="btn ghost" id="dwoover" style="color:var(--bad)">Overwrite…</button> <button class="btn ghost" id="dwono">Cancel</button></div>`;
+  dlgShell(d,`<h1>${esc(head)}</h1><div style="margin:6px 0">${esc(wo.message)}</div>
+    <div class="mono" style="max-height:200px;overflow:auto;border:1px solid var(--line);padding:6px;font-size:11.5px">${(wo.files||[]).map(esc).join('<br>')}</div>`,`${wo.state==='intact'?'<button class="btn" id="dwoverify">Verify it</button> ':''}<button class="btn ghost" id="dwoover" style="color:var(--bad)">Overwrite…</button> <button class="btn ghost" id="dwono">Cancel</button>`);
   d.querySelector('#dwono').onclick=()=>d.close();
   const v=d.querySelector('#dwoverify');
   if(v)v.onclick=async()=>{d.close();try{const r=await api('POST',`/api/chunks/${id}/verify`,{dest_dir:body.dest_dir});verifyToast(r);vChunks()}catch(e){toast(e.message,1)}};
@@ -5050,8 +5055,13 @@ function importDlg(){dlg(`<h1>Import a portable export</h1>
 
 /* ---------------- shell ---------------- */
 let dlgGo=null;
+// A dialog whose body scrolls while its row of buttons stays in view.
+function dlgShell(d,body,foot){d.classList.add('dsh');d.innerHTML='<div class="dlgbody">'+body+'</div><div class="row dlgfoot">'+foot+'</div>'}
 function dlg(html,onGo){let d=$('#dlg');if(!d){d=document.createElement('dialog');d.id='dlg';document.body.append(d)}
-  d.innerHTML=html+'<div class="row" style="margin-top:10px"><button class="btn ghost" onclick="document.querySelector(\'#dlg\').close()">Cancel</button></div>';
+  dlgShell(d,html,'<button class="btn ghost" onclick="document.querySelector(\'#dlg\').close()">Cancel</button>');
+  // The main button joins Cancel in the footer, so both stay in view while the body scrolls.
+  const last=d.querySelector('.dlgbody>.row:last-child'),kids=last?[...(last.children||[])]:[];
+  if(kids.length&&kids.every(k=>k.tagName==='BUTTON')&&kids.some(k=>k.getAttribute('onclick')==='go()')){d.querySelector('.dlgfoot').prepend(...kids);last.remove()}
   dlgGo=async()=>{try{await onGo();d.close()}catch(e){toast(e.message,1)}};
   d.showModal()}
 function go(){if(dlgGo)dlgGo()}
