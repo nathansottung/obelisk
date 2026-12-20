@@ -182,13 +182,17 @@ func (s *Store) RecordWrittenCopy(c *Chunk, volumeID int, path string, ok bool, 
 }
 
 // RecordAdoptedCopy records a medium adopted into the catalog, with the copy ID it
-// holds ("" for a medium written before copy IDs).
-func (s *Store) RecordAdoptedCopy(c *Chunk, volumeID int, path, id string) {
+// holds ("" for a medium written before copy IDs). verified is what the check of its
+// bytes found: true, false for damage, or nil when nothing could check them.
+func (s *Store) RecordAdoptedCopy(c *Chunk, volumeID int, path, id string, verified *bool, repairable bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
-	ok := true
-	fresh := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, LastVerifiedAt: &now, VerifyOK: &ok, CopyID: id}
+	fresh := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, CopyID: id}
+	if verified != nil {
+		ok := *verified
+		fresh.LastVerifiedAt, fresh.VerifyOK, fresh.Repairable = &now, &ok, !ok && repairable
+	}
 	c.stampCopy(&fresh)
 	c.Copies = append(c.Copies, fresh)
 	_ = s.save()
@@ -416,6 +420,10 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		checked(i)
 		v := ok
 		cp := &c.Copies[i]
+		if ok && at.Unproven != "" { // read and identified, but nothing proves the bytes
+			cp.VerifyOK, cp.Unidentified, cp.Repairable = nil, "", false
+			return
+		}
 		cp.LastVerifiedAt, cp.VerifyOK, cp.Unidentified, cp.Repairable = &now, &v, "", !ok && repairable
 	}
 	mark := func(i int, why string) {
@@ -425,6 +433,9 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 	}
 	done := func(n int, why string) (int, string) {
 		_ = s.save()
+		if n > 0 && ok && at.Unproven != "" {
+			return 0, at.Unproven
+		}
 		return n, why
 	}
 
@@ -531,8 +542,10 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 	if len(legacy) == 0 {
 		// A copy from before copy IDs on a drive now mounted somewhere else: only the
 		// one the drive's serial and partition and the bytes read all point to.
-		if !ok || at.Hash == "" || at.Serial == "" || at.Partition == "" || filepath.Base(at.Path) != c.Name {
-			return 0, "no copy on record was read here"
+		// An adopted one can be found so and still fail: its hash on record may be of
+		// damaged bytes.
+		if (!ok && !c.Adopted) || at.Hash == "" || at.Serial == "" || at.Partition == "" || filepath.Base(at.Path) != c.Name {
+			return 0, noCopyReadHere(c, at)
 		}
 		found := -1
 		for i := range c.Copies {
@@ -551,7 +564,7 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 			found = i
 		}
 		if found < 0 {
-			return 0, "no copy on record was read here"
+			return 0, noCopyReadHere(c, at)
 		}
 		c.Copies[found].Path = at.Path
 		credit(found)
@@ -578,6 +591,40 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		credit(i)
 	}
 	return done(len(legacy), "")
+}
+
+const noCopyRead = "no copy on record was read here"
+
+// noCopyReadHere is that reason, with the way on for an adopted package.
+func noCopyReadHere(c *Chunk, at CopyAt) string {
+	if next := connectWhereItWas(c, at.Path); c.Adopted && !c.Mirror && next != "" {
+		return noCopyRead + ". " + next
+	}
+	return noCopyRead
+}
+
+// connectWhereItWas is how to check a drive that cannot be told to be the one on record.
+func connectWhereItWas(c *Chunk, here string) string {
+	for _, cp := range c.Copies {
+		if !cp.Superseded && normPath(cp.Path) != normPath(here) {
+			return "If this is the drive on record, connect it so that the package is at " + cp.Path + " again, and verify it there"
+		}
+	}
+	return ""
+}
+
+// RecordAdoptedKey records the key that opened an adopted package's own manifest, on the
+// package and its copies of that payload.
+func (s *Store) RecordAdoptedKey(c *Chunk, payloadHash, ref string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c.KeyRef = ref
+	for i := range c.Copies {
+		if cp := &c.Copies[i]; cp.KeyRef == "" && cp.PayloadHash == payloadHash {
+			cp.KeyRef = ref
+		}
+	}
+	_ = s.save()
 }
 
 // onePlaceCopies is the current copies with an ID that fit a check's place.

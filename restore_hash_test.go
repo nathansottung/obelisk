@@ -102,8 +102,9 @@ func TestRestoreHash_AnotherPackagesDataIsRefused(t *testing.T) {
 	})
 }
 
-// adoptDamagedMedium adopts a medium holding the package with data that is already damaged, so
-// the damaged data's hash is what goes on record. It returns the package's folder.
+// adoptDamagedMedium records a medium whose data is already damaged as adoption did before
+// it checked anything, so the damaged data's hash is on record. It returns the package's
+// folder, and the folder of the undamaged one.
 func adoptDamagedMedium(t *testing.T, app *App, name string) (*Chunk, string, string) {
 	t.Helper()
 	built := builtTestChunk(t, app, name)
@@ -116,16 +117,15 @@ func adoptDamagedMedium(t *testing.T, app *App, name string) (*Chunk, string, st
 		t.Fatal(err)
 	}
 	coll, vol := app.Store.AddCollection("Found"), app.Store.AddVolume(Volume{Label: "FOUND-1", Kind: "HDD"})
-	if _, err := app.AdoptMedia(mount, coll.ID, vol.ID, false, noProg); err != nil {
+	ok := true
+	c, err := app.Store.AddChunkErr(Chunk{CollectionID: coll.ID, Name: name, Status: StatusAdoptedVerified, MediaKind: "HDD",
+		EncHash: h, TarHash: built.TarHash, HashAlg: "SHA256", Adopted: true, WrittenDest: dir, VerifyOK: &ok,
+		Copies: []Copy{{VolumeID: vol.ID, Path: dir, VerifyOK: &ok, PayloadHash: h, TarHash: built.TarHash}}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range app.Store.Chunks(0) {
-		if c.Adopted && c.EncHash == h {
-			return c, dir, built.StagedDir
-		}
-	}
-	t.Skip("adoption does not record damaged data")
-	return nil, "", ""
+	app.Store.AppendVerifyEvent(c, VerifyEvent{OK: true, Path: payloadPathIn(dir, built), Note: adoptedBeforeCheck})
+	return c, dir, built.StagedDir
 }
 
 // The recorded hash of an adopted package may be of data that was damaged that day. Data
@@ -139,7 +139,7 @@ func TestRestoreHash_AdoptedFromDamagedData(t *testing.T) {
 			t.Fatalf("it was refused: %v", err)
 		}
 		w, _ := res["warnings"].([]string)
-		return strings.Contains(strings.Join(w, "\n"), "nothing has shown it to be right"), res["repaired"] == true
+		return strings.Contains(strings.Join(w, "\n"), "Nothing has shown this copy to be intact"), res["repaired"] == true
 	}
 	for _, byHand := range []bool{false, true} { // repaired by this restore, or on the drive before it
 		for _, records := range []string{"both", "manifest", "RESTORE.txt", "neither"} {
@@ -195,6 +195,17 @@ func TestRestoreHash_AdoptedFromDamagedData(t *testing.T) {
 		removeNamed(t, filesNamed(dir, false, "", ".par2")...)
 		wantRestoreRefused(t, app, c.ID, dir)
 	})
+}
+
+// Data that gpg cannot open gets the same message as any other that is not on record.
+func TestRestoreHash_AdoptedPrivateWithOtherData(t *testing.T) {
+	f := newAdoptFix(t, true)
+	payload := f.put(frozenEncDir, nil)
+	c := f.oldAdoption(payload)
+	c.KeyRef = "K-977128B4"
+	f.app.Store.UpdateChunk(c)
+	swapPayload(t, filepath.Dir(payload), payload)
+	wantRestoreRefused(t, f.app, c.ID, filepath.Dir(payload))
 }
 
 // With no par2 set the message still gives the steps by hand.
