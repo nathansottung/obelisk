@@ -176,7 +176,7 @@ type physCopy struct {
 
 // copyVerified is the bar a copy that is not a tape set must meet to count: current,
 // and its last full check passed.
-func copyVerified(cp *Copy) bool {
+func copyVerified(cp Copy) bool {
 	return !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK
 }
 
@@ -203,7 +203,7 @@ const (
 // only waits for a full check (written before copy IDs, or a conflict the user has
 // settled) from one a check or a write left in doubt. It is never looser than the
 // protection count: a tape set whose own record says failed does not count here.
-func (c *Chunk) standing(cp *Copy) copyStanding {
+func (c *Chunk) standing(cp Copy) copyStanding {
 	if c.Status == "FAILED" || cp.Superseded || (cp.VerifyOK != nil && !*cp.VerifyOK) {
 		return copyNotCounted
 	}
@@ -228,8 +228,8 @@ func (c *Chunk) standing(cp *Copy) copyStanding {
 
 // countsOn is whether the package has a copy that counts on the volume.
 func (c *Chunk) countsOn(volumeID int) bool {
-	for i := range c.Copies {
-		if cp := &c.Copies[i]; cp.VolumeID == volumeID && c.standing(cp) == copyCounts {
+	for _, cp := range c.Copies {
+		if cp.VolumeID == volumeID && c.standing(cp) == copyCounts {
 			return true
 		}
 	}
@@ -273,7 +273,7 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 		return out
 	}
 	for _, cp := range ch.Copies {
-		if !copyVerified(&cp) {
+		if !copyVerified(cp) {
 			continue
 		}
 		v := vols[cp.VolumeID]

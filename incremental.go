@@ -111,8 +111,7 @@ func (a *App) hashesOnVolume(volumeID int) (volumeHashes, error) {
 	set := volumeHashes{}
 	for _, c := range a.Store.Chunks(0) {
 		on, best := false, copyNotCounted
-		for i := range c.Copies {
-			cp := &c.Copies[i]
+		for _, cp := range c.Copies {
 			if (volumeID != 0 && cp.VolumeID != volumeID) || cp.Superseded {
 				continue
 			}
