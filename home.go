@@ -103,15 +103,49 @@ type HomeData struct {
 	Ungrouped   *HomeUngrouped    `json:"ungrouped,omitempty"`
 	Incremental []HomeIncremental `json:"incremental,omitempty"`
 	Health      HomeHealth        `json:"health"`
-	Setup       HomeSetup         `json:"setup"`
+	Setup       SetupFacts        `json:"setup"`
 }
 
-// HomeSetup holds the facts the getting-started checklist needs when Home has
-// other content: whether anything was built, and whether a backup is verified.
-type HomeSetup struct {
+// SetupFacts are the facts the getting-started checklist needs, read without the
+// whole Home overview: nothing here walks files.
+type SetupFacts struct {
+	Empty        bool `json:"empty"`         // no archive, drive or snapshot yet
+	Archives     int  `json:"archives"`      // archives that are not retired
+	Scanned      bool `json:"scanned"`       // an archive holds at least one scanned file
 	Packages     int  `json:"packages"`      // packages and mirrors on record
 	Built        bool `json:"built"`         // a package was built (staged or written)
 	VerifiedCopy bool `json:"verified_copy"` // at least one copy on a medium passed its check
+}
+
+func (a *App) setupFacts() SetupFacts {
+	var f SetupFacts
+	colls := a.Store.Collections()
+	for _, c := range colls {
+		if c.Retired {
+			continue
+		}
+		f.Archives++
+		if !f.Scanned {
+			if files, _, err := a.Store.FileStats(c.ID); err == nil && files > 0 {
+				f.Scanned = true
+			}
+		}
+	}
+	for _, c := range a.Store.Chunks(0) {
+		f.Packages++
+		switch c.Status {
+		case "STAGED", "WRITING", "WRITTEN", "VERIFIED":
+			f.Built = true
+		}
+		if c.StagedDir != "" {
+			f.Built = true
+		}
+		if c.VerifiedCopyCount() > 0 {
+			f.VerifiedCopy = true
+		}
+	}
+	f.Empty = len(colls) == 0 && len(a.Store.Volumes()) == 0 && len(a.Store.VolumeSnapshots()) == 0
+	return f
 }
 
 // HomeOverview computes the whole Home picture from the catalog. onlineVolumeIDs is
@@ -371,19 +405,7 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 	}
 	data.Health.OpenConflicts = a.Store.OpenConflictCount(0)
 
-	for _, c := range chunks {
-		data.Setup.Packages++
-		switch c.Status {
-		case "STAGED", "WRITING", "WRITTEN", "VERIFIED":
-			data.Setup.Built = true
-		}
-		if c.StagedDir != "" {
-			data.Setup.Built = true
-		}
-		if c.VerifiedCopyCount() > 0 {
-			data.Setup.VerifiedCopy = true
-		}
-	}
+	data.Setup = a.setupFacts()
 
 	data.Empty = len(archives) == 0 && len(volumes) == 0 && len(snapshots) == 0
 	return data, nil

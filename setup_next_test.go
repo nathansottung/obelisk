@@ -54,6 +54,33 @@ func TestPreflight_EncryptedPackageMeansInUse(t *testing.T) {
 	}
 }
 
+// The light facts the checklist needs, without the whole Home overview.
+func TestSetupFacts_Light(t *testing.T) {
+	app := newHomeApp(t)
+	f := app.setupFacts()
+	if !f.Empty || f.Archives != 0 || f.Scanned || f.Packages != 0 || f.Built || f.VerifiedCopy {
+		t.Fatalf("fresh catalog: %+v", f)
+	}
+	coll := app.Store.AddCollection("A")
+	if f = app.setupFacts(); f.Empty || f.Archives != 1 || f.Scanned {
+		t.Fatalf("an archive with no scan: %+v", f)
+	}
+	src := t.TempDir()
+	writeTree(t, src, map[string]string{"a.jpg": "AAA"})
+	if _, _, err := app.ScanFolder(coll.ID, src, func(float64, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if f = app.setupFacts(); !f.Scanned {
+		t.Fatalf("a scanned archive: %+v", f)
+	}
+	ch := app.Store.AddChunk(Chunk{Name: "P1", CollectionID: coll.ID, Status: "STAGED", MediaKind: "HDD", HashAlg: "SHA256"})
+	vol := app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1"})
+	app.Store.RecordCopy(ch, vol.ID, "/x/P1", true)
+	if f = app.setupFacts(); !f.VerifiedCopy || !f.Built || f.Packages != 1 {
+		t.Fatalf("a verified package: %+v", f)
+	}
+}
+
 // Home says whether a backup has been verified, so the checklist can stay until then.
 func TestHome_SetupFacts(t *testing.T) {
 	app := newHomeApp(t)

@@ -722,6 +722,10 @@ func api(mux routeRegistrar, app *App) {
 		}
 		jsonOut(w, out)
 	})
+	// The few facts the getting-started checklist needs; far lighter than /api/home.
+	mux.HandleFunc("GET /api/setup/facts", func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, app.setupFacts())
+	})
 	mux.HandleFunc("GET /api/preflight", func(w http.ResponseWriter, r *http.Request) {
 		jsonOut(w, app.Preflight())
 	})

@@ -159,13 +159,13 @@ After installing a tool, return to Settings. You should now see it change to
 Go back to the **Home** tab. The **Getting started** checklist has seven steps and
 each one detects its own state and turns green when done:
 
-1. Install the three tools *(you just did this)*.
+1. Install the tools *(you just did this; gpg only if you want encryption)*.
 2. Set a staging folder *(a scratch work folder — see [Set up safely](02-set-up-safely.md))*.
-3. Register 2 keystores *(only needed if you want encryption)*.
-4. Create your first archive.
-5. Scan a folder into it.
-6. Plan and build a package.
-7. Write a verified copy.
+3. Create your first archive.
+4. Scan a folder into it.
+5. Plan and build a package.
+6. Write a verified copy.
+7. Register 2 keystores *(optional: only for encryption; it is listed last)*.
 
 Each step has a button that jumps you to the exact spot. You can do them in order.
 The rest of this handbook walks through them.
@@ -182,8 +182,8 @@ The rest of this handbook walks through them.
 - **The browser says it can't connect.** The app isn't running, or you typed the
   address wrong. Make sure the black window/Terminal is still open and shows the
   address, then re-type `http://127.0.0.1:7821` exactly.
-- **The page loads but the lamp says "setup needed."** One of tar/gpg/par2 isn't
-  installed yet. Open Settings and follow the install hint for whichever shows
+- **The page loads but the lamp says "setup needed."** tar or par2 isn't installed
+  yet (or gpg, if you use encryption). Open Settings and follow the install hint for whichever shows
   **missing**.
 - **The very first time you open Settings it feels slow, then is fine.** That's
   normal — the app is checking your tools for the first time. It is fast
