@@ -136,8 +136,9 @@ func probeWithin(root string) (TargetDrive, bool) {
 	if f == nil || time.Since(f.started) > probeStale {
 		f = &probeFlight{started: time.Now(), done: make(chan struct{})}
 		probeFlights[root] = f
+		probe := targetDriveProbe // read here: the probe may outlive whoever started it
 		go func(f *probeFlight) {
-			f.d, f.ok = targetDriveProbe(root)
+			f.d, f.ok = probe(root)
 			probeMu.Lock()
 			if probeFlights[root] == f {
 				delete(probeFlights, root)
