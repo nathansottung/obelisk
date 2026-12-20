@@ -311,13 +311,10 @@ func chunkWritable(c *Chunk) error {
 // package (its build failed, or its staged payload was found damaged) is rebuilt
 // first.
 func chunkStagedForWrite(c *Chunk) error {
-	if emptiedAdoption(c) {
-		return adoptedBuildRefusal(c)
-	}
-	if c.Adopted && c.Status == "FAILED" {
-		return fmt.Errorf("package %s is FAILED; %s", c.Name, restageStep(c))
-	}
 	if c.StagedDir == "" || (c.Status != "STAGED" && c.Status != "WRITTEN" && c.Status != "VERIFIED") {
+		if c.Adopted {
+			return fmt.Errorf("package %s is %s; %s", c.Name, c.Status, restageStep(c))
+		}
 		return fmt.Errorf("package %s is %s; build it first", c.Name, c.Status)
 	}
 	if payloadPathIn(c.StagedDir, c) == "" {
@@ -362,6 +359,9 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	defer releasePackage()
 	if c = a.Store.Chunk(id); c == nil { // read again: a build may have just finished
 		return nil, fmt.Errorf("package %d not found", id)
+	}
+	if err := a.stagedEmptyRefusal(c); err != nil {
+		return nil, err
 	}
 	if err := chunkWritable(c); err != nil {
 		return nil, err
@@ -643,6 +643,9 @@ func (a *App) RewriteCopy(id, volumeID int, bufferGB float64, blockMB int, throt
 	// Check the package and open the folder (deciding it and taking its lease)
 	// first, so a re-write that cannot run changes nothing. WriteChunk rebuilds dest
 	// as destDir/<name>, so the copy folder's parent is opened.
+	if err := a.stagedEmptyRefusal(c); err != nil {
+		return nil, err
+	}
 	if err := chunkWritable(c); err != nil {
 		return nil, err
 	}
@@ -696,6 +699,10 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	adoptedAs := a.checkAdoptedCopy(c, enc, sums, vals.PayloadHash, nil)
 	repairable := !payloadOK && adoptedAs.State == "" && a.par2CanRepair(enc)
 	payloadOK, repairable = adoptedAs.apply(&at, payloadOK, repairable)
+	emptyCopy := payloadOK && a.isEmptyAdoptedCopy(c, enc, vals.KeyRef)
+	if emptyCopy {
+		payloadOK, repairable = false, false
+	}
 	var repair repairCheck
 	if payloadOK && adoptedAs.settled() {
 		repair = checkRepairFiles(c, vals.Sidecars, enc)
@@ -721,6 +728,8 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	switch {
 	case sideErr != nil:
 		note = "media verify: " + sideErr.Error()
+	case emptyCopy:
+		note = "media verify: the package on this copy holds no files (an earlier version replaced its data)"
 	case !payloadOK:
 		note = "media verify: hash mismatch medium=" + rb
 	}
@@ -739,6 +748,9 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	a.Store.UpdateChunk(c)
 	res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": ok, "expected": vals.PayloadHash, "actual": rb,
 		"repairable": repairable, "credited": credited, "not_credited": why, "reason": adoptedAs.lostCredit(payloadOK, credited, why), "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
+	if emptyCopy {
+		res["reason"] = "The package on this copy holds no files: an earlier version replaced its data. The copy was not credited."
+	}
 	a.addRepairResult(res, repair, c, payloadOK, credited, sideErr)
 	return res, nil
 }
@@ -845,6 +857,10 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		}
 		repairable := herr == nil && !payloadOK && adoptedAs.State == "" && a.par2CanRepair(cd.path)
 		payloadOK, repairable = adoptedAs.apply(&at, payloadOK, repairable)
+		emptyCopy := payloadOK && a.isEmptyAdoptedCopy(cd.c, cd.path, vals.KeyRef)
+		if emptyCopy {
+			payloadOK, repairable = false, false
+		}
 		var repair repairCheck
 		if payloadOK && adoptedAs.settled() {
 			repair = checkRepairFiles(cd.c, vals.Sidecars, cd.path)
@@ -852,7 +868,9 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		ok := payloadOK
 		note := "campaign"
 		var sideErr error
-		if herr != nil {
+		if emptyCopy {
+			note = "campaign: the package on this copy holds no files (an earlier version replaced its data)"
+		} else if herr != nil {
 			note = "campaign: " + herr.Error()
 		} else if !ok {
 			note = "campaign: hash mismatch"

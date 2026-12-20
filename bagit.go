@@ -232,6 +232,11 @@ func (a *App) ExportPackageBag(chunkID int, outputDir string, progress func(floa
 // exportBagForChunks materializes a conformant BagIt bag for a set of packages
 // (one archive, or a single package) into outputDir/<name>-bag.
 func (a *App) exportBagForChunks(bagBaseName string, chunks []*Chunk, outputDir string, progress func(float64, string)) (map[string]any, error) {
+	for _, c := range chunks {
+		if err := a.stagedEmptyRefusal(c); err != nil {
+			return nil, err
+		}
+	}
 	if strings.TrimSpace(outputDir) == "" {
 		return nil, fmt.Errorf("output_dir required")
 	}

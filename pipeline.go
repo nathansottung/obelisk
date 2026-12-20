@@ -1349,7 +1349,9 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 		return fmt.Errorf("package %s is %s; only PLANNED/FAILED can build", c.Name, c.Status)
 	}
 	// A package with no files would build into a package with nothing in it.
-	if files, err := a.Store.ChunkFiles(c.ID); err == nil && len(files) == 0 {
+	if files, err := a.Store.ChunkFiles(c.ID); err != nil {
+		return err
+	} else if len(files) == 0 {
 		return fmt.Errorf("package %s lists no files, so there is nothing to build. Nothing was changed", c.Name)
 	}
 	a.Store.pinCopyValues(c)

@@ -180,7 +180,11 @@ func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, 
 	defer releasePackage()
 	// The same gate as a write: the package's last build succeeded and its payload
 	// and sidecars are in staging, unchanged.
-	if err := burnStagedCheck(c); err != nil {
+	err = a.stagedEmptyRefusal(c)
+	if err == nil {
+		err = burnStagedCheck(c)
+	}
+	if err != nil {
 		set("FAILED", err.Error())
 		return nil, errors.New(disc.Detail)
 	}
