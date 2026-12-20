@@ -62,11 +62,6 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 		return nil, fmt.Errorf("package %s has no data in staging to make repair files from; nothing was changed", c.Name)
 	}
 	payload, parent := payloadPathIn(c.StagedDir, c), filepath.Dir(c.StagedDir)
-	staged, err := holdStagedFolder(c.StagedDir)
-	if err != nil {
-		return nil, err
-	}
-	defer staged.close()
 	// The folder written to is the package's own in staging, and not one a link leads to.
 	for _, p := range []string{c.StagedDir, payload} {
 		if fi, err := os.Lstat(p); err != nil {
@@ -75,6 +70,11 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 			return nil, fmt.Errorf("%s is a link to another place, so nothing was changed. Put the package's real folder there, or build the package again", p)
 		}
 	}
+	staged, err := holdStagedFolder(c.StagedDir)
+	if err != nil {
+		return nil, err
+	}
+	defer staged.close()
 	for _, dir := range []string{c.StagedDir, parent} {
 		if err := a.Store.CheckOutsideSources(dir); err != nil {
 			return nil, err
@@ -252,8 +252,20 @@ func (a *App) makeRepairSet(c *Chunk, staged *stagedFolder, payload, extraArgs s
 	if err = os.Link(payload, twin); err != nil {
 		err = copyFile(payload, twin)
 	}
+	sameWork := func() error {
+		if id, err := ownFolderIdentity(work); err != nil || id != made.id {
+			return fmt.Errorf("the work folder %s was moved or replaced during this job, so it stopped and used nothing from it. The package is unchanged; try again", work)
+		}
+		return nil
+	}
+	if err := sameWork(); err != nil {
+		return nil, err
+	}
 	if err == nil {
 		err = runPar2Create(bin, extraArgs, c.Par2, twin+".par2", twin)
+	}
+	if err := sameWork(); err != nil {
+		return nil, err
 	}
 	var record map[string]string
 	if err == nil {

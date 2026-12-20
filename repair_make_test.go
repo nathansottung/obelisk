@@ -193,8 +193,8 @@ func TestRepairAgain_NeverWritesToASource(t *testing.T) {
 			app.Store.UpdateChunk(c)
 		}
 		before, beside := folderFiles(t, theirs), len(entryNames(t, source))
-		if _, err := app.MakeRepairFiles(c.ID, noProg); err == nil {
-			t.Errorf("link=%v: it was not refused", link)
+		if _, err := app.MakeRepairFiles(c.ID, noProg); err == nil || link && !strings.Contains(err.Error(), "is a link to another place") {
+			t.Errorf("link=%v: got %v", link, err)
 		}
 		if !reflect.DeepEqual(folderFiles(t, theirs), before) || len(entryNames(t, source)) != beside {
 			t.Errorf("link=%v: the source was changed", link)

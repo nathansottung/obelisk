@@ -213,3 +213,31 @@ func TestRepairHold_OldCopiesThatCannotBeToldApart(t *testing.T) {
 		}
 	}
 }
+
+// A folder put in the place of the work folder while par2 runs gives nothing to staging.
+func TestRepairHold_AWorkFolderSwappedInIsNotUsed(t *testing.T) {
+	app, c := oldStaged(t)
+	theirs := filepath.Join(t.TempDir(), "theirs")
+	copyFolderFiles(t, c.StagedDir, theirs, all)
+	flipByte(t, par2In(t, theirs)[1])
+	flipByte(t, par2In(t, c.StagedDir)[1])
+	seen := filepath.Join(t.TempDir(), "work")
+	usePar2(t, app, true, fmt.Sprintf(`work := os.Args[len(os.Args)-1]
+	for work[len(work)-1] != '/' && work[len(work)-1] != '\\' {
+		work = work[:len(work)-1]
+	}
+	work = work[:len(work)-1]
+	if os.Rename(work, work+"-own") != nil || os.Rename(%q, work) != nil || os.WriteFile(%q, []byte(work), 0o600) != nil {
+		os.Exit(9)
+	}`, theirs, seen))
+	staged, want := folderFiles(t, c.StagedDir), folderFiles(t, theirs)
+	if _, err := app.MakeRepairFiles(c.ID, noProg); err == nil || !strings.Contains(err.Error(), "work folder") {
+		t.Errorf("got %v", err)
+	}
+	if !reflect.DeepEqual(folderFiles(t, mustRead(t, seen)), want) || !reflect.DeepEqual(folderFiles(t, c.StagedDir), staged) {
+		t.Error("something was moved")
+	}
+	if len(repairRecord(app.Store.Chunk(c.ID).Sidecars)) != 0 {
+		t.Error("repair files were recorded")
+	}
+}
