@@ -6,26 +6,15 @@ package main
 // the computer that runs Obelisk, for the Browse… buttons.
 //
 // The dialog is offered only when a person is plainly sitting at the machine that
-// runs Obelisk. Everything else keeps the page's own list (GET /api/browse). Both
-// the page (GET /api/system-picker) and the server (POST /api/system-picker/…) decide
-// from pickerVerdict, so they cannot disagree. Available only when ALL are true:
-//
-//   - the request came over loopback (and no proxy header says it was forwarded),
-//   - Obelisk listens on loopback only,
-//   - it is not running in a container,
-//   - a desktop session can show a window, and a dialog program exists for it.
-//
-// Limit: an SSH port-forward (ssh -L) or a local reverse proxy that adds no header
-// reaches Obelisk from 127.0.0.1, so the request looks local although the person is
-// not at this machine. The dialog would open on this machine's screen, not theirs.
-// Obelisk cannot tell; the dialog only chooses a path and changes nothing, and a
-// session started by SSH on the machine itself is refused (SSH_* variables).
+// runs Obelisk; everything else keeps the page's own list (GET /api/browse). The
+// rule is pickerVerdict, used by both the page (GET /api/system-picker) and the POST.
+// The conditions, the helper programs and the limits are written down once, in
+// docs/ARCHITECTURE.md ("System folder dialog").
 //
 // The request carries no text for a shell or script. A start folder is passed only
-// as data (a COM item, or one argument after a fixed option) and only after it is
-// checked to be an existing absolute folder. The dialog title is a fixed string.
-// The result is only a path put in the box: the existing checks decide whether it
-// can be used.
+// as data and only after it is checked to be an existing absolute folder. The title
+// is a fixed string. The result is only a path put in the box: the existing checks
+// decide whether it can be used.
 
 import (
 	"encoding/json"
@@ -190,10 +179,10 @@ func pickerRoutes(mux routeRegistrar, app *App) {
 				_, _ = w.Write([]byte(`{"error":"the system dialog is not available here","status":"unavailable","reason":"` + reason + `"}` + "\n"))
 				return
 			}
-			var in struct {
-				Start string `json:"start"`
+			start, ok := readPickerStart(w, r)
+			if !ok {
+				return
 			}
-			_ = decodeSmallJSON(r, &in)
 			ctx, end, ok := app.picker.begin(r.Context())
 			if !ok {
 				w.Header().Set("Content-Type", "application/json")
@@ -206,10 +195,15 @@ func pickerRoutes(mux routeRegistrar, app *App) {
 			if run == nil {
 				run = systemDialog
 			}
-			path, err := run(ctx, facts.Tool, isFile, existingAbsFolder(in.Start))
+			path, err := run(ctx, facts.Tool, isFile, existingAbsFolder(start))
 			switch {
 			case errors.Is(err, errPickerCancelled) || ctx.Err() != nil:
 				jsonOut(w, map[string]any{"status": "cancelled"})
+			case errors.Is(err, errPickerUnavailable):
+				// A dialog that could not be shown: the page opens its list instead.
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"error":"the system dialog could not be shown","status":"unavailable","reason":"dialog-failed"}` + "\n"))
 			case err != nil:
 				jsonErr(w, http.StatusInternalServerError, errors.New("the system dialog could not open: "+err.Error()))
 			case strings.TrimSpace(path) == "":
@@ -221,7 +215,24 @@ func pickerRoutes(mux routeRegistrar, app *App) {
 	}
 }
 
-// decodeSmallJSON reads a small JSON body; anything bigger or malformed is ignored.
-func decodeSmallJSON(r *http.Request, v any) error {
-	return json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(v)
+// readPickerStart reads the request body: an optional JSON object with "start". The
+// body is limited to 16 KiB and read to its end; anything else is refused with 400.
+func readPickerStart(w http.ResponseWriter, r *http.Request) (string, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	dec := json.NewDecoder(r.Body)
+	var in struct {
+		Start string `json:"start"`
+	}
+	if err := dec.Decode(&in); err != nil {
+		if errors.Is(err, io.EOF) { // no body: no start folder
+			return "", true
+		}
+		jsonErr(w, http.StatusBadRequest, errors.New("the request body must be a JSON object"))
+		return "", false
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		jsonErr(w, http.StatusBadRequest, errors.New("the request body must be one JSON object"))
+		return "", false
+	}
+	return in.Start, true
 }

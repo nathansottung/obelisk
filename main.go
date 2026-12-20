@@ -57,6 +57,11 @@ const (
 )
 
 func main() {
+	// The hidden dialog helper (syspicker_run.go) comes before anything else: it must
+	// not touch a data folder, lock, config, listener or log.
+	if len(os.Args) > 1 && os.Args[1] == pickerChildArg {
+		os.Exit(pickerChildMain(os.Args[1:], os.Stdin, os.Stdout, nativeDialog))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "recover-catalog" {
 		os.Exit(recoverCatalogMain(os.Args[2:], os.Stdout, os.Stderr))
 	}

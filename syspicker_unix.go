@@ -17,9 +17,7 @@ package main
 // like) and nothing else beyond the usual helper environment.
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -84,32 +82,19 @@ func systemDialog(ctx context.Context, tool string, file bool, start string) (st
 	case strings.HasSuffix(tool, "zenity"):
 		args = zenityArgs(file, start)
 	default:
-		return "", errors.New("no dialog program")
+		return "", fmt.Errorf("%w: no dialog program", errPickerUnavailable)
 	}
-	cmd := pickerCommand(ctx, tool, args...)
-	var out, errb bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errb
-	err := cmd.Run()
-	if ctx.Err() != nil {
-		return "", errPickerCancelled
-	}
+	res, err := runHelper(ctx, pickerCommand(ctx, tool, args...), nil)
 	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) && ee.ExitCode() == 1 {
-			// zenity and kdialog end with 1 when nothing was chosen; osascript with 1
-			// and error -128 when the user cancelled.
-			if tool != osascriptPath || strings.Contains(errb.String(), "-128") {
-				return "", errPickerCancelled
-			}
+		if ctx.Err() != nil {
+			return "", errPickerCancelled
 		}
-		return "", fmt.Errorf("%s: %s", tool, cleanToolText(errb.String(), 200))
+		return "", fmt.Errorf("%w: %v", errPickerUnavailable, err)
 	}
-	p := strings.TrimRight(out.String(), "\r\n")
-	if len(p) > 1 && strings.HasSuffix(p, "/") {
-		p = strings.TrimRight(p, "/")
-		if p == "" {
-			p = "/"
-		}
-	}
-	return p, nil
+	return classifyProgramEnd(tool == osascriptPath, tool, res)
+}
+
+// nativeDialog is the Windows child's dialog; there is none here.
+func nativeDialog(bool, string) (string, error) {
+	return "", errPickerUnavailable
 }

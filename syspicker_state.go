@@ -49,17 +49,32 @@ func (p *pickerState) begin(parent context.Context) (ctx context.Context, end fu
 	}, true
 }
 
-// stop cancels an open dialog and waits briefly for it to close.
-func (p *pickerState) stop() {
+// cancelNow tells an open dialog to close and returns at once.
+func (p *pickerState) cancelNow() {
 	p.mu.Lock()
-	cancel, done := p.cancel, p.done
+	cancel := p.cancel
 	p.mu.Unlock()
-	if cancel == nil {
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// wait returns when the open dialog has ended, or after d.
+func (p *pickerState) wait(d time.Duration) {
+	p.mu.Lock()
+	done := p.done
+	p.mu.Unlock()
+	if done == nil {
 		return
 	}
-	cancel()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(d):
 	}
+}
+
+// stop cancels an open dialog and waits briefly for it to close.
+func (p *pickerState) stop() {
+	p.cancelNow()
+	p.wait(3 * time.Second)
 }
