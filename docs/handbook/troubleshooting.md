@@ -69,6 +69,14 @@ A couple of words used below:
 **Why:** The medium is damaged, or the source path points at the wrong folder. par2 can only repair a limited amount of damage.
 **Fix:** Re-check that the **Source** path points at the real package folder on the medium. If a drive is badly failing, restore from another copy of the same package on a different medium.
 
+**Symptom:** A check says the **data matches**, but the **repair files (par2) are missing or damaged**.
+**Why:** The packed files on that copy are right, and you can restore from it today. Its repair files are the part that fixes later damage, and they are not all there, so Obelisk does not count it as a verified copy.
+**Fix:** On the **Packages** tab, click **Re-write this copy**. For a burned disc, burn a new one. You should now see the copy marked **verified**.
+
+**Symptom:** A copy shows **"Warning: repair files not recorded"**.
+**Why:** The copy was written before Obelisk kept a record of repair files, or you adopted it. It still counts.
+**Fix:** Connect the drive or disc and use **Verify a medium…**. If the repair files are there, Obelisk checks them with par2 and the warning goes away. If none are there, write a new copy.
+
 **Symptom:** You are hunting for an **"import my catalog"** or **"rebuild"** button after losing your computer, and cannot find one.
 **Why:** There isn't one — by design. Obelisk has no automatic catalog-import feature.
 **Fix:** Rebuild your catalog by re-adopting your media instead: install Obelisk fresh, create an Archive with the same name, then on the **Volumes** tab use **"Adopt existing media"** on each backup drive. Or restore by hand with par2 → gpg → tar per the `RESTORE.txt` on each medium. See guide 08.
