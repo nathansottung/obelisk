@@ -775,10 +775,9 @@ never fails.
 - **Adopt existing media** — catalog archives written *before* Obelisk (or by
   hand with `tar`+`par2`) without rewriting a byte. Point **Volumes → Adopt
   media…** at a mount; every `*.tar` / `*.tar.gpg` payload is hashed, checked
-  against its own manifest or par2 set, and recorded with a copy on the volume. One
-  that matches is `ADOPTED-VERIFIED`; the rest are not verified, or damaged. Adoption
-  is idempotent (payloads already cataloged are skipped by hash), so pointing it
-  at your own written chunks is a safe no-op — *because your legacy 100 TB should
+  against its own manifest, `RESTORE.txt` or par2 set, and recorded with a copy on the
+  volume. One that matches is `ADOPTED-VERIFIED`; the rest are not verified, or damaged.
+  Adopting a medium again, or one Obelisk wrote, never lists a package twice — *because your legacy 100 TB should
   become first-class without a migration project.* See
   [Adopting existing media](#adopting-existing-media).
 - **Volumes** are physical media with barcode, kind, and free-text location;
@@ -1016,30 +1015,38 @@ was made, so each is checked against something recorded then, without changing t
 
 - the payload hash in its `manifest.json` (`ciphertext_hash`), or in its
   `manifest.json.gpg` when a key here opens it;
-- otherwise the checksum in its **par2** set, which needs no key.
+- the same hash in its `RESTORE.txt`, which needs no key;
+- the checksum in its **par2** set, which needs no key either.
 
-A payload that matches is **verified** (`ADOPTED-VERIFIED`). One with neither is
-recorded as **not verified**: listed and restorable, but no protection. One that does
-not match is **damaged**: it never counts, and the job says whether par2 can repair it.
+A payload that matches every record found is **verified** (`ADOPTED-VERIFIED`). One with
+no record, or with records that disagree, is **not verified**: listed and restorable, but
+no protection. One that does not match is **damaged**: it does not count as a copy, and
+the job says whether par2 can repair it. A `tar` made by hand with neither a manifest nor
+a par2 set can never be verified; package its files again to protect them.
 One part of a spanned set is not adopted; join the set first, as its `RESTORE.txt` says.
 
 Versions before this check marked every readable payload as verified. Those records
 stay until you **Verify** the medium, which makes the same check.
+
+**Restoring.** A damaged adopted package is repaired on a copy with its par2 set, whatever
+the set is called, or the restore is refused. A package that is not verified restores with
+a warning.
 
 **What is always known** (recorded for every adopted package):
 
 - the **payload SHA-256** (the integrity anchor — future verifies compare against
   exactly this). For a damaged payload it is the true hash from the manifest when
   there is one, so a later verify passes only after a repair;
-- whether it is **encrypted** (`.tar.gpg`) or **plaintext** (`.tar`);
+- whether it is **encrypted** (`.tar.gpg`) or **plaintext** (`.tar`, or a `.tar.gpg`
+  whose manifest says it is not encrypted, as the first versions wrote);
 - whether a **par2** set rides alongside it;
 - **where it physically lives** (the volume + path).
 
 **What is known only if the archive carries it:**
 
 - **Contents (file list + per-file source hashes)** come from a `manifest.json`
-  if one is present (a `manifest.json.gpg` is decrypted by trying your keystore
-  passphrases). Without a manifest the package is marked **"listing unknown —
+  if one is present (a `manifest.json.gpg` is decrypted with the key its `RESTORE.txt`
+  names, or if none is named, by trying up to 10 of your keys). Without a manifest the package is marked **"listing unknown —
   restore to enumerate contents."**
 - **Deep adopt** (a checkbox) fills the listing *without* a manifest by streaming
   the payload through `tar -tvf` (works for plaintext tars, or encrypted ones
@@ -1050,9 +1057,11 @@ stay until you **Verify** the medium, which makes the same check.
   cataloged, and verified by its par2 set, but not listed or restored until the key turns
   up.
 
-**Idempotent by design:** a payload whose hash is already in the catalog is
-reported as *skipped-duplicate*, never double-cataloged — so re-running adoption,
-or accidentally adopting an Obelisk-written chunk, changes nothing. Adopted
+**Adopting again is safe:** a verified copy that has not changed is reported as
+*skipped-duplicate*. Any other copy already on record is updated instead of added: new
+damage costs it its credit, a check that now passes gives it credit, and a medium mounted
+somewhere else gets its new place. A good copy of an adopted package that has no verified
+copy yet is added to that package. Adopted
 packages behave like native ones everywhere else: they count toward redundancy,
 show in search and on volumes, and can be verified and restored with the same
 `par2`/`gpg`/`tar` doctrine.

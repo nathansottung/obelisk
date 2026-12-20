@@ -142,12 +142,12 @@ This rebuilds Obelisk's catalog (its list of what you have and where) **from the
    You should now see an adoption job start — check the **Jobs** tab.
 
 5. Wait for it to finish, then repeat step 3 and 4 for **each** backup drive, disc, or tape you own.
-   Obelisk reads every package bundle it finds — the `NAME.tar` or `NAME.tar.gpg` files — and takes its fingerprint (a short code worked out from the file's contents). A fingerprint taken today cannot show on its own that the file is intact. So Obelisk compares it with what was recorded when the package was made: the manifest (the list written beside the package) or, if it cannot read that, the par2 set (the repair data beside it).
+   Obelisk reads every package bundle it finds — the `NAME.tar` or `NAME.tar.gpg` files — and takes its fingerprint (a short code worked out from the file's contents). A fingerprint taken today cannot show on its own that the file is intact. So Obelisk compares it with what was recorded when the package was made: the manifest (the list written beside the package), the `RESTORE.txt` note and the par2 set (the repair data beside it).
 
    You should now see your packages reappear on the **Packages** tab. The **Jobs** tab counts them in three groups:
 
    - **Verified.** The package matches what was recorded when it was made. It is marked **ADOPTED-VERIFIED** and counts as a backup copy.
-   - **Not verified.** Nothing readable beside the package can show whether it is intact. It is listed, and you can try to restore it, but it does not count as a verified copy. If its manifest is encrypted, connect the keystore that holds its key, then click **Verify medium** on the package.
+   - **Not verified.** Nothing readable beside the package can show whether it is intact. It is listed, and you can try to restore it, but it does not count as a verified copy. The job says why and what to do. If its manifest is encrypted, connect the keystore that holds its key, then click **Verify medium** on the package.
    - **Damaged.** The package does not match. It does not count as a copy. The job says whether par2 can repair it.
 
 6. From here, restore any file or package normally, using **Scenario A or B** above.
@@ -173,8 +173,8 @@ There is **no automatic catalog-import button**. Re-adopting your media (Path 1)
 ## If something went wrong
 
 - **The restore job failed at the "par2 verify" stage.** The medium may be damaged or the source folder may be wrong. Re-check the **Source** path points at the real package folder. par2 can only repair a limited amount of damage; if a drive is badly failing, try another copy of the package on a different medium.
-- **An adopted package is listed as damaged.** First look for another copy of it on a different medium and adopt that one. If par2 can repair it, a normal restore does so on a copy and leaves your medium as it was.
-- **You adopted media with a version that did not make this check.** Older versions marked every package they could read as **ADOPTED-VERIFIED**, even a damaged one. Those marks stay until you check them. Connect each medium and click **Verify medium** on the package, or **Verify a medium…** for all of them at once. Obelisk then compares the package with its manifest or par2 set and corrects the mark.
+- **An adopted package is listed as damaged.** First look for another copy of it on a different medium and adopt that one. If par2 can repair it, a normal restore does so on a copy and leaves your medium as it was. If par2 cannot repair it, the restore is refused, so damaged files are never handed to you as good ones.
+- **You adopted media with a version that did not make this check.** Older versions marked every package they could read as **ADOPTED-VERIFIED**, even a damaged one. Those marks stay until you check them. Connect each medium and click **Verify medium** on the package, or **Verify a medium…** for all of them at once. Obelisk then compares the package with its manifest, `RESTORE.txt` or par2 set and corrects the mark. The **Jobs** tab names each package that lost its mark, why, and what to do.
 - **It asks for a passphrase and none works.** The package is encrypted and needs the correct passphrase from a reachable keystore (or a Recovery Kit QR card). Make sure a keystore holding that key is plugged in and listed on the **Keys** tab.
 - **"Not enough room on the destination."** Your output drive is too full. Free up space or pick a different, larger drive to restore into.
 - **You accidentally pointed the output at your originals.** Obelisk refuses to restore into a folder inside a scanned source folder and will say so. Choose a different, empty folder.

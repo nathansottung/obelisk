@@ -36,10 +36,11 @@ privacy.go     ReadMediumManifest: decrypt a private manifest.json.gpg off a
                found medium using the keystore (catalog-loss fallback).
 adopt.go       AdoptMedia: catalog pre-existing *.tar/*.tar.gpg media in place —
                hash payloads, import manifests, "deep adopt" via tar -tvf,
-               idempotent by payload hash. Never rewrites the medium.
-adopt_check.go What an adopted payload is checked against: the hash in its
-               manifest, or the checksum in its par2 set. Used by adoption and
-               by Verify.
+               updating a copy already on record. Never rewrites the medium.
+adopt_check.go What an adopted payload is checked against, and what that does to
+               its copy. Used by adoption, Verify and restore.
+adopt_records.go  Bounded reads of the records beside a payload: manifest,
+               RESTORE.txt, par2 set.
 dock.go        DockSession ingest: watch for a docked drive, SMART-gate a failing
                one, then in one read pass SNAPSHOT every file (role + EXIF) AND
                mirror-adopt it by CONTENT hash against selected archives. Writes
@@ -305,7 +306,8 @@ custody chain at whatever link the medium can prove — no more, no less:
 ```
   adopted medium
         |  SHA-256 of the payload as it exists now
-        |  compared with the manifest's ciphertext_hash, else (MD5) the par2 set
+        |  compared with the manifest's ciphertext_hash, the hash in
+        |  RESTORE.txt and (MD5) the par2 set: all that are there must agree
         v
   matches   → ADOPTED-VERIFIED package + a verified Copy on the operator's volume
   nothing   → WRITTEN package + a Copy with no verify result (no credit)
@@ -318,17 +320,23 @@ custody chain at whatever link the medium can prove — no more, no less:
   compare with `EncHash` alone, as for native packages. Without that event (a package
   adopted before this check, or one nothing could prove) `EncHash` is only what was on
   the medium that day, so Verify makes the adoption check again and gives no credit
-  for a match nothing proves.
+  for a match nothing proves. A failed check records `damaged sha256 …` the same way, so
+  bytes once found damaged are never taken for good ones later.
+- **Restore checks first.** An adopted payload without that proof is judged by the same
+  records before it is unpacked: damage is repaired on a copy or refused, and a payload
+  nothing proves comes with a warning.
 - **Upward links are imported only if present.** A `manifest.json` (or a
-  `.gpg` one, decrypted by trying keystore passphrases) supplies the *source-file
+  `.gpg` one, decrypted with the key `RESTORE.txt` names, or with up to 10 tried) supplies the *source-file
   hashes*, `tar_hash`, `key_ref`, and par2 percentage. Without it those links are
   simply absent — `ListingUnknown` is set and the package is flagged "restore to
   enumerate contents." **Deep adopt** (`tar -tvf`, streamed, never extracted)
   recovers the *path list* but not source hashes, so it does not forge chain
   links it cannot prove.
-- **Idempotent by payload hash.** `AdoptMedia` indexes every existing chunk's
-  `EncHash`; a match is reported as skipped-duplicate. This makes adoption safe to
-  re-run and makes re-discovering an Obelisk-written chunk a no-op.
+- **Adopting again updates, and never duplicates.** `AdoptMedia` first finds the copy
+  the medium is: by copy ID, then by volume, folder and name. A verified copy with the
+  same bytes is reported as skipped-duplicate; any other gets this check's result and its
+  present place. Otherwise payloads are matched by hash, and a proven copy is added to an
+  adopted package that has no verified one.
 - **Everything downstream is unchanged.** An adopted chunk is an ordinary
   `Chunk` with a `Copy`, so volumes, search, redundancy accounting, verify, and
   restore treat it identically. Drift skips adopted file listings that have no
