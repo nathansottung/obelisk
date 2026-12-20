@@ -598,7 +598,7 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 	dbStage, swapped, changed := "", false, false
 	defer func() {
 		if !changed {
-			if err := a.dropRestoreNote(); err != nil { // the stage stays too: without it the note would say the catalog was replaced
+			if err := a.dropRestoreNote(); err != nil { // the stage stays too: without it the note cannot say the catalog was not replaced
 				log.Printf("the note that a restore was under way could not be removed: %v", err)
 				return
 			}

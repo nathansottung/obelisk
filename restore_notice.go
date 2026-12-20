@@ -8,8 +8,8 @@ package main
 // rest of the backup (settings, keys, file lists) goes in one file at a time after
 // it. A restore therefore keeps a note in the data folder while it runs and removes
 // it when it is done or was refused. A note found at a start means the restore did
-// not get that far: it says which catalog is open now, and the page shows that
-// until the user dismisses it or a restore finishes.
+// not get that far: it says which catalog is open now, or that this cannot be told,
+// and the page shows that until the user dismisses it or a restore finishes.
 
 import (
 	"encoding/json"
@@ -22,11 +22,15 @@ import (
 	"time"
 )
 
-const restoreNoteName = "restore-unfinished.json"
+const (
+	restoreNoteName = "restore-unfinished.json"
+	restoreNoteMax  = 64 << 10 // a note is well under this
+)
 
-// restoreNote is a restore under way. Stage or CatalogSHA256 is set just before the
-// catalog is replaced: the replacing rename takes the staged database away, or gives
-// catalog.json that SHA-256, so the note never has to be written at the same moment.
+// restoreNote is a restore under way. Stage and StageID, or CatalogSHA256, are set just
+// before the catalog is replaced: the replacing rename makes the staged database
+// catalog.db, or gives catalog.json that SHA-256, so the note never has to be written
+// at the same moment.
 type restoreNote struct {
 	Backup        string    `json:"backup"`
 	BackupMade    string    `json:"backup_made"`
@@ -34,12 +38,14 @@ type restoreNote struct {
 	OldSaved      time.Time `json:"old_saved"` // when the catalog being replaced was last saved
 	PreRestoreDir string    `json:"pre_restore_dir,omitempty"`
 	Stage         string    `json:"stage,omitempty"`
+	StageID       string    `json:"stage_id,omitempty"`
 	CatalogSHA256 string    `json:"catalog_sha256,omitempty"`
 	Installed     bool      `json:"installed,omitempty"` // every record is in place
 	// Left is how the restore left things, worked out once, before the catalog is
 	// opened and changes: "old" (the catalog was not replaced), "partial" (the
 	// backup's catalog, perhaps without the rest of the backup), "done" (everything is
-	// in place) or "unknown" (the note cannot be read). Empty while the restore runs.
+	// in place), "unsure" (the files changed since, so either) or "unknown" (the note
+	// cannot be read). Empty while the restore runs.
 	Left string `json:"left,omitempty"`
 	// Earlier is the notice still standing when this restore began.
 	Earlier *restoreNote `json:"earlier,omitempty"`
@@ -61,7 +67,7 @@ func (a *App) saveRestoreNote(n *restoreNote) error {
 func (a *App) markRestoreNote(n *restoreNote, preDir, dbStage string, catJSON []byte) error {
 	n.PreRestoreDir, n.Earlier = preDir, a.interrupted.Load()
 	if dbStage != "" {
-		n.Stage = filepath.Base(dbStage)
+		n.Stage, n.StageID = filepath.Base(dbStage), fileIDText(dbStage)
 	} else if catJSON != nil {
 		n.CatalogSHA256 = sha256Hex(catJSON)
 		// Finishing an interrupted restore of a catalog that is already in place
@@ -94,21 +100,45 @@ func (a *App) dismissRestoreNotice() error {
 	return nil
 }
 
+// fileIDText names the file at path whatever it is called, or "" when it cannot.
+func fileIDText(path string) string {
+	id, err := pathIdentity(path)
+	if err != nil {
+		return ""
+	}
+	return fmt.Sprintf("%x-%x", id.vol, id.idx)
+}
+
+// valid reports whether n, read from disk, says something this version understands.
+func (n *restoreNote) valid() bool {
+	switch n.Left {
+	case "unknown":
+		return true
+	case "", "old", "partial", "done", "unsure":
+		return n.Backup != "" && !n.Started.IsZero() && (n.Earlier == nil || n.Earlier.valid())
+	}
+	return false
+}
+
 // settleRestoreNote works out how n's restore left the data folder and keeps the
 // answer. It runs before the catalog is opened again.
 func (a *App) settleRestoreNote(n *restoreNote) {
 	_, stageErr := os.Lstat(filepath.Join(a.DataDir, n.Stage))
 	sum, _ := hashFileHex(filepath.Join(a.DataDir, "catalog.json"))
+	oldSum, _ := hashFileHex(filepath.Join(n.PreRestoreDir, "catalog.json"))
 	switch {
 	case n.Left != "": // known since an earlier start
 	case n.Installed:
 		n.Left = "done"
-	case n.Stage != "" && errors.Is(stageErr, fs.ErrNotExist), n.CatalogSHA256 != "" && sum == n.CatalogSHA256:
+	case n.StageID != "" && fileIDText(filepath.Join(a.DataDir, "catalog.db")) == n.StageID,
+		n.CatalogSHA256 != "" && sum == n.CatalogSHA256:
 		n.Left = "partial"
+	case n.Stage != "" && errors.Is(stageErr, fs.ErrNotExist), n.CatalogSHA256 != "" && sum != oldSum:
+		n.Left = "unsure"
 	default:
 		n.Left = "old"
 	}
-	if n.Left == "old" && n.Earlier != nil {
+	if n.Left == "old" && n.Earlier != nil && n.Earlier.Left != "old" {
 		n = n.Earlier // everything is as that restore left it
 	}
 	if err := a.saveRestoreNote(n); err != nil {
@@ -120,13 +150,20 @@ func (a *App) settleRestoreNote(n *restoreNote) {
 // noticeInterruptedRestore looks, at a start and before the catalog is opened, for
 // a restore that was interrupted. It logs the notice and returns it.
 func (a *App) noticeInterruptedRestore() string {
-	b, err := readFileRetrying(filepath.Join(a.DataDir, restoreNoteName))
+	path, n := filepath.Join(a.DataDir, restoreNoteName), &restoreNote{}
+	fi, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ""
 	}
-	n := &restoreNote{}
+	var b []byte
+	if err == nil && fi.Size() <= restoreNoteMax {
+		b, err = readFileRetrying(path)
+	}
 	if err == nil {
-		err = json.Unmarshal(b, n)
+		err = json.Unmarshal(b, n) // a note over the limit fails here, as an empty one does
+	}
+	if err == nil && !n.valid() {
+		err = errors.New("it does not say what this version expects")
 	}
 	if err != nil {
 		log.Printf("%s cannot be read: %v", restoreNoteName, err)
@@ -170,8 +207,8 @@ func (n *restoreNote) text() string {
 		made = when(t)
 	}
 	stopped := fmt.Sprintf("The restore of the app backup %s, started %s, did not finish. ", n.Backup, when(n.Started))
-	kept := fmt.Sprintf("The catalog open now is the one from the backup, made %s. The catalog you had before, last saved %s, is kept in %s. ",
-		made, when(n.OldSaved), n.PreRestoreDir)
+	open := fmt.Sprintf("The catalog open now is the one from the backup, made %s. ", made)
+	kept := fmt.Sprintf("The catalog you had before, last saved %s, is kept in %s. ", when(n.OldSaved), n.PreRestoreDir)
 	for e := n.Earlier; e != nil; e = e.Earlier {
 		if e.PreRestoreDir != "" {
 			kept += fmt.Sprintf("An earlier one, last saved %s, is kept in %s. ", when(e.OldSaved), e.PreRestoreDir)
@@ -179,10 +216,13 @@ func (n *restoreNote) text() string {
 	}
 	switch n.Left {
 	case "partial":
-		return stopped + kept + "The backup's settings, keys, job history and file lists may not all be back. Next: restore the same backup again to finish."
+		return stopped + open + kept + "The backup's settings, keys, job history and file lists may not all be back. Next: restore the same backup again to finish."
 	case "done":
-		return fmt.Sprintf("Obelisk stopped just after it put back the app backup %s, before it could say so. ", n.Backup) + kept +
+		return fmt.Sprintf("Obelisk stopped just after it put back the app backup %s, before it could say so. ", n.Backup) + open + kept +
 			"Next: check that your archives are listed, then dismiss this message."
+	case "unsure":
+		return stopped + fmt.Sprintf("Files in the data folder may have changed since, so Obelisk cannot tell which catalog is open now: the one from the backup, made %s, or the one you had before. ", made) +
+			kept + "Next: if you still want the backup, restore it again."
 	}
 	return stopped + fmt.Sprintf("Your catalog was not replaced: the catalog open now is the one you had before, last saved %s. "+
 		"Next: if you still want the backup, start the restore again.", when(n.OldSaved))

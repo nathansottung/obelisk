@@ -30,6 +30,11 @@ func TestRestoreKillHelper(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.Store = s
+	var journalStep string
+	var nth int
+	if n, _ := fmt.Sscanf(step, "%s %d", &journalStep, &nth); n == 2 {
+		stopAtJournalStep(t, journalStep, nth) // inside SQLite, between two steps of the restore
+	}
 	restoreStep = func(got string) {
 		if got == step {
 			fmt.Println("REACHED")
@@ -117,6 +122,7 @@ const (
 	saysOld     = "catalog open now is the one you had before"
 	saysNew     = "catalog open now is the one from the backup"
 	saysPartial = "may not all be back"
+	saysUnsure  = "cannot tell which catalog is open now"
 )
 
 // Killed at any step, on either engine, the next start opens a whole catalog, the
@@ -129,8 +135,10 @@ func TestRestoreKill_NextStartOpensAWholeCatalogAndSaysWhich(t *testing.T) {
 	const oldC, partial, finished, none = "old", "partial", "finished", "none"
 	type kill struct{ step, want string }
 	for engine, kills := range map[string][]kill{
-		"sqlite": {{"started", oldC}, {"staged", oldC}, {"copied", oldC}, {"marked", oldC}, {"released", oldC},
-			{"swapped", partial}, {"keystores/keystore1.json", partial}, {"installed", finished}, {"reopened", finished}, {"done", none}},
+		"sqlite": {{"started", oldC}, {"staged", oldC}, {"copied", oldC}, {"marked", oldC},
+			{"sync 2", oldC}, {"delete 1", oldC}, {"released", oldC}, // a live journal of the old catalog
+			{"swapped", partial}, {"keystores/keystore1.json", partial}, {"installed", finished},
+			{"sync 4", finished}, {"delete 2", finished}, {"reopened", finished}, {"done", none}}, // and of the restored one
 		"json": {{"started", oldC}, {"staged", oldC}, {"copied", oldC}, {"marked", oldC},
 			{"catalog.json", partial}, {"jobs.json", partial}, {"keystores/keystore1.json", partial}, {"installed", finished}, {"reopened", finished}, {"done", none}},
 	} {
@@ -373,24 +381,116 @@ func TestRestoreNotice_AFailurePartwayIsSaidToo(t *testing.T) {
 	})
 }
 
-// A note that cannot be read is not silence: the user is told a restore was
-// interrupted, and can dismiss that.
-func TestRestoreNotice_ADamagedNoteStillSpeaks(t *testing.T) {
-	onEachEngine(t, func(t *testing.T, engine string) {
-		dir, _ := restoreFixture(t, engine)
-		if err := os.WriteFile(filepath.Join(dir, "restore-unfinished.json"), []byte(`{"bac`), 0o600); err != nil {
-			t.Fatal(err)
+// When the files changed before the note was first read (an older version opened the
+// catalog, or the stage was removed), the notice does not claim to know which catalog
+// is open. It says where the old one is kept.
+func TestRestoreNotice_DoesNotClaimMoreThanItKnows(t *testing.T) {
+	check := func(t *testing.T, dir, tarPath string) {
+		t.Helper()
+		first := nextStartClosed(t, dir)
+		pre, _ := filepath.Glob(filepath.Join(dir, "pre-restore-*"))
+		for _, w := range []string{saysUnsure, tarPath, pre[0], "Next: "} {
+			if !strings.Contains(first, w) {
+				t.Errorf("the notice does not say %q:\n%s", w, first)
+			}
 		}
-		app := nextStart(t, dir)
-		wantNotice(t, app, "restoring", "Next: ", time.Now().Format("2006"))
-		if err := app.dismissRestoreNotice(); err != nil {
-			t.Fatal(err)
+		if strings.Contains(first, saysOld) || strings.Contains(first, saysNew) || strings.Contains(first, "not replaced") {
+			t.Errorf("the notice claims to know which catalog is open:\n%s", first)
 		}
-		app.Store.Close()
-		if n := nextStartClosed(t, dir); n != "" {
-			t.Errorf("the notice came back: %q", n)
+		if again := nextStartClosed(t, dir); again != first {
+			t.Errorf("the second start says %q, the first said %q", again, first)
+		}
+	}
+	t.Run("catalog.json edited", func(t *testing.T) {
+		dir, tarPath := restoreFixture(t, "json")
+		killRestoreAt(t, dir, tarPath, "catalog.json")
+		s := openEngineStore(t, "json", dir)
+		s.AddCollection("Edited by an older version")
+		s.Close()
+		check(t, dir, tarPath)
+	})
+	t.Run("stage removed", func(t *testing.T) {
+		dir, tarPath := restoreFixture(t, "sqlite")
+		killRestoreAt(t, dir, tarPath, "marked")
+		stages, _ := filepath.Glob(filepath.Join(dir, catalogDBName+".restore-*"))
+		if len(stages) == 0 {
+			t.Fatal("no stage was left")
+		}
+		for _, p := range stages {
+			if err := os.Remove(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check(t, dir, tarPath)
+	})
+	t.Run("catalog.db edited", func(t *testing.T) { // still the same file, so still known
+		dir, tarPath := restoreFixture(t, "sqlite")
+		killRestoreAt(t, dir, tarPath, "swapped")
+		s := openEngineStore(t, "sqlite", dir)
+		s.AddCollection("Edited by an older version")
+		s.Close()
+		if got := nextStartClosed(t, dir); !strings.Contains(got, saysNew) {
+			t.Errorf("the notice does not say the backup's catalog is open:\n%s", got)
 		}
 	})
+}
+
+// Two restores, both stopped before they changed anything: the notice names the
+// newer one.
+func TestRestoreNotice_TheNewerOfTwoThatChangedNothing(t *testing.T) {
+	onEachEngine(t, func(t *testing.T, engine string) {
+		dir, tarPath := restoreFixture(t, engine)
+		newer := filepath.Join(t.TempDir(), "newer backup.tar")
+		b, err := os.ReadFile(tarPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(newer, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		killRestoreAt(t, dir, tarPath, "marked")
+		killRestoreAt(t, dir, newer, "marked")
+		got := nextStartClosed(t, dir)
+		if !strings.Contains(got, newer) || strings.Contains(got, tarPath) || !strings.Contains(got, saysOld) {
+			t.Errorf("want the newer restore %s named:\n%s", newer, got)
+		}
+	})
+}
+
+// A note that cannot be read, or says nothing this version understands, is not
+// silence: the user is told a restore was interrupted, and can dismiss that.
+func TestRestoreNotice_ADamagedNoteStillSpeaks(t *testing.T) {
+	const rest = `"started":"2026-01-02T03:04:05Z","old_saved":"2026-01-02T03:04:05Z"`
+	for name, note := range map[string]string{
+		"cut short": `{"bac`, "empty": ``, "null": `null`, "no fields": `{}`,
+		"no dates":              `{"backup":"b.tar"}`,
+		"a newer version's":     `{"backup":"b.tar","left":"sideways",` + rest + `}`,
+		"an odd earlier one":    `{"backup":"b.tar","earlier":{},` + rest + `}`,
+		"far too large to read": `{"backup":"` + strings.Repeat("b", 1<<20) + `",` + rest + `}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			onEachEngine(t, func(t *testing.T, engine string) {
+				t.Setenv(catalogEngineEnv, engine)
+				dir := t.TempDir()
+				openEngineStore(t, engine, dir).Close()
+				if err := os.WriteFile(filepath.Join(dir, "restore-unfinished.json"), []byte(note), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				app := nextStart(t, dir)
+				wantNotice(t, app, "note about that restore cannot be read", "Next: ", time.Now().Format("2006"))
+				if n := len(app.restoreNotice()); n > 1000 {
+					t.Errorf("the notice is %d characters long", n)
+				}
+				if err := app.dismissRestoreNotice(); err != nil {
+					t.Fatal(err)
+				}
+				app.Store.Close()
+				if n := nextStartClosed(t, dir); n != "" {
+					t.Errorf("the notice came back: %q", n)
+				}
+			})
+		})
+	}
 }
 
 // The real binary says it in its log and to the page, and stops once dismissed.

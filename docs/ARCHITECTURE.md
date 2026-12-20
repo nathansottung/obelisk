@@ -588,9 +588,11 @@ both engines.
   (`restore_notice.go`). On either engine the catalog is replaced by one rename, so
   a start after a crash opens the whole old or the whole restored catalog; settings,
   keys, `jobs.json` and file lists go in one at a time after it. A start that finds
-  the note works out, before the catalog is opened, which catalog is in place, and
-  the log and the page say it until the user dismisses the notice or a restore
-  finishes.
+  the note works out, before the catalog is opened, which catalog is in place (by the
+  restored database's file identity, or `catalog.json`'s SHA-256), and the log and
+  the page say it until the user dismisses the notice or a restore finishes. When
+  the files changed before the note was first read, the notice says it cannot tell;
+  when the note is damaged, it says that instead.
 - **S9 — cutover** (`swapgate.go`, `catalog_upgrade.go`, `catalog_export.go`).
   First, no catalog edit lands during a restore's or a data folder move's swap,
   job or not, on either engine. The app's swap gate waits for every API request in
