@@ -47,3 +47,41 @@ func TestDialogFit_SmallWindowRules(t *testing.T) {
 		}
 	}
 }
+
+func TestDialogFit_NavAndRestoreLayout(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("ui", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	if !strings.Contains(s, "@media (min-width:761px){nav{position:sticky;top:0;height:100vh;overflow-y:auto}}") {
+		t.Error("on a wide window the nav column must stay put and scroll on its own")
+	}
+	// the line that explains Restore comes before the row of buttons, so the button can move to the footer
+	h, r := strings.Index(s, "Repairs with par2 if needed"), strings.Index(s, `onclick="go()">Restore</button>`)
+	if h < 0 || r < 0 || h > r {
+		t.Errorf("the Restore help line must come before the Restore button row (%d, %d)", h, r)
+	}
+}
+
+const dialogFocusAssertions = `
+const __fail=[];
+const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
+(async()=>{
+  const mk=(t,vis,extra)=>Object.assign({type:t,offsetParent:vis?{}:null,focused:false,focus(){this.focused=true},closest:()=>null},extra||{});
+  const hidden=mk('text',false),box=mk('checkbox',true),ro=mk('text',true,{readOnly:true}),typed=mk('text',true),later=mk('text',true);
+  // the page's own selector decides what is a candidate; the fake returns what it would match
+  const d={querySelectorAll:sel=>{globalThis.__sel=sel;return [hidden,ro,typed,later]}};
+  dlgFocus(d);
+  ck(typed.focused&&!hidden.focused&&!ro.focused&&!later.focused,'the first visible, editable field must take focus');
+  ck(/checkbox/.test(globalThis.__sel)&&/radio/.test(globalThis.__sel),'checkboxes and radio buttons are not chosen: '+globalThis.__sel);
+  dlgFocus({querySelectorAll:()=>[]}); // nothing to focus: no error
+  if(__fail.length){console.error('FAIL\n - '+__fail.join('\n - '));process.exit(1)}
+  console.log('PASS');process.exit(0);
+})();
+`
+
+func TestDialogFit_FocusFirstField(t *testing.T) {
+	runUIHarness(t, "dialog_focus_harness.js", dialogFocusAssertions,
+		"SKIPPED, NOT PASSED: node is not on PATH, so dlgFocus was NOT executed here.")
+}

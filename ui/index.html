@@ -185,6 +185,7 @@ input[type=radio],input[type=checkbox]{width:auto;padding:0;margin:3px 0 0;flex:
 label.row{flex-wrap:nowrap}
 label.row>*:not(input){min-width:0;overflow-wrap:anywhere}
 .full{width:100%}
+@media (min-width:761px){nav{position:sticky;top:0;height:100vh;overflow-y:auto}}
 @media (max-width:760px){body{flex-direction:column}nav{width:100%;min-height:0}nav a{border-left:none}main{padding:18px}
   nav .grphdr{padding:10px 18px}nav a{padding:9px 18px}}
 
@@ -496,7 +497,7 @@ function confirmDestructive(op,params){
       try{const r=await api('POST','/api/destructive/execute',{token:p.token,confirm:word});settled=true;d.close();resolve(r)}
       catch(e){settled=true;d.close();reject(e)}
     };
-    d.showModal();
+    d.showModal();dlgFocus(d);
   });
 }
 const api=async(m,u,b,sig)=>{
@@ -2578,8 +2579,8 @@ function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
   <label>Source (package folder on the medium; blank = recorded location)</label><input id="d1" class="full">
   <label>Restore into</label><input id="d2" class="full" placeholder="D:\\restore">${browseBtn('d2')}
   <label>Only these paths (optional, one per line)</label><textarea id="d3" class="full" rows="3" style="font:12px var(--mono)"></textarea>
-  <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Restore</button></div>
-  <div class="help">Repairs with par2 if needed, decrypts if encrypted, then unpacks.</div>`,
+  <div class="help">Repairs with par2 if needed, decrypts if encrypted, then unpacks.</div>
+  <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Restore</button></div>`,
   async()=>{const out=$('#d2').value.trim();if(!out)return;
     const mem=$('#d3').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
     if(!(await restoreGate(out)))throw new Error('Nothing restored: choose what to do about '+out+' first');
@@ -5082,13 +5083,17 @@ function importDlg(){dlg(`<h1>Import a portable export</h1>
 let dlgGo=null;
 // A dialog whose body scrolls while its row of buttons stays in view.
 function dlgShell(d,body,foot){d.classList.add('dsh');d.innerHTML='<div class="dlgbody">'+body+'</div><div class="row dlgfoot">'+foot+'</div>'}
+// On open, the first field you can type in (not a checkbox or radio button, which Enter or Space
+// could toggle by accident) takes focus, so a typed-word box is in view.
+function dlgFocus(d){const e=[...d.querySelectorAll('.dlgbody input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=button]),.dlgbody select,.dlgbody textarea')]
+  .find(x=>x.offsetParent&&!x.disabled&&!x.readOnly&&!(x.closest&&x.closest('details:not([open])')));if(e)e.focus()}
 function dlg(html,onGo){let d=$('#dlg');if(!d){d=document.createElement('dialog');d.id='dlg';document.body.append(d)}
   dlgShell(d,html,'<button class="btn ghost" onclick="document.querySelector(\'#dlg\').close()">Cancel</button>');
   // The main button joins Cancel in the footer, so both stay in view while the body scrolls.
   const last=d.querySelector('.dlgbody>.row:last-child'),kids=last?[...(last.children||[])]:[];
   if(kids.length&&kids.every(k=>k.tagName==='BUTTON')&&kids.some(k=>k.getAttribute('onclick')==='go()')){d.querySelector('.dlgfoot').prepend(...kids);last.remove()}
   dlgGo=async()=>{try{await onGo();d.close()}catch(e){toast(e.message,1)}};
-  d.showModal()}
+  d.showModal();dlgFocus(d)}
 function go(){if(dlgGo)dlgGo()}
 const views={home:vHome,vault:vVault,protection:vProtection,integrity:vIntegrity,packages:vChunks,burn:vBurn,volumes:vVolumes,locations:vLocations,dock:vDock,cardcheck:vCardCheck,events:vEvents,templates:vTemplates,plans:vPlans,conflicts:vConflicts,compare:vCompare,quarantine:vQuarantine,keys:vKeys,jobs:vJobs,job:vJobDetail,explore:vExplore,settings:vSettings,where:vWhere};
 /* ================= Compare drives =================
