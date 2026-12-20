@@ -108,8 +108,8 @@ system's temporary folder, with each catalog engine, and removes the copies. An
 export that passes will open.
 
 Both commands read the whole catalog into memory, as the first start does. A
-catalog of a million files (a 300 MB export) used about 2 GB of memory and took
-about three minutes. Allow free disk space of about four times the export's size.
+catalog of a million files (a 300 MB export) used about 5 GB of memory and took
+about three minutes; the first start used almost as much. Allow free disk space of about four times the export's size.
 
 **2. Recover it into a new data folder** on a local drive. The command makes the
 folder, so it must not exist yet:
