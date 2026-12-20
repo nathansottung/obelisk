@@ -794,7 +794,8 @@ type Job struct {
 	BytesTotal int64          `json:"bytes_total,omitempty"`
 	FilesDone  int64          `json:"files_done,omitempty"`  // count-based progress (scan/drift/dock/mirror)
 	FilesTotal int64          `json:"files_total,omitempty"` // total files this job will touch (0 = unknown)
-	etaAt      time.Time      // when ETASeconds was last set; a time not renewed for jobETAStale is not shown
+	etaAt      time.Time      // when ETASeconds was last set
+	etaFor     time.Duration  // how long a step's time stays without a new reading (0: no limit)
 	Result     map[string]any `json:"result,omitempty"` // the finished job's artifact/summary (path, counts, …)
 	// Artifacts is the structured list of concrete things the job produced —
 	// packages staged, files copied, labels/kits generated, catalog records touched.
@@ -4469,8 +4470,8 @@ func (s *Store) SetJobArtifacts(id int, arts []Artifact) error {
 // the limit of the isolation this provides, stated rather than implied.
 func (j *Job) snapshot() *Job {
 	cp := *j
-	if cp.ETASeconds > 0 && time.Since(j.etaAt) > jobETAStale { // no new reading for a while: unknown, not stale
-		cp.ETASeconds, cp.ETAScope = 0, ""
+	if cp.ETAScope == "step" && cp.ETASeconds > 0 && j.etaFor > 0 && time.Since(j.etaAt) > j.etaFor {
+		cp.ETASeconds, cp.ETAScope, cp.RateMBps = 0, "", 0 // a stalled step: unknown, not stale
 	}
 	if j.Artifacts != nil {
 		cp.Artifacts = append([]Artifact(nil), j.Artifacts...)
@@ -4496,17 +4497,14 @@ func (s *Store) Job(id int) *Job {
 	return nil
 }
 
-// jobETAStale is how long a time left stays shown without a new reading.
-var jobETAStale = 30 * time.Second
-
 // SetJobTelemetry updates a running job's live throughput/ETA (0s clear it).
-func (s *Store) SetJobTelemetry(id int, rateMBps, etaSeconds float64, etaScope string, bytesDone, bytesTotal, filesDone, filesTotal int64) {
+func (s *Store) SetJobTelemetry(id int, rateMBps, etaSeconds float64, etaScope string, etaFor time.Duration, bytesDone, bytesTotal, filesDone, filesTotal int64) {
 	s.jobs.mu.Lock()
 	defer s.jobs.mu.Unlock()
 	for _, j := range s.jobs.rows {
 		if j.ID == id {
 			j.RateMBps, j.ETASeconds, j.ETAScope, j.BytesDone, j.BytesTotal = rateMBps, etaSeconds, etaScope, bytesDone, bytesTotal
-			j.etaAt = time.Now()
+			j.etaAt, j.etaFor = time.Now(), etaFor
 			j.FilesDone, j.FilesTotal = filesDone, filesTotal
 		}
 	}

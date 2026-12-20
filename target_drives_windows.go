@@ -4,6 +4,7 @@ package main
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -49,9 +50,14 @@ func probeTargetDrive(root string) (TargetDrive, bool) {
 		return TargetDrive{}, false
 	}
 	k := syscall.NewLazyDLL("kernel32.dll")
-	setErrorMode := k.NewProc("SetErrorMode")
-	prev, _, _ := setErrorMode.Call(uintptr(0x0001))
-	defer setErrorMode.Call(prev)
+	// Do not let Windows ask about an empty drive: set the mode for this thread only,
+	// on a thread that stays this one until it is restored.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var prevMode uint32
+	setMode := k.NewProc("SetThreadErrorMode")
+	setMode.Call(uintptr(0x0001), uintptr(unsafe.Pointer(&prevMode)))
+	defer setMode.Call(uintptr(prevMode), 0)
 	var label, fs [64]uint16
 	r, _, _ := k.NewProc("GetVolumeInformationW").Call(uintptr(unsafe.Pointer(p)),
 		uintptr(unsafe.Pointer(&label[0])), uintptr(len(label)), 0, 0, 0,

@@ -2,11 +2,17 @@
 
 package main
 
-import "path/filepath"
+import (
+	"path/filepath"
+	"runtime"
+)
 
 // listTargetRoots lists the mounts the Dock already watches (on macOS, the
 // volumes under /Volumes).
 func listTargetRoots() []string {
+	if runtime.GOOS == "darwin" {
+		return childDirs("/Volumes") // names only: no statfs here, so nothing can block
+	}
 	var out []string
 	for _, m := range enumerateMounts() {
 		out = append(out, m.Path)

@@ -70,6 +70,24 @@ func cgroupAvailable() (int64, bool) {
 		}
 		return []string{base + sub + "/", base + "/"}
 	}
+	// Page cache the kernel can drop is counted in "current" but is not really used.
+	inactive := func(dirs []string, keys ...string) int64 {
+		for _, k := range keys { // in order of preference, wherever each stands in the file
+			for _, d := range dirs {
+				txt, ok := cgroupRead(d + "memory.stat")
+				if !ok {
+					continue
+				}
+				for _, line := range strings.Split(txt, "\n") {
+					if f := strings.Fields(line); len(f) == 2 && f[0] == k {
+						n, _ := strconv.ParseInt(f[1], 10, 64)
+						return n
+					}
+				}
+			}
+		}
+		return 0
+	}
 	best, found := int64(0), false
 	consider := func(limit, use int64) {
 		if limit <= 0 || limit >= 1<<60 { // v1 reports "no limit" as a huge number
@@ -82,12 +100,12 @@ func cgroupAvailable() (int64, bool) {
 	d2 := pick("/sys/fs/cgroup", v2dir)
 	if limit, ok := read(d2, "memory.max"); ok {
 		use, _ := read(d2, "memory.current")
-		consider(limit, use)
+		consider(limit, use-inactive(d2, "inactive_file"))
 	}
 	d1 := pick("/sys/fs/cgroup/memory", v1dir)
 	if limit, ok := read(d1, "memory.limit_in_bytes"); ok {
 		use, _ := read(d1, "memory.usage_in_bytes")
-		consider(limit, use)
+		consider(limit, use-inactive(d1, "total_inactive_file", "inactive_file"))
 	}
 	return best, found
 }
@@ -132,31 +150,69 @@ func sizeWords(b int64) string {
 	return fmt.Sprintf("%.1f GB", float64(b)/float64(gib))
 }
 
+// bufferIdle is the memory that was free when no write held a buffer. Writes that
+// run together share it: each takes a share of what is left of it, whether or not the
+// buffers already taken have been filled (which would only show later as less free
+// memory). Read again whenever nothing is reserved.
+var bufferIdle int64
+
+// bufferNow is the free memory now and whether it could be read. With only the
+// total known (macOS) half of it stands in for free memory; with nothing known, 2 GiB,
+// so the share is the small safe value.
+func bufferNow() (now int64, known bool) {
+	if avail, ok := availableMemory(); ok {
+		return avail, true
+	}
+	if total := memoryNow().TotalBytes; total > 0 {
+		return total / 2, false
+	}
+	return 2 * bufferUnknownBytes, false
+}
+
+// bufferRoom is what a write starting now may take, from the idle figure. Callers hold bufferMu.
+func bufferRoom() (room int64, known bool) {
+	now, known := bufferNow()
+	if bufferReserved == 0 {
+		bufferIdle = now
+	}
+	return int64(bufferFreeShare * float64(min(now, bufferIdle-bufferReserved))), known
+}
+
+// bufferRoomGB is what a write starting now could use, in GB, for the dialog; never
+// less than the two blocks a ring always holds.
+func bufferRoomGB(blockMB int) (gb float64, known bool) {
+	bufferMu.Lock()
+	defer bufferMu.Unlock()
+	room, known := bufferRoom()
+	return float64(max(room, ringBytes(0, blockMB))) / float64(gib), known
+}
+
 // reserveBuffer returns the buffer (GB) a write may use for the one it asked
 // for, takes it from a budget shared by the writes running together, and, when it
 // had to be made smaller, a few words saying what was really used. The caller
-// releases it when the write ends. It only sizes the in-memory ring: what is
-// written, hashed and verified does not depend on it.
+// releases it as soon as the copy into the ring ends. It only sizes the in-memory
+// ring: what is written, hashed and verified does not depend on it.
 func reserveBuffer(wantGB float64, blockMB int) (gb float64, note string, release func()) {
 	want := ringBytes(wantGB, blockMB)
 	minimum := ringBytes(0, blockMB)
-	avail, known := availableMemory()
-	limit := bufferUnknownBytes
-	if known {
-		limit = int64(float64(avail) * bufferFreeShare)
-	}
 	bufferMu.Lock()
-	room := limit - bufferReserved
+	room, known := bufferRoom()
 	use := want
 	if room < use {
 		use = max(room, minimum)
 	}
 	bufferReserved += use
 	bufferMu.Unlock()
+	var once sync.Once
 	release = func() {
-		bufferMu.Lock()
-		bufferReserved -= use
-		bufferMu.Unlock()
+		once.Do(func() {
+			bufferMu.Lock()
+			bufferReserved -= use
+			if bufferReserved <= 0 {
+				bufferReserved, bufferIdle = 0, 0
+			}
+			bufferMu.Unlock()
+		})
 	}
 	// Whole blocks, so the ring is exactly what was reserved.
 	gb = float64(use)/float64(gib) + 1e-9

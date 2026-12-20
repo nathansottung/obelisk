@@ -622,11 +622,11 @@ func runJob(app *App, kind, label string, fn func(progress func(float64, string)
 				l = label + " — " + r.human
 			}
 			_ = app.Store.SetJob(j.ID, r.p, l, "") // progress only: in-memory, never persisted
-			app.Store.SetJobTelemetry(j.ID, r.rate, r.eta, r.scope, r.done, r.size, r.files, r.filesSize)
+			app.Store.SetJobTelemetry(j.ID, r.rate, r.eta, r.scope, r.keepFor, r.done, r.size, r.files, r.filesSize)
 		}
 		gen := app.Store.SaveGen()
 		res, err := fn(prog)
-		app.Store.SetJobTelemetry(j.ID, 0, 0, "", 0, 0, 0, 0)
+		app.Store.SetJobTelemetry(j.ID, 0, 0, "", 0, 0, 0, 0, 0)
 		if err != nil {
 			// fn's error already carries any final catalog-flush failure, folded in by
 			// endBatchInto, so a job whose work succeeded but whose catalog write did
@@ -749,12 +749,11 @@ func api(mux routeRegistrar, app *App) {
 	// CPU count, so the RAM-buffer field can show "your machine: X total, Y free".
 	mux.HandleFunc("GET /api/sysinfo", func(w http.ResponseWriter, r *http.Request) {
 		m := SystemMemory()
-		capGB, capKnown := 0.0, false
-		if avail, ok := availableMemory(); ok {
-			capGB, capKnown = float64(avail)*bufferFreeShare/float64(gib), true
-		} else {
-			capGB = float64(bufferUnknownBytes) / float64(gib)
+		blockMB := 64
+		if cfg, err := app.LoadConfig(); err == nil && cfg.BlockMB > 0 {
+			blockMB = cfg.BlockMB
 		}
+		capGB, capKnown := bufferRoomGB(blockMB) // what a write starting now could use
 		jsonOut(w, map[string]any{
 			"memory": m, "buffer_cap_gb": capGB, "buffer_cap_known": capKnown, "cpus": runtime.NumCPU(), "goos": runtime.GOOS, "goarch": runtime.GOARCH,
 			"data_dir": app.DataDir,
@@ -2295,7 +2294,11 @@ func api(mux routeRegistrar, app *App) {
 		}
 		sources = app.sourceFolders(cid)
 		leave()
-		jsonOut(w, PlugInDrives(par2, sources))
+		if drivesHidden() {
+			jsonOut(w, map[string]any{"drives": []TargetDrive{}, "note": containerDriveNote})
+			return
+		}
+		jsonOut(w, map[string]any{"drives": PlugInDrives(par2, sources)})
 	})
 	register(mux, "GET /api/chunks", func(w http.ResponseWriter, r *http.Request) {
 		cid, _ := strconv.Atoi(r.URL.Query().Get("collection_id"))

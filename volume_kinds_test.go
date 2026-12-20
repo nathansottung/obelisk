@@ -126,3 +126,19 @@ func TestKinds_NamesAndCaseAreStoredAsOneValue(t *testing.T) {
 		}
 	}
 }
+
+// "hdd", "HDD" and "Hard drive" are one kind, so three copies on them are one kind, not three.
+func TestKinds_DifferentKindsAreCountedOnTheNormalizedValue(t *testing.T) {
+	st, cid, _, shootDir, _ := buildPhotographyArchive(t)
+	names := []string{"hdd", "Hard drive", "HDD"}
+	i := 0
+	for _, v := range st.Volumes() {
+		v.Kind = names[i%3]
+		i++
+		st.UpdateVolume(v)
+	}
+	res := noErr[ProtectionResult](t)(st.Protection(cid))
+	if n := nodeByPath(res, shootDir); n == nil || n.Status != StatusPartial || !strings.Contains(n.Detail, "kinds") {
+		t.Fatalf("three spellings of one kind should be PARTIAL on kinds, got %v", n)
+	}
+}

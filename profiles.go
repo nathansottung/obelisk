@@ -194,7 +194,7 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 					allVerified = false
 				}
 				if v := vols[sg.VolumeID]; v != nil {
-					kinds[v.Kind] = true
+					kinds[normalizeKind(v.Kind)] = true
 					locationSet[v.LocationID] = true
 					if volumeOffsite(v, locs) {
 						offsite = true
@@ -222,7 +222,7 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 			continue
 		}
 		out[strconv.Itoa(cp.VolumeID)] = physCopy{
-			kinds:      map[string]bool{v.Kind: true},
+			kinds:      map[string]bool{normalizeKind(v.Kind): true},
 			offsite:    volumeOffsite(v, locs),
 			locations:  map[int]bool{v.LocationID: true},
 			verifiedAt: cp.LastVerifiedAt,
@@ -263,7 +263,7 @@ func dimsFromCopies(cps map[string]physCopy, prof *Profile) fileDims {
 		}
 		for k := range pc.kinds {
 			kindSet[k] = true
-			if prof != nil && len(prof.MediaKindsAllowed) > 0 && !containsFold(prof.MediaKindsAllowed, k) {
+			if prof != nil && len(prof.MediaKindsAllowed) > 0 && !containsFold(normalizeKinds(prof.MediaKindsAllowed), k) {
 				d.disallowed = true
 			}
 		}

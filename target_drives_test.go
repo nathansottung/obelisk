@@ -50,21 +50,130 @@ func TestDriveTarget_FAT32SegmentsFitTheFileLimit(t *testing.T) {
 
 func TestMountRoots_OnlyRealMounts(t *testing.T) {
 	text := strings.Join([]string{
-		"/dev/sda2 / ext4 rw 0 0",
+		"/dev/sda2 / btrfs rw,subvol=/@ 0 0",
+		"/dev/sda2 /home btrfs rw,subvol=/@home 0 0",
+		"/dev/sda2 /var/log btrfs rw,subvol=/@log 0 0",
 		"/dev/sda1 /boot/efi vfat rw 0 0",
 		"/dev/sdb1 /media/user/STICK\\040ONE vfat rw 0 0",
-		"/dev/sdc1 /mnt/backup ext4 rw 0 0",
-		"/dev/sdc1 /mnt/backup ext4 rw 0 0",
+		"/dev/sdc1 /mnt/readonly ext4 ro,relatime 0 0",
+		"/dev/sdd1 /mnt/backup ext4 rw 0 0",
+		"/dev/sdd1 /mnt/backup ext4 rw 0 0",
 		"server:/export /mnt/nas nfs4 rw 0 0",
 		"//srv/share /mnt/share cifs rw 0 0",
 		"tmpfs /mnt/ramdisk tmpfs rw 0 0",
 		"/dev/loop3 /snap/core/1 squashfs ro 0 0",
 		"proc /proc proc rw 0 0",
 	}, "\n")
-	got := parseMountRoots(text)
+	got := parseMountRoots(text, func(string) bool { return true })
 	want := []string{"/", "/media/user/STICK ONE", "/mnt/backup"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Fatalf("mount roots = %q, want %q (plain folders, network, ram and boot mounts are not drives)", got, want)
+		t.Fatalf("mount roots = %q, want %q (each device once, no read-only, plain folders, network, ram or boot mounts)", got, want)
+	}
+	// A file mounted over on a device (resolv.conf) must not use the device up: the
+	// real folder mounted from the same device is still a drive.
+	two := "/dev/sdx1 /etc/resolv.conf ext4 rw 0 0\n/dev/sdx1 /data ext4 rw 0 0"
+	if got := parseMountRoots(two, func(p string) bool { return p != "/etc/resolv.conf" }); fmt.Sprint(got) != "[/data]" {
+		t.Fatalf("directory check must come before a device counts as seen: %q", got)
+	}
+	// Every mount on the device of / belongs to the system.
+	if !mountOnSystemDevice(text, "/home") || !mountOnSystemDevice(text, "/") || mountOnSystemDevice(text, "/mnt/backup") {
+		t.Fatal("a mount on the device of / is the system's; others are not")
+	}
+}
+
+func TestContainer_ListsNoDrivesAndSaysWhy(t *testing.T) {
+	old := drivesHidden
+	drivesHidden = func() bool { return true }
+	t.Cleanup(func() { drivesHidden = old })
+	stubDrives(t, []string{"X:/"}, func(p string) (TargetDrive, bool) {
+		return TargetDrive{Path: p, FS: "NTFS", FreeBytes: 100e9}, true
+	})
+	s := newIT(t)
+	m := s.obj("GET", "/api/plan/drives", nil)
+	if ds, _ := m["drives"].([]any); len(ds) != 0 {
+		t.Fatalf("a container cannot see plugged-in drives: %v", m)
+	}
+	if !strings.Contains(fmt.Sprint(m["note"]), "Obelisk runs in a container and cannot see plugged-in drives. Use Custom size.") {
+		t.Fatalf("note: %v", m["note"])
+	}
+	for name, f := range map[string]containerFacts{
+		"containerenv": {ContainerEnvFile: true}, "dockerenv": {DockerEnvFile: true},
+		"cgroup": {Cgroup: "12:memory:/docker/abc"}, "container variable": {EnvContainer: "podman"},
+		"kubernetes": {K8sHost: "10.0.0.1"}, "overlay root": {Mounts: "overlay / overlay rw 0 0\n/dev/sda1 /data ext4 rw 0 0"},
+	} {
+		if !containerFromFacts(f) {
+			t.Errorf("%s should be a container", name)
+		}
+	}
+	if containerFromFacts(containerFacts{Cgroup: "0::/user.slice", Mounts: "/dev/sda1 / ext4 rw 0 0\noverlay /mnt/x overlay rw 0 0"}) {
+		t.Error("a host with an overlay mount that is not / is not a container")
+	}
+}
+
+// One probe per drive at a time: a disk that is slow to answer is asked once, not once per caller.
+func TestProbeWithin_OneProbePerDriveInFlight(t *testing.T) {
+	old := targetDriveTimeout
+	targetDriveTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { targetDriveTimeout = old })
+	release := make(chan struct{})
+	var calls atomic.Int32
+	stubDrives(t, []string{"Q:/"}, func(p string) (TargetDrive, bool) {
+		calls.Add(1)
+		<-release
+		return TargetDrive{Path: p, FreeBytes: 1}, true
+	})
+	for i := 0; i < 3; i++ {
+		if d, _ := probeWithin("Q:/"); d.Reason == "" {
+			t.Fatal("a slow drive should be reported as not answering")
+		}
+	}
+	if n := calls.Load(); n != 1 {
+		t.Fatalf("the drive was probed %d times while the first probe was still running", n)
+	}
+	close(release)
+	time.Sleep(50 * time.Millisecond)
+	if d, ok := probeWithin("Q:/"); !ok || d.Reason != "" {
+		t.Fatalf("after the probe ends a new one starts: %+v %v", d, ok)
+	}
+}
+
+// A probe that never returns does not block its drive for good: after the stale time
+// one new probe may start.
+func TestProbeWithin_AStuckProbeIsReplacedAfterAWhile(t *testing.T) {
+	oldT, oldS := targetDriveTimeout, probeStale
+	targetDriveTimeout, probeStale = 50*time.Millisecond, 150*time.Millisecond
+	t.Cleanup(func() { targetDriveTimeout, probeStale = oldT, oldS })
+	block := make(chan struct{})
+	t.Cleanup(func() { close(block) })
+	var calls atomic.Int32
+	stubDrives(t, []string{"S:/"}, func(p string) (TargetDrive, bool) {
+		if calls.Add(1) == 1 {
+			<-block // the first one never returns
+		}
+		return TargetDrive{Path: p, FreeBytes: 1}, true
+	})
+	probeWithin("S:/")
+	time.Sleep(250 * time.Millisecond)
+	if d, ok := probeWithin("S:/"); !ok || d.Reason != "" || calls.Load() != 2 {
+		t.Fatalf("one new probe should start after the stale time: %+v calls %d", d, calls.Load())
+	}
+}
+
+// A source belongs to the longest mount that contains it.
+func TestTargetDrives_SourceBelongsToTheLongestMount(t *testing.T) {
+	outer := t.TempDir()
+	inner := filepath.Join(outer, "mnt")
+	src := filepath.Join(inner, "photos")
+	stubDrives(t, []string{outer, inner}, func(p string) (TargetDrive, bool) {
+		return TargetDrive{Path: p, FS: "ext4", FreeBytes: 100e9}, true
+	})
+	ds := PlugInDrives(10, []string{src})
+	if ds[0].HoldsSource || !ds[1].HoldsSource {
+		t.Fatalf("only the inner mount holds the source: %+v", ds)
+	}
+	d, _ := targetDriveByPath(outer, 10, []string{src})
+	if d.HoldsSource {
+		t.Fatal("the outer mount does not hold a source that lies on the inner one")
 	}
 }
 
@@ -80,6 +189,9 @@ func TestTarCost_CountsHeadersAndPadding(t *testing.T) {
 	}
 	if got := tarCost(1, strings.Repeat("d/", 80)+"f"); got != 2048 {
 		t.Errorf("a long name needs an extended header too: %d", got)
+	}
+	if got := tarCost(1, "caf\u00e9.txt"); got != 2048 {
+		t.Errorf("a name with non-ASCII letters needs an extended header: %d", got)
 	}
 }
 
@@ -143,7 +255,7 @@ func TestTargetDrives_PlansToTheDrivesFreeSpace(t *testing.T) {
 	s := newIT(t)
 	s.setConfig(nil)
 	cid := catalogFiles(t, s, "D", 3, 120_000_000)
-	list := s.arr("GET", fmt.Sprintf("/api/plan/drives?collection_id=%d", cid), nil)
+	list, _ := s.obj("GET", fmt.Sprintf("/api/plan/drives?collection_id=%d", cid), nil)["drives"].([]any)
 	if len(list) != 3 {
 		t.Fatalf("drives: %v", list)
 	}
