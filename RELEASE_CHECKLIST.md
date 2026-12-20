@@ -79,7 +79,7 @@ push-time items (CI, tag) after pushing; everything else is verified in-repo.
   `go vet` → `go build` → `go test ./... -v`. The local equivalent is green above.
 - [ ] **CI is green on the pushed branch** — confirm the **CI** workflow run passes on
   GitHub after pushing (cannot be triggered from here).
-- [ ] **Tag the release** — from a clean `main`: `git tag v0.9.0 && git push --tags`
+- [ ] **Tag the release** (owner only) — from a clean `main`: `git tag v0.9.0 && git push --tags`
   (drives `release.yml`: cross-compiled binaries, checksums, GitHub Release, GHCR image).
 
 - [x] **Go module path matches the repo** — `go.mod` is now

@@ -156,7 +156,7 @@ Match the surrounding code — it is intentional, not accidental:
 
 ## Writing standard (George Orwell's six rules)
 
-All functional, user-facing prose follows the six rules from George Orwell's
+Text in the UI, the CLI and job messages follows the six rules from George Orwell's
 *"Politics and the English Language"* (1946), quoted here in full:
 
 > 1. Never use a metaphor, simile, or other figure of speech which you are used to
@@ -176,10 +176,11 @@ Two project amendments:
   *Invented or borrowed* jargon is not: prefer "compare" over "reconcile" and
   "inventory" / "read in" over "ingest" in prose, keeping the technical term only in
   code and in that first-use gloss.
-- **(b) Scope.** These rules govern **functional** text: labels, help lines, error
-  messages, dialogs, the handbook, and README instructions. **Brand** lines — the
+- **(b) Scope.** This standard covers text a person acts on while using the app: labels,
+  help lines, errors and dialogs on screen, command-line output, and job status text.
+  Other docs need not follow it, and may use a banned phrase as an example. **Brand** lines — the
   tagline and the About-page epigraph — sit under rule 6 and may keep a deliberate
-  flourish. Developer docs (this file, `ARCHITECTURE.md`) are out of scope.
+  flourish. The handbook has its own guide below.
 
 **Error messages get special attention.** In active voice, each states — in this
 order, three sentences maximum — **what happened, what it means, and what to do
@@ -188,10 +189,11 @@ source. The drive may be failing, or the file changed while copying. Copy it aga
 if it keeps failing, check the drive's health."* Not *"read-back verification
 failed."*
 
-**The lint.** `scripts/prose-lint` greps the UI and docs for a banned list — the
-filler, worn figures, and passive patterns above — and runs in CI as a non-blocking
-warning. The list lives in one editable file, `scripts/banned-phrases.txt`, so the
-standard grows there, not in the script. Jargon like "reconcile"/"ingest" is swept
+**The lint.** `scripts/prose-lint` greps the UI, the README and the handbook for a
+banned list — the filler, worn figures, and passive patterns above — and runs in CI as a
+non-blocking warning. A hit in the README or the handbook is a suggestion, not a rule.
+The list lives in one editable file, `scripts/banned-phrases.txt`, so the standard grows
+there, not in the script. Jargon like "reconcile"/"ingest" is swept
 by hand rather than linted, because those words are also stable code and API names
 that must not change.
 
@@ -367,6 +369,8 @@ Releases are fully automated by [`.github/workflows/release.yml`](../.github/wor
 pushing a `v*` tag cross-compiles all targets (pure Go, `CGO_ENABLED=0`), zips
 each with the docs, writes `SHA-256SUMS.txt`, and publishes a GitHub Release.
 The version is baked into the binary via `-ldflags "-X main.appVersion=<tag>"`.
+
+Only the owner tags a release:
 
 ```bash
 # from a clean main that builds + vets + tests green:
