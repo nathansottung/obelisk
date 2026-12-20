@@ -388,7 +388,9 @@ func copyResult(cp Copy) string {
 			res = "FAILED ✗"
 		}
 	}
-	if cp.LastVerifiedAt != nil {
+	if cp.VerifyOK == nil && cp.LastCheckOK != nil && *cp.LastCheckOK && cp.LastCheckLevel == VerifyB && cp.LastCheckAt != nil {
+		res = "not verified; last read in full " + cp.LastCheckAt.UTC().Format("2006-01-02")
+	} else if cp.LastVerifiedAt != nil {
 		res += " " + cp.LastVerifiedAt.UTC().Format("2006-01-02")
 	}
 	if cp.Repairable {

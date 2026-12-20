@@ -198,6 +198,45 @@ func (s *Store) RecordAdoptedCopy(c *Chunk, volumeID int, path, id string, verif
 	_ = s.save()
 }
 
+// packageCopies is a snapshot of every current copy held in one folder, each with the
+// payload hash it was written with.
+func (s *Store) packageCopies() []recordedCopy {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []recordedCopy
+	for _, c := range s.c.Chunks {
+		if c.Mirror {
+			continue
+		}
+		for _, cp := range c.Copies {
+			if !cp.Superseded && len(cp.Segments) == 0 {
+				cp.PayloadHash = c.valuesOf(&cp).PayloadHash
+				out = append(out, recordedCopy{c: c, cp: cp})
+			}
+		}
+	}
+	return out
+}
+
+func (s *Store) isUnregistered(volumeID int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.isUnregisteredLocked(volumeID)
+}
+
+// moveCopy records that a copy with no ID is now at path.
+func (s *Store) moveCopy(c *Chunk, was Copy, path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range c.Copies {
+		if cp := &c.Copies[i]; !cp.Superseded && cp.CopyID == "" && cp.VolumeID == was.VolumeID && cp.Path == was.Path {
+			cp.Path = path
+			_ = s.save()
+			return
+		}
+	}
+}
+
 // RetireOverwrittenSpan runs once a write has replaced files on a tape. A set whose
 // ID the tape held is history at once if it is another build, and loses its credit if
 // it is the same build: that tape will hold the new set's ID. For a tape with no ID,

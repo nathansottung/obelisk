@@ -1,0 +1,21 @@
+HOW TO RESTORE OLDPLAIN-C0001
+==========================================================
+This package is stored UNENCRYPTED — no passphrase or key needed.
+The payload file OLDPLAIN-C0001.tar.gpg is a plain POSIX tar (the .gpg
+name is kept only so the media layout matches encrypted packages).
+
+You need exactly two ubiquitous open-source programs:
+  par2  (github.com/Parchive/par2cmdline)  - repair
+  tar   (POSIX standard, preinstalled)     - extract
+
+1) VERIFY / REPAIR:
+     par2 verify OLDPLAIN-C0001.tar.gpg.par2
+     par2 repair OLDPLAIN-C0001.tar.gpg.par2      (only if verify fails)
+2) EXTRACT all, or one file (tar reads it directly, no gpg step):
+     tar -xf OLDPLAIN-C0001.tar.gpg
+     tar -xf OLDPLAIN-C0001.tar.gpg path/to/one/file
+
+Integrity (SHA256):  payload 8b965a3fa8f3dfc6a38069406ce114837fc56dacd3448093d54802cf110f5918
+Full file list: OLDPLAIN-C0001.manifest.json
+No compression anywhere — extracted bytes are the originals.
+==========================================================

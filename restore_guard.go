@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -58,8 +59,9 @@ func (d *DestRoot) removeWork(rel string) error {
 
 // copyForRepair copies the payload enc and every par2 file of its set (enc.par2,
 // enc.vol….par2) into dir, and returns the copy of the payload. Only enc's folder
-// is read; nothing is written there.
-func copyForRepair(enc, dir string) (string, error) {
+// is read; nothing is written there. sets is a par2 file of each set with another
+// name, copied too with the rest of its set.
+func copyForRepair(enc, dir string, sets ...string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
@@ -68,10 +70,16 @@ func copyForRepair(enc, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	names := []string{base}
+	names, stems := []string{base}, []string{base + "."}
+	for _, f := range sets {
+		stems = append(stems, par2VolSuffix.ReplaceAllString(filepath.Base(f), "")+".")
+	}
+	ofSet := func(n string) bool {
+		return slices.ContainsFunc(stems, func(s string) bool { return strings.HasPrefix(n, s) })
+	}
 	for _, e := range entries {
 		n := e.Name()
-		if e.Type().IsRegular() && strings.HasPrefix(n, base+".") && strings.HasSuffix(strings.ToLower(n), ".par2") {
+		if e.Type().IsRegular() && ofSet(n) && strings.HasSuffix(strings.ToLower(n), ".par2") {
 			names = append(names, n)
 		}
 	}

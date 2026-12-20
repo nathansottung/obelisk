@@ -172,7 +172,7 @@ func (f *adoptFix) want(res map[string]any, state string) (item map[string]any) 
 
 func TestAdoptCheck_States(t *testing.T) {
 	none := func(string) bool { return false }
-	both := func(n string) bool { return isPar2(n) || isManifest(n) }
+	noPar2 := func(n string) bool { return isPar2(n) || isNote(n) }
 	for _, tc := range []struct {
 		name, from string
 		key        bool
@@ -183,19 +183,19 @@ func TestAdoptCheck_States(t *testing.T) {
 	}{
 		{"plain good", frozenPlainDir, false, none, false, "verified", nil},
 		{"plain damaged", frozenPlainDir, false, none, true, "damaged", true},
-		{"plain, manifest only, good", frozenPlainDir, false, isPar2, false, "verified", nil},
-		{"plain, manifest only, damaged", frozenPlainDir, false, isPar2, true, "damaged", false},
+		{"plain, manifest only, good", frozenPlainDir, false, noPar2, false, "verified", nil},
+		{"plain, manifest only, damaged", frozenPlainDir, false, noPar2, true, "damaged", false},
 		{"plain, par2 only, good", frozenPlainDir, false, isManifest, false, "verified", nil},
 		{"plain, par2 only, damaged", frozenPlainDir, false, isManifest, true, "damaged", true},
-		{"plain, neither", frozenPlainDir, false, both, false, "not_verified", nil},
-		{"plain, neither, damaged", frozenPlainDir, false, both, true, "not_verified", nil},
+		{"plain, neither", frozenPlainDir, false, dropAll, false, "not_verified", nil},
+		{"plain, neither, damaged", frozenPlainDir, false, dropAll, true, "not_verified", nil},
 		{"encrypted good, key here", frozenEncDir, true, none, false, "verified", nil},
 		{"encrypted damaged, key here", frozenEncDir, true, none, true, "damaged", true},
-		{"encrypted, key here, no par2, good", frozenEncDir, true, isPar2, false, "verified", nil},
-		{"encrypted, key here, no par2, damaged", frozenEncDir, true, isPar2, true, "damaged", false},
+		{"encrypted, key here, no par2, good", frozenEncDir, true, noPar2, false, "verified", nil},
+		{"encrypted, key here, no par2, damaged", frozenEncDir, true, noPar2, true, "damaged", false},
 		{"encrypted good, no key", frozenEncDir, false, none, false, "verified", nil},
 		{"encrypted damaged, no key", frozenEncDir, false, none, true, "damaged", true},
-		{"encrypted, no key, no par2", frozenEncDir, false, isPar2, false, "not_verified", nil},
+		{"encrypted, no key, no par2", frozenEncDir, false, noPar2, false, "not_verified", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newAdoptFix(t, tc.key)
@@ -251,7 +251,7 @@ func TestAdoptCheck_DamagePastRepair(t *testing.T) {
 // A par2 set that protects some other file proves nothing about this one.
 func TestAdoptCheck_Par2SetOfAnotherFileProvesNothing(t *testing.T) {
 	f := newAdoptFix(t, false)
-	payload := f.put(frozenPlainDir, isManifest)
+	payload := f.put(frozenPlainDir, notPar2)
 	dir := filepath.Dir(payload)
 	other := filepath.Join(dir, "other.bin")
 	if err := os.WriteFile(other, []byte(strings.Repeat("another file\n", 500)), 0o644); err != nil {
@@ -378,8 +378,8 @@ func TestAdoptCheck_VerifyOfAnOlderAdoption(t *testing.T) {
 	}{
 		{"good", nil, false, true, true},
 		{"damaged", nil, true, false, false},
-		{"damaged, par2 only", isManifest, true, false, false},
-		{"nothing to check it by", func(n string) bool { return isPar2(n) || isManifest(n) }, false, true, false},
+		{"damaged, par2 only", notPar2, true, false, false},
+		{"nothing to check it by", dropAll, false, true, false},
 	} {
 		for _, campaign := range []bool{false, true} {
 			t.Run(tc.name+map[bool]string{false: "", true: ", campaign"}[campaign], func(t *testing.T) {
@@ -422,7 +422,7 @@ func TestAdoptCheck_VerifyOfAnOlderAdoption(t *testing.T) {
 // medium. Verify says the file changed, and adopting again records it as verified.
 func TestAdoptCheck_RepairedWithOnlyAPar2Set(t *testing.T) {
 	f := newAdoptFix(t, false)
-	payload := f.put(frozenPlainDir, isManifest)
+	payload := f.put(frozenPlainDir, notPar2)
 	flipByte(t, payload)
 	f.want(f.adopt(), "damaged")
 	flipByte(t, payload)

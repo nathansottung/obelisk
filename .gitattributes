@@ -27,3 +27,6 @@
 
 # Frozen fixtures of old catalog formats are byte-exact: never normalize them.
 testdata/frozen/** -text
+
+# A package written by an old build is byte-exact too.
+testdata/old-plain-tar-gpg/OLDPLAIN-C0001/** -text

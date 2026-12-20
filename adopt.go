@@ -8,13 +8,13 @@ package main
 // (decrypting via the keystores when it's a .gpg), check the bytes against what was
 // recorded when the package was made (adopt_check.go), and record a package with a
 // Copy on the operator's chosen volume. Only a copy that check proves is verified;
-// the others are recorded as not verified, or as damaged. Adoption is idempotent: a
-// payload whose hash is already cataloged is skipped, so re-running it — or pointing
-// it at one of Obelisk's own written chunks — is a no-op beyond the report.
+// the others are recorded as not verified, or as damaged. Adopting a medium again never
+// adds it twice: a copy that is verified and unchanged is skipped, and any other copy
+// already on record, adopted or written by Obelisk, gets the result of this check.
 
 import (
 	"bytes"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -73,74 +73,10 @@ func hasPar2Set(cand adoptCand) bool {
 }
 
 // readAdoptManifest loads NAME.manifest.json (plaintext), or decrypts
-// NAME.manifest.json.gpg by trying each keystore passphrase. Returns the parsed
+// NAME.manifest.json.gpg with a key from the keystores. Returns the parsed
 // manifest, the key_ref that decrypted it (if any), and whether one was found.
 func (a *App) readAdoptManifest(dir, name string) (m map[string]any, keyRef string, found bool, err error) {
-	if b, e := os.ReadFile(filepath.Join(dir, name+".manifest.json")); e == nil {
-		if e := json.Unmarshal(b, &m); e != nil {
-			return nil, "", true, fmt.Errorf("manifest is not valid JSON: %w", e)
-		}
-		return m, "", true, nil
-	}
-	encPath := filepath.Join(dir, name+".manifest.json.gpg")
-	if _, e := os.Stat(encPath); e != nil {
-		return nil, "", false, nil // no manifest at all
-	}
-	gpgBin, e := a.tool("gpg")
-	if e != nil {
-		return nil, "", true, e
-	}
-	for _, ref := range a.adoptKeyRefs(dir) {
-		pass, pe := a.Passphrase(ref)
-		if pe != nil {
-			continue
-		}
-		plain, de := gpgDecryptToMem(gpgBin, pass, encPath)
-		if de != nil {
-			continue
-		}
-		if e := json.Unmarshal(plain, &m); e == nil {
-			return m, ref, true, nil
-		}
-	}
-	return nil, "", true, fmt.Errorf("found an encrypted manifest but no keystore passphrase decrypts it")
-}
-
-// adoptKeyRefs is each key to try on a package in dir: those the catalog knows and
-// those only a keystore holds (a fresh catalog knows none), the ones its RESTORE.txt
-// names first.
-func (a *App) adoptKeyRefs(dir string) []string {
-	var refs []string
-	for _, k := range a.Store.KeyMetas() {
-		refs = append(refs, k.Ref)
-	}
-	if cfg, err := a.LoadConfig(); err == nil {
-		for _, p := range cfg.KeystorePaths {
-			ks, err := readStore(p)
-			if err != nil {
-				continue
-			}
-			for _, k := range ks.Keys {
-				if ref, _ := k["key_ref"].(string); ref != "" {
-					refs = append(refs, ref)
-				}
-			}
-		}
-	}
-	note, _ := os.ReadFile(filepath.Join(dir, "RESTORE.txt"))
-	var named, others []string
-	seen := map[string]bool{}
-	for _, ref := range refs {
-		switch {
-		case seen[ref]:
-		case bytes.Contains(note, []byte(ref)):
-			named = append(named, ref)
-		default:
-			others = append(others, ref)
-		}
-		seen[ref] = true
-	}
-	return append(named, others...)
+	return a.newAdoptKeys().readManifest(dir, name, readAdoptNote(dir, name).keys, "", false, nil)
 }
 
 // filesFromManifest converts a manifest "files" array into ChunkFileRefs.
@@ -260,7 +196,7 @@ func (a *App) payloadTOC(payloadPath, keyRef string, encrypted bool) ([]ChunkFil
 
 // AdoptMedia catalogs every payload found under mountPath as a package with a Copy on
 // volumeID, credited as verified only when proveAdopted says its bytes are the ones
-// that were made. It is idempotent by payload hash.
+// that were made. A copy already on record is updated, not added again.
 // deep=true enumerates manifest-less payloads via `tar -tvf` where possible.
 func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool, progress func(float64, string)) (res map[string]any, err error) {
 	if strings.TrimSpace(mountPath) == "" {
@@ -313,6 +249,8 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 	skipped := []map[string]any{}
 	unreadable := []map[string]any{}
 	damagedKnown := []map[string]any{} // damaged copies of packages already on record
+	updated := []map[string]any{}      // copies already on record, checked again
+	keys := a.newAdoptKeys()
 	counts := map[string]int{}
 
 	// MEDIA READ-ONLY: adoption only READS the medium — os.Stat, sumPayload and the
@@ -327,24 +265,42 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 			unreadable = append(unreadable, map[string]any{"name": cand.name, "error": serr.Error()})
 			continue
 		}
-		sums, herr := sumPayload(cand.payloadPath, func(done int64) {
-			progress(at(0.9*float64(done)/float64(max(st.Size(), 1))), progBytes(done, st.Size(), "hashing "+cand.name))
-		})
+		sums, herr := sumWithProgress(cand.payloadPath, "hashing "+cand.name, func(p float64, m string) { progress(at(0.9*p), m) })
 		if herr != nil {
 			unreadable = append(unreadable, map[string]any{"name": cand.name, "error": herr.Error()})
 			continue
 		}
 		h := sums.SHA256
+		// This very copy may be on record already: what was found goes on it, whether
+		// that is new damage, a proof it lacked or the place it is mounted now.
+		if rc := a.copyOnRecord(cand, volumeID, h); rc != nil && !rc.settledAt(cand.dir, h) {
+			proof, handled, err := a.recheckAdopted(rc, cand, mountPath, sums, keys, checking)
+			if err != nil {
+				return nil, err
+			}
+			if handled {
+				counts[proof.State]++
+				row := map[string]any{"name": rc.c.Name, "id": rc.c.ID, "payload_hash": h, "duplicate_of": rc.c.Name, "recorded": true,
+					"state": proof.State, "reason": proof.text(), "repairable": proof.Repairable}
+				if proof.State == adoptDamaged {
+					damagedKnown = append(damagedKnown, row)
+				} else {
+					updated = append(updated, row)
+				}
+				continue
+			}
+		}
 		known := seen[h]
 		if known != nil && !adoptAddsCopy(known, h, volumeID, cand.dir) {
 			skipped = append(skipped, map[string]any{"name": cand.name, "payload_hash": h, "duplicate_of": known.Name})
 			continue
 		}
-		m, kr, found, merr := a.readAdoptManifest(cand.dir, cand.name)
-		proof, perr := a.proveAdopted(cand.payloadPath, sums, m, merr, checking)
-		if perr != nil {
-			unreadable = append(unreadable, map[string]any{"name": cand.name, "error": perr.Error()})
-			continue
+		records := adoptRecordsFor(cand.payloadPath)
+		m, kr, found, merr := keys.readManifest(cand.dir, cand.name, records.note.keys, "", false, checking)
+		proof := a.proveAdopted(cand.payloadPath, sums, records, m, merr, checking)
+		// The first builds named a plain payload .tar.gpg too: its manifest says so.
+		if enc, said := m["encrypted"].(bool); said && !enc && len(manifestPayloadHashes(m, filepath.Base(cand.payloadPath))) > 0 {
+			cand.encrypted = false
 		}
 		now := time.Now().UTC()
 		if known != nil {
@@ -359,13 +315,13 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 			}
 			counts[proof.State]++
 			adopted = append(adopted, map[string]any{"name": known.Name, "id": known.ID, "encrypted": known.Encrypted,
-				"payload_hash": h, "state": proof.State, "reason": proof.Reason, "repairable": false, "added_to": known.Name})
+				"payload_hash": h, "state": proof.State, "reason": proof.text(), "repairable": false, "added_to": known.Name})
 			continue
 		}
 		if proof.State == adoptDamaged && seen[proof.Want] != nil {
 			counts[proof.State]++
 			damagedKnown = append(damagedKnown, map[string]any{"name": cand.name, "payload_hash": h, "duplicate_of": seen[proof.Want].Name,
-				"state": proof.State, "reason": proof.Reason, "repairable": proof.Repairable})
+				"state": proof.State, "reason": proof.text(), "repairable": proof.Repairable})
 			continue
 		}
 
@@ -384,10 +340,18 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 			if s, _ := m["key_ref"].(string); s != "" && keyRef == "" {
 				keyRef = s
 			}
+			if !cand.encrypted {
+				keyRef = ""
+			}
 			tarHash, _ = m["tar_hash"].(string)
 			if p, ok := m["par2_redundancy_percent"].(float64); ok {
 				par2Pct = int(p)
 			}
+		}
+
+		var need adoptKeyNeeded
+		if cand.encrypted && errors.As(merr, &need) {
+			keyRef = need.ref // the package says which key it needs
 		}
 
 		// Deep adopt: enumerate contents from the tar TOC when no manifest listing.
@@ -446,7 +410,7 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 		rec := map[string]any{
 			"name": nc.Name, "id": nc.ID, "encrypted": nc.Encrypted, "payload_hash": h,
 			"files": nc.FileCount, "par2": hasPar2Set(cand), "listing": listingSourceLabel(listingSource),
-			"state": proof.State, "reason": proof.Reason, "repairable": proof.Repairable,
+			"state": proof.State, "reason": proof.text(), "repairable": proof.Repairable,
 		}
 		if deepNote != "" {
 			rec["note"] = deepNote
@@ -459,6 +423,9 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 	if len(damagedKnown) > 0 {
 		summary += fmt.Sprintf(" · %d of the damaged are copies of packages already on record, not added", len(damagedKnown))
 	}
+	if len(updated) > 0 {
+		summary += fmt.Sprintf(" · already on record and checked again %d", len(updated))
+	}
 	if len(spanned) > 0 {
 		summary += " · parts of spanned packages, not adopted: " + strings.Join(spanned, ", ")
 	}
@@ -468,7 +435,7 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 		"mount_path": mountPath, "volume_id": volumeID,
 		"adopted": adopted, "skipped_duplicate": skipped, "unreadable": unreadable,
 		"verified": counts[adoptVerified], "not_verified": counts[adoptUnverified], "damaged": counts[adoptDamaged],
-		"damaged_known": damagedKnown, "spanned_parts": spanned,
+		"damaged_known": damagedKnown, "updated": updated, "spanned_parts": spanned,
 		"summary": summary,
 	}, nil
 }

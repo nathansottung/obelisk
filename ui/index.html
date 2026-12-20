@@ -667,6 +667,7 @@ function copyVerifyLabel(cp){const lvl=cp.last_check_level||'B';const ln=(VLEVEL
     return s}
   if(cp.verify_ok===false&&cp.repairable)return `<span style="color:var(--warn)">repairable with par2${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
   if(cp.verify_ok===false)return `<span style="color:var(--bad)">✗ FAILED (B, full)${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
+  if(cp.last_check_ok===true&&lvl==='B')return `<span style="color:var(--warn)">not verified · last read in full${cp.last_check_at?' '+cp.last_check_at.slice(0,10):''}</span>`;
   if(cp.last_check_ok===true)return `<span style="color:var(--warn)">checked (${lvl}, ${esc(ln.toLowerCase())})${cp.last_check_at?' · '+cp.last_check_at.slice(0,10):''} — advisory, not COMPLETE</span>`;
   if(cp.last_check_ok===false)return `<span style="color:var(--bad)">✗ ${lvl} check failed${cp.last_check_at?' · '+cp.last_check_at.slice(0,10):''}</span>`;
   return '<span class="dim">not verified</span>'}
@@ -3166,14 +3167,18 @@ function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j
   if(j.kind==='incremental'&&r.kept_run)return keptNote(r);
   if(j.kind==='reconcile'&&r.collection_id)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick="vDrift(${r.collection_id},'')">View drift (${r.changes||0}${r.unknown?' · '+r.unknown+' unknown':''})</button>`;
   if(j.kind==='adopt'&&r.verified!=null)return adoptResult(r);
+  if(j.kind==='verify'&&Array.isArray(r.results))return uncredited(r);
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
+// Each package a check of a medium left without credit, why, and what to do next.
+function uncredited(r){
+  return r.results.filter(p=>!p.skipped&&p.reason&&(!p.ok||p.credited===0)).map(p=>`<div class="dim" style="font-size:11px;margin-top:2px"><span style="color:var(--${p.ok?'warn':'bad'})">${p.ok?'not verified':'✗ FAILED'}</span> <span class="mono">${esc(p.chunk)}</span>: ${esc(p.reason)}.</div>`).join('')}
 // What an adoption proved. Every package it could not credit is named with the reason.
 function adoptResult(r){
   const name={verified:'✓ verified',not_verified:'not verified',damaged:'✗ DAMAGED'},col={verified:'ok',not_verified:'warn',damaged:'bad'};
   let h=`<div style="font-size:11.5px;margin-top:3px">${['verified','not_verified','damaged'].map(k=>`<span style="color:var(--${col[k]})">${name[k]}: ${r[k]||0}</span>`).join(' · ')}</div>`;
-  for(const p of [...(r.adopted||[]),...(r.damaged_known||[])].filter(p=>p.state!=='verified'))
-    h+=`<div class="dim" style="font-size:11px;margin-top:2px"><span style="color:var(--${col[p.state]})">${name[p.state]}</span> <span class="mono">${esc(p.name)}</span>: ${esc(p.reason)}.${p.duplicate_of?` It is a copy of ${esc(p.duplicate_of)}, already on record, and was not added.`:''}${p.state==='damaged'?' It does not count as a copy.':' It is listed, and does not count as a verified copy.'}</div>`;
+  for(const p of [...(r.adopted||[]),...(r.updated||[]),...(r.damaged_known||[])].filter(p=>p.state!=='verified'))
+    h+=`<div class="dim" style="font-size:11px;margin-top:2px"><span style="color:var(--${col[p.state]})">${name[p.state]}</span> <span class="mono">${esc(p.name)}</span>: ${esc(p.reason)}.${p.recorded?' This is the copy already on record.':p.duplicate_of?` It is a copy of ${esc(p.duplicate_of)}, already on record, and was not added.`:''}${p.state==='damaged'?(p.recorded?' It no longer counts as a copy.':' It does not count as a copy.'):' It is listed, and does not count as a verified copy.'}</div>`;
   return h}
 // Honesty on the Jobs row: plainly name what a job WRITES and where — by kind, so
 // it's true whether the job is running or done. A concrete output path (from the

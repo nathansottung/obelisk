@@ -1,0 +1,22 @@
+{
+  "cipher": "none — payload is a plain POSIX tar",
+  "ciphertext_bytes": 23040,
+  "ciphertext_hash": "8b965a3fa8f3dfc6a38069406ce114837fc56dacd3448093d54802cf110f5918",
+  "collection_id": 1,
+  "created_utc": "2026-12-20T05:46:11Z",
+  "encrypted": false,
+  "files": [
+    {
+      "file_id": 1,
+      "rel_path": "fixture-file.bin",
+      "size_bytes": 20000,
+      "hash": "de83f3379f114064eabaf86ca03d6506ceb52dc6fb05f150c9b2ebe14f5f1d80"
+    }
+  ],
+  "hash_alg": "SHA256",
+  "mnemosyne_chunk": 1,
+  "name": "OLDPLAIN-C0001",
+  "par2_redundancy_percent": 10,
+  "source_root": "C:\\obelisk-fixture\\old-plain\\source",
+  "tar_hash": "8b965a3fa8f3dfc6a38069406ce114837fc56dacd3448093d54802cf110f5918"
+}
