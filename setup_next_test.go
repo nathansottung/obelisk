@@ -106,3 +106,33 @@ func TestHome_SetupFacts(t *testing.T) {
 		t.Fatalf("a copy that passed its check is verified: %+v", d.Setup)
 	}
 }
+
+const uiSetupGoAssertions = `
+const __fail=[];
+const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
+const pre={tar:{ok:false},par2:{ok:true},gpg:{ok:true},keystores:{ok:false}};
+const f={archives:0,scanned:false,packages:0,built:false,verified_copy:false};
+const {items}=setupSteps({staging_dir:''},pre,f,null);
+const by=t=>items.find(i=>i[0]===t);
+const tools=by('Install the tools'),stg=by('Set a staging folder');
+ck(tools&&tools[4]==='Go to tools'&&tools[7]==='toolsbox','tools step: '+JSON.stringify(tools&&[tools[3],tools[4],tools[7]]));
+ck(stg&&stg[4]==='Go to staging folder'&&stg[7]==='st','staging step: '+JSON.stringify(stg&&[stg[3],stg[4],stg[7]]));
+// The button runs setupGo with the page and the field.
+ck(typeof setupGo==='function','setupGo is missing');
+// A step on Settings, seen from Settings, scrolls to and focuses its field.
+let focused=null,scrolled=0;
+const field=__el('#st');
+field.setAttribute=()=>{};field.scrollIntoView=()=>{scrolled++};field.focus=()=>{focused='st'};
+location.hash='#settings';
+(async()=>{
+  if(typeof setupGo==='function'){setupGo('settings','st');await new Promise(r=>setTimeout(r,50));}
+  ck(focused==='st'&&scrolled>0,'the field was not scrolled to and focused');
+  console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
+  process.exit(__fail.length?1:0);
+})();
+`
+
+func TestSetupUI_StepsOnSettingsGoToTheirField(t *testing.T) {
+	runUIHarness(t, "setup_go_ui_harness.js", uiSetupGoAssertions,
+		"SKIPPED, NOT PASSED: node is not on PATH, so ui/index.html's setup steps were NOT executed here.")
+}

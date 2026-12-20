@@ -1331,7 +1331,7 @@ function setupSteps(cfg,pre,facts,st){
   const wants=t=>reqs.some(r=>r.target===t);
   const sourceless=(st&&st.archive_kind)==='SOURCELESS';
   const items=[
-    ['Install the tools','tar and par2 are needed; gpg only for encrypted backups. Preflight in Settings checks them.',tools,'settings','Open Settings →'],
+    ['Install the tools','tar and par2 are needed; gpg only for encrypted backups. Preflight in Settings checks them.',tools,'settings','Go to tools',false,'','toolsbox'],
   ];
   // Per-target install steps — only for what the user said they'd back up TO.
   for(const r of reqs){
@@ -1342,11 +1342,11 @@ function setupSteps(cfg,pre,facts,st){
     const link=r.link_url?` <a href="${esc(r.link_url)}" target="_blank" rel="noopener">${esc(r.link_text||'install')} →</a>`:'';
     // Not checked reliably (rclone is never detected), and only some targets need them:
     // never the "next" step. When tape, disc or cloud is the only target, savedNext names them.
-    items.push([r.checklist_step,r.need+link,done,'settings','Open Settings →',true,'install']);
+    items.push([r.checklist_step,r.need+link,done,'settings','Go to tools',true,'install','toolsbox']);
   }
   const onlyExtra=reqs.length>0&&reqs.every(r=>r.checklist_step);
   items.push(
-    ['Set a staging folder','Big, fast scratch space where packages are built before being written to media.',staging,'settings','Open Settings →'],
+    ['Set a staging folder','Big, fast scratch space where packages are built before being written to media.',staging,'settings','Go to staging folder',false,'','st'],
     sourceless
       ? ['Create your first archive','A scattered-drives archive — it has no source folder; its files come from the drives you adopt into it.',hasArchive,'vault','Go to Vault →']
       : ['Create your first archive','A body of work you keep together — e.g. "Personal" or "Client Work". It has a source folder you scan.',hasArchive,'vault','Go to Vault →'],
@@ -1364,6 +1364,17 @@ function setupSteps(cfg,pre,facts,st){
   return {items,toWhere,onlyExtra};
 }
 // The first step still to do that is not optional, or null when there is none.
+// A step's button: go to its page, and when it names a field there, scroll to it and focus it.
+// On the same page only the scroll and focus happen (setting the same hash does nothing).
+function setupGo(page,field){
+  if(location.hash!=='#'+page)loc(page);
+  if(!field)return;
+  const tick=()=>{const el=$('#'+field);
+    if(!el||location.hash!=='#'+page)return false;
+    if(el.setAttribute)el.setAttribute('tabindex','-1');el.scrollIntoView({block:'center'});el.focus();return true};
+  if(tick())return;
+  let tries=0;const t=setInterval(()=>{if(tick()||++tries>40)clearInterval(t)},50); // the page may still be drawing
+}
 function nextSetupStep(items){return items.find(it=>!it[2]&&!it[5])||null}
 function gettingStarted(cfg,pre,facts,st,embedded){
   const {items,toWhere}=setupSteps(cfg,pre,facts,st);
@@ -1379,10 +1390,10 @@ function gettingStarted(cfg,pre,facts,st,embedded){
   if(!embedded)h+=modePicker();
   h+=`<div class="panel">${embedded?'<h2>Getting started</h2>':''}<div class="dim" style="margin-bottom:6px">${embedded?'Stays here until one backup copy is verified. ':''}Each step detects its own state. Do them roughly in order; click through to the exact spot.</div>`;
   let n=0;
-  for(const [t,d,done,target,label] of items){ n++;
+  for(const [t,d,done,target,label,,,field] of items){ n++;
     h+=`<div class="chk${done?' done':''}"><div class="mk" aria-hidden="true">${done?'✓':n}</div>
       <div class="bd"><div class="t">${t}${done?' <span class="sr">(done)</span>':''}</div><div class="d">${d}</div>
-      ${done?'':`<div style="margin-top:7px"><button class="btn" onclick="loc('${target}')">${label}</button></div>`}</div></div>`;
+      ${done?'':`<div style="margin-top:7px"><button class="btn" onclick="setupGo('${target}','${field||''}')">${label}</button></div>`}</div></div>`;
   }
   return h+'</div>';
 }
@@ -4053,6 +4064,7 @@ async function vSettings(){
     <div class="row" style="margin-top:14px"><button class="btn" onclick="saveCfg()">Save advanced settings</button></div>
   </div>`;
 
+  if(location.hash!=='#settings')return; // left while this was loading
   $('#view').innerHTML=h;
   ivSync();loadSysinfo();stagingSpace();loadTools();escrowStatus();loadLeftovers();
 }
@@ -4145,13 +4157,13 @@ async function ivApplyKnobs(){
   if(!ivConfirmLower(bv,(_ivEff||{}).build_verify,''))return;
   const sv=beginSave();
   try{await api('PUT','/api/integrity',{build_verify:bv,par2_redundancy:parseInt($('#iv_par2').value)||0,routine_verify_level:$('#iv_rl').value,verify_due_months:parseInt($('#iv_due').value)||12});
-    toast('Integrity saved');lamp();await vSettings();savedNext(sv);}catch(e){toast(e.message,1)}
+    toast('Integrity saved');lamp();if(location.hash==='#settings')await vSettings();savedNext(sv);}catch(e){toast(e.message,1)}
 }
 async function ivApplyPreset(name){
   const tgt=_ivPresets[name]||{};
   if(!ivConfirmLower(tgt.build_verify,(_ivEff||{}).build_verify,''))return;
   const sv=beginSave();
-  try{await api('PUT','/api/integrity',{preset:name});toast('Integrity → '+name);lamp();await vSettings();savedNext(sv);}catch(e){toast(e.message,1)}
+  try{await api('PUT','/api/integrity',{preset:name});toast('Integrity → '+name);lamp();if(location.hash==='#settings')await vSettings();savedNext(sv);}catch(e){toast(e.message,1)}
 }
 
 /* ---- External Tools panel: live detection, browse-to-binary, download links ---- */
@@ -4324,7 +4336,7 @@ async function saveCfgRun(sv){
   // folder for it (create it, or a choice about who can change it) is asked now.
   const aedEl=$('#aed');
   try{if(body.auto_export_dir&&aedEl&&aedEl.value.trim()!==aedEl.defaultValue.trim()&&!(await destGate(body.auto_export_dir))){toast('Settings not saved: choose what to do about '+body.auto_export_dir+' first',1);return}
-    await api('PUT','/api/config',body);toast('Settings saved');lamp();await vSettings();savedNext(sv);}catch(e){toast(e.message,1)}
+    await api('PUT','/api/config',body);toast('Settings saved');lamp();if(location.hash==='#settings')await vSettings();savedNext(sv);}catch(e){toast(e.message,1)}
 }
 // After a save on the Settings page, say what comes next, beside the button that was pressed.
 // beginSave() runs at the click; savedNext() runs once the page is redrawn. Only the latest save
@@ -4365,7 +4377,7 @@ async function savedNext(sv){
     const {items,onlyExtra}=setupSteps(cfg,pre||{},f,st||null);
     const nx=nextSetupStep(items);if(!nx)return;
     const extra=onlyExtra?items.filter(it=>it[6]==='install'&&!it[2]).map(it=>it[0]):[];
-    putSavedNote(sv,`<div style="flex:1"><b>Saved.</b> Next: ${nx[0]}${extra.length?`<div class="dim" style="font-size:11.5px">Your chosen media also need: ${extra.join('; ')}.</div>`:''}</div><button class="btn" onclick="loc('${nx[3]}')">${nx[4]}</button>`);
+    putSavedNote(sv,`<div style="flex:1"><b>Saved.</b> Next: ${nx[0]}${extra.length?`<div class="dim" style="font-size:11.5px">Your chosen media also need: ${extra.join('; ')}.</div>`:''}</div><button class="btn" onclick="setupGo('${nx[3]}','${nx[7]||''}')">${nx[4]}</button>`);
   }catch(e){putSavedNote(sv,`<div style="flex:1"><b>Saved.</b> <span class="dim">The next step could not be read: ${esc(e.message)}</span></div>`)}
 }
 
