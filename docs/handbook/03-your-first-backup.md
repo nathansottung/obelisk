@@ -114,7 +114,7 @@ Writing copies the built package onto your physical drive. A "Copy" is one packa
 
 4. Pick a **Volume**. Since this is your first drive, **register a new one right there**. Give it:
    - a **label** (a name you choose, like `Backup Drive A`),
-   - a **kind** (choose **HDD** for a hard drive, or **SSD** for a solid-state drive),
+   - a **kind** (choose **Hard drive**, **SSD** or **Flash drive**; Obelisk preselects one when it can tell from the drive, otherwise it asks you to choose),
    - a **location** (free text, like `Home office shelf`),
    - an **Onsite/Offsite** choice (choose **Onsite** for now — it lives with you).
 

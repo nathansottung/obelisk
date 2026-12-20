@@ -87,9 +87,10 @@ const (
 // DestinationNotice is the plain-words explanation shown before a choice.
 type DestinationNotice struct {
 	Title   string              `json:"title"`
-	Lines   []string            `json:"lines"`   // each begins with ✗ or ✓
-	Choices []DestinationOption `json:"choices"` // in order; none preselected
-	Text    string              `json:"text"`    // the whole notice as plain text
+	Lines   []string            `json:"lines"`             // each begins with ✗ or ✓
+	Details []string            `json:"details,omitempty"` // the longer list behind a "Details" disclosure
+	Choices []DestinationOption `json:"choices"`           // in order; none preselected
+	Text    string              `json:"text"`              // the whole notice as plain text
 }
 
 // DestinationOption is one choice in a notice.
@@ -459,13 +460,17 @@ func destNotice(folder string, findings []destFinding, stale *DestinationChoice,
 		}
 	}
 	if unchecked != nil {
-		n.Lines = append(n.Lines, fmt.Sprintf("✗ What we found: %s is on a drive formatted as %s. %s has no folder permissions, no hard links and no stable file IDs, so Obelisk could not run these checks:", unchecked.Folder, unchecked.FS, unchecked.FS),
-			"✗ Who can change the folder: any account, on any PC this drive is plugged into, could change or delete your backup copies.",
-			"✗ Whether a file is the one Obelisk checked a moment ago: a file swapped during a copy might go unnoticed. Obelisk still reads every copy back and compares it with the original.",
-			"✓ Hard links: "+unchecked.FS+" can't make them, so a backup copy can't share its contents with another file. You lose nothing here.")
+		n.Lines = append(n.Lines,
+			fmt.Sprintf("✗ What we found: %s is on %s drive, which can't record who may change files.", unchecked.Folder, withArticle(unchecked.FS)),
+			"✗ What that means: any account, on any PC this drive is plugged into, could change or delete your backup copies. Obelisk still reads every copy back and compares it with the original.")
 		if unchecked.MaxFile > 0 {
 			n.Lines = append(n.Lines, "✗ File size: "+unchecked.FS+" can't hold a file larger than 4 GB. Obelisk refuses such a job before it copies anything.")
 		}
+		n.Details = append(n.Details,
+			fmt.Sprintf("✗ Checks that could not run: %s has no folder permissions, no hard links and no stable file IDs.", unchecked.FS),
+			"✗ Who can change the folder: any account, on any PC this drive is plugged into.",
+			"✗ Whether a file is the one Obelisk checked a moment ago: a file swapped during a copy might go unnoticed.",
+			"✓ Hard links: "+unchecked.FS+" can't make them, so a backup copy can't share its contents with another file. You lose nothing here.")
 	}
 	if len(named) > 0 {
 		n.Lines = append(n.Lines, "✓ Who it's fine for: If you know why "+joinAnd(named)+" has this access and you trust it, this is usually fine. If you don't recognize it, pick another folder.")
@@ -493,6 +498,12 @@ func destNotice(folder string, findings []destFinding, stale *DestinationChoice,
 	b.WriteString(n.Title + "\n\n")
 	for _, l := range n.Lines {
 		b.WriteString(l + "\n")
+	}
+	if len(n.Details) > 0 {
+		b.WriteString("\nDetails:\n")
+		for _, l := range n.Details {
+			b.WriteString(l + "\n")
+		}
 	}
 	b.WriteString("\nChoose one:\n")
 	for _, c := range n.Choices {
@@ -623,4 +634,13 @@ func destCreateNotice(in *destInspection) *DestinationNotice {
 	}
 	n.Text = strings.TrimRight(b.String(), "\n")
 	return n
+}
+
+// withArticle puts "a" or "an" before a file system name as it is said: an exFAT
+// drive, a FAT32 drive, an NTFS drive.
+func withArticle(fs string) string {
+	if strings.HasPrefix(strings.ToLower(fs), "exfat") || strings.HasPrefix(strings.ToLower(fs), "ntfs") {
+		return "an " + fs
+	}
+	return "a " + fs
 }

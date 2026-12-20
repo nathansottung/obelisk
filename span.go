@@ -131,6 +131,8 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	if blockMB <= 0 {
 		blockMB = cfg.BlockMB
 	}
+	bufferGB, bufferNote, releaseBuffer := reserveBuffer(bufferGB, blockMB)
+	defer releaseBuffer()
 	if throttleMbps <= 0 {
 		throttleMbps = cfg.ThrottleMbps
 	}
@@ -383,6 +385,9 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	res := map[string]any{"chunk": c.Name, "segment": seg.Index, "of": N, "done": done, "complete": done == N, "message": msg}
 	if keyNotice != "" {
 		res["key_drive_notice"] = keyNotice
+	}
+	if bufferNote != "" {
+		res["buffer_note"] = bufferNote
 	}
 	if n := out.unconfirmedNames(); n != "" {
 		res["destination_notes"] = []string{n}

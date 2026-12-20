@@ -186,7 +186,7 @@ func kindWord(kind string) string {
 		return "tape"
 	case "OPTICAL":
 		return "disc"
-	case "HDD", "SSD":
+	case "HDD", "SSD", "FLASH":
 		return "drive"
 	default:
 		return "volume"

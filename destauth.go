@@ -1050,8 +1050,8 @@ func (d *DestRoot) Notes() []string {
 			out = append(out, fmt.Sprintf("%s can create folders in the drive root %s (accepted by your choice)", f.Group, f.Folder))
 		}
 	}
-	for _, c := range d.fs.notChecked {
-		out = append(out, "not checked on this drive: "+c)
+	if len(d.fs.notChecked) > 0 {
+		out = append(out, "not checked on this drive: "+strings.Join(d.fs.notChecked, ", "))
 	}
 	return append(out, d.names.notes()...)
 }

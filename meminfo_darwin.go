@@ -5,9 +5,7 @@ package main
 import "syscall"
 
 // systemMemory reads physical RAM via sysctl (no cgo). Total is hw.memsize (a raw
-// 8-byte little-endian value). "Available right now" is approximated from the VM
-// page counters — free + inactive (reclaimable) pages × page size — which is the
-// closest CGO-free analogue to what Activity Monitor calls available memory.
+// 8-byte little-endian value). Available memory is left at zero ("could not be read").
 func systemMemory() MemInfo {
 	var mi MemInfo
 	if raw, err := syscall.Sysctl("hw.memsize"); err == nil {
@@ -18,11 +16,9 @@ func systemMemory() MemInfo {
 		}
 		mi.TotalBytes = int64(v)
 	}
-	pageSize, err1 := syscall.SysctlUint32("hw.pagesize")
-	free, err2 := syscall.SysctlUint32("vm.page_free_count")
-	inactive, err3 := syscall.SysctlUint32("vm.page_inactive_count")
-	if err1 == nil && err2 == nil && err3 == nil {
-		mi.AvailableBytes = (int64(free) + int64(inactive)) * int64(pageSize)
-	}
+	// Free memory is not read here: vm.page_free_count and vm.page_inactive_count could
+	// not be confirmed as sysctl names in Apple's documentation or source (the page
+	// counters are documented for host_statistics64, not sysctl). With no figure the
+	// buffer takes the small safe value instead of a guess.
 	return mi
 }
