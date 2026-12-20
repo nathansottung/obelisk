@@ -385,8 +385,11 @@ func TestDestAuth_SidecarAndCleanupObeyAuthority(t *testing.T) {
 	dest := t.TempDir()
 
 	res, err := app.MirrorToVolume(collID, nil, dest, vol.ID, 0, "", noProgMirror)
-	if err != nil || res.Mirrored != 1 {
-		t.Fatalf("mirror: mirrored=%d err=%v", res.Mirrored, err)
+	if err != nil {
+		t.Fatalf("mirror: %v", err)
+	}
+	if res.Mirrored != 1 {
+		t.Fatalf("mirror: mirrored=%d", res.Mirrored)
 	}
 	if _, serr := os.Stat(filepath.Join(dest, dockSidecarDir, "INVENTORY.md")); serr != nil {
 		t.Errorf("sidecar must land under the authorized destination: %v", serr)

@@ -195,8 +195,11 @@ func TestMirror_IdempotentAndMultiFolderTree(t *testing.T) {
 	dest := t.TempDir()
 
 	res, err := app.MirrorToVolume(coll.ID, nil, dest, vol.ID, 0, "", noProgMirror)
-	if err != nil || res.Mirrored != 2 {
-		t.Fatalf("mirror multi-folder: mirrored=%d err=%v", res.Mirrored, err)
+	if err != nil {
+		t.Fatalf("mirror multi-folder: %v", err)
+	}
+	if res.Mirrored != 2 {
+		t.Fatalf("mirror multi-folder: mirrored=%d", res.Mirrored)
 	}
 	// With multiple source roots each folder gets its own subtree (no collision).
 	base1 := safeName(filepath.Base(src1))

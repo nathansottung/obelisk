@@ -411,6 +411,9 @@ func TestDestChoice_MakePrivateChangesOnlyTheFolderACL(t *testing.T) {
 	idBefore := identOf(t, inside)
 
 	c := app.Store.CheckDestination(folder)
+	if c.Status != destStatusChoose || c.Notice == nil {
+		t.Fatalf("check: status %q (%s), want a choice", c.Status, c.Reason)
+	}
 	var offered []string
 	for _, ch := range c.Notice.Choices {
 		offered = append(offered, ch.ID)
@@ -457,8 +460,11 @@ func TestDestChoice_MakePrivateChangesOnlyTheFolderACL(t *testing.T) {
 	}
 	mustBytes(t, inside, "KEEP", "make private")
 	st, err := os.Stat(inside)
-	if err != nil || !st.ModTime().Equal(when) || identOf(t, inside) != idBefore {
-		t.Fatalf("the file inside changed: %v %v", st.ModTime(), err)
+	if err != nil {
+		t.Fatalf("stat the file inside: %v", err)
+	}
+	if !st.ModTime().Equal(when) || identOf(t, inside) != idBefore {
+		t.Fatalf("the file inside changed: %v", st.ModTime())
 	}
 	if got := entriesOf(t, folder); strings.Join(got, ",") != "existing.txt" {
 		t.Fatalf("folder contents changed: %q", got)
@@ -539,6 +545,9 @@ func TestDestChoice_NoticeWording(t *testing.T) {
 	app := dockApp(t)
 	folder, _ := sharedFolder(t)
 	c := app.Store.CheckDestination(folder)
+	if c.Status != destStatusChoose || c.Notice == nil {
+		t.Fatalf("check: status %q (%s), want a choice", c.Status, c.Reason)
+	}
 	n := c.Notice
 	// The notice names the folder as resolved from its handle (long name, real case).
 	if !strings.Contains(n.Text, "Another account on this PC could change or delete your backup copies") ||

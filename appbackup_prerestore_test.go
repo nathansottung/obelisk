@@ -60,8 +60,10 @@ func TestRestoreAppBackup_CopiesKeystoresFirst(t *testing.T) {
 	if !found {
 		t.Fatalf("the keystore holding K2 was not copied into pre-restore (found %v)", pre)
 	}
-	if fi, err := os.Stat(ks); err != nil || (fi.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows") {
-		t.Errorf("the restored keystore is readable by others: %v %v", fi.Mode(), err)
+	if fi, err := os.Stat(ks); err != nil {
+		t.Errorf("stat the restored keystore: %v", err)
+	} else if fi.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows" {
+		t.Errorf("the restored keystore is readable by others: %v", fi.Mode())
 	}
 }
 
