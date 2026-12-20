@@ -136,7 +136,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gnupg par2
 
       - name: Test report script
-        run: node --test scripts/ci/slowest-tests.test.mjs
+        run: node --test scripts/ci/slowest-tests.test.mjs scripts/ci/go-known-failures.test.mjs
 
       - name: go test -race
         run: |

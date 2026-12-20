@@ -2,7 +2,7 @@
 // top-level tests is exactly the known list below: a new failure fails the gate,
 // and so does a known failure that passed, was skipped or did not run. A package
 // failure with no failing test (build error, crash outside a test) also fails, and
-// so does a must-pass test that did not pass.
+// so does a must-pass test that did not pass. Incomplete streams fail the gate.
 // Skips are listed; they are not passes.
 //
 // Usage: node scripts/ci/go-known-failures.mjs GO_TEST_JSON_FILE
@@ -30,10 +30,29 @@ if (!file) throw Error('Usage: node scripts/ci/go-known-failures.mjs GO_TEST_JSO
 const events = fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(l => l.startsWith('{')).map(l => JSON.parse(l));
 const final = new Map(); // "pkg test" -> last terminal action
 const packages = new Map();
+const activePackages = new Set();
+const activeTests = new Set();
+const buildFailures = new Set();
 for (const e of events) {
-  if (!['pass', 'fail', 'skip'].includes(e.Action)) continue;
-  if (e.Test) final.set(e.Package + ' ' + e.Test, { pkg: e.Package, test: e.Test, action: e.Action });
-  else packages.set(e.Package, e.Action);
+  if (e.Action === 'build-fail') {
+    buildFailures.add(e.ImportPath ?? e.Package ?? '(unknown package)');
+  }
+  if (!e.Package) continue;
+  const finished = ['pass', 'fail', 'skip'].includes(e.Action);
+  if (e.Test) {
+    activePackages.add(e.Package);
+    const key = e.Package + ' ' + e.Test;
+    if (e.Action === 'run') activeTests.add(key);
+    if (finished) {
+      activeTests.delete(key);
+      final.set(key, { pkg: e.Package, test: e.Test, action: e.Action });
+    }
+  } else if (finished) {
+    activePackages.delete(e.Package);
+    packages.set(e.Package, e.Action);
+  } else {
+    activePackages.add(e.Package);
+  }
 }
 const top = [...final.values()].filter(r => !r.test.includes('/'));
 const count = a => top.filter(r => r.action === a).length;
@@ -53,9 +72,12 @@ for (const t of unexpected) console.log('  NEW FAILURE: ' + t);
 for (const p of failingPackagesWithoutTests) console.log('  PACKAGE FAILED WITHOUT A FAILING TEST: ' + p);
 const notPassed = mustPass.filter(t => status(t) !== 'pass');
 for (const t of mustPass) console.log(`  MUST PASS ${status(t) === 'pass' ? 'passed' : 'NOT PASSED (' + status(t) + ')'}: ${t}`);
-if (!events.length) console.log('  NO go test -json EVENTS');
+if (!packages.size) console.log('  NO TERMINAL PACKAGE RESULTS');
+for (const p of activePackages) console.log('  PACKAGE DID NOT FINISH: ' + p);
+for (const t of activeTests) console.log('  TEST DID NOT FINISH: ' + t);
+for (const p of buildFailures) console.log('  BUILD FAILED: ' + p);
 
-if (unexpected.length || missing.length || failingPackagesWithoutTests.length || notPassed.length || !events.length) {
+if (unexpected.length || missing.length || failingPackagesWithoutTests.length || notPassed.length || !packages.size || activePackages.size || activeTests.size || buildFailures.size) {
   console.error(`Gate failed: ${unexpected.length} new failure(s), ${missing.length} known failure(s) did not fail, ${notPassed.length} must-pass test(s) did not pass, ${failingPackagesWithoutTests.length} package(s) failed without a failing test.`);
   process.exit(1);
 }
