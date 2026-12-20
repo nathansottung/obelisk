@@ -223,9 +223,15 @@ func TestMirrorSettle_SwappedDrive(t *testing.T) {
 			prevS, prevP := driveSerialAt, partitionIDAt
 			driveSerialAt = func(string) string { return "SERIAL-TWO" }
 			partitionIDAt = func(string) string { return "" }
-			res := runInPlace(t, app, coll.ID, one.ID, nil, at)
+			before, runs := driveFiles(t, at), len(app.Store.BackupSessions(coll.ID))
+			_, err := app.BackupChanges(coll.ID, nil, one.ID, BaseVolume, ModeMirror, at, 0, "", noProgMirror)
 			driveSerialAt, partitionIDAt = prevS, prevP
-			wantSays(t, res, "is not ONE", "nothing on it was counted")
+			if err == nil || !strings.Contains(err.Error(), "is not ONE") {
+				t.Errorf("got %v, want the run refused", err)
+			}
+			if !reflect.DeepEqual(driveFiles(t, at), before) || len(app.Store.BackupSessions(coll.ID)) != runs {
+				t.Error("a refused run changed the drive or the history")
+			}
 		} else {
 			res := runInPlace(t, app, coll.ID, one.ID, nil, at)
 			wantSays(t, res, "a.txt")
@@ -272,6 +278,26 @@ func TestMirrorSettle_OneFolderOfATwoFolderMirror(t *testing.T) {
 	scanInto(t, app, coll.ID, filepath.Join(base, "B"))
 	runInPlace(t, app, coll.ID, vol.ID, nil, dest, "new.txt")
 	wantMirrors(t, app, coll.ID, vol.ID, map[string]bool{dest: false})
+}
+
+// The mirror counts, but the partition at its path is another drive's: nothing is
+// copied there, and nothing is credited.
+func TestMirrorSettle_SwappedDriveWhileTheMirrorCounts(t *testing.T) {
+	app, coll, vol, src, dest := changesFixture(t)
+	runInPlace(t, app, coll.ID, vol.ID, nil, dest, "a.txt", "sub/b.txt")
+	app.Store.Volume(vol.ID).PartitionID = "gpt:one"
+	prev := partitionIDAt
+	partitionIDAt = func(string) string { return "gpt:two" }
+	t.Cleanup(func() { partitionIDAt = prev })
+	writeTree(t, src, map[string]string{"new.txt": "new\n"})
+	scanInto(t, app, coll.ID, src)
+	date, before := lastVerified(app, coll.ID, vol.ID), driveFiles(t, dest)
+	if _, err := app.BackupChanges(coll.ID, nil, vol.ID, BaseVolume, ModeMirror, dest, 0, "", noProgMirror); err == nil || !strings.Contains(err.Error(), "is not BK-D") {
+		t.Errorf("got %v, want the run refused", err)
+	}
+	if !reflect.DeepEqual(driveFiles(t, dest), before) || !lastVerified(app, coll.ID, vol.ID).Equal(date) {
+		t.Error("a refused run changed the drive or the record")
+	}
 }
 
 // Folder 1, folder 2, folder 1 again: each has its own record, and a run to one says

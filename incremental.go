@@ -334,9 +334,8 @@ type BackupChangesResult struct {
 	// checks that could not run on its filesystem (for example on exFAT or FAT32).
 	DestinationNotes []string `json:"destination_notes,omitempty"`
 
-	known        int    // how many of Differs are another backup's
-	unreadFailed int    // how many of Failed are in Unreadable
-	wrongDrive   string // mirrorOnDrive.wrongDrive
+	known        int // how many of Differs are another backup's
+	unreadFailed int // how many of Failed are in Unreadable
 }
 
 // BackupChanges runs an incremental backup of the delta onto a volume. Mirror mode
@@ -611,7 +610,6 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	if res.known, err = onDrive.anotherBackups(res.Differs); err != nil {
 		return nil, err
 	}
-	res.wrongDrive = onDrive.wrongDrive
 	res.Message = res.mirrorMessage(vol.Label)
 	progress(1.0, fmt.Sprintf("backed up %d changed file(s) to %s", res.Files, vol.Label))
 	return res, nil

@@ -56,8 +56,6 @@ type mirrorOnDrive struct {
 	found    map[int]refFound
 	labelled bool // the run put a file below its folder's label
 	read     bool // every file in c was looked for here
-	// wrongDrive says why the drive read is known not to be the volume, or is "".
-	wrongDrive string
 }
 
 // countsHere is whether the run may add to the record without reading what it holds.
@@ -106,20 +104,24 @@ func (a *App) openMirror(dest *DestRoot, collectionID int, vol *Volume, destDir 
 	for _, r := range listed {
 		m.refs[r.FileID] = r
 	}
+	// A drive known to be another one is not written to. The partition decides when it is
+	// known. The serial number is a weaker sign, since an enclosure can report its own,
+	// so it does not stop a run onto a mirror that counts.
+	same, known := partitionCompare(partitionIDAt(dest.Canonical()), vol.PartitionID)
+	if !known && !m.countsHere() && vol.Serial != "" {
+		if serial := driveSerialAt(dest.Canonical()); serial != "" {
+			same, known = strings.EqualFold(serial, vol.Serial), true
+		}
+	}
+	if known && !same {
+		return nil, fmt.Errorf("the drive at %s is not %s, by its partition or serial number. Nothing was copied. Plug in %s, or choose the volume this drive is", destDir, vol.Label, vol.Label)
+	}
 	if m.countsHere() {
 		return m, nil
 	}
 	if !m.here && stillThere(at, dest.Canonical()) {
 		m.other = true
 		return m, nil
-	}
-	// The partition decides when it is known: an enclosure can report its own serial.
-	same, known := partitionCompare(partitionIDAt(dest.Canonical()), vol.PartitionID)
-	if serial := driveSerialAt(dest.Canonical()); !known && serial != "" && vol.Serial != "" {
-		same, known = strings.EqualFold(serial, vol.Serial), true
-	}
-	if known && !same {
-		m.wrongDrive = fmt.Sprintf(" Warning: the drive at %s is not %s, by its partition or serial number, so nothing on it was counted as a copy. Plug in %s, or choose the volume this drive is.", destDir, vol.Label, vol.Label)
 	}
 	held, there := 0, 0
 	for i, r := range listed {
@@ -229,9 +231,6 @@ func (m *mirrorOnDrive) leaveOut(files []*File) (out []*File, atRoot map[int]boo
 // what the run learned of the files already in the record.
 func (m *mirrorOnDrive) mergeMirrorRefs(destDir string, deltaRefs []ChunkFileRef, res *BackupChangesResult) error {
 	a, vol := m.a, m.vol
-	if m.wrongDrive != "" {
-		return nil
-	}
 	if m.c == nil || m.other {
 		if len(deltaRefs) == 0 {
 			return nil
@@ -370,7 +369,6 @@ func (r *BackupChangesResult) mirrorMessage(label string) string {
 	if r.LabelsOnly {
 		b.WriteString(" Every file on record is there and right, but this mirror still shows its failed check and does not count as a copy. Re-verify cannot yet check a mirror of more than one folder, and would fail it again.")
 	}
-	b.WriteString(r.wrongDrive)
 	b.WriteString(uncheckedNote(r.Unchecked))
 	if b.Len() == 0 {
 		return ""
