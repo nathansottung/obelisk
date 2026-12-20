@@ -109,7 +109,7 @@ When the drive does not confirm a file, nothing is recorded for it and the file 
 
 On some drives Obelisk cannot ask whether the names of new files are stored, because the file system does not offer it or a folder's permissions refuse it. It still records the copies there. The job's row on the Jobs page and the log say what was not confirmed.
 
-If Obelisk is stopped while it replaces a package copy, the copy it was replacing does not count until you write or verify it again. If it is stopped while a mirror or "back up changes" replaces older versions, the files it set out to replace do not count as backed up until you run either one again. Their older versions are still on the drive.
+If Obelisk is stopped while it replaces a package copy, the copy it was replacing does not count until you write or verify it again. If it is stopped while a mirror or "back up changes" replaces older versions, the files it set out to replace do not count as backed up until you mirror the archive to the same folder again. "Back up changes" does it too, unless a source file changed again after the stop; it then says the file was not backed up and asks for a mirror. The older versions are still on the drive.
 
 **exFAT and FAT32 have no journal.** If an exFAT or FAT32 drive is pulled, or the power fails, during a write, the last file written can be lost or damaged, and the drive's folders can be left needing a repair. A file that was being written when the drive was pulled is not recorded as a copy. Run Verify on a drive that was pulled during a write before you rely on its copies. NTFS keeps a journal and repairs its own folders after a power cut.
 

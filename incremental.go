@@ -378,6 +378,7 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 
 	refs := make([]ChunkFileRef, 0, len(files))
 	flushedDirs, unstored := map[string]bool{}, map[int]bool{} // as in MirrorToVolume
+	blocked := 0                                               // collisions with a file already there
 	mrels := make([]string, len(files))
 	for i, f := range files {
 		mrels[i] = f.RelPath
@@ -446,6 +447,7 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 			}
 			if !own {
 				res.Collisions = append(res.Collisions, mrel)
+				blocked++
 				continue
 			}
 		}
@@ -467,8 +469,8 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 				continue
 			}
 		}
-		if plan.replaces[f.ID] {
-			if err := a.holdReplaced(collectionID, vol, plan); err != nil {
+		if plan.takes[mrel] {
+			if err := a.holdReplaced(plan); err != nil {
 				a.Store.Log("incremental", fmt.Sprintf("%s: not replaced: %v", mrel, err))
 				res.Failed++
 				continue
@@ -540,7 +542,13 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	}
 	a.Store.Log("incremental", fmt.Sprintf("%s → %s (%s, base=%s): %d files (%.1f GB), %d changed, %d failed",
 		coll.Name, vol.Label, destDir, base, res.Files, float64(res.Bytes)/1e9, res.Changed, res.Failed))
-	progress(1.0, fmt.Sprintf("backed up %d changed file(s) to %s", res.Files, vol.Label))
+	done := fmt.Sprintf("backed up %d changed file(s) to %s", res.Files, vol.Label)
+	if blocked > 0 {
+		res.Message = fmt.Sprintf("%d file(s) were not backed up: %s already has another file at that path, or one Obelisk cannot confirm as its own. Mirror this archive to the same folder: that keeps the file that is there as an earlier version and copies the new one", blocked, vol.Label)
+		a.Store.Log("incremental", coll.Name+": "+res.Message)
+		done += ". " + res.Message
+	}
+	progress(1.0, done)
 	return res, nil
 }
 

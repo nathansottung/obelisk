@@ -328,8 +328,8 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 				continue
 			}
 		}
-		if plan.replaces[f.ID] {
-			if err := a.holdReplaced(collectionID, vol, plan); err != nil {
+		if plan.takes[mrel] {
+			if err := a.holdReplaced(plan); err != nil {
 				a.Store.Log("mirror", fmt.Sprintf("%s: not replaced: %v", mrel, err))
 				res.Failed++
 				continue
