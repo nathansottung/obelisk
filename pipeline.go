@@ -1271,12 +1271,6 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 		}
 		return fmt.Errorf("package %s is %s; only PLANNED/FAILED can build", c.Name, c.Status)
 	}
-	// A package with no files would build into a package with nothing in it.
-	if files, err := a.Store.ChunkFiles(c.ID); err != nil {
-		return err
-	} else if len(files) == 0 {
-		return fmt.Errorf("package %s lists no files, so there is nothing to build. Nothing was changed", c.Name)
-	}
 	a.Store.pinCopyValues(c)
 	// If this build fails, the package goes back to describing what it did before.
 	overCopies := len(c.Copies) > 0
@@ -1346,6 +1340,14 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 	}
 	if keyNotice != "" {
 		progress(0.01, keyNotice)
+	}
+	// A package with no files would build into a package with nothing in it. Checked
+	// after the tools, keystores and key placement, so those refusals say what they are,
+	// and before anything is made.
+	if files, err := a.Store.ChunkFiles(c.ID); err != nil {
+		return err
+	} else if len(files) == 0 {
+		return fmt.Errorf("package %s lists no files, so there is nothing to build. Nothing was changed", c.Name)
 	}
 	releaseStaging, err := a.Store.reserveOutputPath(cfg.StagingDir)
 	if err != nil {
