@@ -3261,26 +3261,63 @@ func (s *Store) DeleteEvent(id int) error {
 	if err := s.heldLocked(); err != nil {
 		return err
 	}
-	out := s.c.Events[:0]
-	for _, e := range s.c.Events {
+	events := s.c.Events
+	rest := []*Event{} // a new slice: a failure puts the old one back
+	for _, e := range events {
 		if e.ID != id {
-			out = append(out, e)
+			rest = append(rest, e)
 		}
 	}
-	s.c.Events = out
 	if s.be != nil {
-		s.changedLocked()
-		if err := s.be.fileClearEvent(id); err != nil {
-			return err
-		}
-	} else {
-		for _, f := range s.c.Files {
-			if f.EventID == id {
-				f.EventID = 0
-			}
+		return s.deleteEventDBLocked(id, rest)
+	}
+	s.c.Events = rest
+	var cleared []*File
+	for _, f := range s.c.Files {
+		if f.EventID == id {
+			f.EventID = 0
+			cleared = append(cleared, f)
 		}
 	}
-	return s.save()
+	err := s.save()
+	if err != nil {
+		s.c.Events = events
+		for _, f := range cleared {
+			f.EventID = id
+		}
+	}
+	return err
+}
+
+// deleteEventDBLocked is DeleteEvent on the catalog database; rest is the events
+// that stay. Changes already waiting are saved first, so the deletion has a
+// transaction of its own, and a failure undoes the deletion and nothing else.
+// It commits at once, also in a batch: a put-off commit that failed would undo the
+// clearing on disk and still remove the event later. Caller holds s.mu.
+func (s *Store) deleteEventDBLocked(id int, rest []*Event) error {
+	if err := s.writeCatalog(); err != nil {
+		return err
+	}
+	s.changedLocked()
+	if err := s.be.fileClearEvent(id); err != nil {
+		return err
+	}
+	events := s.c.Events
+	s.c.Events = rest
+	// A record the database refuses fails the whole commit. s.be.commit, not
+	// commitDBLocked: this caller is told of the failure, so nothing was lost unseen.
+	_, err := s.be.commit(&s.c, func(unitErr error) ([]storedJob, map[string]string, error) {
+		return nil, nil, unitErr
+	})
+	if err != nil {
+		s.c.Events = events
+		if lost := (*catalogChangesLost)(nil); errors.As(err, &lost) {
+			err = lost.err
+		}
+		return fmt.Errorf("the event was not deleted, and its files are still in it: %w", err)
+	}
+	s.lastSave, s.dirty = time.Now(), false
+	return nil
 }
 
 // AssignFilesToEvent sets the EventID on the given files (0 to unassign). Returns
