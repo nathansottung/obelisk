@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
@@ -58,7 +59,7 @@ func TestConfigInitCLI_Lifecycle(t *testing.T) {
 		t.Fatal("keyring fixture failed")
 	}
 	env = append(env, "OBELISK_AUTH_TOKEN=cli-fixture-secret", "GNUPGHOME="+keyring)
-	run := func(name, dir string, initialize, serve bool) {
+	run := func(name, dir string, initialize, serve bool, checks ...func(*http.Client, string) bool) {
 		t.Helper()
 		before := configSnapshot(t, dir)
 		listener, e := net.Listen("tcp", "127.0.0.1:0")
@@ -114,6 +115,9 @@ func TestConfigInitCLI_Lifecycle(t *testing.T) {
 				if e == nil {
 					ready = resp.StatusCode == http.StatusOK
 					resp.Body.Close()
+					for _, check := range checks {
+						ready = ready && check(client, addr)
+					}
 					if ready {
 						break
 					}
@@ -257,4 +261,64 @@ func TestConfigInitCLI_Lifecycle(t *testing.T) {
 	if e != nil || len(initialized.KeystorePaths) != 0 || initialized.AuthToken != "" {
 		t.Fatal("defaults were incorrectly described as recovered settings")
 	}
+
+	// Recover a real export through the public command, then prove the running
+	// server can read its archive. Reuse this lifecycle's binary and startup probes.
+	fixture := openEngineStore(t, "json", filepath.Join(root, "catalog-export-source"))
+	const archiveName = "Archive from recovered media"
+	fixture.AddCollection(archiveName)
+	var portable bytes.Buffer
+	if err := fixture.writePortableCatalog(&portable); err != nil {
+		t.Fatal(err)
+	}
+	from := filepath.Join(root, "portable.json")
+	if err := os.WriteFile(from, portable.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, "recovered")
+	recover := func(sum, dest string) (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, binary, "recover-catalog", "-from", from, "-sha256", sum, "-data", dest)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	digest := sha256Hex(portable.Bytes())
+	badDest := filepath.Join(root, "checksum-mismatch")
+	if out, err := recover(strings.Repeat("0", 64), badDest); err == nil || !strings.Contains(out, "does not match") {
+		t.Fatalf("expected a checksum refusal, got %v: %s", err, out)
+	}
+	if _, err := os.Stat(badDest); !os.IsNotExist(err) {
+		t.Fatalf("checksum refusal touched destination: %v", err)
+	}
+	if out, err := recover(digest, dir); err != nil {
+		t.Fatalf("recover-catalog failed: %v: %s", err, out)
+	}
+	if out, err := recover(digest, dir); err == nil || !strings.Contains(out, "requires a new data folder") {
+		t.Fatalf("expected existing-folder refusal, got %v: %s", err, out)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "catalog.json"))
+	if err != nil || !bytes.Equal(got, portable.Bytes()) {
+		t.Fatalf("recovered catalog differs from the portable export: %v", err)
+	}
+	run("recovered-catalog", dir, true, true, func(client *http.Client, addr string) bool {
+		req, err := http.NewRequest("GET", "http://"+addr+"/api/archives", nil)
+		if err != nil {
+			return false
+		}
+		req.Header.Set(requestedByHeader, requestedByValue)
+		req.Header.Set("Authorization", "Bearer cli-fixture-secret")
+		res, err := client.Do(req)
+		if err != nil {
+			return false
+		}
+		defer res.Body.Close()
+		var archives []Collection
+		if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&archives) != nil {
+			return false
+		}
+		return len(archives) == 1 && archives[0].Name == archiveName
+	})
+
 }

@@ -341,15 +341,24 @@ func (s *Store) decideOutput(where gateFolder, display, requested, volumeID stri
 	if err != nil {
 		return nil, err
 	}
-	if err := snap.decide(where.canonical, display); err != nil {
+	if err := snap.decideFolder(where, display, requested, volumeID); err != nil {
 		return nil, err
 	}
+	return snap, nil
+}
+
+// decideFolder decides the folder at where against the snapshot, by real location and
+// by identity. requested is the path as given and volumeID its volume.
+func (snap *sourceSnapshot) decideFolder(where gateFolder, display, requested, volumeID string) error {
+	if err := snap.decide(where.canonical, display); err != nil {
+		return err
+	}
 	if err := snap.decideOffline(volumeID, requested, where.canonical, display); err != nil {
-		return nil, err
+		return err
 	}
 	if len(where.chain) == 0 { // not there yet: it must not become an away source's folder
 		if err := snap.decideCreate(where.canonical, display); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	for _, src := range snap.srcs {
@@ -357,10 +366,10 @@ func (s *Store) decideOutput(where gateFolder, display, requested, volumeID stri
 			continue // its real location was compared above
 		}
 		if where.overlaps(*src.gate) {
-			return nil, fmt.Errorf("refusing: %s overlaps registered source %s; Obelisk never writes into source data", display, src.registered)
+			return fmt.Errorf("refusing: %s overlaps registered source %s; Obelisk never writes into source data", display, src.registered)
 		}
 	}
-	return snap, nil
+	return nil
 }
 
 // reserveOutput decides the output at where against the sources as they are now and
