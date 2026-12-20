@@ -103,6 +103,15 @@ type HomeData struct {
 	Ungrouped   *HomeUngrouped    `json:"ungrouped,omitempty"`
 	Incremental []HomeIncremental `json:"incremental,omitempty"`
 	Health      HomeHealth        `json:"health"`
+	Setup       HomeSetup         `json:"setup"`
+}
+
+// HomeSetup holds the facts the getting-started checklist needs when Home has
+// other content: whether anything was built, and whether a backup is verified.
+type HomeSetup struct {
+	Packages     int  `json:"packages"`      // packages and mirrors on record
+	Built        bool `json:"built"`         // a package was built (staged or written)
+	VerifiedCopy bool `json:"verified_copy"` // at least one copy on a medium passed its check
 }
 
 // HomeOverview computes the whole Home picture from the catalog. onlineVolumeIDs is
@@ -361,6 +370,20 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 		}
 	}
 	data.Health.OpenConflicts = a.Store.OpenConflictCount(0)
+
+	for _, c := range chunks {
+		data.Setup.Packages++
+		switch c.Status {
+		case "STAGED", "WRITING", "WRITTEN", "VERIFIED":
+			data.Setup.Built = true
+		}
+		if c.StagedDir != "" {
+			data.Setup.Built = true
+		}
+		if c.VerifiedCopyCount() > 0 {
+			data.Setup.VerifiedCopy = true
+		}
+	}
 
 	data.Empty = len(archives) == 0 && len(volumes) == 0 && len(snapshots) == 0
 	return data, nil

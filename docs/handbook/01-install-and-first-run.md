@@ -149,7 +149,8 @@ and a short hint for how to install the missing ones on your system:
 
 After installing a tool, return to Settings. You should now see it change to
 **found**. When all three say **found**, the status lamp turns to
-**"tar · gpg · par2 · keys ready."**
+**"tar · gpg · par2 · keys ready."** (If you do not use encryption, tar and par2 are enough: it reads
+**"tar · par2 ready · encryption not set up."**)
 
 ![Settings showing the three tools as found](../img/01-tools-found.png)
 

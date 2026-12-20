@@ -850,6 +850,7 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, err)
 			return
 		}
+		app.dropPreflightCache() // the lamp and the checklist read the new settings at once
 		jsonOut(w, configResponse(cfg, app.KeystoreStatus()))
 	})
 	// Remove the stored access token (takes effect at the next start).

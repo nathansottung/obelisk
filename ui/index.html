@@ -33,7 +33,7 @@ nav a.on{background:#28352f;color:#fff;border-left-color:#b9c8bf}
 nav .lamp{margin:26px 22px 0;padding:10px 12px;border:1px solid #3a4a42;border-radius:4px;
   font:11.5px var(--mono);color:#9fb2a7}
 nav .lamp b{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
-nav .lamp.ok b{background:#6fbf9a}.lamp.bad b{background:#e08573}
+nav .lamp.ok b{background:#6fbf9a}.lamp.bad b{background:#e08573}nav .lamp.idle b{background:#a9b4ae}
 /* ---- collapsible nav groups (plain job descriptions live in each item's title) ---- */
 nav .grp{border-top:1px solid #26332d}
 nav .grphdr{display:flex;align-items:center;gap:8px;padding:9px 22px 7px;font:600 10px/1 var(--mono);
@@ -550,7 +550,7 @@ const HELP={
   volumes:['Volumes — where the bytes physically live','A Volume is a physical medium you can hold: a tape, drive, or disc, with a barcode, kind, an Onsite/Offsite flag (the "1" in 3-2-1), and free-text location ("office safe"). Each Copy records which package sits on which volume and when it last verified. Scan a barcode into the lookup box to jump straight to a medium\'s contents — no mounting needed. When a volume is done, Finalize seals it: it enforces preconditions (recent verify, free-space buffer, SMART), writes a seal record + inventory onto the medium, marks it SEALED (further writes need an audit-logged unseal), and opens the printable label — the "close the box and label it" moment.'],
   cardcheck:['Check a card — how many backup copies does it have?','Plug in an SD/CF card or a drive and Obelisk reads it (never writes, never adds it as a source) and looks up every file BY CONTENT. For each file it shows how many backup copies exist, where each one lives, and when each was last verified. A copy counts only when it is a package or adopted backup copy on a different drive from the card, and its last verification passed. A file the catalog knows only from a scan or a drive snapshot shows as recorded, with no backup copy. Matching is by SHA-256, whatever the file is called on the card. Obelisk reports copies and dates; what you do with the card is your decision.'],
   dock:['Dock — inventory a stack of legacy drives, one at a time','Pick the Archive(s) to compare against, then dock drives one by one. Obelisk watches for each newly-inserted drive, and on one click does everything hands-off: identifies the drive by serial, hashes every file and matches it by CONTENT against your archives, records the matches as verified copies, and writes an inventory sidecar onto the drive itself. It is strictly read-only toward your sources — NAS folders are only ever hashed. A re-inserted drive is recognized by serial and re-verified, not re-adopted. The session survives closing the app; resume it days later.'],
-  keys:['Keys — encryption secrets','Encrypted packages use per-package random ~288-bit passphrases that live ONLY in keystore files — the catalog stores fingerprints, never the secret. Encrypted builds refuse to run until ≥2 keystores on different devices are registered and in sync. Print a QR card per key, and export a Recovery Kit for the fireproof box.'],
+  keys:['Keys — encryption secrets','Encrypted packages use per-package random ~288-bit passphrases that live ONLY in keystore files — the catalog stores fingerprints, never the secret. Keystores are optional: only encrypted backups need them. Encrypted builds refuse to run until ≥2 keystores on different devices are registered and in sync. Print a QR card per key, and export a Recovery Kit for the fireproof box.'],
   jobs:['Jobs — background work','Long operations (scan, build, write, verify, compare, recovery kit) run in the background so the UI stays responsive. It is safe to navigate away; this list refreshes automatically while anything is still running. Click any job — running or finished — to open its detail: a plain summary, live counters, and an Artifacts list where every output has a Show action that opens the thing itself. Jobs persist across restarts; one interrupted by a shutdown shows as INTERRUPTED so you can re-run it.'],
   explore:['Explore data — structure, sizes & what’s verified','One screen to browse any archive or inventoried drive the same way: a size-weighted treemap (area = bytes) plus a breakdown panel (totals, largest folders, roles, per-extension counts). Colour the map by Protection, Drift, or Validation — verified ✓ (a proven copy exists), hashed-but-unverified, or failed ✗ — always shown as colour + text. Reachable on its own, or opened scoped from a scan/verify job’s "View results".'],
   settings:['Settings — one config file','Everything lives in one config.json in the data folder: paths to the external tools, the staging folder, keystore locations, redundancy goal, re-verify window, write throttle, and the optical burn command. Preflight at the top shows whether tar/gpg/par2 (and any LTFS tape) are ready.'],
@@ -691,8 +691,13 @@ function verifyCampaignDlg(){dlg(`<h1>Verify a medium</h1>
 
 let _lampBusy=false;
 async function lamp(){if(_lampBusy)return;_lampBusy=true;try{const p=await api('GET','/api/preflight');const l=$('#lamp');
-  l.className='lamp '+(p.ok?'ok':'bad');
-  l.querySelector('span').textContent=p.ok?'tar · gpg · par2 · keys ready':'setup needed — see Settings';
+  // "ready" counts gpg and keystores only when encryption is in use; older servers send only "ok".
+  const ready=p.ready===undefined?p.ok:p.ready;
+  const gpgOk=!!(p.gpg&&p.gpg.ok);
+  l.className='lamp '+(!ready?'bad':p.encryption_in_use||p.ready===undefined?'ok':'idle');
+  l.querySelector('span').textContent=!ready?'setup needed — see Settings'
+    :(p.encryption_in_use||p.ready===undefined)?'tar · gpg · par2 · keys ready'
+    :gpgOk?'tar · par2 ready · encryption not set up':'tar · par2 ready · encryption unavailable (no gpg)';
 }catch(e){}finally{_lampBusy=false}}
 
 /* ---------------- Protection profiles & the six-status model ----------------
@@ -1214,10 +1219,17 @@ async function vHome(){
     const [cfgr,pre,st]=await Promise.all([api('GET','/api/config'),api('GET','/api/preflight'),api('GET','/api/setup')]);
     const cfg=(cfgr&&cfgr.config)||{};
     if(!cfg.setup_complete){startSetup(false,cfg);return;}
-    $('#view').innerHTML=gettingStarted(cfg,pre||{},[],[],st||null); return;
+    $('#view').innerHTML=gettingStarted(cfg,pre||{},[],{packages:0,built:false,verified:false},st||null); return;
   }
   const t=home.totals||{}, arcs=home.archives||[], ung=home.ungrouped, hl=home.health||{}, inc=home.incremental||[];
   let h=hdr('Home','what this tool knows about all your data','home');
+  // The checklist stays until a backup is verified (a package copy or a mirror that passed its check).
+  const sf=home.setup||{};
+  if(!sf.verified_copy){
+    try{const [cfgr,pre,st]=await Promise.all([api('GET','/api/config'),api('GET','/api/preflight'),api('GET','/api/setup')]);
+      h+=gettingStarted((cfgr&&cfgr.config)||{},pre||{},arcs,{packages:sf.packages||0,built:!!sf.built,verified:false},st||null,true);
+    }catch(e){}
+  }
 
   // One-time offer: if the records still live in the pre-rename ~/.mnemo location,
   // offer to copy (never move) them into ~/.obelisk, verified before switching.
@@ -1302,21 +1314,24 @@ function clip(s,n){s=String(s||'');return s.length>n?s.slice(0,n-1)+'…':s}
 // The getting-started checklist, SCOPED to the setup answers (st = GET /api/setup).
 // A tape user sees "install the LTFS driver"; a drive-only user never hears about tape.
 // The first-archive step follows the chosen archive kind (sourced folder vs adopt-a-drive).
-function gettingStarted(cfg,pre,archives,pkgs,st){
+// facts = {packages, built, verified}: from /api/home "setup". One step list serves both
+// the checklist and the "Next:" line after saving Settings, so they cannot disagree.
+// An item is [title, text, done, page, button, optional].
+function setupSteps(cfg,pre,archives,facts,st){
   const ok=x=>x&&x.ok;
-  const tools=ok(pre.tar)&&ok(pre.gpg)&&ok(pre.par2);
+  const tools=ok(pre.tar)&&ok(pre.par2)&&(ok(pre.gpg)||!pre.encryption_in_use);
   const staging=!!(cfg.staging_dir);
   const keystores=ok(pre.keystores);
   const hasArchive=archives.length>0;
   const hasScan=archives.some(a=>(a.files||0)>0);
-  const built=pkgs.some(c=>c.staged_dir||['STAGED','WRITING','WRITTEN','VERIFIED'].includes(c.status));
-  const verified=pkgs.some(c=>verifiedCopies(c)>0);
-  const p6=pkgs.length?['packages','Go to Packages →']:['vault','Go to Vault →'];
+  const built=!!facts.built;
+  const verified=!!facts.verified;
+  const p6=facts.packages?['packages','Go to Packages →']:['vault','Go to Vault →'];
   const reqs=(st&&st.requirements)||[];
   const wants=t=>reqs.some(r=>r.target===t);
   const sourceless=(st&&st.archive_kind)==='SOURCELESS';
   const items=[
-    ['Install the three tools','tar · gpg · par2 — the entire restore story. Preflight in Settings checks them.',tools,'settings','Open Settings →'],
+    ['Install the tools','tar and par2 are needed; gpg only for encrypted backups. Preflight in Settings checks them.',tools,'settings','Open Settings →'],
   ];
   // Per-target install steps — only for what the user said they'd back up TO.
   for(const r of reqs){
@@ -1329,7 +1344,6 @@ function gettingStarted(cfg,pre,archives,pkgs,st){
   }
   items.push(
     ['Set a staging folder','Big, fast scratch space where packages are built before being written to media.',staging,'settings','Open Settings →'],
-    ['Register 2 keystores','On different devices. Encrypted builds refuse to run without them; secrets never touch the catalog.',keystores,'keys','Open Keys →'],
     sourceless
       ? ['Create your first archive','A scattered-drives archive — it has no source folder; its files come from the drives you adopt into it.',hasArchive,'vault','Go to Vault →']
       : ['Create your first archive','A body of work you keep together — e.g. "Personal" or "Client Work". It has a source folder you scan.',hasArchive,'vault','Go to Vault →'],
@@ -1342,17 +1356,25 @@ function gettingStarted(cfg,pre,archives,pkgs,st){
   const targetNames=reqs.map(r=>r.label).filter(Boolean);
   const toWhere=targetNames.length?targetNames.join(', '):'a tape, drive, or disc';
   items.push(['Write a verified copy',`Stream to ${toWhere} with read-back verification, then register the volume.`,verified,'packages','Go to Packages →']);
-
-  let h=hdr('Getting started','your setup, one step at a time — scoped to what you told us','home');
+  // Last, and never blocking: only encrypted backups need keystores.
+  items.push(['Register 2 keystores (optional)','Optional: only for encrypted backups. Put them on different devices; encrypted builds refuse to run without them. Secrets never touch the catalog.',keystores,'keys','Open Keys →',true]);
+  return {items,toWhere};
+}
+// The first step still to do that is not optional, or null when there is none.
+function nextSetupStep(items){return items.find(it=>!it[2]&&!it[5])||null}
+function gettingStarted(cfg,pre,archives,facts,st,embedded){
+  const {items,toWhere}=setupSteps(cfg,pre,archives,facts,st);
+  // embedded: shown at the top of Home beside other content, without its own header.
+  let h=embedded?'':hdr('Getting started','your setup, one step at a time — scoped to what you told us','home');
   // A short recap of the setup choices, with a re-run link.
-  if(st){
+  if(st&&!embedded){
     const tmpl=st.template?`${esc(st.template)} template`:'';
     h+=`<div class="purpose" style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
       <span style="flex:1">Set up for <b>${esc((cfg.data_kind||'mixed'))}</b>${tmpl?' · '+tmpl:''} · backing up to <b>${esc(toWhere)}</b>.</span>
       <button class="btn ghost" style="font-size:11px;padding:3px 10px" onclick="startSetup(true)">Run setup again</button></div>`;
   }
-  h+=modePicker();
-  h+=`<div class="panel"><div class="dim" style="margin-bottom:6px">Each step detects its own state. Do them roughly in order; click through to the exact spot.</div>`;
+  if(!embedded)h+=modePicker();
+  h+=`<div class="panel">${embedded?'<h2>Getting started</h2>':''}<div class="dim" style="margin-bottom:6px">${embedded?'Stays here until one backup copy is verified. ':''}Each step detects its own state. Do them roughly in order; click through to the exact spot.</div>`;
   let n=0;
   for(const [t,d,done,target,label] of items){ n++;
     h+=`<div class="chk${done?' done':''}"><div class="mk" aria-hidden="true">${done?'✓':n}</div>
@@ -3868,7 +3890,7 @@ async function vSettings(){
     <div class="help">A big, fast, empty scratch folder where each backup is assembled before it's written to tape, disc, or drive. The NAS itself is ideal. It can't be inside a folder you back up.</div>
     <label style="margin-top:14px">Where your encryption passphrases live (keystores)</label>
     <textarea id="ks" class="full" rows="3" style="font:12px var(--mono)">${esc((cfg.keystore_paths||[]).join('\n'))}</textarea>
-    <div class="help">One folder per line, on at least two different physical devices. A keystore holds the passphrases that lock and unlock your encrypted backups; without them, encrypted backups can't be built or restored. Your secrets never touch the catalog.${ks.ok?' <b style="color:var(--ok)">In sync ✓</b>':''}</div>
+    <div class="help">One folder per line, on at least two different physical devices. Keystores are optional: only encrypted backups need them. A keystore holds the passphrases that lock and unlock your encrypted backups; without them, encrypted backups can't be built or restored. Your secrets never touch the catalog.${ks.ok?' <b style="color:var(--ok)">In sync ✓</b>':''}</div>
     <div class="row" style="margin-top:12px"><button class="btn" onclick="saveCfg()">Save storage settings</button></div>
   </div>`;
 
@@ -4288,7 +4310,20 @@ async function saveCfg(){
   // folder for it (create it, or a choice about who can change it) is asked now.
   const aedEl=$('#aed');
   try{if(body.auto_export_dir&&aedEl&&aedEl.value.trim()!==aedEl.defaultValue.trim()&&!(await destGate(body.auto_export_dir))){toast('Settings not saved: choose what to do about '+body.auto_export_dir+' first',1);return}
-    await api('PUT','/api/config',body);toast('Settings saved');lamp();vSettings();}catch(e){toast(e.message,1)}
+    await api('PUT','/api/config',body);toast('Settings saved');lamp();await vSettings();savedNext();}catch(e){toast(e.message,1)}
+}
+// After saving Settings: while the getting-started checklist is unfinished, say what comes next.
+// Uses setupSteps(), the same list as the checklist. Once it is done, the plain "Settings saved" stands.
+async function savedNext(){
+  try{
+    const [cfgr,pre,st,home]=await Promise.all([api('GET','/api/config'),api('GET','/api/preflight'),api('GET','/api/setup'),api('GET','/api/home')]);
+    const cfg=(cfgr&&cfgr.config)||{},sf=home.setup||{};
+    if(sf.verified_copy)return;
+    if(home.empty&&!cfg.setup_complete)return; // the setup questions come first, not this list
+    const {items}=setupSteps(cfg,pre||{},home.archives||[],{packages:sf.packages||0,built:!!sf.built,verified:false},st||null);
+    const nx=nextSetupStep(items);if(!nx||!$('#view'))return;
+    $('#view').insertAdjacentHTML('afterbegin',`<div class="panel" role="status" style="border-left:3px solid var(--act)"><div class="row" style="align-items:center;gap:12px"><div style="flex:1"><b>Saved.</b> Next: ${nx[0]}</div><button class="btn" onclick="loc('${nx[3]}')">${nx[4]}</button></div></div>`);
+  }catch(e){}
 }
 
 /* ---- folder picker: a read-only server-side browser on every path field ----
