@@ -30,7 +30,7 @@ type pickerState struct {
 }
 
 // begin claims the single dialog slot. ctx is cancelled when the request goes away
-// or stopPicker runs. It reports false while another dialog is open.
+// or cancelNow runs. It reports false while another dialog is open.
 func (p *pickerState) begin(parent context.Context) (ctx context.Context, end func(), ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

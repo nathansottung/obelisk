@@ -138,6 +138,7 @@ for(const m of __src.matchAll(/\bon[a-z]+=("([^"]*)"|'([^']*)')/g)){
   for(const c of body.matchAll(/(^|[^.\w$])([A-Za-z_$][\w$]*)\s*\(/g))if(!__skip.has(c[2]))__names.add(c[2]);
 }
 for(const n of ['browseBtn','pickFolder','pickBinary','pickFileBtn','sysPick','sysPickCancel','pickUse'])__names.add(n);
+for(const n of UI_CALLS)__names.add(n);
 for(const n of __names){let t;try{t=eval('typeof '+n)}catch(e){t='error'}
   ck(t==='function','the page calls '+n+'() but it does not exist ('+t+')')}
 ck(__names.size>20,'the scan found only '+__names.size+' handler names');
