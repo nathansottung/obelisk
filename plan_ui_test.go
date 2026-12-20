@@ -10,11 +10,11 @@ const __fail=[];
 const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
 process.on('unhandledRejection',e=>{__fail.push('unhandled rejection: '+((e&&e.message)||e))});
 const drive=(o)=>({path:'X:\\',label:'TESTDRIVE',fs:'exFAT',size_bytes:500e9,free_bytes:412e9,target_bytes:400e9,removable:true,...o});
-let KEYS={}, DRIVES=[], NOTE='', DRIVES_DELAY=0, KEYS_HANG=false, calls=[];
+let KEYS={}, DRIVES=[], NOTE='', DRIVES_DELAY=0, KEYS_DELAY=0, KEYS_HANG=false, calls=[];
 globalThis.__fetch=async(u,o)=>{
   calls.push(u);
   let out={};
-  if(u.startsWith('/api/keys')){if(KEYS_HANG)return new Promise(()=>{});out=KEYS;}
+  if(u.startsWith('/api/keys')){if(KEYS_HANG)return new Promise(()=>{});if(KEYS_DELAY)await new Promise(r=>setTimeout(r,KEYS_DELAY));out=KEYS;}
   else if(u.startsWith('/api/plan/drives')){if(DRIVES_DELAY)await new Promise(r=>setTimeout(r,DRIVES_DELAY));out={drives:DRIVES,note:NOTE};}
   return {status:200,ok:true,statusText:'OK',json:async()=>out,text:async()=>JSON.stringify(out)};
 };
@@ -100,6 +100,42 @@ DRIVES=[drive({holds_source:true})];
 await open();
 ck(__el('#d1').value==='','a drive that holds the source is never preselected');
 ck(__el('#d1drives').innerHTML.includes('holds your source files'),'the source drive is labelled');
+// 7. a damaged keystore shows its own error; a missing one says it is not connected
+KEYS={status:{ok:false,stores:[{path:'a',reachable:true},{path:'b',reachable:false,error:'keystore b is damaged: invalid JSON'}],reason:'One or more keystores are missing, unreadable or invalid'},keys:[{ref:'k'}]};
+await open();
+why=__el('#d4why').innerHTML;
+ck(why.includes('keystore b is damaged: invalid JSON')&&!why.includes('is not connected'),'a damaged keystore must show its error, not "not connected": '+why);
+KEYS={status:{ok:false,stores:[{path:'a',reachable:true},{path:'b',reachable:false,error:'keystore b is missing; reconnect it'}]},keys:[{ref:'k'}]};
+await open();
+ck(__el('#d4why').innerHTML.includes('A keystore is not connected.'),'a missing keystore is not connected');
+// 8. a late key answer never changes a box the person has changed
+KEYS={status:{ok:false,stores:[],reason:'x'},keys:[]};KEYS_DELAY=80;
+_els.clear();
+let pp=planDlg(1,'F','');
+__el('#d4').checked=true;planEncChanged(); // the person ticks it while the check is running
+await pp;await settle();
+ck(__el('#d4').checked===true&&__el('#d4').disabled!==true,'a late "never set up" answer must not turn a box the person touched to plaintext');
+KEYS={status:{ok:true,stores:[{path:'a'},{path:'b'}]},keys:[{ref:'k'}]};
+_els.clear();
+pp=planDlg(1,'F','');
+__el('#d4').checked=false;planEncChanged(); // the person unticks it
+await pp;await settle();
+ck(__el('#d4').checked===false,'a late answer must not tick a box the person unticked');
+KEYS_DELAY=0;
+// 9. Plan clicked while the key check runs: disabled, "Checking keys…", and no plan if the dialog went away
+KEYS={status:{ok:true,stores:[{path:'a'},{path:'b'}]},keys:[{ref:'k'}]};KEYS_DELAY=120;
+let posts=[];
+const f1=globalThis.__fetch;
+globalThis.__fetch=async(u,o)=>{if(o&&o.method==='POST'&&u==='/api/plan')posts.push(u);return f1(u,o)};
+_els.clear();
+pp=planDlg(1,'F','');await new Promise(r=>setTimeout(r,10));
+__el('#d1').value='LTO8';
+const goP=dlgGo();await new Promise(r=>setTimeout(r,20));
+ck(__el('#d_go').disabled===true&&(__el('#d_go').textContent||'').includes('Checking keys'),'while the key check runs after a click Plan is disabled and says so: '+__el('#d_go').textContent);
+__el('#dlg').open=false; // cancelled meanwhile
+await pp;await new Promise(r=>setTimeout(r,400)); // the stopped click never settles, by design
+ck(posts.length===0,'a cancelled dialog must not create the plan: '+posts.length);
+KEYS_DELAY=0;
 console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
 process.exit(__fail.length?1:0);
 `

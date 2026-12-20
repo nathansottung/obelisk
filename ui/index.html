@@ -2234,20 +2234,29 @@ function planEncMode(k){const st=k&&k.status;if(!st)return 'unknown';
   if(!(st.stores||[]).length&&!(k.keys||[]).length)return 'never';
   return st.ok===false?'away':'ok'}
 let _planDrives={};
-let _planKeysMs=5000,_planKeysP=null,_planLoad=null;
+let _planKeysMs=5000,_planKeysP=null,_planKeysDone=false,_planLoad=null,_planEncTouched=false;
+// The person ticked or unticked Encrypt: a late key answer must leave the box alone.
+function planEncChanged(){_planEncTouched=true}
 async function planLoadKeys(){
   // The key check gets a few seconds; after that Encrypt stays ticked and the note says it could not be read.
+  _planKeysDone=false;
   let k=null,t;
   try{k=await Promise.race([api('GET','/api/keys'),new Promise(r=>{t=setTimeout(()=>r(null),_planKeysMs)})])}catch(e){}
   clearTimeout(t);
   const mode=planEncMode(k),why=$('#d4why');
-  if(mode==='never'){$('#d4').checked=false;$('#d4').disabled=true;why.textContent='Encryption is not set up, so packages are planned without it.'}
-  else if(mode==='away'){$('#d4').checked=true;$('#d4').disabled=false;
-    const st=k.status,unplugged=(st.stores||[]).some(x=>x.reachable===false);
-    why.innerHTML=(unplugged?'A keystore is not connected. You can plan now; connect it before you build.':esc(st.reason||'The keystores are not ready.')+' You can plan now; fix it before you build.')
+  // A box the person already changed stays as they left it; the note still says what was found.
+  const setBox=(checked,disabled)=>{if(!_planEncTouched){$('#d4').checked=checked;$('#d4').disabled=disabled}};
+  if(mode==='never'){setBox(false,true);why.textContent=_planEncTouched?'Encryption is not set up; the build will refuse an encrypted plan until it is.':'Encryption is not set up, so packages are planned without it.'}
+  else if(mode==='away'){setBox(true,false);
+    const st=k.status,rows=st.stores||[];
+    // Only a missing file is "not connected"; a damaged keystore shows its own error.
+    const bad=rows.find(x=>x.reachable===false&&x.error&&!/is missing|no such file|cannot find/i.test(x.error));
+    const unplugged=rows.some(x=>x.reachable===false);
+    why.innerHTML=(bad?esc(bad.error)+' Fix it before you build; you can plan now.':unplugged?'A keystore is not connected. You can plan now; connect it before you build.':esc(st.reason||'The keystores are not ready.')+' You can plan now; fix it before you build.')
       +' <a href="#keys" onclick="document.querySelector(\'#dlg\').close();loc(\'keys\');return false">Open Keys</a>'}
-  else if(mode==='unknown'){$('#d4').checked=true;$('#d4').disabled=false;why.textContent='The encryption state could not be read, so Encrypt is left ticked.'}
-  else{$('#d4').checked=true;$('#d4').disabled=false;why.textContent=''}}
+  else if(mode==='unknown'){setBox(true,false);why.textContent='The encryption state could not be read, so Encrypt is left ticked.'}
+  else{setBox(true,false);why.textContent=''}
+  _planKeysDone=true}
 async function planLoadDrives(id){
   const par2=parseInt(($('#d3')||{}).value)||0;
   let drives=null,note='';
@@ -2279,17 +2288,21 @@ async function planDlg(id,name,scope){
   <div id="d1hint" class="dim" style="font-size:12px;margin-top:4px" data-base="Looking for drives…">Looking for drives…</div>
   <label>Custom size (GB, only for Custom)</label><input id="d2" class="full" type="number" step="0.001" placeholder="e.g. 3500">
   <label>par2 redundancy %</label><input id="d3" class="full" type="number" value="10" oninput="planPar2Changed(${id})">
-  <label class="row" style="gap:8px;align-items:center;margin-top:10px"><input id="d4" type="checkbox" checked> <span>Encrypt packages (AES-256)</span></label>
+  <label class="row" style="gap:8px;align-items:center;margin-top:10px"><input id="d4" type="checkbox" checked onchange="planEncChanged()"> <span>Encrypt packages (AES-256)</span></label>
   <div class="dim" id="d4why" style="font-size:12px;margin-top:2px"></div>
   <div class="row" style="margin-top:16px"><button class="btn" id="d_go" onclick="go()">Plan</button></div>`,
-  async()=>{await _planKeysP; // Encrypt is decided by the key check, which has a time limit
+  async()=>{
+    // Encrypt is decided by the key check, which has a time limit: wait for it, visibly.
+    if(!_planKeysDone){const b=$('#d_go');b.disabled=true;b.textContent='Checking keys…';await _planKeysP;b.disabled=false;b.textContent='Plan'}
+    // Cancelled or replaced while waiting: do nothing, and never close whatever is there now.
+    const dd=$('#dlg');if(dd.open===false||!dd.querySelector('#d_go'))return new Promise(()=>{});
     const v=$('#d1').value;if(!v)throw new Error('Choose a target medium first.');
     const drive=v.startsWith('drive:')?v.slice(6):'';
     const r=await api('POST','/api/plan',{collection_id:id,media_kind:drive?'':v,drive_path:drive,
       target_gb:drive?0:(parseFloat($('#d2').value)||0),par2_redundancy:parseInt($('#d3').value)||0,encrypted:$('#d4').checked&&!$('#d4').disabled,scope_prefix:scope||''});
     const adv=await api('GET','/api/space-advice?collection_id='+id).catch(()=>null);
     renderPlanResult(r,adv);});
-  _planKeysP=planLoadKeys();
+  _planEncTouched=false;_planKeysP=planLoadKeys();
   _planLoad=Promise.all([planLoadDrives(id),_planKeysP]);
   await _planLoad}
 // The size shown for a drive depends on the par2 percentage, so ask again when it changes.

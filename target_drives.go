@@ -116,10 +116,14 @@ var targetDriveTimeout = 4 * time.Second
 // same drive wait on it instead of starting another, so a disk that is slow to
 // answer is asked once.
 type probeFlight struct {
-	done chan struct{}
-	d    TargetDrive
-	ok   bool
+	started time.Time
+	done    chan struct{}
+	d       TargetDrive
+	ok      bool
 }
+
+// probeStale is how long a probe may run before one new probe is allowed for its drive.
+var probeStale = 5 * time.Minute
 
 var (
 	probeMu      sync.Mutex
@@ -129,16 +133,18 @@ var (
 func probeWithin(root string) (TargetDrive, bool) {
 	probeMu.Lock()
 	f := probeFlights[root]
-	if f == nil {
-		f = &probeFlight{done: make(chan struct{})}
+	if f == nil || time.Since(f.started) > probeStale {
+		f = &probeFlight{started: time.Now(), done: make(chan struct{})}
 		probeFlights[root] = f
-		go func() {
+		go func(f *probeFlight) {
 			f.d, f.ok = targetDriveProbe(root)
 			probeMu.Lock()
-			delete(probeFlights, root)
+			if probeFlights[root] == f {
+				delete(probeFlights, root)
+			}
 			probeMu.Unlock()
 			close(f.done)
-		}()
+		}(f)
 	}
 	probeMu.Unlock()
 	select {
@@ -271,7 +277,7 @@ func mountOnSystemDevice(text, path string) bool {
 // subvolumes is one drive). Plain folders, network and memory file systems, read-only
 // mounts, and snap, boot and container-runtime mounts are left out. ZFS datasets have
 // no device path and are not listed.
-func parseMountRoots(text string) []string {
+func parseMountRoots(text string, isDir func(string) bool) []string {
 	var out []string
 	devs := map[string]bool{}
 	for _, e := range parseMounts(text) {
@@ -291,6 +297,9 @@ func parseMountRoots(text string) []string {
 			strings.HasPrefix(mp, "/var/lib/") || strings.HasPrefix(mp, "/efi") {
 			continue
 		}
+		if !isDir(mp) { // a file mounted over (resolv.conf) does not use the device up
+			continue
+		}
 		devs[e.Source] = true
 		out = append(out, mp)
 	}
@@ -301,19 +310,34 @@ func parseMountRoots(text string) []string {
 // are not visible. A variable so tests can stand in.
 var drivesHidden = detectContainer
 
+// containerFacts is what the system says about where Obelisk runs.
+type containerFacts struct {
+	DockerEnvFile, ContainerEnvFile bool
+	Cgroup                          string // /proc/1/cgroup
+	EnvContainer, K8sHost           string // $container, $KUBERNETES_SERVICE_HOST
+	Mounts                          string // the mount table
+}
+
 func detectContainer() bool {
 	_, d := os.Stat("/.dockerenv")
 	_, p := os.Stat("/run/.containerenv")
 	cg, _ := os.ReadFile("/proc/1/cgroup")
-	return containerFromFacts(d == nil, p == nil, string(cg))
+	mt, _ := os.ReadFile("/proc/self/mounts")
+	return containerFromFacts(containerFacts{DockerEnvFile: d == nil, ContainerEnvFile: p == nil, Cgroup: string(cg),
+		EnvContainer: os.Getenv("container"), K8sHost: os.Getenv("KUBERNETES_SERVICE_HOST"), Mounts: string(mt)})
 }
 
-func containerFromFacts(dockerenv, containerenv bool, cgroup string) bool {
-	if dockerenv || containerenv {
+func containerFromFacts(f containerFacts) bool {
+	if f.DockerEnvFile || f.ContainerEnvFile || f.EnvContainer != "" || f.K8sHost != "" {
 		return true
 	}
 	for _, k := range []string{"/docker/", "/kubepods", "/containerd", "/libpod-"} {
-		if strings.Contains(cgroup, k) {
+		if strings.Contains(f.Cgroup, k) {
+			return true
+		}
+	}
+	for _, e := range parseMounts(f.Mounts) { // an overlay file system at / is a container's
+		if e.Path == "/" && e.FS == "overlay" {
 			return true
 		}
 	}

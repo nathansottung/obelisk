@@ -64,10 +64,16 @@ func TestMountRoots_OnlyRealMounts(t *testing.T) {
 		"/dev/loop3 /snap/core/1 squashfs ro 0 0",
 		"proc /proc proc rw 0 0",
 	}, "\n")
-	got := parseMountRoots(text)
+	got := parseMountRoots(text, func(string) bool { return true })
 	want := []string{"/", "/media/user/STICK ONE", "/mnt/backup"}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("mount roots = %q, want %q (each device once, no read-only, plain folders, network, ram or boot mounts)", got, want)
+	}
+	// A file mounted over on a device (resolv.conf) must not use the device up: the
+	// real folder mounted from the same device is still a drive.
+	two := "/dev/sdx1 /etc/resolv.conf ext4 rw 0 0\n/dev/sdx1 /data ext4 rw 0 0"
+	if got := parseMountRoots(two, func(p string) bool { return p != "/etc/resolv.conf" }); fmt.Sprint(got) != "[/data]" {
+		t.Fatalf("directory check must come before a device counts as seen: %q", got)
 	}
 	// Every mount on the device of / belongs to the system.
 	if !mountOnSystemDevice(text, "/home") || !mountOnSystemDevice(text, "/") || mountOnSystemDevice(text, "/mnt/backup") {
@@ -90,8 +96,17 @@ func TestContainer_ListsNoDrivesAndSaysWhy(t *testing.T) {
 	if !strings.Contains(fmt.Sprint(m["note"]), "Obelisk runs in a container and cannot see plugged-in drives. Use Custom size.") {
 		t.Fatalf("note: %v", m["note"])
 	}
-	if !containerFromFacts(false, true, "") || !containerFromFacts(false, false, "12:memory:/docker/abc") || containerFromFacts(false, false, "0::/user.slice") {
-		t.Fatal("container detection")
+	for name, f := range map[string]containerFacts{
+		"containerenv": {ContainerEnvFile: true}, "dockerenv": {DockerEnvFile: true},
+		"cgroup": {Cgroup: "12:memory:/docker/abc"}, "container variable": {EnvContainer: "podman"},
+		"kubernetes": {K8sHost: "10.0.0.1"}, "overlay root": {Mounts: "overlay / overlay rw 0 0\n/dev/sda1 /data ext4 rw 0 0"},
+	} {
+		if !containerFromFacts(f) {
+			t.Errorf("%s should be a container", name)
+		}
+	}
+	if containerFromFacts(containerFacts{Cgroup: "0::/user.slice", Mounts: "/dev/sda1 / ext4 rw 0 0\noverlay /mnt/x overlay rw 0 0"}) {
+		t.Error("a host with an overlay mount that is not / is not a container")
 	}
 }
 
@@ -119,6 +134,28 @@ func TestProbeWithin_OneProbePerDriveInFlight(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	if d, ok := probeWithin("Q:/"); !ok || d.Reason != "" {
 		t.Fatalf("after the probe ends a new one starts: %+v %v", d, ok)
+	}
+}
+
+// A probe that never returns does not block its drive for good: after the stale time
+// one new probe may start.
+func TestProbeWithin_AStuckProbeIsReplacedAfterAWhile(t *testing.T) {
+	oldT, oldS := targetDriveTimeout, probeStale
+	targetDriveTimeout, probeStale = 50*time.Millisecond, 150*time.Millisecond
+	t.Cleanup(func() { targetDriveTimeout, probeStale = oldT, oldS })
+	block := make(chan struct{})
+	t.Cleanup(func() { close(block) })
+	var calls atomic.Int32
+	stubDrives(t, []string{"S:/"}, func(p string) (TargetDrive, bool) {
+		if calls.Add(1) == 1 {
+			<-block // the first one never returns
+		}
+		return TargetDrive{Path: p, FreeBytes: 1}, true
+	})
+	probeWithin("S:/")
+	time.Sleep(250 * time.Millisecond)
+	if d, ok := probeWithin("S:/"); !ok || d.Reason != "" || calls.Load() != 2 {
+		t.Fatalf("one new probe should start after the stale time: %+v calls %d", d, calls.Load())
 	}
 }
 

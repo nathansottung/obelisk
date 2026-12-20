@@ -16,13 +16,10 @@ func listTargetRoots() []string {
 	if err != nil {
 		return nil
 	}
-	var out []string
-	for _, mp := range parseMountRoots(string(b)) {
-		if st, err := os.Stat(mp); err == nil && st.IsDir() { // a file mounted over one (resolv.conf) is not a drive
-			out = append(out, mp)
-		}
-	}
-	return out
+	return parseMountRoots(string(b), func(mp string) bool {
+		st, err := os.Stat(mp)
+		return err == nil && st.IsDir()
+	})
 }
 
 // probeTargetDrive reads one mount's file system, size and free space, and whether
