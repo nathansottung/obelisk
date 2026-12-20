@@ -12,7 +12,8 @@ package main
 // from a copy whose data is bad (Copy.repairFilesLost).
 //
 // A copy with no record of its repair files was written before they were recorded, or
-// adopted. It keeps its credit, with a warning, and nothing is judged.
+// adopted. It keeps its credit, with a warning, and nothing is judged. Adoption records
+// none: a hash taken that day would not show that they were whole.
 
 import (
 	"errors"
@@ -238,7 +239,15 @@ func (a *App) addRepairResult(res map[string]any, r repairCheck, c *Chunk, paylo
 		return // the data did not match, so the repair files were not checked
 	}
 	res["repair_files"] = r.State
+	if r.State == repairUnrecorded && (res["verify_ok"] == false || res["ok"] == false) {
+		return // the copy failed for another reason, so it is not said to count
+	}
 	if m := r.message(c, credited > 0, a.repairNextStep(c)); m != "" {
+		// The way on for a drive not known to be the one on record is said once, here.
+		reason, _ := res["reason"].(string)
+		if next, ok := strings.CutPrefix(reason, noCopyRead+". "); ok {
+			m, res["reason"] = m+" "+next+".", ""
+		}
 		res["message"] = m
 	}
 }

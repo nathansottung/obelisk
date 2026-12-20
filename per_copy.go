@@ -47,23 +47,21 @@ func checkCopySidecarsAt(c *Chunk, sidecars map[string]string, dir string) error
 	return nil
 }
 
-// valuesForPayload finds the recorded values of the payload at path. With one set on
-// record no read is needed unless verifyBytes is set.
-func valuesForPayload(c *Chunk, path string, verifyBytes bool) (CopyValues, error) {
-	all := recordedValues(c)
-	if len(all) == 1 && !verifyBytes {
-		return all[0], nil
-	}
+var errNoCopyMatches = errors.New("its hash matches no copy on record")
+
+// valuesForPayload finds the recorded values of the payload at path, by its hash, which
+// it returns too. The error is errNoCopyMatches when no copy on record has that hash.
+func valuesForPayload(c *Chunk, path string) (CopyValues, string, error) {
 	h, err := hashFileHex(path)
 	if err != nil {
-		return CopyValues{}, err
+		return CopyValues{}, "", err
 	}
-	for _, v := range all {
+	for _, v := range recordedValues(c) {
 		if v.PayloadHash == h {
-			return v, nil
+			return v, h, nil
 		}
 	}
-	return CopyValues{}, fmt.Errorf("its hash matches no copy on record")
+	return CopyValues{}, h, errNoCopyMatches
 }
 
 // par2CanRepair says whether the par2 set beside a damaged payload can repair it.

@@ -257,7 +257,8 @@ type Chunk struct {
 }
 
 // Statuses a chunk can hold. ADOPTED-VERIFIED marks a package cataloged from
-// pre-existing media (payload hashed and recorded as truth) rather than built.
+// pre-existing media, its payload checked against its own manifest or par2 set,
+// rather than built. One adopted before that check was only hashed (adopt_check.go).
 const StatusAdoptedVerified = "ADOPTED-VERIFIED"
 
 // Segment is one medium's worth of a spanned chunk: a byte range of the
@@ -3671,6 +3672,9 @@ type CopyAt struct {
 	// RepairLost says the payload read was right and its repair files were missing or
 	// damaged.
 	RepairLost bool
+	// Unproven is why a payload that matches the catalog still earns no credit: an
+	// adopted one that nothing recorded when it was made can prove.
+	Unproven string
 }
 
 // CreditCopyCheck records a check's result on the copy it read, and only that

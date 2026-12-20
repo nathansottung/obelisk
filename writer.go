@@ -666,10 +666,11 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 		return nil, fmt.Errorf("payload for %s not found under %s (looked for %s, flat or in a %s/ folder)",
 			c.Name, base, strings.Join(payloadNameCandidates(c), " or "), c.Name)
 	}
-	rb, err := hashFileHex(enc)
+	sums, err := sumForCheck(c, enc)
 	if err != nil {
 		return nil, err
 	}
+	rb := sums.SHA256
 	// The copy read is checked against what it was written with. A read that matches
 	// no recorded copy (the staging folder, say) is compared with the current build.
 	at := CopyAt{Path: filepath.Dir(enc), Serial: driveSerialAt(base), Partition: partitionIDAt(base), Hash: rb, Note: restoreNoteHash(filepath.Dir(enc))}
@@ -679,12 +680,14 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 		vals = unidentifiedValues(c)
 	}
 	payloadOK := rb == vals.PayloadHash
-	ok := payloadOK
-	repairable := !ok && a.par2CanRepair(enc)
+	adoptedAs := a.checkAdoptedCopy(c, enc, sums, vals.PayloadHash, nil)
+	repairable := !payloadOK && adoptedAs.State == "" && a.par2CanRepair(enc)
+	payloadOK, repairable = adoptedAs.apply(&at, payloadOK, repairable)
 	var repair repairCheck
-	if payloadOK {
+	if payloadOK && adoptedAs.settled() {
 		repair = checkRepairFiles(c, vals.Sidecars, enc)
 	}
+	ok := payloadOK
 	// A copy is the payload and its sidecars: they are read back too.
 	sideErr := checkCopySidecarsAt(c, vals.Sidecars, filepath.Dir(enc))
 	if sideErr != nil || repair.lost() {
@@ -714,6 +717,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	if repairable {
 		note += " · repairable with the par2 set on the medium"
 	}
+	note += adoptedAs.note(rb)
 	if credited == 0 {
 		note += " · no copy was credited: " + why
 	}
@@ -721,7 +725,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	a.refreshChunkStatus(c)
 	a.Store.UpdateChunk(c)
 	res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": ok, "expected": vals.PayloadHash, "actual": rb,
-		"repairable": repairable, "credited": credited, "not_credited": why, "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
+		"repairable": repairable, "credited": credited, "not_credited": why, "reason": adoptedAs.lostCredit(payloadOK, credited, why), "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
 	a.addRepairResult(res, repair, c, payloadOK, credited)
 	return res, nil
 }
@@ -811,7 +815,8 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			continue
 		}
 		// Package payloads are ALWAYS level B — full content hash, no option.
-		h, herr := hashFileHex(cd.path)
+		sums, herr := sumForCheck(cd.c, cd.path)
+		h := sums.SHA256
 		at := CopyAt{Path: filepath.Dir(cd.path), Serial: serial, Partition: part, Hash: h, Note: restoreNoteHash(filepath.Dir(cd.path))}
 		a.identifyRead(cd.c, &at)
 		vals, found := a.Store.copyValuesAt(cd.c, at)
@@ -819,12 +824,19 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			vals = unidentifiedValues(cd.c)
 		}
 		payloadOK := herr == nil && h == vals.PayloadHash
-		ok := payloadOK
+		var adoptedAs adoptProof
+		if herr == nil {
+			adoptedAs = a.checkAdoptedCopy(cd.c, cd.path, sums, vals.PayloadHash, func(_ float64, msg string) {
+				progress((float64(i)+0.9)/float64(len(cands)+len(mirrorTargets)), cd.c.Name+": "+msg)
+			})
+		}
+		repairable := herr == nil && !payloadOK && adoptedAs.State == "" && a.par2CanRepair(cd.path)
+		payloadOK, repairable = adoptedAs.apply(&at, payloadOK, repairable)
 		var repair repairCheck
-		if payloadOK {
+		if payloadOK && adoptedAs.settled() {
 			repair = checkRepairFiles(cd.c, vals.Sidecars, cd.path)
 		}
-		repairable := herr == nil && !ok && a.par2CanRepair(cd.path)
+		ok := payloadOK
 		note := "campaign"
 		if herr != nil {
 			note = "campaign: " + herr.Error()
@@ -841,6 +853,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if n := repair.note(); n != "" {
 			note += " · " + n
 		}
+		note += adoptedAs.note(h)
 		now := time.Now().UTC()
 		// Copy-level result, on the copy recorded where this payload was read and
 		// only there; package status derives from all copies (a bad medium on this
@@ -861,6 +874,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		a.Store.UpdateChunk(cd.c)
 		release()
 		row := map[string]any{"chunk": cd.c.Name, "ok": ok, "repairable": repairable, "path": cd.path, "level": VerifyB,
+			"credited": credited, "reason": adoptedAs.lostCredit(payloadOK, credited, why),
 			"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()}
 		a.addRepairResult(row, repair, cd.c, payloadOK, credited)
 		results = append(results, row)
@@ -984,11 +998,29 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	}
 
 	repaired := false
-	par2f := enc + ".par2"
+	payload, par2f := enc, enc+".par2"
 	progress(0.05, "par2 verify")
 	_, par2Err := os.Stat(par2f)
+	was := "" // an adopted payload's own hash, when par2 did not accept it
 	if par2Err == nil {
-		if verr := run(par2Bin, "", "verify", par2f); verr != nil {
+		verr := run(par2Bin, "", "verify", par2f)
+		if verr != nil && c.Adopted {
+			// Nothing else says the par2 set is the payload's own. What the catalog
+			// recorded decides or, for an unchecked adoption, the records beside it.
+			_, h, herr := valuesForPayload(c, enc)
+			if herr != nil && !errors.Is(herr, errNoCopyMatches) {
+				return nil, fmt.Errorf("reading the data to check it against its recorded hash: %w", herr)
+			}
+			was = h
+			right := herr == nil
+			if adoptedUnchecked(c) {
+				right, _ = a.recordsGive(c, payload, h, h)
+			}
+			if right {
+				verr = nil
+			}
+		}
+		if verr != nil {
 			// Repair works on a copy in the restore's work folder. The medium (and
 			// whatever folder the package is read from, a source included) is only
 			// ever read: par2 rewrites the file it repairs and leaves the damaged
@@ -1005,14 +1037,32 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			repaired = true
 		}
 	}
-	// Which copy this is decides the key. With no par2 set the hash is also the only
-	// check on the bytes.
-	vals, verr := valuesForPayload(c, enc, par2Err != nil)
-	if verr != nil {
-		if par2Err != nil {
-			return nil, fmt.Errorf("no par2 present and ciphertext hash mismatch — data damaged")
+	// par2 says only that the data fits the set beside it, which may be another
+	// package's. The recorded hash always decides, after a repair too. Which copy this
+	// is also decides the key.
+	progress(0.20, "checking the data against its recorded hash")
+	vals, h, verr := valuesForPayload(c, enc)
+	// The one exception. Adoption once recorded the hash of what was on the medium,
+	// damaged or not, so the right data may differ from it. It is warned about below
+	// unless this package's own records have its hash.
+	offRecord := errors.Is(verr, errNoCopyMatches) && adoptedUnchecked(c) && par2Err == nil
+	if offRecord {
+		vals, verr = recordedValues(c)[0], nil
+	}
+	switch {
+	case errors.Is(verr, errNoCopyMatches):
+		return nil, hashRefusal(c, sourceDir, par2Err != nil)
+	case verr != nil:
+		return nil, fmt.Errorf("reading the data to check it against its recorded hash: %w", verr)
+	}
+	if c.Adopted && !adoptionProven(c, h) {
+		if _, clean := a.recordsGive(c, payload, nonEmpty(was, h), h); !clean {
+			warning := unprovenRestore
+			if !repaired && foundDamaged(c) {
+				warning = damagedRestore
+			}
+			restoreWarnings = append(restoreWarnings, warning)
 		}
-		return nil, fmt.Errorf("the payload under %s is not a copy of %s on record: %w", sourceDir, c.Name, verr)
 	}
 
 	// A new restore folder (no destination guard) is unpacked into by path: it
@@ -1073,6 +1123,9 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	gerr := gpg.Wait()
 	// gpg's own failure comes first: a wrong passphrase gives an empty stream,
 	// which the tar reader would otherwise report as a missing member.
+	if offRecord && (gerr != nil || terr != nil) {
+		return nil, fmt.Errorf("%w (gpg: %s)", hashRefusal(c, sourceDir, false), nonEmpty(tail(strings.TrimSpace(gpgErr.String()), 200), "its content is not a package"))
+	}
 	if gerr != nil && !killed {
 		return nil, fmt.Errorf("gpg decrypt failed: %s", tail(gpgErr.String(), 400))
 	}
@@ -1088,6 +1141,23 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	res, err := a.finishRestore(c, tgt, outputDir, repaired, restoreWarnings, progress)
 	succeeded = err == nil
 	return res, err
+}
+
+// hashRefusal is a restore stopped because the data matches no copy on record. It may
+// still be good, so the message says how to restore it without Obelisk.
+func hashRefusal(c *Chunk, sourceDir string, noPar2 bool) error {
+	why, byHand := "It may be another package's, or an earlier build the catalog has no record of", "par2 and tar"
+	if c.Encrypted {
+		byHand = "par2, gpg and tar"
+	}
+	if noPar2 {
+		why = "With no par2 present beside it, it is most likely damaged and cannot be repaired from here, so use another copy if you have one"
+		byHand = strings.TrimPrefix(strings.TrimPrefix(byHand, "par2 and "), "par2, ")
+	}
+	if adoptedUnchecked(c) {
+		why += ". This package was adopted, so its recorded hash may also be of data that was damaged that day"
+	}
+	return fmt.Errorf("the data under %s does not match the recorded hash of any copy of %s, so nothing was restored. %s. If you know it is the right data, restore it by hand with %s, as the RESTORE.txt beside it says, and check the files", sourceDir, c.Name, why, byHand)
 }
 
 // finishRestore publishes what was extracted into the work folder to its real
