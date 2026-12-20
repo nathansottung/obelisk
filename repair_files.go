@@ -327,6 +327,20 @@ func (c *Chunk) repairFilesUnrecorded(cp *Copy) bool {
 	return mayHaveRepairFiles(c) && len(repairRecord(c.valuesOf(cp).Sidecars)) == 0
 }
 
+// unidentifiedValues is what a read that fits no one copy is checked against: the current
+// build. It may be of an older copy whose repair files were never recorded, so while there
+// is one they are not judged.
+func unidentifiedValues(c *Chunk) CopyValues {
+	vals := CopyValues{KeyRef: c.KeyRef, PayloadHash: c.EncHash, TarHash: c.TarHash, Sidecars: c.Sidecars}
+	for _, cp := range c.Copies {
+		if !cp.Superseded && c.repairFilesUnrecorded(&cp) {
+			vals.Sidecars = withoutRepairFiles(c.Sidecars)
+			break
+		}
+	}
+	return vals
+}
+
 // repairFilesLabel is the state of a copy's repair files for a list row: "lost",
 // repairUnrecorded or "".
 func (c *Chunk) repairFilesLabel(cp *Copy) string {

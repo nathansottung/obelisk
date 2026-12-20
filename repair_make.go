@@ -62,6 +62,11 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 		return nil, fmt.Errorf("package %s has no data in staging to make repair files from; nothing was changed", c.Name)
 	}
 	payload, parent := payloadPathIn(c.StagedDir, c), filepath.Dir(c.StagedDir)
+	staged, err := holdStagedFolder(c.StagedDir)
+	if err != nil {
+		return nil, err
+	}
+	defer staged.close()
 	// The folder written to is the package's own in staging, and not one a link leads to.
 	for _, p := range []string{c.StagedDir, payload} {
 		if fi, err := os.Lstat(p); err != nil {
@@ -86,6 +91,9 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 	if err != nil {
 		return nil, fmt.Errorf("the staged data of %s could not be read: %w. Nothing was changed; try again", c.Name, err)
 	}
+	if err := staged.check(); err != nil { // else this is not the package's data
+		return nil, err
+	}
 	if !strings.EqualFold(h, c.EncHash) { // the same verdict a write gives, and it may be built again
 		err := fmt.Errorf("the staged data of %s does not match its record, so it is damaged and no repair files were made from it. Build the package again, or use Refill staging on a verified copy", c.Name)
 		c.Status, c.Error = "FAILED", storedErrorText(err.Error())
@@ -97,12 +105,15 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 	if len(repairRecord(c.Sidecars)) == 0 || checkStagedRepairFiles(c, true) != nil {
 		progress(0.01, "making the repair files of "+c.Name+" with par2")
 		aside := ""
-		record, err := a.makeRepairSet(c, payload, cfg.Par2ExtraArgs, func() (string, error) {
-			var err error
+		record, err := a.makeRepairSet(c, staged, payload, cfg.Par2ExtraArgs, func() (string, error) {
 			if aside == "" {
-				aside, err = os.MkdirTemp(parent, c.Name+".old-repair-files-*")
+				name, err := staged.mkdirBeside(c.Name + ".old-repair-files-")
+				if err != nil {
+					return "", err
+				}
+				aside = filepath.Join(parent, name)
 			}
-			return aside, err
+			return filepath.Base(aside), nil
 		})
 		if err != nil {
 			if aside != "" {
@@ -131,8 +142,11 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 		}
 	case c.Status == "FAILED":
 		message += " The package still cannot be written. Build it again."
-	case notes != nil:
+	case notes != nil && chunkCanBuild(c, true):
 		message += " The package still cannot be written: " + notes.Error() + "."
+	case notes != nil:
+		message += " The package still cannot be written: " + strings.TrimSuffix(notes.Error(), "; rebuild the package") +
+			", and Obelisk does not build a package that is " + c.Status + " again. Put the original file back in " + c.StagedDir + " to write it."
 	default:
 		message += " Every tape of its set is already written."
 	}
@@ -145,20 +159,88 @@ func (a *App) makeRepairFiles(c *Chunk, progress func(float64, string)) (map[str
 	return res, nil
 }
 
+// stagedFolder is a package's folder in staging, held through the folder it is in for as
+// long as a job moves files into and out of it. par2 can run for hours, and another folder
+// or a link may be put in its place meanwhile.
+type stagedFolder struct {
+	root         *os.Root // the folder it is in
+	self         *os.File // held so that its identity is not used again
+	path, name   string
+	parentID, id fileIdent
+}
+
+func holdStagedFolder(path string) (*stagedFolder, error) {
+	path = filepath.Clean(path)
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	s := &stagedFolder{root: root, path: path, name: filepath.Base(path)}
+	if s.self, err = root.Open(s.name); err == nil {
+		if s.parentID, err = rootIdentity(root); err == nil {
+			s.id, err = handleIdentity(s.self)
+		}
+	}
+	if err != nil {
+		s.close()
+		return nil, fmt.Errorf("the staged folder %s cannot be used, so nothing was changed: %w", path, err)
+	}
+	return s, nil
+}
+
+func (s *stagedFolder) close() {
+	if s.self != nil {
+		s.self.Close()
+	}
+	s.root.Close()
+}
+
+// check is that the folder's name still leads to the folder that was held.
+func (s *stagedFolder) check() error {
+	fi, err := s.root.Lstat(s.name)
+	if err == nil && fi.IsDir() && !isLinkMode(fi.Mode()) {
+		id, idErr := ownFolderIdentity(s.path)
+		parent, parentErr := ownFolderIdentity(filepath.Dir(s.path))
+		if idErr == nil && parentErr == nil && id == s.id && parent == s.parentID {
+			return nil
+		}
+	}
+	return fmt.Errorf("the staged folder %s was moved or replaced during this job, so it stopped. Nothing was put into or taken out of what is there now. Put the package's own folder back, then try again", s.path)
+}
+
+// move renames an entry beside or in the folder. Both names are relative to the folder it
+// is in, and one that leads out of there is refused.
+func (s *stagedFolder) move(from, to string) error {
+	if err := s.check(); err != nil {
+		return err
+	}
+	return renameNewInRoot(s.root, from, to)
+}
+
+// mkdirBeside makes a new folder beside it and returns its name.
+func (s *stagedFolder) mkdirBeside(prefix string) (string, error) {
+	if err := s.check(); err != nil {
+		return "", err
+	}
+	name := prefix + randomHex(8)
+	return name, s.root.Mkdir(name, 0o700)
+}
+
 // makeRepairSet makes a par2 set for a payload and puts it beside the payload, which is
 // in staging and known to be right. A file already there under one of the set's names, or
 // another file of an earlier set, stays if it is the same and is otherwise moved to the
-// folder aside gives. It returns the name and hash of each file of the set.
-func (a *App) makeRepairSet(c *Chunk, payload, extraArgs string, aside func() (string, error)) (map[string]string, error) {
+// folder aside names. It returns the name and hash of each file of the set.
+func (a *App) makeRepairSet(c *Chunk, staged *stagedFolder, payload, extraArgs string, aside func() (string, error)) (map[string]string, error) {
 	bin, err := a.tool("par2")
 	if err != nil {
 		return nil, err
 	}
 	dir, base := filepath.Dir(payload), filepath.Base(payload)
-	work, err := os.MkdirTemp(filepath.Dir(dir), "."+c.Name+".refill-*")
+	workName, err := staged.mkdirBeside("." + c.Name + ".refill-")
 	if err != nil {
 		return nil, err
 	}
+	work := filepath.Join(filepath.Dir(dir), workName)
 	made, err := madeDir(work)
 	if err != nil {
 		return nil, err
@@ -167,16 +249,20 @@ func (a *App) makeRepairSet(c *Chunk, payload, extraArgs string, aside func() (s
 	// par2 protects only files beside the set it makes. A second name for the payload
 	// costs no space; where the disk has none to give, a copy does.
 	twin := filepath.Join(work, base)
-	if os.Link(payload, twin) != nil {
-		if err := copyFile(payload, twin); err != nil {
-			return nil, err
-		}
+	if err = os.Link(payload, twin); err != nil {
+		err = copyFile(payload, twin)
 	}
-	if err := runPar2Create(bin, extraArgs, c.Par2, twin+".par2", twin); err != nil {
-		return nil, err
+	if err == nil {
+		err = runPar2Create(bin, extraArgs, c.Par2, twin+".par2", twin)
 	}
-	record, err := hashRepairSet(base, work)
+	var record map[string]string
+	if err == nil {
+		record, err = hashRepairSet(base, work)
+	}
 	if err != nil {
+		return nil, fmt.Errorf("the repair files (par2) of %s could not be made: %w. Nothing was written and the package is unchanged. Free space in staging or check the par2 setting, then try again", c.Name, err)
+	}
+	if err := staged.check(); err != nil {
 		return nil, err
 	}
 	for _, n := range repairFilesBeside(dir, base) {
@@ -187,7 +273,7 @@ func (a *App) makeRepairSet(c *Chunk, payload, extraArgs string, aside func() (s
 		if err != nil {
 			return nil, err
 		}
-		if err := renameNew(filepath.Join(dir, n), filepath.Join(to, n)); err != nil {
+		if err := staged.move(filepath.Join(staged.name, n), filepath.Join(to, n)); err != nil {
 			return nil, fmt.Errorf("moving the earlier repair file %s aside: %w", n, err)
 		}
 	}
@@ -197,7 +283,7 @@ func (a *App) makeRepairSet(c *Chunk, payload, extraArgs string, aside func() (s
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		if err := renameNew(filepath.Join(work, n), filepath.Join(dir, n)); err != nil {
+		if err := staged.move(filepath.Join(workName, n), filepath.Join(staged.name, n)); err != nil {
 			return nil, fmt.Errorf("putting the repair file %s in place: %w", n, err)
 		}
 	}

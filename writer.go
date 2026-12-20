@@ -676,7 +676,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	a.identifyRead(c, &at)
 	vals, found := a.Store.copyValuesAt(c, at)
 	if !found {
-		vals = CopyValues{KeyRef: c.KeyRef, PayloadHash: c.EncHash, TarHash: c.TarHash, Sidecars: c.Sidecars}
+		vals = unidentifiedValues(c)
 	}
 	payloadOK := rb == vals.PayloadHash
 	ok := payloadOK
@@ -816,7 +816,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		a.identifyRead(cd.c, &at)
 		vals, found := a.Store.copyValuesAt(cd.c, at)
 		if !found {
-			vals = CopyValues{KeyRef: cd.c.KeyRef, PayloadHash: cd.c.EncHash, TarHash: cd.c.TarHash, Sidecars: cd.c.Sidecars}
+			vals = unidentifiedValues(cd.c)
 		}
 		payloadOK := herr == nil && h == vals.PayloadHash
 		ok := payloadOK
