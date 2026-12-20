@@ -433,3 +433,17 @@ func TestFailedMirror_RunToAnotherFolder(t *testing.T) {
 	verifyMirror(t, app, vol.ID, true) // read at the new folder
 	assertFileBytes(t, filepath.Join(dest, "a.txt"), "alpXa\n")
 }
+
+// A file there that is already the archive's newer version is credited, not called
+// different from the record.
+func TestFailedMirror_NewerVersionIsAlreadyThere(t *testing.T) {
+	app, coll, vol, src, dest := damagedFixture(t)
+	writeTree(t, src, map[string]string{"a.txt": "alpha v2\n"})
+	scanInto(t, app, coll.ID, src)
+	mustWrite(t, filepath.Join(dest, "a.txt"), "alpha v2\n")
+	if res := runInPlace(t, app, coll.ID, vol.ID, nil, dest); strings.Contains(res.Message, "Warning") {
+		t.Errorf("%q", res.Message)
+	}
+	wantCounts(t, app, coll.ID, vol.ID, true)
+	verifyMirror(t, app, vol.ID, true)
+}
