@@ -101,7 +101,9 @@ func publishDestStage(s *destStage, final string, replace bool) error {
 	// The name now refers to the held object: from here on nothing may delete it,
 	// even when the flush below fails (the caller then records no copy).
 	s.published = true
-	if err := flushPublishedName(s, p, final); err != nil {
+	if err := flushPublishedName(s, p, final); errors.Is(err, errFolderFlushUnsupported) {
+		s.nameUnconfirmed = true
+	} else if err != nil {
 		return fmt.Errorf("%w: %w", errPublishedNotDurable, err)
 	}
 	return nil
@@ -113,12 +115,14 @@ func publishDestStage(s *destStage, final string, replace bool) error {
 // be a by-name MoveFileEx. Instead, after the rename:
 //
 //   - the renamed file is flushed (FlushFileBuffers). On NTFS this commits the
-//     log, which holds the rename; on FAT and exFAT it writes the file's folder
-//     entry, which the rename created;
+//     log, which holds the rename. On FAT it writes every folder above the file,
+//     and so the entry the rename made (the FAT driver's published source,
+//     FatCommonFlushBuffers); exFAT is taken to do the same;
 //   - the folder holding the new name is flushed through a handle reopened from
-//     the authorized parent handle (never by path). A filesystem that does not
-//     support flushing a folder is not an error: the file flush above already
-//     carried the entry.
+//     the authorized parent handle (never by path). The FAT driver answers success
+//     and does nothing for a folder other than the root, so on FAT and exFAT only
+//     the file's flush counts. A file system that does not offer the flush is
+//     reported as errFolderFlushUnsupported.
 //
 // A failure is returned, so the copy is not recorded. A variable so tests can
 // make the flush fail.
@@ -154,11 +158,50 @@ func flushFolder(parent *os.File) error {
 		return fmt.Errorf("reopen the folder to flush it: %w", err)
 	}
 	defer windows.CloseHandle(h)
-	err = windows.FlushFileBuffers(h)
-	if errors.Is(err, windows.ERROR_INVALID_FUNCTION) || errors.Is(err, windows.ERROR_NOT_SUPPORTED) {
-		return nil
+	err = folderFlushCall(h)
+	if folderFlushUnsupported(err) {
+		return fmt.Errorf("%w (%w)", errFolderFlushUnsupported, err)
 	}
 	return err
+}
+
+// folderFlushCall is the flush itself. A variable so tests can give it a file
+// system's answer.
+var folderFlushCall = windows.FlushFileBuffers
+
+// folderFlushUnsupported reports a folder flush that the file system, or a driver or
+// server behind it, does not offer:
+//
+//   - ERROR_INVALID_FUNCTION and ERROR_NOT_SUPPORTED: it has no such operation;
+//   - ERROR_INVALID_PARAMETER: it does not take a folder here (the call has no
+//     other argument);
+//   - ERROR_ACCESS_DENIED: it refuses a folder, as older Samba servers do. Only the
+//     flush's answer is asked about, after the folder was opened with the write
+//     access a flush needs, so this is not a missing permission.
+//
+// Everything else is a failure: a device, seek, CRC, write-protect, disk-full,
+// removed-drive or network error, or one not known here.
+func folderFlushUnsupported(err error) bool {
+	for _, no := range []error{windows.ERROR_INVALID_FUNCTION, windows.ERROR_NOT_SUPPORTED, windows.ERROR_INVALID_PARAMETER, windows.ERROR_ACCESS_DENIED} {
+		if errors.Is(err, no) {
+			return true
+		}
+	}
+	return false
+}
+
+// flushFoldersAbove: folders above need no flush of their own. NTFS keeps one log
+// in order, so the flush that commits a rename commits the folders made before it;
+// the FAT driver writes every folder above a file it flushes.
+const flushFoldersAbove = false
+
+// flushOpenFlag opens a file to flush it: FlushFileBuffers needs write access.
+const flushOpenFlag = os.O_WRONLY
+
+// fileFlushCarriesName reports a file system where a flush of the file, not of its
+// folder, stores the file's name (see flushPublishedName).
+func fileFlushCarriesName(fsName string) bool {
+	return fsName == "exFAT" || fsName == "FAT32" || fsName == "FAT"
 }
 
 // handleRename issues the handle rename. A variable so tests can make it fail the

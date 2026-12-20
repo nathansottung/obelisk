@@ -194,6 +194,9 @@ func makeFolderTracked(abs string) (undo func(), err error) {
 	// identity is recorded, so undo removes only those folders.
 	ids := folderIdentities(made)
 	undo = func() { removeMadeFolders(made, ids) }
+	if mkErr == nil {
+		mkErr = flushMadeFolders(made)
+	}
 	if mkErr != nil {
 		undo()
 		return nil, mkErr

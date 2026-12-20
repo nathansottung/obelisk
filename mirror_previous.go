@@ -133,11 +133,11 @@ func planKeeps(dest *DestRoot, mrels []string, want map[string]string, size map[
 			return nil, fmt.Errorf("reading %s on the destination, to keep it before it is replaced: %w", mrel, err)
 		}
 		p.existing[mrel], p.sizes[mrel] = h, fi.Size()
+		p.own[mrel] = own(mrel, h)
 		if strings.EqualFold(h, want[mrel]) {
 			p.same[mrel] = true
 			continue
 		}
-		p.own[mrel] = own(mrel, h)
 		p.keep = append(p.keep, mrel)
 		p.newBytes += size[mrel]
 		p.keepByte += fi.Size()
@@ -309,7 +309,8 @@ func keepAside(dest *DestRoot, rel, kept, want string) error {
 	if !mirrorNoLinks {
 		err := dest.root.Link(filepath.FromSlash(r), filepath.FromSlash(k))
 		if err == nil {
-			return nil
+			// Stored before the new copy takes rel: it is then the only name.
+			return dest.flushPresent(k, nil, true)
 		}
 		if errors.Is(err, fs.ErrExist) {
 			return fmt.Errorf("%s is already there", kept)

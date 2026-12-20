@@ -221,14 +221,30 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 		seg.Replaced = prior.CopyID
 	}
 	seg.CopyID = setID
+	// While files on the tape are being replaced, a set they belong to earns nothing,
+	// so a kill here does not leave it credited. restoreCredit, once, puts that back:
+	// when nothing was replaced, and before retire settles it.
+	restoreCredit := func() {}
+	if over && prior.Present {
+		restore := a.Store.suspendReplacedSpan(c, volumeID, destDir, prior)
+		a.refreshChunkStatus(c)
+		restoreCredit = func() {
+			restoreCredit = func() {}
+			restore()
+			a.refreshChunkStatus(c)
+			a.Store.UpdateChunk(c)
+		}
+	}
 	// A set this write replaced no longer counts, and the package shows it at once.
 	retire := func() {
+		restoreCredit()
 		a.Store.RetireOverwrittenSpan(c, volumeID, destDir, prior)
 		a.refreshChunkStatus(c)
 		a.Store.UpdateChunk(c)
 	}
 	set := func(status string) { seg.Status, seg.Dest = status, destDir; _ = putSeg() }
 	fail := func(err error) (map[string]any, error) {
+		restoreCredit()
 		seg.Status, seg.Dest = "FAILED", destDir
 		_ = putSeg()
 		a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: destChunk, Note: fmt.Sprintf("span segment %d/%d: %v", seg.Index, N, err)})
@@ -282,6 +298,9 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 		// The segment gets its name only once it reads back as the bytes streamed.
 		progress(0.7, fmt.Sprintf("read-back verify segment %d/%d", seg.Index, N))
 		if err := out.Commit(tmp, segRel, 0o644, streamHash); err != nil {
+			if errors.Is(err, errPublishedNotDurable) {
+				retire() // the segment has its name: what it replaced is gone
+			}
 			if errors.Is(err, errStageMismatch) {
 				err = fmt.Errorf("segment %d read-back mismatch: %w", seg.Index, err)
 			}
@@ -312,9 +331,14 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	if err := putSeg(); err != nil {
 		return nil, err
 	}
+	unconfirmed := ""
+	if n := out.unconfirmedNames(); n != "" {
+		unconfirmed = "; " + n
+		a.Store.Log("span", destChunk+": "+n)
+	}
 	// Awareness: this segment's tape may have been written with drive-level AES on.
 	a.noteTapeDriveEncryption(volumeID, cfg)
-	a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: true, Path: destChunk, Note: fmt.Sprintf("span segment %d/%d read-back verified", seg.Index, N)})
+	a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: true, Path: destChunk, Note: fmt.Sprintf("span segment %d/%d read-back verified%s", seg.Index, N, unconfirmed)})
 
 	done := 0
 	for _, sg := range c.Segments {
@@ -409,6 +433,9 @@ func copyPar2Set(stagedDir string, out *outFolder, c *Chunk) (wrote int, err err
 	}
 	for _, src := range files {
 		if _, err := out.CopyIn(src, c.Name+"/"+filepath.Base(src), 0o644); err != nil {
+			if errors.Is(err, errPublishedNotDurable) {
+				wrote++ // it has replaced what was there
+			}
 			if errors.Is(err, errStageMismatch) {
 				return wrote, fmt.Errorf("par2 file %s read-back mismatch", filepath.Base(src))
 			}

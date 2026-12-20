@@ -376,6 +376,7 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	}
 
 	refs := make([]ChunkFileRef, 0, len(files))
+	flushedDirs, unstored := map[string]bool{}, map[int]bool{} // as in MirrorToVolume
 	mrels := make([]string, len(files))
 	for i, f := range files {
 		mrels[i] = f.RelPath
@@ -392,6 +393,7 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	// lookup decides, so a name that differs only in case collides where the
 	// filesystem says it does.
 	earlier := map[int]ChunkFileRef{} // fileID -> its ref in the volume's record
+	recordedAt := map[string][]int{}  // path in the record -> the files recorded there
 	if prior := a.mirrorChunkOn(collectionID, vol.ID); prior != nil {
 		priorFiles, err := a.Store.ChunkFiles(prior.ID)
 		if err != nil {
@@ -399,6 +401,7 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 		}
 		for _, r := range priorFiles {
 			earlier[r.FileID] = r
+			recordedAt[r.RelPath] = append(recordedAt[r.RelPath], r.FileID)
 		}
 	}
 	// What is there now: Obelisk's own earlier copy is kept as a previous version
@@ -421,6 +424,22 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 			if own {
 				h, herr := dest.HashRel(mrel)
 				own = herr == nil && h == prev.Hash
+			}
+			at := recordedAt[mrel]
+			if !own && plan.same[mrel] && (len(at) == 0 || len(at) == 1 && at[0] == f.ID) {
+				// Exactly this file's content, and no other file's recorded copy: an
+				// earlier run put it there, then stopped or could not get the drive to
+				// confirm it, and recorded nothing. Credited once it is confirmed.
+				if err := dest.flushPresent(mrel, flushedDirs, false); err != nil {
+					a.Store.Log("incremental", fmt.Sprintf("%s: not credited: the file there has the right content, but the drive did not confirm that it is stored: %v", mrel, err))
+					res.Failed++
+					unstored[f.ID] = true
+					continue
+				}
+				sample, _ := dest.SampleHashRel(mrel)
+				refs = append(refs, ChunkFileRef{FileID: f.ID, RelPath: f.RelPath, SizeBytes: plan.sizes[mrel], Hash: plan.existing[mrel], SampleHash: sample})
+				res.Files++
+				continue
 			}
 			if !own {
 				res.Collisions = append(res.Collisions, mrel)
@@ -465,6 +484,8 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 				return nil, stop
 			}
 			res.Failed++
+			unstored[f.ID] = errors.Is(cerr, errPublishedNotDurable)
+			a.Store.Log("incremental", fmt.Sprintf("%s: not credited: %v", mrel, cerr))
 			continue
 		}
 		if streamHash != f.Hash {
@@ -487,6 +508,10 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 	// The copies and this run's history entry are recorded together, before the
 	// inventory files are written, so a stop while writing them never leaves
 	// copies recorded without the backup that made them.
+	res.DestinationNotes = dest.Notes()
+	if err := a.dropUnstoredRefs(collectionID, vol, unstored); err != nil {
+		return nil, err
+	}
 	if len(refs) > 0 {
 		if err := a.mergeMirrorRefs(collectionID, vol, destDir, refs); err != nil {
 			return nil, err

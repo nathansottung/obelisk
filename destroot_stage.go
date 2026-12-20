@@ -29,7 +29,9 @@ type destStage struct {
 	finalDir  string
 	identity  fileIdent
 	published bool
-	expected  string // supplied by the source, never adopted from a replacement
+	// nameUnconfirmed: published on a file system that offers no folder flush.
+	nameUnconfirmed bool
+	expected        string // supplied by the source, never adopted from a replacement
 }
 
 // stagingFor creates without following an existing leaf and retains the object.
@@ -148,9 +150,18 @@ func (d *DestRoot) publish(tmpRel, finalRel string, replace bool) error {
 		return fmt.Errorf("publish %s: %w", finalRel, err)
 	}
 	stage.published = true
+	if stage.nameUnconfirmed {
+		_ = d.names.settle(errFolderFlushUnsupported)
+	}
+	if err := d.names.folders(d.root, stage.finalDir); err != nil {
+		return fmt.Errorf("publish %s: %w: flush the folders above it: %w", finalRel, errPublishedNotDurable, err)
+	}
 	// Closing cannot change which object the publication moved. A close error
 	// still prevents catalog credit; never delete the just-published destination.
-	return d.Discard(t)
+	if err := d.Discard(t); err != nil {
+		return fmt.Errorf("publish %s: %w: %w", finalRel, errPublishedNotDurable, err)
+	}
+	return nil
 }
 
 // VerifyStage retains the caller's expected digest. Rechecking immediately before

@@ -277,6 +277,7 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		return nil, err
 	}
 	flushedDirs := map[string]bool{} // folders flushed for files credited in place
+	unstored := map[int]bool{}       // files now under their name that the drive did not confirm
 	for i, f := range files {
 		doneFiles = int64(i + 1) // file currently being mirrored (matches the "i+1/len" message)
 		srcRoot := folderPath[f.FolderID]
@@ -291,14 +292,12 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		}
 		if plan.same[mrel] { // already there, byte for byte: left alone and credited
 			// Its name is flushed first, as a publish is: an earlier run may have
-			// published it and failed to flush it. Once per folder per run.
-			if dir := path.Dir(mrel); !flushedDirs[dir] {
-				if err := flushNameIn(dest.root, mrel); err != nil {
-					a.Store.Log("mirror", fmt.Sprintf("%s: not credited: %v", mrel, err))
-					res.Failed++
-					continue
-				}
-				flushedDirs[dir] = true
+			// published it and failed, or stopped, before its flush.
+			if err := dest.flushPresent(mrel, flushedDirs, plan.own[mrel]); err != nil {
+				a.Store.Log("mirror", fmt.Sprintf("%s: not credited: the file there has the right content, but the drive did not confirm that it is stored: %v", mrel, err))
+				res.Failed++
+				unstored[f.ID] = true
+				continue
 			}
 			sample, _ := dest.SampleHashRel(mrel)
 			refs = append(refs, ChunkFileRef{FileID: f.ID, RelPath: f.RelPath, SizeBytes: plan.sizes[mrel], Hash: plan.existing[mrel], SampleHash: sample})
@@ -345,6 +344,8 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 				res.Skipped++
 			} else {
 				res.Failed++
+				unstored[f.ID] = errors.Is(cerr, errPublishedNotDurable)
+				a.Store.Log("mirror", fmt.Sprintf("%s: not credited: %v", mrel, cerr))
 			}
 			continue
 		}
@@ -367,6 +368,10 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		return nil, err
 	}
 	res.KeptSummary = plan.summary(dest)
+	res.DestinationNotes = dest.Notes()
+	if err := a.dropUnstoredRefs(collectionID, vol, unstored); err != nil {
+		return nil, err
+	}
 	// Record the verified file-level copies exactly like an adopted mirror, so
 	// drift and coverage treat them as real copies (Prompt 23 records).
 	if len(refs) > 0 {
@@ -391,6 +396,33 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		coll.Name, vol.Label, destDir, res.Mirrored, float64(res.Bytes)/1e9, res.Changed, res.Failed, res.Skipped, res.Identical, len(res.KeptOwn), len(res.KeptOther), humanBytes(res.KeptBytes)))
 	progress(1.0, fmt.Sprintf("mirrored %d file(s) to %s", res.Mirrored, vol.Label))
 	return res, nil
+}
+
+// dropUnstoredRefs takes files out of the volume's mirror record whose name there
+// now holds a file the drive did not confirm: what the record credited at that name
+// is no longer there, and what is there earns nothing until a run confirms it.
+func (a *App) dropUnstoredRefs(collectionID int, vol *Volume, unstored map[int]bool) error {
+	c := a.mirrorChunkOn(collectionID, vol.ID)
+	if c == nil || len(unstored) == 0 {
+		return nil
+	}
+	refs, err := a.Store.ChunkFiles(c.ID)
+	if err != nil {
+		return err
+	}
+	var keep []ChunkFileRef
+	var sum int64
+	for _, r := range refs {
+		if !unstored[r.FileID] {
+			keep = append(keep, r)
+			sum += r.SizeBytes
+		}
+	}
+	if len(keep) == len(refs) {
+		return nil
+	}
+	c.FileCount, c.EncBytes, c.DataBytes = len(keep), sum, sum
+	return a.Store.SetChunkLists(c, keep, nil)
 }
 
 // copyVerifyToRootAs copies srcPath to rel BENEATH AN AUTHORIZED DESTINATION with the

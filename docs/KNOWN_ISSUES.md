@@ -105,6 +105,12 @@ If two media hold the same ID, for example after a drive was cloned, neither cou
 
 Obelisk now records a copy only after the file and the folder entry that names it have been flushed to the drive. It asks the drive to write them. A drive or USB adapter that reports a write as done before it is done can still lose it.
 
+When the drive does not confirm a file, nothing is recorded for it and the file stays where it is. Run the job again: a mirror, "back up changes" or a plan records the file once the drive confirms it. For a package, choose Overwrite or another folder.
+
+Some file systems cannot confirm that the names of new files are stored. Obelisk still records the copy there, because the files' contents were confirmed, and says so in the job's destination notes and in the log.
+
+If Obelisk is stopped while a mirror replaces an older version of a file, the catalog still lists the older version for that path until the next mirror. Both versions are on the drive.
+
 **exFAT and FAT32 have no journal.** If an exFAT or FAT32 drive is pulled, or the power fails, during a write, the last file written can be lost or damaged, and the drive's folders can be left needing a repair. A file that was being written when the drive was pulled is not recorded as a copy. Run Verify on a drive that was pulled during a write before you rely on its copies. NTFS keeps a journal and repairs its own folders after a power cut.
 
 This has not yet been tested by pulling a real drive.

@@ -930,10 +930,16 @@ func (a *App) maybeAutoExport(now time.Time) error {
 	if !on {
 		return nil
 	}
-	// Already written this period: nothing to do, and the folder is not opened,
-	// so the run neither waits on another write to that drive nor asks anything.
-	if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
-		return nil
+	// Already written this period, with its checksum file: nothing to do, and the
+	// folder is not opened, so the run neither waits on another write to that drive
+	// nor asks anything. One whose last try failed is looked at again: its files may
+	// have their names without the drive having confirmed them.
+	if !strings.HasPrefix(a.autoExportFailed, name+" ") {
+		_, tarErr := os.Stat(filepath.Join(dir, name))
+		_, sumErr := os.Stat(filepath.Join(dir, name+".sha256"))
+		if tarErr == nil && sumErr == nil {
+			return nil
+		}
 	}
 	// Not while a restore or move swaps the catalog: the next hourly run makes it.
 	leave, err := a.enterCatalog()
@@ -948,8 +954,10 @@ func (a *App) maybeAutoExport(now time.Time) error {
 			a.autoExportFailed = key
 			a.Store.Log("appbackup", fmt.Sprintf("automatic app backup into %s failed: %v", dir, err))
 		}
+		return err
 	}
-	return err
+	a.autoExportFailed = ""
+	return nil
 }
 
 // autoExportInto writes this period's automatic app backup as name in dir.
@@ -960,10 +968,29 @@ func (a *App) autoExportInto(dir, name string) error {
 	}
 	defer out.Close()
 	if _, err := out.Stat(name); err == nil {
-		return nil // written a moment ago
+		return finishAutoExport(out, name)
 	}
 	_, err = a.exportAppBackupInto(out, name, false)
 	return err
+}
+
+// finishAutoExport completes a period's backup that is there already: an earlier try
+// may have stopped, or not had the drive's confirmation, after the backup got its
+// name. The backup is checked, its name flushed, and its checksum file written if it
+// is missing. Nothing there is replaced.
+func finishAutoExport(out *outFolder, name string) error {
+	if _, _, err := verifyAppBackup(out.Join(name)); err != nil {
+		return fmt.Errorf("%s is already there and is not a complete app backup; it was left as it is: %w", name, err)
+	}
+	if err := out.flushPresent(name, name); err != nil {
+		return err
+	}
+	sum, err := out.Hash(name)
+	if err != nil {
+		return err
+	}
+	// The same bytes already there are kept, and their name flushed.
+	return out.WriteFile(name+".sha256", []byte(fmt.Sprintf("%s  %s\n", sum, name)), 0o644)
 }
 
 // copyPreRestore copies the current records and every current keystore into

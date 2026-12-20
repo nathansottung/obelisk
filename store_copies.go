@@ -145,6 +145,73 @@ func (s *Store) RetireOverwrittenCopy(c *Chunk, volumeID int, path string, prior
 	}
 }
 
+// uncreditReplacedCopy takes the credit from the copies a write to path replaced,
+// for a payload that has its name there but that the drive did not confirm. One of
+// the same bytes too: what earned its credit is the file that was there before.
+func (s *Store) uncreditReplacedCopy(c *Chunk, volumeID int, path string, prior priorBuild) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.uncreditReplacedCopyLocked(c, volumeID, path, prior)
+	_ = s.save()
+}
+
+func (s *Store) uncreditReplacedCopyLocked(c *Chunk, volumeID int, path string, prior priorBuild) {
+	sure, unsure := s.replacedByWriteLocked(c, volumeID, path, prior)
+	clearCopyCredit(c, append(sure, unsure...))
+}
+
+// suspendReplacedCopy saves, before a write over what is at path gives its payload
+// its name, that the copies it is about to replace earn nothing: if the job is killed
+// after that moment, the catalog does not go on crediting a payload that is gone. The
+// copies stay current, and a check settles them. The returned function, for a write
+// that went on, puts their credit back in memory; the caller saves.
+func (s *Store) suspendReplacedCopy(c *Chunk, volumeID int, path string, prior priorBuild) (restore func()) {
+	return s.suspendCredit(c, func() { s.uncreditReplacedCopyLocked(c, volumeID, path, prior) })
+}
+
+// suspendReplacedSpan is suspendReplacedCopy for a tape of a spanned set.
+func (s *Store) suspendReplacedSpan(c *Chunk, volumeID int, dest string, prior priorBuild) (restore func()) {
+	return s.suspendCredit(c, func() { s.retireOverwrittenSpanLocked(c, volumeID, dest, prior) })
+}
+
+// suspendCredit takes and saves the credit of the copies take changes, and nothing
+// else. restore puts it back, except on a copy something else has recorded on since.
+func (s *Store) suspendCredit(c *Chunk, take func()) (restore func()) {
+	type state struct {
+		superseded, repairable bool
+		ok                     *bool
+	}
+	of := func(cp *Copy) state { return state{cp.Superseded, cp.Repairable, cp.VerifyOK} }
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	was := make([]state, len(c.Copies))
+	for i := range c.Copies {
+		was[i] = of(&c.Copies[i])
+	}
+	take()
+	var taken []int
+	for i := range was {
+		if cp := &c.Copies[i]; of(cp) != was[i] {
+			cp.Superseded = was[i].superseded
+			taken = append(taken, i)
+		}
+	}
+	if len(taken) == 0 {
+		return func() {}
+	}
+	clearCopyCredit(c, taken)
+	_ = s.save()
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, i := range taken {
+			if i < len(c.Copies) && of(&c.Copies[i]) == (state{superseded: was[i].superseded}) {
+				c.Copies[i].VerifyOK, c.Copies[i].Repairable = was[i].ok, was[i].repairable
+			}
+		}
+	}
+}
+
 // RecordWrittenCopy records a write of the package's current build to path on the
 // volume, with the ID it wrote beside it.
 //   - A failed read-back published nothing, so a copy already at that path is left
@@ -202,6 +269,12 @@ func (s *Store) RecordAdoptedCopy(c *Chunk, volumeID int, path, id string) {
 func (s *Store) RetireOverwrittenSpan(c *Chunk, volumeID int, dest string, prior priorBuild) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.retireOverwrittenSpanLocked(c, volumeID, dest, prior) {
+		_ = s.save()
+	}
+}
+
+func (s *Store) retireOverwrittenSpanLocked(c *Chunk, volumeID int, dest string, prior priorBuild) bool {
 	changed, exact := false, false
 	var named, others []int
 	retire := func(i int) {
@@ -266,9 +339,7 @@ func (s *Store) RetireOverwrittenSpan(c *Chunk, volumeID int, dest string, prior
 		clearCopyCredit(c, others)
 		changed = true
 	}
-	if changed {
-		_ = s.save()
-	}
+	return changed
 }
 
 // RecordSpanCopy records a whole spanned set as one verified copy with its tapes and

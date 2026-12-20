@@ -43,6 +43,7 @@ type outFolder struct {
 	seq    atomic.Uint64
 	mu     sync.Mutex
 	stages map[string]*os.File // elsewhere: staging files this folder owns
+	names  nameFlush           // elsewhere: which names are flushed
 	// replace lets a publish give its name to a new file over an existing one.
 	// Only openOutFolderOver sets it, and only the delete gate's overwrite
 	// operations open a folder that way (removal_rule_test.go, gateOnly).
@@ -185,7 +186,17 @@ func (o *outFolder) Notes() []string {
 	if o.dest != nil {
 		return o.dest.Notes()
 	}
-	return nil
+	return o.names.notes()
+}
+
+// unconfirmedNames is folderNamesNote when the folder's file system could not say
+// that the names published here are stored, or "".
+func (o *outFolder) unconfirmedNames() string {
+	n := &o.names
+	if o.dest != nil {
+		n = &o.dest.names
+	}
+	return strings.Join(n.notes(), "")
 }
 
 // Close releases the folder and removes any staging file not published.
@@ -296,10 +307,7 @@ func (o *outFolder) Commit(tmp, rel string, perm fs.FileMode, sum string) error 
 				// Credited without a write: its name is flushed first, as a
 				// publish is (an earlier run may have left it unflushed).
 				_ = o.dest.Discard(tmp)
-				if err := flushNameIn(o.dest.root, v); err != nil {
-					return fmt.Errorf("publish %s: %w: %w", rel, errPublishedNotDurable, err)
-				}
-				return nil
+				return o.flushPresent(rel, v)
 			case o.replace || o.ownAt(v):
 				err = o.dest.Publish(tmp, v)
 			default:
@@ -352,7 +360,7 @@ func (o *outFolder) Commit(tmp, rel string, perm fs.FileMode, sum string) error 
 	}
 	if o.sameAt(v, sum) {
 		_ = removeMadeInRoot(o.root, tmp, id)
-		return o.flushPublished(rel, v)
+		return o.flushPresent(rel, v)
 	}
 	if o.replace || o.ownAt(v) {
 		if err := o.root.Rename(tmp, v); err != nil {
@@ -368,11 +376,29 @@ func (o *outFolder) Commit(tmp, rel string, perm fs.FileMode, sum string) error 
 	return o.flushPublished(rel, v)
 }
 
-// flushPublished flushes the folder holding v, just published (or credited as
-// already there) without the destination guard, so the name is on the drive
-// before the copy is recorded. The file is left in place on failure.
+// flushPublished flushes the folder holding v, just published without the
+// destination guard, so the name is on the drive before the copy is recorded. The
+// file is left in place on failure.
 func (o *outFolder) flushPublished(rel, v string) error {
-	if err := flushNameIn(o.root, v); err != nil {
+	err := o.names.folders(o.root, path.Dir(v))
+	if err == nil {
+		err = o.names.settle(flushNameIn(o.root, v))
+	}
+	if err != nil {
+		return fmt.Errorf("publish %s: %w: %w", rel, errPublishedNotDurable, err)
+	}
+	return nil
+}
+
+// flushPresent is flushPublished for v, a file already there with the right bytes.
+func (o *outFolder) flushPresent(rel, v string) error {
+	var err error
+	if o.dest != nil {
+		err = o.dest.flushPresent(v, nil, false)
+	} else {
+		err = o.names.present(o.root, v, false)
+	}
+	if err != nil {
 		return fmt.Errorf("publish %s: %w: %w", rel, errPublishedNotDurable, err)
 	}
 	return nil

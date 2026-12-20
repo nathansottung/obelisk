@@ -66,21 +66,24 @@ func inspectWriteTarget(c *Chunk, dir string) *WriteOverError {
 			}
 		}
 	}
-	sidecarsOK, contradicts, missing := len(c.Sidecars) > 0, false, false
+	sidecarsOK, contradicts := len(c.Sidecars) > 0, false
 	for name, want := range c.Sidecars {
 		h, err := hashFileHex(filepath.Join(dir, name))
 		switch {
 		case os.IsNotExist(err):
-			sidecarsOK, missing = false, true
+			sidecarsOK = false
 		case err != nil || !strings.EqualFold(h, want):
 			sidecarsOK, contradicts = false, true
 		}
 	}
 	switch {
+	case payloadOK && sidecarsOK && !stage && !copyRecordedAt(c, dir):
+		wo.State = "intact"
+		wo.Message = fmt.Sprintf("%s already holds this build of %s, intact (its payload and sidecars match the catalog), but no copy of it is recorded in this folder: the write that put it there may not have finished, or the drive did not confirm it. Nothing was written. To have it recorded, use Overwrite, which lists the %d file(s) there and writes the copy again", dir, c.Name, len(files))
 	case payloadOK && sidecarsOK && !stage:
 		wo.State = "intact"
 		wo.Message = fmt.Sprintf("%s already holds this build of %s, intact (its payload and sidecars match the catalog). Nothing was written. Verify it instead; to write a new copy over it anyway, use Overwrite, which lists the %d file(s) it would replace", dir, c.Name, len(files))
-	case !contradicts && !payloadOK && (payload == "" || payloadSize < c.EncBytes) && (missing || stage || payload == "" || payloadSize < c.EncBytes):
+	case !contradicts && (payloadOK || payload == "" || payloadSize < c.EncBytes):
 		wo.State = "partial"
 		wo.Message = fmt.Sprintf("%s holds a partial write of this build of %s from an earlier run (%d file(s); the payload is missing or short, or a sidecar is missing). Nothing was written. To write it again over what is there, use Overwrite, which lists those files", dir, c.Name, len(files))
 	default:
@@ -88,6 +91,19 @@ func inspectWriteTarget(c *Chunk, dir string) *WriteOverError {
 		wo.Message = fmt.Sprintf("%s already holds %d file(s) that are not this build of %s (an earlier build, or other files). Nothing was written. Write to another folder, or use Overwrite, which lists those files", dir, len(files), c.Name)
 	}
 	return wo
+}
+
+// copyRecordedAt reports whether the catalog records a current copy of c in dir: by
+// the copy ID the folder holds, or at that path.
+func copyRecordedAt(c *Chunk, dir string) bool {
+	id, state := readCopyID(dir)
+	for i := range c.Copies {
+		cp := &c.Copies[i]
+		if !cp.Superseded && (state == "ok" && cp.CopyID == id || normPath(cp.Path) == normPath(dir)) {
+			return true
+		}
+	}
+	return false
 }
 
 // packageWriteNames are the names a write of c puts in its folder: what its
@@ -143,6 +159,10 @@ func (a *App) spanTargetConflict(c *Chunk, dir string) *WriteOverError {
 		return nil
 	}
 	wo.State = "other"
+	if p.CopyID == "" {
+		wo.Message = fmt.Sprintf("%s holds files of %s without a copy ID: part of a write that did not finish, another set, or other files at its names. Nothing was written. To write this tape again over what is there, use Overwrite, which lists the %d file(s) it would replace, or use another tape", dir, c.Name, len(wo.Files))
+		return wo
+	}
 	wo.Message = fmt.Sprintf("%s holds another set of %s (or other files at its names). Nothing was written. Use another tape, or use Overwrite, which lists the %d file(s) it would replace", dir, c.Name, len(wo.Files))
 	return wo
 }
