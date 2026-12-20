@@ -1021,7 +1021,8 @@ was made, so each is checked against something recorded then, without changing t
 
 A payload that matches every record there is of it is **verified** (`ADOPTED-VERIFIED`).
 One with no record, or with records that disagree, is **not verified**: listed and
-restorable with a warning, but no protection. One that matches none is **damaged**. It
+restorable, but no protection. The restore warns unless its own manifest or
+`RESTORE.txt` has the hash of the restored data. One that matches none is **damaged**. It
 does not count as a copy, and the job says whether par2 can repair it. If only par2 shows
 the damage, the true hash is not known, so it is not added: repair a copy of its folder
 with par2 and adopt that.
