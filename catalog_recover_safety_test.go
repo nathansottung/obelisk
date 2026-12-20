@@ -68,7 +68,12 @@ func mustBeEmpty(t *testing.T, dir string) {
 func TestRecoverCatalog_RefusesWhatWillNotOpen(t *testing.T) {
 	for _, tc := range []struct{ name, raw, want string }{
 		{"two archives with one ID", `{"schema_version":9,"collections":[{"id":1,"name":"A"},{"id":1,"name":"B"}]}`, "UNIQUE"},
-		{"an empty record", `{"schema_version":9,"chunks":[null]}`, ""},
+		{"an empty package", `{"schema_version":9,"chunks":[null]}`, "damaged"},
+		{"an empty folder record", `{"schema_version":9,"folders":[null]}`, "damaged"},
+		{"an empty archive", `{"schema_version":9,"collections":[null]}`, "damaged"},
+		{"an empty disc in a burn queue", `{"schema_version":9,"burn_queues":[{"id":1,"name":"q","discs":[null]}]}`, "disc"},
+		{"an empty burn queue", `{"schema_version":9,"burn_queues":[null]}`, ""},
+		{"an empty profile", `{"schema_version":9,"profiles":[null]}`, ""},
 		{"a hash that is not one", `{"schema_version":9,"files":[{"id":1,"hash":"xyz"}]}`, "64 lowercase"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -151,9 +156,7 @@ func TestRecoverCatalog_RefusesDataFolderInALinkedSource(t *testing.T) {
 	if err := os.Mkdir(photos, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(photos, link); err != nil {
-		t.Skipf("cannot make a link here: %v", err)
-	}
+	linkFolder(t, link, photos)
 	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion,
 		Collections: []*Collection{{ID: 1, Name: "Photos"}},
 		Folders:     []*Folder{{ID: 1, CollectionID: 1, Path: photos}}})
@@ -163,31 +166,134 @@ func TestRecoverCatalog_RefusesDataFolderInALinkedSource(t *testing.T) {
 	mustBeEmpty(t, photos)
 }
 
-// A source that cannot be read on this machine (an offline share, another account's
-// folder) does not stop a recovery somewhere else; the user is told.
-func TestRecoverCatalog_UnreadableSourceDoesNotBlock(t *testing.T) {
-	root := t.TempDir()
-	source := filepath.Join(root, "locked")
+// saveSources writes an export whose one archive has these source folders.
+func saveSources(t *testing.T, folders ...Folder) (from, sum string) {
+	t.Helper()
+	c := &catalog{SchemaVersion: currentSchemaVersion, Collections: []*Collection{{ID: 1, Name: "Photos"}}}
+	for i := range folders {
+		folders[i].ID, folders[i].CollectionID = i+1, 1
+		c.Folders = append(c.Folders, &folders[i])
+	}
+	return saveExport(t, c)
+}
+
+// denyFolder makes the source at path unreadable, as another account's folder is.
+func denyFolder(t *testing.T, path string) {
+	t.Helper()
 	old := openSourceRoot
 	openSourceRoot = func(p string) (*os.File, error) {
-		if normPath(p) == normPath(source) {
+		if normPath(p) == normPath(path) {
 			return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrPermission}
 		}
 		return old(p)
 	}
 	t.Cleanup(func() { openSourceRoot = old })
-	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion,
-		Collections: []*Collection{{ID: 1, Name: "Photos"}},
-		Folders:     []*Folder{{ID: 1, CollectionID: 1, Path: source}}})
-	out, err := recoverCLI("-from", from, "-sha256", sum, "-data", filepath.Join(root, "data"))
-	if err != nil {
-		t.Fatalf("recovery refused: %v", err)
+}
+
+// A source this account cannot read is compared by where its parent folder really is.
+// It blocks a folder in it, under any name, and no other; when where it is cannot be
+// established, it blocks unless it was on another drive. The reason given is true.
+func TestRecoverCatalog_UnreadableSource(t *testing.T) {
+	for _, volume := range []string{"same", "not recorded", "different"} {
+		for _, spelled := range []string{"real", "linked parent", "link itself"} {
+			t.Run(volume+" volume "+spelled, func(t *testing.T) {
+				root := t.TempDir()
+				photos := filepath.Join(root, "real", "Photos")
+				if err := os.MkdirAll(photos, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				source := photos
+				switch spelled {
+				case "linked parent":
+					linkFolder(t, filepath.Join(root, "link"), filepath.Join(root, "real"))
+					source = filepath.Join(root, "link", "Photos")
+				case "link itself":
+					source = filepath.Join(root, "link")
+					linkFolder(t, source, photos)
+				}
+				f := Folder{Path: source}
+				switch volume {
+				case "same":
+					if f.VolumeID = pathVolumeID(root); f.VolumeID == "" {
+						t.Skip("no volume identity here")
+					}
+				case "different":
+					f.VolumeID = "old-machine-volume"
+				}
+				denyFolder(t, source)
+				from, sum := saveSources(t, f)
+
+				// Where a link leads cannot be known when it cannot be read. Only a
+				// source known to have been on another drive is then not in the way.
+				unknown := spelled == "link itself"
+				if !unknown {
+					for _, dest := range []string{filepath.Join(photos, "data"), filepath.Join(source, "data")} {
+						_, err := recoverCLI("-from", from, "-sha256", sum, "-data", dest)
+						if err == nil || !strings.Contains(err.Error(), "source") {
+							t.Errorf("a data folder in the source, as %s: %v", dest, err)
+						} else if strings.Contains(err.Error(), "attached at a different location") {
+							t.Errorf("an untrue reason: %v", err)
+						}
+					}
+					mustBeEmpty(t, photos)
+				}
+				out, err := recoverCLI("-from", from, "-sha256", sum, "-data", filepath.Join(root, "data"))
+				if unknown && volume != "different" {
+					if err == nil || !strings.Contains(err.Error(), "where it really is") || !strings.Contains(err.Error(), source) {
+						t.Errorf("a source that could be anywhere: %v", err)
+					}
+					return
+				}
+				if err != nil {
+					t.Errorf("a folder outside the source was refused: %v", err)
+				} else if !strings.Contains(out, source) {
+					t.Errorf("the user was not told: %s", out)
+				}
+			})
+		}
 	}
-	if !strings.Contains(out, source) {
-		t.Fatalf("the user was not told the source could not be checked: %s", out)
+}
+
+// A source whose parent folder cannot be located either.
+func TestRecoverCatalog_UnreadableSourceAndParent(t *testing.T) {
+	for _, tc := range []struct {
+		volume string
+		refuse bool
+	}{{"same", true}, {"", true}, {"old-machine-volume", false}} {
+		root := t.TempDir()
+		source := filepath.Join(root, "away", "Photos")
+		if err := os.MkdirAll(source, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		f := Folder{Path: source, VolumeID: tc.volume}
+		if tc.volume == "same" {
+			f.VolumeID = pathVolumeID(root)
+		}
+		denyFolder(t, source)
+		old := sourceCanonicalOfMissing
+		sourceCanonicalOfMissing = func(p string) string {
+			if pathAtOrUnder(p, filepath.Dir(source)) {
+				return ""
+			}
+			return old(p)
+		}
+		from, sum := saveSources(t, f)
+		_, err := recoverCLI("-from", from, "-sha256", sum, "-data", filepath.Join(root, "data"))
+		sourceCanonicalOfMissing = old
+		if tc.refuse && (err == nil || !strings.Contains(err.Error(), "where it really is")) || !tc.refuse && err != nil {
+			t.Errorf("volume %q: %v", tc.volume, err)
+		}
 	}
-	if _, err := recoverCLI("-from", from, "-sha256", sum, "-data", filepath.Join(source, "data")); err == nil {
-		t.Fatal("recovery accepted a folder inside an unreadable source")
+}
+
+// A source path that is not a full path on this computer cannot be checked; the user
+// is told which.
+func TestRecoverCatalog_ForeignSourcePathIsNamed(t *testing.T) {
+	foreign := `D:Photos`
+	from, sum := saveSources(t, Folder{Path: foreign})
+	out, err := recoverCLI("-from", from, "-sha256", sum, "-data", filepath.Join(t.TempDir(), "data"))
+	if err != nil || !strings.Contains(out, foreign) {
+		t.Fatalf("err = %v, output %s", err, out)
 	}
 }
 
@@ -426,5 +532,96 @@ func TestPortableCatalogExport_KeepsItsDigestBesideIt(t *testing.T) {
 	}
 	if want := res.SHA256 + "  " + filepath.Base(res.Path) + "\n"; string(b) != want {
 		t.Fatalf("digest file = %q, want %q", b, want)
+	}
+}
+
+// A failure after the catalog is staged, or after it has its name, leaves nothing.
+func TestRecoverCatalog_LateFailureLeavesNothing(t *testing.T) {
+	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion, Collections: []*Collection{{ID: 1, Name: "A"}}})
+	for _, step := range []string{"publish", "read back"} {
+		t.Run(step, func(t *testing.T) {
+			parent := t.TempDir()
+			dest := filepath.Join(parent, "data")
+			t.Cleanup(func() { recoveryStepHook = nil })
+			recoveryStepHook = func(at string) {
+				if at != step {
+					return
+				}
+				// The same file, changed in place: as a failing drive would.
+				name := filepath.Join(dest, "catalog.json")
+				if step == "publish" { // the stage is gone, so it cannot get its name
+					stages, _ := filepath.Glob(filepath.Join(dest, ".catalog.json.*.tmp"))
+					if len(stages) != 1 {
+						t.Errorf("stages = %v", stages)
+						return
+					}
+					if err := os.Mkdir(name, 0o700); err != nil {
+						t.Error(err)
+					}
+					return
+				}
+				f, err := os.OpenFile(name, os.O_WRONLY, 0)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer f.Close()
+				if _, err := f.WriteAt([]byte("x"), 3); err != nil {
+					t.Error(err)
+				}
+			}
+			_, err := recoverCLI("-from", from, "-sha256", sum, "-data", dest)
+			recoveryStepHook = nil
+			if err == nil {
+				t.Fatal("recovery succeeded")
+			}
+			if step == "publish" {
+				// Something else took the name: it stays, and nothing of ours does.
+				entries, _ := os.ReadDir(dest)
+				if len(entries) != 1 || entries[0].Name() != "catalog.json" || !entries[0].IsDir() {
+					t.Fatalf("left in the folder: %v", entries)
+				}
+				if strings.Contains(err.Error(), "has no recovered catalog") || !strings.Contains(err.Error(), "catalog.json") {
+					t.Errorf("the message does not name what is there: %v", err)
+				}
+				return
+			}
+			mustBeEmpty(t, parent)
+			if _, err := recoverCLI("-from", from, "-sha256", sum, "-data", dest); err != nil {
+				t.Fatalf("the retry failed: %v", err)
+			}
+		})
+	}
+}
+
+// An interrupt after the test import still stops the recovery.
+func TestRecoverCatalog_InterruptJustBeforePublishing(t *testing.T) {
+	from, sum := saveExport(t, &catalog{SchemaVersion: currentSchemaVersion})
+	parent := t.TempDir()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	t.Cleanup(func() { recoveryStepHook = nil })
+	recoveryStepHook = func(step string) {
+		if step == "publish" {
+			cancel()
+		}
+	}
+	err := runCatalogRecovery(ctx, []string{"-from", from, "-sha256", sum, "-data", filepath.Join(parent, "data")}, io.Discard, io.Discard)
+	if !errors.Is(err, errRecoveryStopped) {
+		t.Fatalf("err = %v", err)
+	}
+	mustBeEmpty(t, parent)
+}
+
+// The test start runs the whole open on each engine, not only the checks before it.
+func TestTrialCatalogOpen_RunsTheWholeStartOnEachEngine(t *testing.T) {
+	raw := []byte(`{"schema_version":9,"burn_queues":[{"id":1,"discs":[null]}]}`)
+	for _, engine := range []string{"json", "sqlite"} {
+		parent := t.TempDir()
+		_, err := trialCatalogOpenOn(context.Background(), engine, parent, "trial-*", raw, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "disc") {
+			t.Errorf("%s: %v", engine, err)
+		}
+		mustBeEmpty(t, parent)
 	}
 }

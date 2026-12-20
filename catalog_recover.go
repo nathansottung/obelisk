@@ -9,9 +9,9 @@ package main
 //
 //  1. its SHA-256 is the one recorded when it was exported;
 //  2. it is a catalog this version knows every part of;
-//  3. a test copy of it, in a scratch folder, goes through the import the first start
-//     runs (migrateCatalogToDB) and then opens as a catalog database. The scratch
-//     folder is removed again, whatever happened.
+//  3. a test copy of it, in a scratch folder, goes through the whole of a first start
+//     on each catalog engine: the import (migrateCatalogToDB) and the open. The
+//     scratch folder is removed again, whatever happened.
 //
 // A recovery also refuses a data folder that overlaps a source folder in the catalog,
 // and makes the folder itself, so nothing that was there is ever touched. If a later
@@ -116,7 +116,6 @@ func runCatalogRecovery(ctx context.Context, args []string, stdout, stderr io.Wr
 		return err
 	}
 
-	fmt.Fprintln(stderr, "Testing that this catalog opens. A very large one can take several minutes.")
 	if *check {
 		holds, err := trialCatalogOpen(ctx, "", "obelisk-check-*", raw, stderr)
 		if err != nil {
@@ -127,12 +126,14 @@ func runCatalogRecovery(ctx context.Context, args []string, stdout, stderr io.Wr
 		return nil
 	}
 
-	unread, err := checkRecoveryOutsideSources(ctx, dir, folders)
-	if err != nil {
+	notes, err := checkRecoveryOutsideSources(ctx, dir, folders)
+	if errors.Is(err, errRecoveryStopped) {
+		return err
+	} else if err != nil {
 		return fmt.Errorf("%w. Nothing was created. Choose a data folder outside the source folders in this catalog", err)
 	}
-	for _, p := range unread {
-		fmt.Fprintf(stderr, "Note: source folder %s could not be read on this computer, so it was compared with the new data folder by name only.\n", p)
+	for _, n := range notes {
+		fmt.Fprintln(stderr, "Note:", n)
 	}
 	holds, err := installRecoveredCatalog(ctx, dir, raw, stderr)
 	if err != nil {
@@ -144,7 +145,8 @@ It holds %s.
 The catalog does not hold your settings, your encryption keys or the job history.
 Next:
   1. Start Obelisk with -data "%s" -init-config
-     It starts with default settings. Leave out -init-config after the first start.
+     It starts with default settings. On every later start, leave out -init-config
+     but keep -data, or Obelisk looks in its usual folder instead of this one.
   2. Open Settings and set the staging folder and the keystore locations again.
      Put your own copies of the keystore files there before you restore encrypted
      packages. This export cannot bring back a lost key.
@@ -262,18 +264,36 @@ func hashFileStream(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// trialCatalogOpen proves raw opens: in a scratch folder made in parent (the system
-// temp folder when empty) it runs the import of a first start and opens the result.
-// It returns what the catalog holds. The scratch folder is removed again; one that
-// cannot be is named to the user.
+// trialCatalogOpen proves raw opens: it runs a first start on it on each catalog
+// engine, each in a scratch folder of its own made in parent (the system temp folder
+// when empty). It returns what the catalog holds.
 func trialCatalogOpen(ctx context.Context, parent, pattern string, raw []byte, stderr io.Writer) (holds string, err error) {
+	fmt.Fprintln(stderr, "Testing that this catalog opens. A very large one can take several minutes.")
+	for _, engine := range []string{"json", "sqlite"} {
+		counts, err := trialCatalogOpenOn(ctx, engine, parent, pattern, raw, stderr)
+		if err != nil {
+			return "", err
+		}
+		holds = fmt.Sprintf("%s, %s and %s (schema %d)", countOf(counts["collection"], "archive"),
+			countOf(counts["file"], "file record"), countOf(counts["volume"], "volume"), currentSchemaVersion)
+	}
+	return holds, nil
+}
+
+// trialCatalogOpenOn is trialCatalogOpen on one engine, returning the rows the
+// database engine imported. The scratch folder is removed again; one that cannot be
+// is named to the user.
+func trialCatalogOpenOn(ctx context.Context, engine, parent, pattern string, raw []byte, stderr io.Writer) (counts map[string]int, err error) {
+	if ctx.Err() != nil {
+		return nil, errRecoveryStopped
+	}
 	scratch, err := os.MkdirTemp(parent, pattern)
 	if err != nil {
-		return "", fmt.Errorf("making a folder to test the catalog in: %w", err)
+		return nil, fmt.Errorf("making a folder to test the catalog in: %w", err)
 	}
 	made, err := madeDir(scratch)
 	if err != nil {
-		return "", fmt.Errorf("making a folder to test the catalog in: %w. The empty folder %s was left", err, scratch)
+		return nil, fmt.Errorf("making a folder to test the catalog in: %w. The empty folder %s was left", err, scratch)
 	}
 	defer func() {
 		if rerr := retryTransientRename(made.Remove); rerr != nil {
@@ -285,37 +305,42 @@ func trialCatalogOpen(ctx context.Context, parent, pattern string, raw []byte, s
 		if errors.As(err, &refused) {
 			err = refused.err // without "catalog.json is still the catalog": there is none
 		}
-		return fmt.Errorf("this catalog will not open: a test import of it failed: %w. Nothing was recovered. Try another export; docs/RESTORE_RUNBOOK.md says what to do if this is the only one", err)
+		return fmt.Errorf("this catalog will not open: a test start on a copy of it failed: %w. Nothing was recovered. Try another export; docs/RESTORE_RUNBOOK.md says what to do if this is the only one", err)
 	}
 	defer func() {
-		if p := recover(); p != nil { // a record the import cannot even read
-			holds, err = "", fail(fmt.Errorf("a record in it is damaged (%v)", p))
+		if p := recover(); p != nil { // a record the start cannot even read
+			counts, err = nil, fail(fmt.Errorf("a record in it is damaged (%v)", p))
 		}
 	}()
 
 	if err := writeNewFile(filepath.Join(scratch, "catalog.json"), raw, 0o600); err != nil {
-		return "", fmt.Errorf("writing the test copy of the catalog: %w", err)
+		return nil, fmt.Errorf("writing the test copy of the catalog: %w", err)
 	}
-	res, err := migrateCatalogToDB(scratch, catalogMigrateOptions{afterImport: func(*sql.DB) error { return ctx.Err() }})
-	if ctx.Err() != nil {
-		return "", errRecoveryStopped
+	if engine == "sqlite" { // the app runs the import itself, then opens the result
+		res, err := migrateCatalogToDB(scratch, catalogMigrateOptions{afterImport: func(*sql.DB) error { return ctx.Err() }})
+		if ctx.Err() != nil {
+			return nil, errRecoveryStopped
+		}
+		if err != nil {
+			return nil, fail(err)
+		}
+		counts = res.Counts
 	}
+	s, err := openStoreOn(engine, scratch, readFileRetrying, nil)
 	if err != nil {
-		return "", fail(err)
+		return nil, fail(err)
 	}
-	be, _, readOnly, err := openDBBackend(scratch)
-	if err != nil {
-		return "", fail(err)
+	readOnly, why := s.ReadOnly()
+	if err := s.Close(); err != nil {
+		return nil, fail(err)
 	}
-	be.abandon()
-	if readOnly != "" {
-		return "", fail(errors.New(readOnly))
+	if readOnly {
+		return nil, fail(errors.New(why))
 	}
 	if ctx.Err() != nil {
-		return "", errRecoveryStopped
+		return nil, errRecoveryStopped
 	}
-	return fmt.Sprintf("%s, %s and %s (schema %d)", countOf(res.Counts["collection"], "archive"),
-		countOf(res.Counts["file"], "file record"), countOf(res.Counts["volume"], "volume"), currentSchemaVersion), nil
+	return counts, nil
 }
 
 func countOf(n int, what string) string {
@@ -331,47 +356,126 @@ func countOf(n int, what string) string {
 //
 // On a clean machine the sources are usually away. The guard already handles that: an
 // away source blocks only a folder at its place, or on its own drive attached
-// somewhere else. What differs from a running job is a source that cannot be read at
-// all (an offline share, another account's folder). A job refuses then, because it
-// could wait for the source; here that would stop a recovery for good. Such a source
-// is compared by its path, and returned so the user is told.
-func checkRecoveryOutsideSources(ctx context.Context, dir string, folders []*Folder) (unread []string, err error) {
+// somewhere else. What differs from a running job is a source that is here but cannot
+// be read (another account's folder, an offline share). A job always refuses then; a
+// recovery goes on when it can still tell that the data folder is not in that source
+// (locateUnreadSource), and the notes it returns tell the user.
+func checkRecoveryOutsideSources(ctx context.Context, dir string, folders []*Folder) (notes []string, err error) {
 	where, err := locateForGate(dir)
 	if err != nil {
 		return nil, fmt.Errorf("could not establish the real location of %s: %w", dir, err)
 	}
+	destVolume := pathVolumeID(filepath.Dir(dir))
 	s := &Store{}
 	var lookups []*sourceLookup
-	var read []Folder
+	var sources []Folder
 	for _, f := range folders {
-		// A path that is not a full path here is from another kind of system.
-		if f != nil && filepath.IsAbs(f.Path) {
-			read = append(read, *f)
-			lookups = append(lookups, s.startSourceLookup(*f))
+		if strings.TrimSpace(f.Path) == "" {
+			continue
+		}
+		path, ok := sourcePathHere(f.Path, dir)
+		if !ok {
+			notes = append(notes, fmt.Sprintf("the catalog's source folder %q is not a full path on this kind of computer, so the new data folder was not compared with it.", f.Path))
+			continue
+		}
+		here := *f
+		here.Path = path
+		sources = append(sources, here)
+		lookups = append(lookups, s.startSourceLookup(here))
+	}
+	// within waits for done as long as a job would wait for a source.
+	within := func(started time.Time, done <-chan struct{}) (answered bool, err error) {
+		timer := time.NewTimer(time.Until(started.Add(sourceLookupLimit)))
+		defer timer.Stop()
+		select {
+		case <-done:
+			return true, nil
+		case <-timer.C:
+			return false, nil
+		case <-ctx.Done():
+			return false, errRecoveryStopped
 		}
 	}
 	snap := &sourceSnapshot{at: time.Now().UTC()}
 	for i, l := range lookups {
-		timer := time.NewTimer(time.Until(l.started.Add(sourceLookupLimit)))
-		answered := false
-		select {
-		case <-l.done:
-			answered = l.err == nil
-		case <-timer.C:
-		case <-ctx.Done():
-			timer.Stop()
-			return nil, errRecoveryStopped
+		answered, err := within(l.started, l.done)
+		if err != nil {
+			return nil, err
 		}
-		timer.Stop()
-		if answered {
+		if answered && l.err == nil {
 			snap.srcs = append(snap.srcs, l.refs...)
 			continue
 		}
-		p := read[i].Path
-		snap.srcs = append(snap.srcs, sourceRef{registered: p, abs: filepath.Clean(p), offline: true, unavailable: true, volumeID: read[i].VolumeID})
-		unread = append(unread, p)
+		cause := errors.New("it is not answering")
+		if answered {
+			cause = l.err
+		}
+		f := sources[i]
+		var ref sourceRef
+		located, done := false, make(chan struct{})
+		canonical := sourceCanonicalOfMissing
+		go func() {
+			defer close(done)
+			ref, located = locateUnreadSource(f, cause, dir, canonical)
+		}()
+		answered, err = within(time.Now(), done)
+		if err != nil {
+			return nil, err
+		}
+		if !answered {
+			ref, located = unavailableSourceRef(f, f.Path, func(string) string { return "" }), false
+		}
+		// Where it is could not be told. It is still not in the way if it was on
+		// another drive than the data folder's.
+		if !located && (f.VolumeID == "" || destVolume == "" || f.VolumeID == destVolume) {
+			return nil, fmt.Errorf("refusing: source folder %s could not be read on this computer, and where it really is could not be established, so Obelisk cannot tell whether %s is inside it (%w). Give your account access to that folder, or connect or disconnect its drive, and try again", f.Path, dir, cause)
+		}
+		ref.why = "it could not be read on this computer"
+		snap.srcs = append(snap.srcs, ref)
+		notes = append(notes, fmt.Sprintf("source folder %s could not be read on this computer. Going by its path and its drive, the new data folder is not in it.", f.Path))
 	}
-	return unread, snap.decideFolder(where, dir, dir, pathVolumeID(filepath.Dir(dir)))
+	return notes, snap.decideFolder(where, dir, dir, destVolume)
+}
+
+// sourcePathHere is a source path from the catalog as a full path on this computer. A
+// path with no drive letter is taken on the new data folder's drive: on any other it
+// could not hold that folder. ok is false for a path from another kind of system.
+func sourcePathHere(path, dir string) (full string, ok bool) {
+	if !filepath.IsAbs(path) {
+		if !os.IsPathSeparator(path[0]) {
+			return "", false
+		}
+		path = filepath.VolumeName(dir) + path
+	}
+	return filepath.Clean(path), true
+}
+
+// locateUnreadSource is where a source that could not be read is, by where its parent
+// folder really is. located is false when that does not settle it. It does disk work.
+func locateUnreadSource(f Folder, cause error, dir string, canonical func(string) string) (ref sourceRef, located bool) {
+	ref = unavailableSourceRef(f, f.Path, canonical)
+	if sourceNetworkError(cause) && !pathOnNetwork(filepath.Dir(dir)) {
+		return ref, true // a share that cannot be reached is not a folder on this computer
+	}
+	if ref.viaParent == "" {
+		return ref, false
+	}
+	// The name itself may be a link, and then its parent says nothing.
+	if st, err := os.Lstat(f.Path); err != nil || isLinkMode(st.Mode()) {
+		return ref, false
+	}
+	ref.realAbs = ref.viaParent
+	if f.VolumeID != "" {
+		switch pathVolumeID(filepath.Dir(f.Path)) {
+		case "":
+			return ref, false
+		case f.VolumeID:
+			// On its own drive, at its own place: only its place is in the way, not
+			// the whole drive, as for a source attached somewhere else.
+			ref.volumeID = ""
+		}
+	}
+	return ref, true
 }
 
 // recoveryFolder is a data folder this run made, and what it made in it.
@@ -408,6 +512,16 @@ func (r *recoveryFolder) undo() (left string) {
 	return ""
 }
 
+// recoveryStepHook, when set (tests only), runs before each of the last steps:
+// "publish", once the catalog is staged, and "read back", once it has its name.
+var recoveryStepHook func(step string)
+
+func recoveryStep(step string) {
+	if recoveryStepHook != nil {
+		recoveryStepHook(step)
+	}
+}
+
 // installRecoveredCatalog makes dir, tests the catalog in it, and gives the catalog
 // its name there as the last step. If it fails, everything it made is removed.
 func installRecoveredCatalog(ctx context.Context, dir string, raw []byte, stderr io.Writer) (holds string, err error) {
@@ -426,7 +540,11 @@ func installRecoveredCatalog(ctx context.Context, dir string, raw []byte, stderr
 			return
 		}
 		if left := r.undo(); left != "" {
-			err = fmt.Errorf("%w.\n%s could not be removed, or something else was put in it, so it was left. It has no recovered catalog in it: choose another name for the next try", err, left)
+			has := "It has no recovered catalog in it."
+			if _, serr := os.Lstat(filepath.Join(left, "catalog.json")); serr == nil {
+				has = "It has a catalog.json in it that did not come from a finished recovery. Don't start Obelisk on it."
+			}
+			err = fmt.Errorf("%w.\n%s could not be removed, or something else was put in it, so it was left. %s Choose another name for the next try", err, left, has)
 		}
 	}()
 
@@ -456,9 +574,14 @@ func installRecoveredCatalog(ctx context.Context, dir string, raw []byte, stderr
 	if id, ok := stageIdentity(stage); ok {
 		r.catalog = &madeEntry{dir: dir, name: filepath.Base(stage), id: id}
 	}
+	recoveryStep("publish")
+	if ctx.Err() != nil { // the last moment to stop: next, the catalog is there
+		return "", errRecoveryStopped
+	}
 	if err := publishNoReplace(stage, path); err != nil {
 		return "", fmt.Errorf("naming the recovered catalog: %w", err)
 	}
+	recoveryStep("read back")
 	got, err := hashFileStream(path)
 	if err != nil {
 		return "", fmt.Errorf("reading the recovered catalog back: %w", err)

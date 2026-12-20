@@ -4306,7 +4306,7 @@ function appBackupDlg(){
 }
 function portableCatalogDlg(){
   dlg(`<h1>Export the portable catalog</h1>
-    <div class="help" style="margin-bottom:10px">Writes the whole catalog as one <span class="mono">catalog.json</span> document: plain text any editor can read, which this tool (or a later one) opens as a catalog. Its SHA-256 goes beside it in a <span class="mono">.sha256</span> file: keep both, since recovery asks for it. Settings, keys and job history are not in it; use an app backup for those.</div>
+    <div class="help" style="margin-bottom:10px">Writes the whole catalog as one <span class="mono">catalog.json</span> document: plain text any editor can read, which this tool (or a later one) opens as a catalog. Its SHA-256 goes beside it in a <span class="mono">.sha256</span> file: keep both, since recovery asks for it. It lists every file name and folder path in the catalog, for anyone who can open it, so keep it somewhere private. Settings, keys and job history are not in it; use an app backup for those.</div>
     <label>Destination folder</label>
     <input id="pcdest" class="full" placeholder="e.g. a USB drive or NAS folder">${browseBtn('pcdest')}
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Export</button></div>`,

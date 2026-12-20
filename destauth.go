@@ -134,6 +134,9 @@ type sourceRef struct {
 	// another volume. viaParent is the path by its parent's real location.
 	unavailable bool
 	viaParent   string
+	// why says what is wrong with an unavailable source, when it is not that its
+	// drive is not available.
+	why string
 	// gate is the source by identity, read with it, so a decision need not go back
 	// to a drive that may have stopped answering. nil when it could not be read.
 	gate *gateFolder
@@ -253,12 +256,16 @@ func (snap *sourceSnapshot) decideOffline(destVolumeID, requested, canonical, di
 			continue
 		}
 		if s.unavailable {
+			why := s.why
+			if why == "" {
+				why = "its drive is not available"
+			}
 			for _, src := range []string{s.abs, s.viaParent} {
 				if src == "" {
 					continue
 				}
 				for _, p := range []string{requested, canonical} {
-					if err := overlapError(normPath(p), normPath(src), display, p, s.registered+" (its drive is not available)"); err != nil {
+					if err := overlapError(normPath(p), normPath(src), display, p, s.registered+" ("+why+")"); err != nil {
 						return err
 					}
 				}

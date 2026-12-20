@@ -91,8 +91,11 @@ enough. The catalog tells you which medium holds which file.
 You need an **Export the portable catalog** JSON file and its SHA-256, which is
 in the `.sha256` file beside it. An older export has no such file; see "The
 SHA-256 does not match" below for how to get it. If you have an app backup (`obelisk-appbackup-*.tar`), use
-that instead: it holds your settings too. Start Obelisk on a new data folder and
-choose **Restore from an app backup**.
+that instead: it holds your settings too. Start Obelisk with
+`-data /path/to/new-data -init-config` and choose **Restore from an app backup**.
+
+The export is plain text and lists every file name and folder path in the
+catalog. Keep it somewhere private.
 
 **1. Check the export.** This installs nothing:
 
@@ -100,9 +103,9 @@ choose **Restore from an app backup**.
 obelisk recover-catalog -from /path/to/obelisk-catalog.json -sha256 YOUR_EXPORT_SHA256 -check
 ```
 
-It compares the SHA-256, then imports a copy of the catalog in the system's
-temporary folder, the way the first start does, and removes the copy. An export
-that passes will open.
+It compares the SHA-256, then runs a first start on copies of the catalog in the
+system's temporary folder, with each catalog engine, and removes the copies. An
+export that passes will open.
 
 Both commands read the whole catalog into memory, as the first start does. A
 catalog of a million files (a 300 MB export) used about 2 GB of memory and took
@@ -117,9 +120,12 @@ obelisk recover-catalog -from /path/to/obelisk-catalog.json -sha256 YOUR_EXPORT_
 
 It runs the same checks again. It also refuses a data folder that is inside, or
 holds, a source folder listed in the catalog. Source drives don't need to be
-connected.
+connected. If it can't tell where a source folder is, because your account can't
+read it, it says which one and stops. Give your account access to that folder,
+or connect or disconnect its drive.
 
-**3. Start Obelisk on it.** Use `-init-config` the first time only:
+**3. Start Obelisk on it.** Use `-init-config` the first time only. Give `-data`
+every time: without it, Obelisk looks in its usual folder and not in this one.
 
 ```sh
 obelisk -data /path/to/new-data -init-config
@@ -163,8 +169,9 @@ The catalog is as old as the export. Copies made after it are not listed.
   empty folder, copy the file into it under the name `catalog.json`, set the
   environment variable `OBELISK_CATALOG_ENGINE=json` for every start, and start Obelisk with
   `-data` and `-init-config` as above. That skips the catalog database and its
-  stricter checks, so treat what it shows with care. Keep the export unchanged.
-  It is also plain text that any editor can read.
+  stricter checks, so treat what it shows with care. If that start also refuses
+  the catalog, open the file in a text editor: it still says which medium holds
+  which file. Keep the export unchanged.
 
 Keep the export and its SHA-256 where you can reach them when this computer is
 gone.
