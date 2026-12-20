@@ -262,13 +262,13 @@ func TestDamagedCatalog_TheAdviceWorksForADatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	why = startReason(t, "sqlite", dir)
-	for _, w := range []string{path + ".bak-20260102", "catalog.db-wal", "catalog.db-shm", "exactly this name"} {
+	for _, w := range []string{path + ".bak-20260102", "catalog.db-wal", "catalog.db-shm", "catalog.db-journal", "exactly this name"} {
 		if !strings.Contains(why, w) {
 			t.Errorf("the reason does not say %q: %s", w, why)
 		}
 	}
 	aside := t.TempDir()
-	for _, n := range []string{"catalog.db", "catalog.db-wal", "catalog.db-shm"} {
+	for _, n := range []string{"catalog.db", "catalog.db-wal", "catalog.db-shm", "catalog.db-journal"} {
 		if err := os.Rename(filepath.Join(dir, n), filepath.Join(aside, n)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}

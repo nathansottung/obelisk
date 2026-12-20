@@ -200,8 +200,9 @@ another folder to keep it.
 1. **A daily backup.** Look beside the damaged file for `catalog.db.bak-` or
    `catalog.json.bak-` and a date. Copy the newest one to another folder and rename
    that copy to the damaged file's name. For `catalog.db`, also move
-   `catalog.db-wal` and `catalog.db-shm` away if they are there. Then copy the
-   renamed file over the damaged one. Check that the copy has exactly this name
+   `catalog.db-wal`, `catalog.db-shm` and `catalog.db-journal` away if they are
+   there: left behind, they can damage the copy. Then copy the renamed file over
+   the damaged one. Check that the copy has exactly this name
    before you start. Without it, Obelisk can start a new, empty catalog. If the
    copy is refused too, try the one before it. Media written after the backup are
    not listed in it.
