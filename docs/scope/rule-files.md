@@ -12,8 +12,9 @@ and verify next.
 
 It works in two halves:
 
-1. **The goal.** An approved rule file assigns a **Profile** to its folder. There is no second
-   policy system: Profiles stay the only thing that decides a file's protection status.
+1. **The goal.** Settings combine down the folder tree. Obelisk works out the full policy of every
+   folder, and an approved one is stored as a **Profile** assigned to that folder. There is no
+   second policy system: Profiles stay the only thing that decides a file's protection status.
 2. **The jobs.** Obelisk compares the goal with the verified copies on record and lists the jobs
    that would close the gap. You approve them, then they run.
 
@@ -29,7 +30,7 @@ Three things stay as they are:
 |---|---|---|
 | A Profile holds copies, kinds of media, offsite copies, allowed kinds and months until a verify is due | `profiles.go`, `Profile` | The goal a rule file can set |
 | An assignment ties a Profile to an archive, or to a folder path in it | `profiles.go`, `Assignment` | An approved rule file becomes one assignment |
-| The closest assignment above a file wins, whole. Nothing is merged | `store.go`, `resolveProfileLocked` | Rule files inherit the same way |
+| The closest assignment above a file wins, whole. Nothing is merged | `store.go`, `resolveProfileLocked` | Stays as it is. Rule files are combined first, and the full result is what gets assigned (section 4) |
 | Profile names can repeat; IDs cannot | `store.go`, `AddProfile` | A name that fits two Profiles is refused |
 | Built-in Profiles cannot be edited. One in use cannot be deleted | `store.go`, `UpdateProfile`, `DeleteProfile` | Holds for rule files with no new work |
 | Offsite belongs to the volume's location, not the Profile | `store.go`, `volumeOffsite` | A rule can ask for offsite copies. It cannot say a drive is offsite |
@@ -47,7 +48,7 @@ name in other letter case also counts. Two such files in one folder are an error
 comments. Windows and Unix line ends both work. This needs no new dependency, which YAML or TOML
 would.
 
-Pointing at a Profile that exists, and asking for jobs:
+Taking every goal setting from a Profile that exists, and asking for jobs:
 
 ```text
 # Client work: keep it safe for good.
@@ -57,73 +58,123 @@ plan-jobs = scan, back-up, verify
 scan-every-days = 7
 ```
 
-Or giving the numbers:
+Or naming only what should differ from the folders above:
 
 ```text
+# As above, but one more copy.
 obelisk-rules = 1
-copies = 3
-media-kinds = 2
-offsite-copies = 1
-allowed-media = tape, hard drive
-verify-every-months = 12
+copies = 4
 ```
 
-| Line | Needed | Allowed | Becomes |
-|---|---|---|---|
-| `obelisk-rules` | Yes, first | `1` | Format version. Not part of the Profile |
-| `profile` | This, or the numbers | A Profile's ID, or its exact name. If that fits more than one Profile, by name or ID, it is an error | `Assignment.ProfileID` |
-| `copies` | With numbers | 1 to 9 | `RequiredCopies` |
-| `media-kinds` | With numbers | 1 to `copies` | `RequiredDistinctMediaKinds` |
-| `offsite-copies` | With numbers | 0 to `copies` | `RequiredOffsiteCopies` |
-| `allowed-media` | No, default any | hard drive, SSD, flash drive, tape, optical, other | `MediaKindsAllowed` |
-| `verify-every-months` | With numbers | 1 to 120 | `VerifyDueMonths` |
-| `plan-jobs` | No, default none | Any of `scan`, `back-up`, `verify` | Which jobs Obelisk lines up (section 5). Not part of the Profile |
-| `scan-every-days` | With `scan` | 1 to 365 | When a scan is due. Not part of the Profile |
+| Line | Allowed | Becomes |
+|---|---|---|
+| `obelisk-rules` | `1`. Always needed, and first | Format version. Not a setting |
+| `profile` | A Profile's ID, or its exact name. If that fits more than one Profile, by name or ID, it is an error | Names all five goal settings below at once |
+| `copies` | 1 to 9 | `RequiredCopies` |
+| `media-kinds` | 1 to 6 | `RequiredDistinctMediaKinds` |
+| `offsite-copies` | 0 to 9 | `RequiredOffsiteCopies` |
+| `allowed-media` | `any`, or a list of hard drive, SSD, flash drive, tape, optical, other | `MediaKindsAllowed` |
+| `verify-every-months` | 1 to 120 | `VerifyDueMonths` |
+| `plan-jobs` | `none`, or any of `scan`, `back-up`, `verify` | Which jobs Obelisk lines up (section 5). Not part of the Profile |
+| `scan-every-days` | 1 to 365 | When a scan is due. Not part of the Profile |
 
-Without `plan-jobs`, a rule only sets the goal and the status you see. A rule needs a Profile or
-numbers even when it asks for jobs, so the goal is always written down.
+Every line but the first is optional, but a file must name at least one setting. The first five
+settings are the **goal**, the last two are the **jobs**. A list, such as `plan-jobs`, is one
+setting: a lower file replaces the whole list. Without `plan-jobs` in any file above, a rule only
+sets the goal and the status you see.
 
-**Numbers and Profiles.** When the numbers equal those of a built-in Profile, that one is used: it
-cannot be edited. Otherwise approval makes a custom Profile for this folder alone, for example
-"Rules: Weddings 2026". A custom Profile that happens to match is not reused, because an edit made
-for another folder would then change this one. Editing the file later makes a new Profile. The old
-one stays until you delete it.
+**Policies and Profiles.** When all five goal settings of a folder come from one Profile, that
+Profile is assigned. When the combined numbers equal those of a built-in Profile, that one is
+used: it cannot be edited. Otherwise approval makes a custom Profile for this folder alone, for
+example "Rules: Weddings 2026". A custom Profile that happens to match is not reused, because an
+edit made for another folder would then change this one. A later change makes a new Profile. The
+old one stays until you delete it.
 
 **Strict reading.** An unknown line, a repeated line, a number out of range, `profile` together
-with numbers, a number line missing, `scan` without `scan-every-days`, more kinds of media asked
-for than `allowed-media` lists, or a newer format version makes the whole file an error. The
-message names the line and what is wrong. Obelisk never uses half a file and never guesses,
+with a goal setting, no setting at all, or a newer format version makes the whole file an error.
+The message names the line and what is wrong. Obelisk never uses half a file and never guesses,
 because a mistyped `copeis = 3` that is skipped would leave a folder with less protection than you
-think.
+think. Whether the values fit together is checked after they are combined (section 4).
 
-## 4. Inheritance
+## 4. How settings combine
 
-1. A rule file covers its own folder and everything below it.
-2. The closest rule wins, **whole**, jobs included. A lower file replaces the one above it; lines
-   are not combined. To change one number, write all of them. A lower file with no `plan-jobs`
-   line stops jobs being planned for its folder, and the approval page says so.
-3. For the **goal**, rule files and assignments made in the app are one set, and the closest wins,
-   whichever way it was made. For the **jobs**, only the closest approved rule file counts, so
-   setting a Profile in the app never stops jobs without saying so.
-4. If both exist for the **same** folder, approval shows the two side by side and asks which to
-   keep. Nothing is picked for you. Changing that folder's
-   Profile in the app later replaces only the goal. The rule's jobs go on, now towards the new
-   goal, and its row says "Goal set in the app". To go back to the rule's own goal, approve it
-   again.
-5. With no rule file or app assignment above it, a folder uses the archive's Profile, as today.
-   With no rule file above it, no jobs are planned.
-6. Obelisk does not read rule files above the source folder you added. If one source lies inside
+**The rule.** For each setting, the nearest file that names it wins. The rest come from above.
+
+1. A rule file covers its own folder and everything below it. To change one setting, write only that
+   one.
+2. "Above" means, from near to far: rule files and Profiles set in the app on the folders above,
+   then the archive's own Profile. A Profile names all five goal settings. Only rule files name the
+   job settings.
+3. Obelisk does not read rule files above the source folder you added. If one source lies inside
    another, an approved rule on the outer one covers both, because assignments match by path.
-7. The same folder in two archives is approved once for each.
+4. The same folder in two archives is worked out and approved once for each.
+5. With no rule file above it, a folder uses the Profile it has today, and no jobs are planned.
 
-Example, for one archive on 3-2-1 Standard:
+**The preview.** At every scan Obelisk works out the full policy of every folder: all five goal
+settings and the jobs. The preview shows every folder with every value, and names **which file set
+each one**, or says "the archive's Profile" or "set in the app". Folders with the same policy as
+the one above are folded up under it, and can be opened. The preview changes nothing by itself.
 
-| Folder | Its own rule | Protection it gets | From |
-|---|---|---|---|
-| `Photos` | none | 3 copies, 2 kinds, 1 offsite | The archive |
-| `Photos/Clients` | `profile = pre-deletion-hold` | 4 copies, 2 kinds, 1 offsite | Its rule file |
-| `Photos/Clients/Smith` | none | 4 copies, 2 kinds, 1 offsite | `Clients` |
-| `Photos/Clients/Proofs` | `profile = single-copy` | 1 copy, any kind, none offsite | Its rule file. Lower than above, so it needs its own tick |
+**Clashes.** A folder with a clash is listed with the values, the files they came from, and the
+reason. There are two kinds:
+
+| Clash | When | What you can do |
+|---|---|---|
+| **Lower than above** | A file names a value that protects less than the value the folder would get from above | Approve it with its own tick, or edit a file |
+| **Can't both hold** | Two values of the combined policy exclude each other, whichever files they came from | Edit a file and scan again. Approving cannot make it work |
+
+These values protect less: fewer copies, kinds of media or offsite copies; a kind of media the
+value above does not allow; a longer time between verifies or scans; a job left out. A Profile
+with 0 months means "never due" and is the lowest. Each setting is compared by itself, so more
+copies do not make up for fewer offsite.
+
+These values can't both hold:
+
+- more kinds of media, or more offsite copies, than copies;
+- more kinds of media than the allowed kinds;
+- a `scan` job when nothing sets `scan-every-days`;
+- a rule file and a Profile set in the app on the **same** folder that differ. Neither is nearer,
+  so approval shows them side by side and asks which to keep.
+
+A setting that nothing sets is treated the same way. This happens when the archive has no Profile:
+the folder is listed with "Nothing sets how many copies". Only `allowed-media` has a default, any.
+
+**Nothing from the file applies to a folder with a clash**, not even the lines that are fine. The
+folder keeps the policy it had, and waits for you:
+
+- A folder that had no approved rule keeps the policy in force above it.
+- Folders below that would take a value from the waiting file wait with it. The others do not.
+- A new file with an error is listed the same way, and nothing from it applies.
+- A clash is never settled by picking the safer value, because a guess could hide the mistake.
+
+Example, for one archive on 3-2-1 Standard (3 copies, 2 kinds, 1 offsite, a verify every 12
+months):
+
+| Folder | Its own file | Copies | Kinds | Offsite | Verify |
+|---|---|---|---|---|---|
+| `Photos` | none | 3, archive | 2, archive | 1, archive | 12, archive |
+| `Photos/Clients` | `copies = 4` | **4, `Clients`** | 2, archive | 1, archive | 12, archive |
+| `Photos/Clients/Smith` | `verify-every-months = 6` | 4, `Clients` | 2, archive | 1, archive | **6, `Smith`** |
+| `Photos/Clients/Proofs` | `copies = 1` | Clash | | | |
+
+`Proofs` clashes twice: 1 copy is lower than the 4 from `Clients`, and 1 copy cannot be on the 2
+kinds of media the archive asks for. Until you settle it, `Proofs` keeps what applies to
+`Clients`. To get 1 copy, its file must also say `media-kinds = 1`, and you approve the lower
+values.
+
+**When something above changes**, every folder below is worked out again:
+
+- A changed rule file shows in the preview with all the folders it affects. The approved policies
+  stay until you approve.
+- A Profile changed or assigned in the app shows the folders it affects before it is saved. Folders
+  without a clash follow in the same save. Folders with a new clash keep their policy and are
+  listed.
+- An approved lower value was approved against the value above it. If that one rises, the folder is
+  listed again.
+- Changing a folder's Profile in the app after its rule was approved is your own choice, not a
+  clash. It replaces only the goal, and needs the extra tick if it is lower. The rule's jobs go on,
+  now towards the new goal, and its row says "Goal set in the app". To go back to the rule's own
+  goal, approve it again.
 
 ## 5. From a rule to jobs, with approve before run
 
@@ -136,25 +187,27 @@ you", with a link.
 **2. Review the rule.** The page lists each file with:
 
 - the folder, and the file's text exactly as read;
-- the Profile now, and the Profile it would get, in numbers;
+- the policy now, and the full policy it would get, with the file that set each value (section 4);
+- any clash, listed first, with the reason;
 - how many files and how much data it covers, and how many would change status, for example "1,204
   files go from COMPLETE to PARTIAL";
 - the jobs it would line up;
-- a marked warning when it **lowers** protection in any way: fewer copies, kinds or offsite
-  copies, more kinds of media allowed, a longer time between verifies or scans, or jobs no longer
-  planned. A Profile with 0 months means "never due" and is the lowest. The new goal is compared
-  with the Profile now **and** with the one the folder would inherit after this approval;
+- a marked warning when it **lowers** protection in any way (section 4). The new policy is compared
+  with the values from above **and** with the policy the folder has now, so raising a file and
+  lowering it again later is also marked;
 - files that would go from PARTIAL to COMPLETE only because the goal is lower. These drop out of
   backups, so they are shown first.
 
 **3. Approve the rule.** You approve files one by one, or the ones you tick. A rule that lowers
-protection has its own tick and is never included in "tick all". Approval covers exactly what was
-on screen: the server keeps a digest of the file hashes, the Profiles and the assignments they
+protection has its own tick and is never included in "tick all". One whose values can't both hold
+has no tick. A file that takes values from a waiting file above can only be approved together with
+it or after it. Approval covers exactly what was on screen: the server keeps a digest of the file
+hashes, the combined policies with the source of each value, the Profiles and the assignments they
 replace, reads the files again, and refuses if anything differs. The delete gate
 (`destructive.go`) already works this way. New Profiles, assignments, rule records and the log
 entry are one save, undone in memory if it fails. The log records each file's path and hash, the
 old Profile and the new one. You can also **Reject**; the same contents do not ask again and do
-not count as waiting.
+not count as waiting, and the folder is worked out as if the file were not there.
 
 **4. Plan the jobs.** Obelisk works out the jobs afresh from the catalog after each scan, write or
 verify, and when a known drive is connected. It keeps no list of what it "did last time", as
@@ -195,13 +248,12 @@ Obelisk also reads the known rule files again. New ones are found by the next sc
 
 **An edited, broken or deleted rule file never changes protection or jobs by itself.** The last
 approved rule holds until you approve the change, so a bad file cannot stop a backup. Removing a
-rule for good is an approval too. It shows the Profile the folder falls back to, and needs the
-extra tick if that is lower.
+rule for good is an approval too. It shows the policy the folder and those below it fall back to,
+and needs the extra tick if that is lower.
 
-If the Profile a rule points at is edited in the app, status follows the Profile at once, as it
-does for any assignment today. So before such an edit is saved, the app lists the folders whose
-rules use the Profile, and lowering it needs the extra tick. The rule's row then shows both sets
-of numbers.
+If a Profile that rules take values from is edited in the app, status follows at once, as it does
+for any assignment today. So before such an edit is saved, the app lists the folders it changes,
+and lowering any of them needs the extra tick (section 4).
 
 **Gaps in today's code** that have to be closed first:
 
@@ -268,21 +320,23 @@ is, so do not put anything private in the comments.
 ## 7. What it would touch
 
 - **Catalog:** a new record for each rule file (archive, folder, path, SHA-256, contents, error,
-  state, approved when, assignment made, jobs asked for), an optional link from an assignment to
+  state, approved when, assignment made, the combined policy with the source of each value), an
+  optional link from an assignment to
   it, and the drives and folders picked for planned jobs. Removing an archive removes its rule
   records too. This is a schema change on both engines, with a new frozen fixture made by the old
   code.
 - **Old versions:** an older Obelisk must not open the new catalog and drop the link. Follow the
   existing newer-schema rule: it opens read-only.
-- **Code:** a new `rulefiles.go` for reading and checking; `ScanFolder` to find them;
+- **Code:** a new `rulefiles.go` for reading, combining and checking; `ScanFolder` to find them;
+  assigning and editing Profiles, which must work out the rule folders below again;
   `SetAssignment` needs a form that saves several at once; a planner that turns goals into jobs,
   starting them through the existing scan, back up, build, write and verify jobs.
 - **Needed first:** the gaps in section 5, every screen reading one copy record (M2), and correct
   copy credit when a mirror is repeated, moves folder or covers several source folders. A planner
   acting on wrong counts would skip a backup that is needed. See
   [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
-- **UI:** a review page under the archive's protection page, the **Planned jobs** page, and a
-  "from a rule file" mark beside inherited and explicit. No new status colors.
+- **UI:** the preview and review page under the archive's protection page, the **Planned jobs**
+  page, and a "from a rule file" mark beside inherited and explicit. No new status colors.
 - **Making one:** a button that shows the text for a folder's current Profile, to copy or
   download. You save it in the folder yourself, because Obelisk does not write to sources.
 
@@ -298,7 +352,6 @@ is, so do not put anything private in the comments.
   still picks the drive.
 - **Requiring encryption.** Fits the design, since it can only make things stricter. It waits for
   M5 Encryption.
-- **Combining lines from several rule files.**
 
 ## 9. Acceptance tests
 
@@ -307,7 +360,15 @@ Written first, and run on both engines.
 | Test | Expected |
 |---|---|
 | A found rule file is not approved | Status, assignments and Profiles are unchanged |
-| Closest rule wins, across files and app assignments | The table in section 4 |
+| A file names some settings only | Those win; the rest come from above, across files, app assignments and the archive's Profile. The table in section 4 |
+| Preview of a tree with several files | Every folder shows all values, each with the file that set it |
+| Child lowers one value and raises others | A clash. No line of its file applies, and the folder keeps its policy |
+| Values from two files can't both hold | A clash that names both files and has no tick |
+| Folders below a clash | Those that take a value from the waiting file wait; the others do not |
+| Archive without a Profile, file with `copies` only | Listed with what is not set; nothing applies |
+| File above raised after a lower child was approved | The child is listed again and keeps its policy |
+| Profile above edited in the app | Folders below follow in the same save, except new clashes, which are listed |
+| `plan-jobs = none` below a file that plans jobs | Marked as lower; no jobs once approved |
 | Unknown, repeated, out-of-range or mixed lines | The whole file is refused, naming the line |
 | File edited between review and approve | Approval refused, nothing saved |
 | Approved file edited, broken, deleted or unreadable | The approved Profile still applies |
@@ -334,6 +395,12 @@ Written first, and run on both engines.
 **Ruled by the owner on 2026-12-21**
 
 - The point is automating jobs from rules. Leaving files out can come later.
+- Settings combine down the folder tree. The nearest file wins for each setting it names, and the
+  rest come from above. This replaces "the closest file wins, whole" in the first draft.
+- At scan, every folder's full policy is worked out and shown in the preview, naming the file that
+  set each value.
+- A child that lowers protection set above it, or two values that can't both hold, is a clash. It
+  is listed, nothing is applied for that folder, and it waits for approval.
 - A rule may lower protection, with its own tick.
 - A run may go on with the last approved rules while a changed rule file waits.
 - The file is a visible `obelisk-rules.txt`.
@@ -348,7 +415,7 @@ Written first, and run on both engines.
 
 ## 11. Size
 
-Large. Five small PRs, each useful alone: read and check the format; catalog records and the scan;
+Large. Five small PRs, each useful alone: read, combine and check; catalog records and the scan;
 review and approve; the planner, showing jobs only; approve and run the jobs, with the handbook
 page. The planner that only shows jobs comes before anything can run, so its choices can be
 checked on real data first.
