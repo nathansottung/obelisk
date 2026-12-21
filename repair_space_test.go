@@ -538,7 +538,12 @@ func TestRepairRestore_Par2RepairedShapes(t *testing.T) {
 		t.Error("a changed size is not a repair")
 	}
 	os.WriteFile(f, []byte("data"), 0o644)
-	os.Chtimes(f, before.ModTime().Add(time.Hour), before.ModTime().Add(time.Hour)) // time changed only
+	// A time that moved by a rounding (exFAT keeps 2 seconds) is not a repair; a clear move is.
+	os.Chtimes(f, before.ModTime().Add(2*time.Second), before.ModTime().Add(2*time.Second))
+	if par2Repaired(f, before) {
+		t.Error("a time rounded by two seconds is a repair")
+	}
+	os.Chtimes(f, before.ModTime().Add(time.Hour), before.ModTime().Add(time.Hour))
 	if !par2Repaired(f, before) {
 		t.Error("a changed time is not a repair")
 	}
@@ -557,10 +562,11 @@ func TestRepairRestore_FileCountIsTheUsersFiles(t *testing.T) {
 	if err != nil || res["files"] != 1 {
 		t.Errorf("one named file: %v: %v", res["files"], err)
 	}
-	if got := restoredCount(3, true, []ChunkFileRef{{RelPath: "manifest-sha256.txt"}}); got != 3 {
-		t.Errorf("a file of the user's with the list's name: %d", got)
-	}
-	if restoredCount(3, true, files) != 2 || restoredCount(3, false, files) != 3 {
+	// The list is taken off whenever it was unpacked, unless it was asked for by name.
+	if restoredCount(3, true, nil) != 2 || restoredCount(3, false, nil) != 3 || restoredCount(1, true, []string{"x"}) != 0 {
 		t.Error("the list is not left out, or a count without it is changed")
+	}
+	if got := restoredCount(1, true, []string{"./manifest-sha256.txt"}); got != 1 {
+		t.Errorf("the list asked for by name: %d", got)
 	}
 }

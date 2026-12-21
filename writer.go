@@ -1149,7 +1149,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 		if xerr != nil {
 			return nil, fmt.Errorf("tar extract failed: %v", xerr)
 		}
-		res, err := a.finishRestore(c, tgt, sourceDir, outputDir, repaired, restoreWarnings, progress)
+		res, err := a.finishRestore(c, tgt, sourceDir, outputDir, members, repaired, restoreWarnings, progress)
 		succeeded = err == nil
 		return res, err
 	}
@@ -1201,7 +1201,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 		}
 		return nil, fmt.Errorf("tar extract failed: %v", terr)
 	}
-	res, err := a.finishRestore(c, tgt, sourceDir, outputDir, repaired, restoreWarnings, progress)
+	res, err := a.finishRestore(c, tgt, sourceDir, outputDir, members, repaired, restoreWarnings, progress)
 	succeeded = err == nil
 	return res, err
 }
@@ -1225,7 +1225,7 @@ func hashRefusal(c *Chunk, sourceDir string, noPar2 bool) error {
 
 // finishRestore publishes what was extracted into the work folder to its real
 // names in the output folder (refusing any name already taken) and reports.
-func (a *App) finishRestore(c *Chunk, tgt *restoreTarget, sourceDir, outputDir string, repaired bool, warnings []string, progress func(float64, string)) (map[string]any, error) {
+func (a *App) finishRestore(c *Chunk, tgt *restoreTarget, sourceDir, outputDir string, members []string, repaired bool, warnings []string, progress func(float64, string)) (map[string]any, error) {
 	progress(0.9, "placing restored files")
 	_, hadList := os.Lstat(filepath.Join(tgt.into, bagPayloadManifestName))
 	n, warns, err := tgt.publish()
@@ -1243,8 +1243,7 @@ func (a *App) finishRestore(c *Chunk, tgt *restoreTarget, sourceDir, outputDir s
 		res["repair_note"] = repairedNote(c, sourceDir)
 		a.Store.Log("restore", res["repair_note"].(string))
 	}
-	files, _ := a.Store.ChunkFiles(c.ID)
-	res["files"] = restoredCount(n, hadList == nil, files)
+	res["files"] = restoredCount(n, hadList == nil, members)
 	return res, nil
 }
 

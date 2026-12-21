@@ -254,18 +254,25 @@ func par2Repaired(copied string, before os.FileInfo) bool {
 		return true
 	}
 	now, err := os.Stat(copied)
-	return err != nil || before == nil || now.Size() != before.Size() || !now.ModTime().Equal(before.ModTime())
+	if err != nil || before == nil || now.Size() != before.Size() {
+		return true
+	}
+	// exFAT, FAT and some shares round a time, even later: only a clear move counts.
+	d := now.ModTime().Sub(before.ModTime())
+	return d > 2*time.Second || d < -2*time.Second
 }
 
 // restoredCount is the number of the user's files among n restored: the package's own list of files (see writePackageTar), unpacked beside
 // the user's files. It is not one of them.
-func restoredCount(n int, hadList bool, files []ChunkFileRef) int {
+// Obelisk builds no package with a file of that name at the top, so when the list was
+// unpacked one is taken off, unless the list itself was asked for by name.
+func restoredCount(n int, hadList bool, members []string) int {
 	if !hadList {
 		return n
 	}
-	for _, f := range files {
-		if strings.TrimPrefix(filepath.ToSlash(f.RelPath), "./") == bagPayloadManifestName {
-			return n // a file of the user's with that name
+	for _, m := range members {
+		if path.Clean(strings.TrimPrefix(filepath.ToSlash(m), "./")) == bagPayloadManifestName {
+			return n
 		}
 	}
 	return n - 1
