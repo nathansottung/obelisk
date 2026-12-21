@@ -92,6 +92,21 @@ __el('#vol').value='new';__el('#nvlabel').value='DISC-7';burnLabelSync();ck(/DIS
 const cl=copiesLine({id:1,copies:[{volume_id:9,verify_ok:true},{volume_id:9,verify_ok:true}]},{9:{label:'(unregistered)'}});
 ck(/Give each disc its own volume to count it/.test(cl),'the note on unlabelled discs: '+cl);
 ck(!/Give each disc/.test(copiesLine({id:1,copies:[{volume_id:9,verify_ok:true}]},{9:{label:'(unregistered)'}})),'one disc needs no note');
+// --- the burn dialog's volume list reads kinds as the server does
+for(const k of ['OPTICAL','optical','disc','Disc','BD-R25','DVD-R','OTHER']) ck(isDiscKind(k),k+' must be offered for a disc');
+for(const k of ['HDD','Hard drive','SSD','TAPE','Flash drive']) ck(!isDiscKind(k),k+' must not be offered for a disc');
+// --- the dialog says "already holds a verified copy" for a volume the package is on, and the toast names the label
+globalThis.__fetch=async(u)=>{const out=u.startsWith('/api/volumes')?[{volume:{id:5,label:'DISC-RW',kind:'disc'}},{volume:{id:6,label:'HD',kind:'HDD'}}]:u.startsWith('/api/chunks/')?{id:7,copies:[{volume_id:5,verify_ok:true}]}:{};
+  return {status:200,ok:true,statusText:'OK',json:async()=>out,text:async()=>JSON.stringify(out)}};
+await burnNextDlg(3,'PKG-1',7);
+const dd=__el('#dlg').innerHTML+'';
+ck(/data-held="5"/.test(dd),'held list is passed: '+dd.slice(0,300));
+window._burnName='PKG-1';__el('#vol').value='5';__el('#vol').dataset={held:'5'};__el('#vol').selectedOptions=[{textContent:'DISC-RW · office'}];
+volChanged(__el('#vol'));
+ck(/already holds a verified copy/.test(__el('#volnote').textContent),'burn dialog: chosen volume already holds a copy: '+__el('#volnote').textContent);
+ck(burnLabelText()==='DISC-RW','the label to write is the volume name: '+burnLabelText());
+await doBurnNext(3,{},'DISC-RW');
+ck(__toasts.some(t=>/DISC-RW/.test(t.text)&&!/package name once/.test(t.text)),'the toast names the label: '+JSON.stringify(__toasts.slice(-1)));
 console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
 process.exit(__fail.length?1:0);
 `

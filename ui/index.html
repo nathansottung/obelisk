@@ -2644,7 +2644,7 @@ async function vBurn(){
     }else if(next){
       const pos=discs.indexOf(next)+1;
       h+=`<div class="dim" style="margin:2px 0 10px">Next: <b>${esc(nm(next))}</b> (${sz(next)} GB). After it burns, <b>write its label on the disc</b> with a marker before moving on. Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>
-        <button class="btn" data-call="burnNextDlg" data-args="${callArgs(q.id,nm(next))}">Insert blank → Burn next disc (${pos}/${discs.length})</button>`;
+        <button class="btn" data-call="burnNextDlg" data-args="${callArgs(q.id,nm(next),next.chunk_id)}">Insert blank → Burn next disc (${pos}/${discs.length})</button>`;
     }else{
       h+=`<div class="dim" style="margin-bottom:8px">All discs burned ✓</div>`;
     }
@@ -2673,28 +2673,33 @@ async function burnQueueDlg(){
 }
 /* A disc can be given a volume of its own, an existing one or a new one made only once the burn
    is done. Without one it is recorded on "(unregistered)" and counts with the other such discs. */
-async function burnNextDlg(qid,name){
-  const all=(await api('GET','/api/volumes'))||[];
-  const vols=all.filter(r=>{const v=r.volume||r;return v.label!=='(unregistered)'&&['OPTICAL','OTHER'].includes(String(v.kind||'').toUpperCase())});
+// A volume kind as the server reads it ("disc" is OPTICAL); disc presets such as BD-R25 stay as they are.
+function normKind(k){k=String(k||'').trim().toUpperCase();const f=VOL_KINDS.find(x=>x[1].toUpperCase()===k);return f?f[0]:k}
+function isDiscKind(k){k=normKind(k);return k==='OPTICAL'||k==='OTHER'||/^(BD-R|DVD)/.test(k)}
+async function burnNextDlg(qid,name,chunkID){
+  const [all,chk]=await Promise.all([api('GET','/api/volumes'),chunkID?api('GET','/api/chunks/'+chunkID).catch(()=>null):null]);
+  const vols=(all||[]).filter(r=>{const v=r.volume||r;return v.label!=='(unregistered)'&&isDiscKind(v.kind)});
   window._burnName=name;
   dlg(`<h1>Burn next disc: ${esc(name)}</h1>
     <div class="dim" style="margin-bottom:6px">Insert a blank disc.</div>
-    ${volPicker(vols,[],{none:'No volume of its own (counts with other such discs)'})}
+    ${volPicker(vols,chk?heldVolumes(chk):[],{none:'No volume of its own (counts with other such discs)'})}
     <div class="dim" style="font-size:11.5px;margin:6px 0">Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>
     <div id="burnlabel" class="panel" style="margin:8px 0">Write on the disc: <b>${esc(name)}</b></div>
     <div class="row"><button class="btn" onclick="go()">Burn this disc</button></div>`,
   async()=>{const body=volChoice();
     if(body.new_volume&&!body.new_volume.kind)throw new Error('Choose a kind for the new volume.');
-    await doBurnNext(qid,body)});
+    await doBurnNext(qid,body,burnLabelText())});
   const k=$('#nvkind');if(k)k.value='OPTICAL';
 }
-function burnLabelSync(){const el=document.querySelector('#burnlabel');if(!el)return;const sel=document.querySelector('#vol');
+function burnLabelText(){const sel=document.querySelector('#vol');
   let l=window._burnName||'';
   if(sel&&sel.value==='new'){l=(((document.querySelector('#nvlabel')||{}).value)||'').trim()||l}
   else if(sel&&sel.value&&sel.value!=='none'){const o=sel.selectedOptions&&sel.selectedOptions[0];if(o&&o.textContent)l=o.textContent.split(' · ')[0]}
-  el.innerHTML='Write on the disc: <b>'+esc(l)+'</b>'}
-async function doBurnNext(id,body){try{await api('POST',`/api/burnqueues/${id}/next`,body||{});
-  toast('Burn started — see Jobs. Label the disc with the package name once it finishes.',1);vBurn()}catch(e){toast(e.message,1)}}
+  return l}
+function burnLabelSync(){const el=document.querySelector('#burnlabel');if(!el)return;
+  el.innerHTML='Write on the disc: <b>'+esc(burnLabelText())+'</b>'}
+async function doBurnNext(id,body,label){try{await api('POST',`/api/burnqueues/${id}/next`,body||{});
+  toast('Burn started — see Jobs. When it finishes, write “'+(label||'the package name')+'” on the disc.',1);vBurn()}catch(e){toast(e.message,1)}}
 async function doResetQueue(id){if(!confirm('Reset all FAILED discs in this queue back to pending for re-burning?'))return;
   try{const r=await api('POST',`/api/burnqueues/${id}/reset`);
   toast(`Reset ${r.reset} failed disc(s) to pending`);vBurn()}catch(e){toast(e.message,1)}}

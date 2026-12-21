@@ -2937,6 +2937,35 @@ func (s *Store) ensureUnregisteredLocked() *Volume {
 	return v
 }
 
+// VolumeLabelTaken says a volume already has this label, compared without regard to
+// letter case or surrounding spaces; "(unregistered)" counts.
+func (s *Store) VolumeLabelTaken(label string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.labelTakenLocked(label)
+}
+
+func (s *Store) labelTakenLocked(label string) bool {
+	label = strings.TrimSpace(label)
+	for _, v := range s.c.Volumes {
+		if strings.EqualFold(strings.TrimSpace(v.Label), label) {
+			return true
+		}
+	}
+	return false
+}
+
+// AddVolumeNamed is AddVolume that refuses a label another volume has, checked under
+// the same lock as the add, so two requests cannot both make it.
+func (s *Store) AddVolumeNamed(v Volume) (*Volume, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.labelTakenLocked(v.Label) {
+		return nil, fmt.Errorf("a volume named %q already exists: choose it from the list", strings.TrimSpace(v.Label))
+	}
+	return s.addVolumeLocked(v), nil
+}
+
 func (s *Store) EnsureUnregistered() *Volume {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2948,6 +2977,10 @@ func (s *Store) EnsureUnregistered() *Volume {
 func (s *Store) AddVolume(v Volume) *Volume {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.addVolumeLocked(v)
+}
+
+func (s *Store) addVolumeLocked(v Volume) *Volume {
 	nv := v
 	nv.ID = s.next("volume")
 	nv.CreatedAt = time.Now().UTC()

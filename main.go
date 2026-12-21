@@ -2699,7 +2699,15 @@ func api(mux routeRegistrar, app *App) {
 		b := body(r)
 		bv := BurnVolume{ID: int(f(b, "volume_id"))}
 		if nv, ok := b["new_volume"].(map[string]any); ok && s(nv, "label") != "" {
-			bv.New = &Volume{Label: s(nv, "label"), Kind: normalizeKind(s(nv, "kind")), Location: s(nv, "location"), Offsite: bl(nv, "offsite")}
+			bv.New = &Volume{Label: s(nv, "label"), Barcode: s(nv, "barcode"), Kind: normalizeKind(s(nv, "kind")), Location: s(nv, "location"), Offsite: bl(nv, "offsite")}
+			if app.Store.VolumeLabelTaken(bv.New.Label) {
+				jsonErr(w, 409, fmt.Errorf("a volume named %q already exists: choose it from the list", strings.TrimSpace(bv.New.Label)))
+				return
+			}
+		}
+		if err := sealGuard(app, bv.ID); err != nil {
+			jsonErr(w, 409, err)
+			return
 		}
 		if bv.ID > 0 {
 			if v := app.Store.Volume(bv.ID); v == nil {
