@@ -95,26 +95,39 @@ func copyForRepair(enc, dir string) (string, error) {
 	return filepath.Join(dir, filepath.Base(enc)), nil
 }
 
-// unpackSpace is what unpacking takes beside a repair, with the one file placed at a
-// time on top: placing a file copies it to its real name before the unpacked one is
-// removed. For the whole package that is its data size plus its largest file; for named
-// members, the files they match plus the largest of those. When the catalog does not
-// hold the sizes, or a member matches no file, it is the data size plus the data size.
-func unpackSpace(c *Chunk, files []ChunkFileRef, payload int64, members []string) int64 {
-	total := c.DataBytes
-	if total <= 0 {
-		total = payload
-	}
+// unpackSpace is what unpacking takes beside a repair. With the destination guard, one
+// file at a time is placed on top of that: it is copied to its real name before the
+// unpacked one is removed. Without the guard the files are unpacked straight into the new
+// folder, and nothing is placed. For the whole package that is its data size (plus its
+// largest file under the guard); for named members, the files they match (plus the largest
+// of those). When a member matches no file, it is the whole package's figure. With no
+// sizes on record it is the data size, counted once: not knowing must not block a restore
+// that may fit. The data size is, when not recorded, the sum of the file sizes, and then
+// the size of the payload.
+func unpackSpace(c *Chunk, files []ChunkFileRef, payload int64, members []string, guard bool) int64 {
 	var all, allMax int64
 	for _, f := range files {
 		all += f.SizeBytes
 		allMax = max(allMax, f.SizeBytes)
 	}
+	total := c.DataBytes
+	if total <= 0 {
+		total = all
+	}
+	if total <= 0 {
+		total = payload
+	}
+	placing := func(big int64) int64 {
+		if guard {
+			return big
+		}
+		return 0
+	}
 	if len(files) == 0 {
-		return 2 * total
+		return total
 	}
 	if len(members) == 0 {
-		return total + allMax
+		return total + placing(allMax)
 	}
 	hit := make([]bool, len(members))
 	var sum, big int64
@@ -132,17 +145,17 @@ func unpackSpace(c *Chunk, files []ChunkFileRef, payload int64, members []string
 	}
 	for _, h := range hit {
 		if !h {
-			return total + allMax
+			return total + placing(allMax)
 		}
 	}
-	return sum + big
+	return sum + placing(big)
 }
 
 // repairSpaceNeed is what a par2 repair of enc, and the restore after it, takes in the
 // restore's work folder: the copy of the payload and of its par2 files, the repaired
 // payload par2 writes beside the damaged copy (which it keeps as NAME.1), and the
 // unpacked files (see unpackSpace).
-func repairSpaceNeed(c *Chunk, files []ChunkFileRef, enc string, members []string) (int64, error) {
+func repairSpaceNeed(c *Chunk, files []ChunkFileRef, enc string, members []string, guard bool) (int64, error) {
 	names, err := repairFileNames(enc)
 	if err != nil {
 		return 0, err
@@ -159,27 +172,41 @@ func repairSpaceNeed(c *Chunk, files []ChunkFileRef, enc string, members []strin
 			sets += fi.Size()
 		}
 	}
-	return 2*payload + sets + unpackSpace(c, files, payload, members), nil
+	return 2*payload + sets + unpackSpace(c, files, payload, members, guard), nil
 }
 
-// spaceWord is a byte count for a message: rounded up, so the amount asked for is enough,
-// and "0 B" and not a dash for nothing.
-func spaceWord(n int64) string {
+// spaceWord is a byte count for a message, rounded up so the amount asked for is enough
+// ("0 B" for nothing, never a dash). floorWord rounds down, for what is free, so a free
+// amount never reads as more than it is.
+func spaceWord(n int64) string { return unitWord(n, true) }
+func floorWord(n int64) string { return unitWord(n, false) }
+
+func unitWord(n int64, up bool) string {
 	if n <= 0 {
 		return "0 B"
 	}
-	unit, name := int64(1), "B"
-	for _, u := range []string{"KB", "MB", "GB", "TB"} {
-		if n < unit*1000 {
-			break
-		}
-		unit, name = unit*1000, u
-	}
-	if unit == 1 {
+	if n < 1000 {
 		return fmt.Sprintf("%d B", n)
 	}
-	tenths := (n*10 + unit - 1) / unit
-	return fmt.Sprintf("%d.%d %s", tenths/10, tenths%10, name)
+	units := []string{"KB", "MB", "GB", "TB"}
+	unit := int64(1000)
+	i := 0
+	for ; i < len(units)-1 && n >= unit*1000; i++ {
+		unit *= 1000
+	}
+	tenths := n * 10 / unit
+	if up {
+		tenths = (n*10 + unit - 1) / unit
+	}
+	if tenths >= 10000 && i < len(units)-1 { // "1000.0 MB" is 1.0 GB
+		i++
+		unit *= 1000
+		tenths = n * 10 / unit
+		if up {
+			tenths = (n*10 + unit - 1) / unit
+		}
+	}
+	return fmt.Sprintf("%d.%d %s", tenths/10, tenths%10, units[i])
 }
 
 // checkRepairSpace stops a repair that would not fit, before the package is copied for
@@ -187,9 +214,9 @@ func spaceWord(n int64) string {
 // enc is where the payload is now. When that is in the work folder (a spanned package,
 // rejoined there), part of the space is already used: that is added to the advice, not to
 // the comparison, which is made against what is free now.
-func (a *App) checkRepairSpace(c *Chunk, enc, sourceDir, outputDir string, work restoreWork, members []string) error {
+func (a *App) checkRepairSpace(c *Chunk, enc, sourceDir, outputDir string, work restoreWork, members []string, guard bool) error {
 	files, _ := a.Store.ChunkFiles(c.ID)
-	need, err := repairSpaceNeed(c, files, enc, members)
+	need, err := repairSpaceNeed(c, files, enc, members, guard)
 	if err != nil {
 		return nil
 	}
@@ -216,7 +243,32 @@ func freeWord(n int64) string {
 	if n <= 0 {
 		return "nothing"
 	}
-	return "only " + humanBytes(n)
+	return "only " + floorWord(n)
+}
+
+// par2Repaired says whether par2 really rebuilt the copied payload: it left the damaged
+// file as NAME.1, or the file's size or time changed during the repair (before is what it
+// was before). A copy that read well the second time has neither.
+func par2Repaired(copied string, before os.FileInfo) bool {
+	if _, err := os.Stat(copied + ".1"); err == nil {
+		return true
+	}
+	now, err := os.Stat(copied)
+	return err != nil || before == nil || now.Size() != before.Size() || !now.ModTime().Equal(before.ModTime())
+}
+
+// restoredCount is the number of the user's files among n restored: the package's own list of files (see writePackageTar), unpacked beside
+// the user's files. It is not one of them.
+func restoredCount(n int, hadList bool, files []ChunkFileRef) int {
+	if !hadList {
+		return n
+	}
+	for _, f := range files {
+		if strings.TrimPrefix(filepath.ToSlash(f.RelPath), "./") == bagPayloadManifestName {
+			return n // a file of the user's with that name
+		}
+	}
+	return n - 1
 }
 
 // repairedNote says what a successful repair did and did not do.

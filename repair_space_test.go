@@ -71,7 +71,7 @@ func TestRepairRestore_UndamagedDoesNotSayRepaired(t *testing.T) {
 func TestRepairRestore_OutOfSpaceStopsBeforeCopying(t *testing.T) {
 	app, _ := newTestApp(t, nativeTools(t))
 	c, dir, payload := damagedMedium(t, app, "REPAIR-FULL")
-	need, err := repairSpaceNeed(c, chunkFiles(t, app, c), payload, nil)
+	need, err := repairSpaceNeed(c, chunkFiles(t, app, c), payload, nil, true)
 	if err != nil || need <= 0 {
 		t.Fatalf("need %d: %v", need, err)
 	}
@@ -90,7 +90,7 @@ func TestRepairRestore_OutOfSpaceStopsBeforeCopying(t *testing.T) {
 	if err == nil {
 		t.Fatal("a repair that does not fit went on")
 	}
-	for _, want := range []string{"needs " + spaceWord(need), "only " + humanBytes(need-1) + " is free", out, "Nothing was copied", "restore into a folder"} {
+	for _, want := range []string{"needs " + spaceWord(need), "only " + floorWord(need-1) + " is free", out, "Nothing was copied", "restore into a folder"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the message does not say %q: %v", want, err)
 		}
@@ -154,11 +154,11 @@ func TestRepairRestore_NeedCoversWhatPar2Keeps(t *testing.T) {
 	if !names[filepath.Base(payload)+".1"] {
 		t.Errorf("par2 did not keep the damaged copy as .1: %v", names)
 	}
-	need, err := repairSpaceNeed(c, chunkFiles(t, app, c), payload, []string{"x"}) // one that matches nothing
+	need, err := repairSpaceNeed(c, chunkFiles(t, app, c), payload, []string{"x"}, true) // one that matches nothing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if used+unpackSpace(c, chunkFiles(t, app, c), 0, []string{"x"}) > need {
+	if used+unpackSpace(c, chunkFiles(t, app, c), 0, []string{"x"}, true) > need {
 		t.Errorf("par2 kept %d bytes, the estimate is %d", used, need)
 	}
 }
@@ -237,20 +237,20 @@ func TestRepairRestore_EstimateIsExact(t *testing.T) {
 	if len(files) < 2 || big == sum {
 		t.Fatalf("the fixture needs several files: %v", files)
 	}
-	got, err := repairSpaceNeed(c, files, payload, nil)
+	got, err := repairSpaceNeed(c, files, payload, nil, true)
 	if want := 2*pay + sets + c.DataBytes + big; err != nil || got != want {
 		t.Errorf("whole package: %d, want %d (%v)", got, want, err)
 	}
 	one := []string{files[0].RelPath}
-	got, _ = repairSpaceNeed(c, files, payload, one)
+	got, _ = repairSpaceNeed(c, files, payload, one, true)
 	if want := 2*pay + sets + 2*files[0].SizeBytes; got != want {
 		t.Errorf("one member: %d, want %d", got, want)
 	}
-	got, _ = repairSpaceNeed(c, files, payload, []string{"nothing/here"})
+	got, _ = repairSpaceNeed(c, files, payload, []string{"nothing/here"}, true)
 	if want := 2*pay + sets + c.DataBytes + big; got != want {
 		t.Errorf("a member that matches nothing: %d, want %d", got, want)
 	}
-	if got, _ = repairSpaceNeed(c, nil, payload, nil); got != 2*pay+sets+2*c.DataBytes {
+	if got, _ = repairSpaceNeed(c, nil, payload, nil, true); got != 2*pay+sets+c.DataBytes {
 		t.Errorf("no file sizes on record: %d", got)
 	}
 }
@@ -266,7 +266,7 @@ func TestRepairRestore_PeakFitsEstimate(t *testing.T) {
 			copyFolderFiles(t, c.StagedDir, dir, all)
 			p := payloadPathIn(dir, c)
 			flipByte(t, p)
-			need, err := repairSpaceNeed(c, chunkFiles(t, app, c), p, members)
+			need, err := repairSpaceNeed(c, chunkFiles(t, app, c), p, members, true)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -406,5 +406,161 @@ func TestRepairRestore_AmountsInMessages(t *testing.T) {
 	}
 	if freeWord(0) != "nothing" || freeWord(5000) != "only 5.0 KB" {
 		t.Error(freeWord(0), freeWord(5000))
+	}
+	// Free is rounded down and the need up, so "needs 4.1 MB, only 4.1 MB is free" is never said.
+	if n, f := spaceWord(4_090_001), freeWord(4_090_000); n != "4.1 MB" || f != "only 4.0 MB" {
+		t.Error(n, f)
+	}
+	if got := spaceWord(999_950_001); got != "1.0 GB" {
+		t.Errorf("%q", got)
+	}
+	if got := floorWord(999_999_999); got != "999.9 MB" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestRepairRestore_UnpackSpaceCases(t *testing.T) {
+	files := []ChunkFileRef{{RelPath: "a", SizeBytes: 10}, {RelPath: "d/b", SizeBytes: 30}}
+	// The data size, when it is not recorded, is the sum of the file sizes.
+	if got := unpackSpace(&Chunk{}, files, 999, nil, false); got != 40 {
+		t.Errorf("no data size on record: %d", got)
+	}
+	if got := unpackSpace(&Chunk{}, nil, 999, nil, true); got != 999 {
+		t.Errorf("no sizes at all: %d", got)
+	}
+	// Not knowing the sizes counts the data once.
+	if got := unpackSpace(&Chunk{DataBytes: 40}, nil, 999, nil, true); got != 40 {
+		t.Errorf("no file sizes: %d", got)
+	}
+	// The largest file is added only when files are placed one by one (the destination guard).
+	if g, n := unpackSpace(&Chunk{DataBytes: 40}, files, 0, nil, true), unpackSpace(&Chunk{DataBytes: 40}, files, 0, nil, false); g != 70 || n != 40 {
+		t.Errorf("guard %d, none %d", g, n)
+	}
+	if g, n := unpackSpace(&Chunk{DataBytes: 40}, files, 0, []string{"d"}, true), unpackSpace(&Chunk{DataBytes: 40}, files, 0, []string{"d"}, false); g != 60 || n != 30 {
+		t.Errorf("a folder: guard %d, none %d", g, n)
+	}
+}
+
+func TestRepairRestore_NoGuardNeedsNoPlacingRoom(t *testing.T) {
+	old := destGuardAvailable
+	destGuardAvailable = false
+	defer func() { destGuardAvailable = old }()
+	app, _ := newTestApp(t, nativeTools(t))
+	c := bigChunk(t, app, "NOGUARD", 20<<20, false, 0)
+	dir := filepath.Join(t.TempDir(), "m")
+	copyFolderFiles(t, c.StagedDir, dir, all)
+	p := payloadPathIn(dir, c)
+	flipByte(t, p)
+	files := chunkFiles(t, app, c)
+	need, _ := repairSpaceNeed(c, files, p, nil, false)
+	if with, _ := repairSpaceNeed(c, files, p, nil, true); with-need != 20<<20 {
+		t.Fatalf("the guard adds the largest file: %d and %d", with, need)
+	}
+	orig := destFree
+	defer func() { destFree = orig }()
+	destFree = func(string) (int64, error) { return need, nil }
+	out := filepath.Join(t.TempDir(), "new")
+	if _, err := app.RestoreChunk(c.ID, dir, out, nil, noProg); err != nil {
+		t.Errorf("room for exactly %d, files unpacked straight into the new folder: %v", need, err)
+	}
+}
+
+func TestRepairRestore_UnknownSizesDoNotBlockARestoreThatFits(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	src := t.TempDir()
+	var refs []ChunkFileRef
+	for i := 0; i < 20; i++ {
+		b := make([]byte, 2<<20)
+		rand.New(rand.NewSource(int64(i))).Read(b)
+		n := "d/f" + strconv.Itoa(i) + ".bin"
+		os.MkdirAll(filepath.Join(src, "d"), 0o755)
+		os.WriteFile(filepath.Join(src, n), b, 0o644)
+		refs = append(refs, ChunkFileRef{RelPath: n, SizeBytes: int64(len(b))})
+	}
+	c := app.Store.AddChunk(Chunk{Name: "UNKNOWN", Status: "PLANNED", MediaKind: "CUSTOM", TargetBytes: 1 << 40, DataBytes: 40 << 20, FileCount: 20, SrcRoot: src, HashAlg: "SHA256", Par2: 10, Files: refs})
+	if err := app.BuildChunk(c.ID, noProg); err != nil {
+		t.Fatal(err)
+	}
+	c = app.Store.Chunk(c.ID)
+	dir := filepath.Join(t.TempDir(), "m")
+	copyFolderFiles(t, c.StagedDir, dir, all)
+	p := payloadPathIn(dir, c)
+	flipByte(t, p)
+	// The real peak, with every size on record.
+	out := t.TempDir()
+	done, stop := make(chan int64), make(chan bool)
+	go func() {
+		var m int64
+		for {
+			select {
+			case <-stop:
+				done <- m
+				return
+			default:
+				m = max(m, dirBytes(out))
+				time.Sleep(time.Millisecond)
+			}
+		}
+	}()
+	if _, err := app.RestoreChunk(c.ID, dir, out, nil, noProg); err != nil {
+		t.Fatal(err)
+	}
+	stop <- true
+	peak := <-done
+	// Then nothing known about sizes, and room for exactly that peak.
+	if err := app.Store.SetChunkFiles(c, nil); err != nil {
+		t.Fatal(err)
+	}
+	c.DataBytes = 0
+	app.Store.UpdateChunk(c)
+	orig := destFree
+	defer func() { destFree = orig }()
+	destFree = func(string) (int64, error) { return peak + (64 << 10), nil }
+	if _, err := app.RestoreChunk(c.ID, dir, t.TempDir(), nil, noProg); err != nil {
+		t.Errorf("room for the real peak, sizes unknown: %v", err)
+	}
+}
+
+func TestRepairRestore_Par2RepairedShapes(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "p")
+	os.WriteFile(f, []byte("data"), 0o644)
+	before, _ := os.Stat(f)
+	if par2Repaired(f, before) {
+		t.Error("an unchanged file is repaired")
+	}
+	os.WriteFile(f+".1", []byte("x"), 0o644)
+	if !par2Repaired(f, before) {
+		t.Error("a kept NAME.1 is not a repair")
+	}
+	os.Remove(f + ".1")
+	os.WriteFile(f, []byte("fixed"), 0o644) // size changed, no NAME.1
+	if !par2Repaired(f, before) {
+		t.Error("a changed size is not a repair")
+	}
+	os.WriteFile(f, []byte("data"), 0o644)
+	os.Chtimes(f, before.ModTime().Add(time.Hour), before.ModTime().Add(time.Hour)) // time changed only
+	if !par2Repaired(f, before) {
+		t.Error("a changed time is not a repair")
+	}
+}
+
+// "Restored N files" counts what the user backed up, not the package's own list.
+func TestRepairRestore_FileCountIsTheUsersFiles(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	c := builtTestChunk(t, app, "COUNT")
+	files := chunkFiles(t, app, c)
+	res, err := app.RestoreChunk(c.ID, c.StagedDir, t.TempDir(), nil, noProg)
+	if err != nil || res["files"] != len(files) {
+		t.Errorf("whole package: %v of %d: %v", res["files"], len(files), err)
+	}
+	res, err = app.RestoreChunk(c.ID, c.StagedDir, t.TempDir(), []string{files[0].RelPath}, noProg)
+	if err != nil || res["files"] != 1 {
+		t.Errorf("one named file: %v: %v", res["files"], err)
+	}
+	if got := restoredCount(3, true, []ChunkFileRef{{RelPath: "manifest-sha256.txt"}}); got != 3 {
+		t.Errorf("a file of the user's with the list's name: %d", got)
+	}
+	if restoredCount(3, true, files) != 2 || restoredCount(3, false, files) != 3 {
+		t.Error("the list is not left out, or a count without it is changed")
 	}
 }

@@ -1071,7 +1071,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			// its own error, below, and more room would not help.
 			var ex *exec.ExitError
 			if errors.As(verr, &ex) && ex.ExitCode() == 1 {
-				if err := a.checkRepairSpace(c, enc, sourceDir, outputDir, work, members); err != nil {
+				if err := a.checkRepairSpace(c, enc, sourceDir, outputDir, work, members, tgt.dest != nil); err != nil {
 					return nil, err
 				}
 			}
@@ -1081,6 +1081,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			if cerr != nil {
 				return nil, fmt.Errorf("copying the package for repair: %w", cerr)
 			}
+			beforeRepair, _ := os.Stat(copied)
 			rerr := runPar2(par2Bin, par2LabelRepair, par2Step("par2 repair", 0.10, 0.10), "repair", copied+".par2")
 			stage = "restore"
 			if rerr != nil {
@@ -1088,8 +1089,8 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			}
 			enc = copied
 			// par2 also ends well when the copy needs no repair (the first read was bad,
-			// the second good). It leaves the damaged file as NAME.1 only when it repaired.
-			if _, serr := os.Stat(copied + ".1"); serr == nil {
+			// the second good). Then it leaves no NAME.1 and the file is as it was.
+			if par2Repaired(copied, beforeRepair) {
 				repaired = true
 			} else {
 				restoreWarnings = append(restoreWarnings, notRepairedWarning(c, sourceDir))
@@ -1226,6 +1227,7 @@ func hashRefusal(c *Chunk, sourceDir string, noPar2 bool) error {
 // names in the output folder (refusing any name already taken) and reports.
 func (a *App) finishRestore(c *Chunk, tgt *restoreTarget, sourceDir, outputDir string, repaired bool, warnings []string, progress func(float64, string)) (map[string]any, error) {
 	progress(0.9, "placing restored files")
+	_, hadList := os.Lstat(filepath.Join(tgt.into, bagPayloadManifestName))
 	n, warns, err := tgt.publish()
 	if err != nil {
 		if stop := a.stopOnDestinationChange("restore", err, n); stop != nil {
@@ -1241,7 +1243,8 @@ func (a *App) finishRestore(c *Chunk, tgt *restoreTarget, sourceDir, outputDir s
 		res["repair_note"] = repairedNote(c, sourceDir)
 		a.Store.Log("restore", res["repair_note"].(string))
 	}
-	res["files"] = n
+	files, _ := a.Store.ChunkFiles(c.ID)
+	res["files"] = restoredCount(n, hadList == nil, files)
 	return res, nil
 }
 
