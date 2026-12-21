@@ -13,14 +13,14 @@ import (
 	"time"
 )
 
-func okp(v bool) *bool { return &v }
+func homeTruthBool(v bool) *bool { return &v }
 
 // homeCopy is a current copy on a drive; ok nil means not checked yet.
 func homeCopy(vol int, ok *bool) Copy { return Copy{VolumeID: vol, VerifyOK: ok} }
 
 // The package groups, in the order they are decided: a failed copy first.
 func TestHome_PackageGroupsTable(t *testing.T) {
-	sup := homeCopy(9, okp(true))
+	sup := homeCopy(9, homeTruthBool(true))
 	sup.Superseded = true
 	cases := []struct {
 		name     string
@@ -30,26 +30,31 @@ func TestHome_PackageGroupsTable(t *testing.T) {
 		retired  bool
 		want     HomePackageHealth // only the counts and the goal fields that matter
 	}{
-		{"meets goal", Chunk{Copies: []Copy{homeCopy(1, okp(true)), homeCopy(2, okp(true))}}, homeArch{}, 2, false, HomePackageHealth{}},
+		{"meets goal", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{}, 2, false, HomePackageHealth{}},
 		{"no copy", Chunk{}, homeArch{}, 2, false, HomePackageHealth{NoCopy: 1}},
 		{"retired archive is ignored", Chunk{}, homeArch{}, 2, true, HomePackageHealth{}},
 		{"only a superseded copy is no copy", Chunk{Copies: []Copy{sup}}, homeArch{}, 2, false, HomePackageHealth{NoCopy: 1}},
 		{"unchecked", Chunk{Copies: []Copy{homeCopy(1, nil)}}, homeArch{}, 2, false, HomePackageHealth{Unchecked: 1}},
-		{"one checked of two", Chunk{Copies: []Copy{homeCopy(1, okp(true))}}, homeArch{}, 2, false, HomePackageHealth{Short: 1}},
-		{"failed alone", Chunk{Copies: []Copy{homeCopy(1, okp(false))}}, homeArch{}, 2, false, HomePackageHealth{Failed: 1}},
-		{"failed plus two good is still failed", Chunk{Copies: []Copy{homeCopy(1, okp(false)), homeCopy(2, okp(true)), homeCopy(3, okp(true))}}, homeArch{}, 2, false, HomePackageHealth{Failed: 1}},
-		{"a failed superseded copy does not count", Chunk{Copies: []Copy{func() Copy { c := homeCopy(1, okp(false)); c.Superseded = true; return c }(), homeCopy(2, okp(true)), homeCopy(3, okp(true))}}, homeArch{}, 2, false, HomePackageHealth{}},
-		{"mirror, archive has files, checked: not short", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, okp(true))}}, homeArch{Files: 5}, 2, false, HomePackageHealth{}},
+		{"one checked of two", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(true))}}, homeArch{}, 2, false, HomePackageHealth{Short: 1}},
+		{"failed alone", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(false))}}, homeArch{}, 2, false, HomePackageHealth{Failed: 1}},
+		{"failed plus one good of two is failed", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true))}}, homeArch{}, 2, false, HomePackageHealth{Failed: 1}},
+		{"failed plus two good is an old failure, not a red one", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true))}}, homeArch{}, 2, false, HomePackageHealth{FailedOld: 1}},
+		{"a failed superseded copy does not count", Chunk{Copies: []Copy{func() Copy { c := homeCopy(1, homeTruthBool(false)); c.Superseded = true; return c }(), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true))}}, homeArch{}, 2, false, HomePackageHealth{}},
+		{"mirror, archive has files, checked: not short", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, homeTruthBool(true))}}, homeArch{Files: 5}, 2, false, HomePackageHealth{}},
 		{"mirror, archive has files, unchecked", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, nil)}}, homeArch{Files: 5}, 2, false, HomePackageHealth{Unchecked: 1}},
-		{"mirror, archive has files, failed", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, okp(false))}}, homeArch{Files: 5}, 2, false, HomePackageHealth{Failed: 1}},
-		{"mirror, no files, one drive of two", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, okp(true))}}, homeArch{}, 2, false, HomePackageHealth{Short: 1}},
-		{"custom goal from the profile", Chunk{Copies: []Copy{homeCopy(1, okp(true)), homeCopy(2, okp(true))}}, homeArch{ProfileCopies: 3}, 2, false, HomePackageHealth{Short: 1, Goal: 3, GoalFrom: "profile"}},
-		{"settings goal when the profile asks for less", Chunk{Copies: []Copy{homeCopy(1, okp(true))}}, homeArch{ProfileCopies: 1}, 2, false, HomePackageHealth{Short: 1, Goal: 2, GoalFrom: "settings"}},
+		{"mirror, archive has files, failed", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, homeTruthBool(false))}}, homeArch{Files: 5}, 2, false, HomePackageHealth{Failed: 1}},
+		{"mirror, no files, one drive of two", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, homeTruthBool(true))}}, homeArch{}, 2, false, HomePackageHealth{Short: 1}},
+		{"no files: copies met but the profile wants another kind", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{PkgStatus: map[int]string{5: StatusPartial}}, 2, false, HomePackageHealth{Short: 1}},
+		{"no files: profile fully met", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{PkgStatus: map[int]string{5: StatusComplete}}, 2, false, HomePackageHealth{}},
+		{"no files: out of policy", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{PkgStatus: map[int]string{5: StatusOutOfPolicy}}, 2, false, HomePackageHealth{Short: 1}},
+		{"no files: mirrors on two drives but the profile wants offsite", Chunk{ID: 5, Mirror: true, Copies: []Copy{homeCopy(1, homeTruthBool(true))}}, homeArch{MirrorStatus: StatusPartial}, 1, false, HomePackageHealth{Short: 1}},
+		{"custom goal from the profile", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{ProfileCopies: 3}, 2, false, HomePackageHealth{Short: 1, Goal: 3, GoalFrom: "profile"}},
+		{"settings goal when the profile asks for less", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(true))}}, homeArch{ProfileCopies: 1}, 2, false, HomePackageHealth{Short: 1, Goal: 2, GoalFrom: "settings"}},
 	}
 	for _, c := range cases {
 		c.chunk.CollectionID = 1
 		got, per := homePackageHealth([]*Chunk{&c.chunk}, map[int]bool{1: c.retired}, c.settings, map[int]homeArch{1: c.arch})
-		if got.NoCopy != c.want.NoCopy || got.Failed != c.want.Failed || got.Unchecked != c.want.Unchecked || got.Short != c.want.Short {
+		if got.NoCopy != c.want.NoCopy || got.Failed != c.want.Failed || got.FailedOld != c.want.FailedOld || got.Unchecked != c.want.Unchecked || got.Short != c.want.Short {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
 		if c.want.Goal != 0 && (got.Goal != c.want.Goal || got.GoalFrom != c.want.GoalFrom) {
@@ -64,7 +69,7 @@ func TestHome_PackageGroupsTable(t *testing.T) {
 // A mirror in an archive with no files is judged by distinct drives, not by one record.
 func TestHome_MirrorsWithoutFilesAreJudgedByDrives(t *testing.T) {
 	m := func(vol int) *Chunk {
-		return &Chunk{CollectionID: 1, Mirror: true, Copies: []Copy{homeCopy(vol, okp(true))}}
+		return &Chunk{CollectionID: 1, Mirror: true, Copies: []Copy{homeCopy(vol, homeTruthBool(true))}}
 	}
 	arch := map[int]homeArch{1: {}}
 	if h, _ := homePackageHealth([]*Chunk{m(1), m(2)}, nil, 2, arch); h.Any() {
@@ -165,19 +170,25 @@ func TestHome_LocationsCountsPlacesTypedOnVolumes(t *testing.T) {
 	}
 }
 
-// resetProbe clears the cached lookup and the test stubs when the test ends.
+// resetProbe clears the cached lookup and puts the real hooks back when the test ends.
+// The hooks sit behind an atomic pointer, so a lookup still running cannot race this.
 func resetProbe(t *testing.T) {
 	t.Helper()
-	onlineProbe.mu.Lock()
-	onlineProbe.val = nil
-	onlineProbe.mu.Unlock()
-	fn, to := probeOnlineVolumes, onlineProbeTimeout
-	t.Cleanup(func() {
-		probeOnlineVolumes, onlineProbeTimeout = fn, to
+	orig, to := hooks.Load(), onlineProbeTimeout.Load() // orig may be nil: the real hooks
+	clear := func() {
 		onlineProbe.mu.Lock()
 		onlineProbe.val = nil
 		onlineProbe.mu.Unlock()
-	})
+	}
+	clear()
+	t.Cleanup(func() { hooks.Store(orig); onlineProbeTimeout.Store(to); clear() })
+}
+
+// setHooks replaces some of the lookup's system calls for the rest of the test.
+func setHooks(change func(h *homeHooks)) {
+	h := *homeHooksNow()
+	change(&h)
+	hooks.Store(&h)
 }
 
 func getJSON(t *testing.T, url string, into any) {
@@ -200,19 +211,21 @@ func TestHome_HTTPDoesNotWaitForTheDriveLookup(t *testing.T) {
 	app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1"})
 	release := make(chan struct{})
 	var calls, running, maxRunning atomic.Int32
-	probeOnlineVolumes = func(*App) onlineResult {
-		calls.Add(1)
-		n := running.Add(1)
-		for {
-			m := maxRunning.Load()
-			if n <= m || maxRunning.CompareAndSwap(m, n) {
-				break
+	setHooks(func(h *homeHooks) {
+		h.probe = func(*App) onlineResult {
+			calls.Add(1)
+			n := running.Add(1)
+			for {
+				m := maxRunning.Load()
+				if n <= m || maxRunning.CompareAndSwap(m, n) {
+					break
+				}
 			}
+			<-release
+			running.Add(-1)
+			return onlineResult{IDs: map[int]bool{}}
 		}
-		<-release
-		running.Add(-1)
-		return onlineResult{IDs: map[int]bool{}}
-	}
+	})
 	mux := http.NewServeMux()
 	api(mux, app)
 	ts := httptest.NewServer(mux)
@@ -259,33 +272,43 @@ func TestHome_HTTPDoesNotWaitForTheDriveLookup(t *testing.T) {
 	}
 }
 
-// A lookup that hangs is cut off, says so, and does not block the next one.
-func TestHome_HungLookupIsCutOffAndDoesNotBlockLater(t *testing.T) {
+// A lookup that hangs is cut off and reported as unsure. No second lookup starts beside
+// it; when it finally answers, that answer is kept for the next caller.
+func TestHome_HungLookupIsCutOffNoSecondBesideIt(t *testing.T) {
 	resetProbe(t)
 	app := newHomeApp(t)
 	app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1"})
-	onlineProbeTimeout = 100 * time.Millisecond
+	onlineProbeTimeout.Store(int64(100 * time.Millisecond))
 	hang := make(chan struct{})
-	defer close(hang)
-	probeOnlineVolumes = func(*App) onlineResult { <-hang; return onlineResult{} }
+	var calls atomic.Int32
+	setHooks(func(h *homeHooks) {
+		h.probe = func(*App) onlineResult { calls.Add(1); <-hang; return onlineResult{IDs: map[int]bool{7: true}} }
+	})
 	start := time.Now()
 	o := app.homeOnlineCounts()
 	if time.Since(start) > 3*time.Second || !o.Unsure || o.VolumesOnline != 0 {
 		t.Fatalf("a hung lookup must be cut off and reported as unsure: %+v after %v", o, time.Since(start))
 	}
-	onlineProbe.mu.Lock()
-	onlineProbe.val = nil
-	onlineProbe.mu.Unlock()
-	probeOnlineVolumes = func(*App) onlineResult { return onlineResult{IDs: map[int]bool{7: true}} }
-	done := make(chan homeOnline, 1)
-	go func() { done <- app.homeOnlineCounts() }()
-	select {
-	case o = <-done:
-		if o.VolumesOnline != 1 || o.Unsure {
-			t.Fatalf("the next lookup: %+v", o)
+	// Asked again while the first is still running: no second lookup, same doubt.
+	if o = app.homeOnlineCounts(); !o.Unsure || calls.Load() != 1 {
+		t.Fatalf("a second lookup started beside the running one: %+v, %d lookups", o, calls.Load())
+	}
+	close(hang) // the late answer arrives
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if r, ok := onlineFresh(); ok {
+			if !r.IDs[7] || r.Unsure() {
+				t.Fatalf("the late answer was not kept: %+v", r)
+			}
+			break
 		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("a later lookup stayed blocked behind the hung one")
+		if time.Now().After(deadline) {
+			t.Fatal("the late answer was dropped")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if o = app.homeOnlineCounts(); o.VolumesOnline != 1 || o.Unsure || calls.Load() != 1 {
+		t.Fatalf("the next caller should read the kept answer: %+v, %d lookups", o, calls.Load())
 	}
 }
 
@@ -293,7 +316,9 @@ func TestHome_UnidentifiedDrivesMakeTheAnswerUnsure(t *testing.T) {
 	resetProbe(t)
 	app := newHomeApp(t)
 	app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1"})
-	probeOnlineVolumes = func(*App) onlineResult { return onlineResult{IDs: map[int]bool{}, Unidentified: 2} }
+	setHooks(func(h *homeHooks) {
+		h.probe = func(*App) onlineResult { return onlineResult{IDs: map[int]bool{}, Unidentified: 2} }
+	})
 	if o := app.homeOnlineCounts(); !o.Unsure {
 		t.Fatalf("drives that could not be identified must make the answer unsure: %+v", o)
 	}
@@ -313,13 +338,13 @@ func TestHome_UnidentifiedDrivesMakeTheAnswerUnsure(t *testing.T) {
 func TestHome_NoVolumesNoLookup(t *testing.T) {
 	resetProbe(t)
 	app := newHomeApp(t)
-	probeOnlineVolumes = func(*App) onlineResult { t.Error("lookup ran with no volume registered"); return onlineResult{} }
+	setHooks(func(h *homeHooks) {
+		h.probe = func(*App) onlineResult { t.Error("lookup ran with no volume registered"); return onlineResult{} }
+		h.mounts = func() []MountInfo { t.Error("drives were looked up with no volume registered"); return nil }
+	})
 	if r, known := app.onlineResultIfKnown(); !known || len(r.IDs) != 0 {
 		t.Fatalf("no volumes: want known and empty: %+v %v", r, known)
 	}
-	mounts, ident := homeMounts, homeIdentity
-	defer func() { homeMounts, homeIdentity = mounts, ident }()
-	homeMounts = func() []MountInfo { t.Error("drives were looked up with no volume registered"); return nil }
 	if r := app.lookupOnlineVolumes(); len(r.IDs) != 0 || r.Unsure() {
 		t.Fatalf("no volumes: %+v", r)
 	}
@@ -331,22 +356,68 @@ func TestHome_NoVolumesNoLookup(t *testing.T) {
 
 // The lookup matches drives to volumes by identity and counts the ones it cannot read.
 func TestHome_LookupCountsUnidentifiedDrives(t *testing.T) {
+	resetProbe(t)
 	app := newHomeApp(t)
 	v := app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1", PartitionID: "P1"})
-	mounts, ident := homeMounts, homeIdentity
-	defer func() { homeMounts, homeIdentity = mounts, ident }()
-	homeMounts = func() []MountInfo { return []MountInfo{{Path: "X"}, {Path: "Y"}, {Path: "Z"}} }
-	homeIdentity = func(p string) (DeviceIdentity, error) {
-		switch p {
-		case "X":
-			return DeviceIdentity{Serial: "S1", Partition: "P1"}, nil
-		case "Y":
-			return DeviceIdentity{}, errors.New("cannot read")
+	setHooks(func(h *homeHooks) {
+		h.mounts = func() []MountInfo { return []MountInfo{{Path: "X"}, {Path: "Y"}, {Path: "Z"}} }
+		h.identity = func(p string) (DeviceIdentity, error) {
+			switch p {
+			case "X":
+				return DeviceIdentity{Serial: "S1", Partition: "P1"}, nil
+			case "Y":
+				return DeviceIdentity{}, errors.New("cannot read")
+			}
+			return DeviceIdentity{}, nil // no serial, no partition
 		}
-		return DeviceIdentity{}, nil // no serial, no partition
-	}
+	})
 	r := app.lookupOnlineVolumes()
 	if !r.IDs[v.ID] || len(r.IDs) != 1 || r.Unidentified != 2 || !r.Unsure() {
 		t.Fatalf("lookup: %+v", r)
+	}
+}
+
+// A Settings goal of 4 is what Home judges packages by when the profile asks for less.
+func TestHome_SettingsGoalOfFourIsUsed(t *testing.T) {
+	app := newHomeApp(t)
+	if _, err := app.SaveConfig(map[string]any{"required_copies": 4}); err != nil {
+		t.Fatal(err)
+	}
+	coll := app.Store.AddCollection("A")
+	ch := app.Store.AddChunk(Chunk{Name: "P1", CollectionID: coll.ID, Status: "WRITTEN", MediaKind: "HDD", HashAlg: "SHA256"})
+	for i, kind := range []string{"HDD", "TAPE", "HDD"} {
+		v := app.Store.AddVolume(Volume{Label: "V" + string(rune('A'+i)), Kind: kind, Serial: "S" + string(rune('A'+i))})
+		app.Store.RecordCopy(ch, v.ID, "/x/P1", true)
+	}
+	d := testValue(app.HomeOverview(nil))
+	p := d.Health.Packages
+	if p.Short != 1 || p.Goal != 4 || p.GoalFrom != "settings" {
+		t.Fatalf("three checked copies of a Settings goal of four: %+v", p)
+	}
+	if len(d.Archives) != 1 || d.Archives[0].PackageGoal != 4 || d.Archives[0].GoalFrom != "settings" {
+		t.Fatalf("the card must carry the goal: %+v", d.Archives)
+	}
+}
+
+// An archive with packages and no files: copies can meet the count while the profile
+// still wants another media kind or offsite. Home must not call that meeting the goal.
+func TestHome_FilelessArchiveIsJudgedByTheWholeProfile(t *testing.T) {
+	app := newHomeApp(t)
+	coll := app.Store.AddCollection("Adopted")
+	ch := app.Store.AddChunk(Chunk{Name: "P1", CollectionID: coll.ID, Status: "WRITTEN", MediaKind: "HDD", HashAlg: "SHA256", Adopted: true})
+	// Three checked copies on three HDDs, all onsite: the default profile wants two kinds and one offsite.
+	for _, l := range []string{"A", "B", "C"} {
+		v := app.Store.AddVolume(Volume{Label: l, Kind: "HDD", Serial: "S" + l})
+		app.Store.RecordCopy(ch, v.ID, "/x/P1", true)
+	}
+	d := testValue(app.HomeOverview(nil))
+	if p := d.Health.Packages; p.Short != 1 {
+		t.Fatalf("three onsite HDD copies do not meet 3-2-1: %+v", p)
+	}
+	// Add a tape copy offsite: now the profile is met.
+	tape := app.Store.AddVolume(Volume{Label: "T", Kind: "TAPE", Serial: "ST", Offsite: true})
+	app.Store.RecordCopy(ch, tape.ID, "/x/P1", true)
+	if p := testValue(app.HomeOverview(nil)).Health.Packages; p.Any() {
+		t.Fatalf("a package that meets 3-2-1 must not be flagged: %+v", p)
 	}
 }

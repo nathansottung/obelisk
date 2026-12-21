@@ -16,7 +16,8 @@ type HomePackageHealth struct {
 	Goal      int    `json:"goal"`                // checked copies wanted; 0 when archives use different goals
 	GoalFrom  string `json:"goal_from,omitempty"` // "settings", "profile" or "mixed": where Goal comes from
 	NoCopy    int    `json:"no_copy"`             // built, but on no drive, tape or disc yet
-	Failed    int    `json:"failed"`              // a current copy failed its last check
+	Failed    int    `json:"failed"`              // a current copy failed its last check and the good copies do not meet the goal
+	FailedOld int    `json:"failed_old"`          // good copies meet the goal, and one old copy failed its check
 	Unchecked int    `json:"unchecked"`           // written, but no copy has passed a full check
 	Short     int    `json:"short"`               // some checked copies, fewer than the goal
 }
@@ -28,14 +29,19 @@ func (p HomePackageHealth) Any() bool { return p.NoCopy+p.Failed+p.Unchecked+p.S
 type homeArch struct {
 	Files         int // scanned files; a mirror is judged by its files when there are some
 	ProfileCopies int // copies the archive's protection profile asks for; 0 when it has none
+	// For an archive with no files, how the whole profile (copies, media kinds, offsite)
+	// judges each package, and the archive's mirrors taken together. Empty when not judged.
+	PkgStatus    map[int]string
+	MirrorStatus string
 }
 
 // homeArchPackages is one archive's packages, for its card.
 type homeArchPackages struct {
-	Packages int
-	Due      int
-	Goal     int
-	GoalFrom string
+	Packages  int
+	Due       int
+	OldFailed int
+	Goal      int
+	GoalFrom  string
 }
 
 // homePackageGoal is the checked-copy goal for an archive: the larger of the Settings
@@ -93,7 +99,18 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 			}
 		}
 		vc := c.VerifiedCopyCount()
+		// An archive with no files is judged by the whole profile, not only the count.
+		unmet := func(st string) bool { return st == StatusPartial || st == StatusOutOfPolicy || st == StatusNotBackedUp }
+		need := goal
+		if c.Mirror {
+			need = 1
+		}
 		switch {
+		case failed && vc >= need && !(c.Mirror && a.Files == 0):
+			out.FailedOld++
+			ap.OldFailed++
+			per[c.CollectionID] = ap
+			continue
 		case failed:
 			out.Failed++
 		case cur == 0:
@@ -104,13 +121,13 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 			per[c.CollectionID] = ap
 			continue
 		case c.Mirror:
-			if len(mirrorDrives[c.CollectionID]) >= goal {
+			if len(mirrorDrives[c.CollectionID]) >= goal && !unmet(a.MirrorStatus) {
 				per[c.CollectionID] = ap
 				continue
 			}
 			out.Short++
 			shortGoals[from+"/"+strconv.Itoa(goal)] = goal
-		case vc < goal:
+		case vc < goal || (a.Files == 0 && unmet(a.PkgStatus[c.ID])):
 			out.Short++
 			shortGoals[from+"/"+strconv.Itoa(goal)] = goal
 		default:

@@ -1255,7 +1255,9 @@ async function vHome(){
   // Truly-empty catalog (no archives, no drives): the very first time, run the setup
   // interview; once setup is done (or skipped), show the checklist scoped to the answers.
   if(home.empty){
-    const [cfgr,pre,st]=await Promise.all([api('GET','/api/config'),api('GET','/api/preflight'),api('GET','/api/setup')]);
+    let cfgr,pre,st;
+    try{[cfgr,pre,st]=await Promise.all([api('GET','/api/config'),api('GET','/api/preflight'),api('GET','/api/setup')])}
+    catch(e){if(homeIsCurrent(my))$('#view').innerHTML=`<div class="panel err">Home could not be read: ${esc(e.message)}. Open Home again to retry.</div>`;return}
     if(!homeIsCurrent(my))return;
     const cfg=(cfgr&&cfgr.config)||{};
     if(!cfg.setup_complete){startSetup(false,cfg);return;}
@@ -1265,8 +1267,8 @@ async function vHome(){
   let h=hdr('Home','what this tool knows about all your data','home');
   // The checklist stays until a backup is verified (a package copy or a mirror that passed its check).
   const sf=home.setup||{};
-  // Home draws first; the checklist (it waits on the tool check) fills in after.
-  if(!sf.verified_copy)h+='<div id="hchecklist"><div class="dim" style="padding:8px 2px">Loading the checklist…</div></div>';
+  // Home draws first; the checklist (it waits on the tool check) fills in after, below
+  // everything else so it never pushes the rest of the page down once it is drawn.
 
   // One-time offer: if the records still live in the pre-rename ~/.mnemo location,
   // offer to copy (never move) them into ~/.obelisk, verified before switching.
@@ -1309,6 +1311,7 @@ async function vHome(){
     if(noBk)bits.push(`<span class="etag due">${commaN(noBk)} file${noBk===1?'':'s'} with no backup</span>`);
     if(shortF)bits.push(`<span class="etag due">${commaN(shortF)} file${shortF===1?'':'s'} that ${shortF===1?'does':'do'} not meet your protection goal yet</span>`);
     if(oop)bits.push(`<span class="etag due">${commaN(oop)} file${oop===1?'':'s'} to check again or on media you did not allow</span>`);
+    if(a.packages_old_failed)bits.push(`<span class="etag">${commaN(a.packages_old_failed)} package${a.packages_old_failed===1?'':'s'} with an old failed copy</span>`);
     if(a.packages_due)bits.push(`<span class="etag due" title="${a.package_goal?'Goal: '+a.package_goal+' checked cop'+(a.package_goal===1?'y':'ies')+(a.goal_from==='profile'?' (protection profile)':' (Settings)'):''}">${commaN(a.packages_due)} package${a.packages_due===1?'':'s'} to look at</span>`);
     if(!bits.length&&a.protected)bits.push(`<span class="etag enc">${commaN(a.protected)} protected</span>`);
     if(!bits.length&&a.packages)bits.push('<span class="etag enc">every package meets its goal</span>');
@@ -1337,15 +1340,19 @@ async function vHome(){
   const goalTxt=pkh.goal_from==='settings'?`the ${pkh.goal} checked cop${pkh.goal===1?'y':'ies'} set in Settings`
     :pkh.goal_from==='profile'?`the ${pkh.goal} checked cop${pkh.goal===1?'y':'ies'} in its protection profile`
     :'the goal set in Settings or in its protection profile';
-  if(hl.not_backed_up)chips.push(`<a class="btn danger" href="#vault" title="Plan packages, build them and write them to a drive.">Warning: ${plural(hl.not_backed_up,'file')} ${hl.not_backed_up===1?'has':'have'} no backup</a>`);
-  if(hl.goal_not_met)chips.push(`<a class="btn danger" href="#protection" title="Open Profiles to see what is short: copies, media kinds or offsite.">Warning: ${plural(hl.goal_not_met,'file')} ${hl.goal_not_met===1?'has':'have'} a backup that does not meet your protection goal yet</a>`);
-  if(hl.out_of_policy)chips.push(`<a class="btn danger" href="#protection" title="Open Profiles to see which files and why.">Warning: ${plural(hl.out_of_policy,'file')} need${hl.out_of_policy===1?'s':''} a new check, or ${hl.out_of_policy===1?'is':'are'} on media you did not allow</a>`);
+  const namesWhere=f=>{const n=arcs.filter(f).map(a=>a.name);return n.length?'In: '+n.join(', ')+'. ':''};
+  const protHint='Open Archives and use Protection… on the archive\'s row to see why.';
+  if(hl.not_backed_up)chips.push(`<a class="btn danger" href="#vault" title="${esc(namesWhere(a=>((a.protection||{}).NOT_BACKED_UP||0)>0)+'Plan packages, build them and write them to a drive. '+protHint)}">Warning: ${plural(hl.not_backed_up,'file')} ${hl.not_backed_up===1?'has':'have'} no backup</a>`);
+  if(hl.goal_not_met)chips.push(`<a class="btn danger" href="#vault" title="${esc(namesWhere(a=>((a.protection||{}).PARTIAL||0)>0)+protHint)}">Warning: ${plural(hl.goal_not_met,'file')} ${hl.goal_not_met===1?'has':'have'} a backup that does not meet your protection goal yet</a>`);
+  if(hl.out_of_policy)chips.push(`<a class="btn danger" href="#vault" title="${esc(namesWhere(a=>((a.protection||{}).OUT_OF_POLICY||0)>0)+protHint)}">Warning: ${plural(hl.out_of_policy,'file')} need${hl.out_of_policy===1?'s':''} a new check, or ${hl.out_of_policy===1?'is':'are'} on media you did not allow</a>`);
   if(ung)chips.push(`<a class="btn ghost" href="#dock">${plural(ung.files,'file')} on drives ${ung.files===1?'is':'are'} in no archive yet</a>`);
   if(hl.unassigned)chips.push(`<a class="btn ghost" href="#protection">${plural(hl.unassigned,'file')} ${hl.unassigned===1?'has':'have'} no protection goal yet</a>`);
-  if(pkh.no_copy)chips.push(`<a class="btn danger" href="#packages" title="Write each one to a drive, tape or disc.">Warning: ${plural(pkh.no_copy,'package')} ${pkh.no_copy===1?'is':'are'} not on any drive yet</a>`);
-  if(pkh.failed)chips.push(`<a class="btn danger" href="#packages">Warning: ${plural(pkh.failed,'package')} with a copy that failed its check</a>`);
-  if(pkh.unchecked)chips.push(`<a class="btn danger" href="#packages" title="Check the copy on Packages.">${plural(pkh.unchecked,'package')} written but not checked yet</a>`);
-  if(pkh.short)chips.push(`<a class="btn danger" href="#packages" title="Write another verified copy to a volume.">${plural(pkh.short,'package')} with fewer checked copies than ${goalTxt}</a>`);
+  const pkWhere=namesWhere(a=>a.packages_due>0);
+  if(pkh.no_copy)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+'Write each one to a drive, tape or disc.')}">Warning: ${plural(pkh.no_copy,'package')} ${pkh.no_copy===1?'is':'are'} not on any drive yet</a>`);
+  if(pkh.failed)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere)}">Warning: ${plural(pkh.failed,'package')} with a copy that failed its check</a>`);
+  if(pkh.unchecked)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+'Check the copy on Packages.')}">${plural(pkh.unchecked,'package')} written but not checked yet</a>`);
+  if(pkh.failed_old)chips.push(`<a class="btn ghost" href="#packages" title="${esc(namesWhere(a=>a.packages_old_failed>0)+'The good copies meet the goal. Re-write or remove the old copy that failed.')}">${plural(pkh.failed_old,'package')} ${pkh.failed_old===1?'has':'have'} enough good copies, and an old copy that failed its check</a>`);
+  if(pkh.short)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+'Write another verified copy to a volume.')}">${plural(pkh.short,'package')} with fewer checked copies than ${goalTxt}</a>`);
   if(hl.drift_unknown)chips.push(`<a class="btn ghost" href="#vault" title="the last rescans could not read where these files are">${commaN(hl.drift_unknown)} file${hl.drift_unknown===1?'':'s'} not checked by the last rescan</a>`);
   if(hl.drift_alarms)chips.push(`<a class="btn ghost" href="#vault">${commaN(hl.drift_alarms)} drift change${hl.drift_alarms===1?'':'s'} · ${hl.drift_archives} archive${hl.drift_archives===1?'':'s'}</a>`);
   if(hl.verify_due)chips.push(`<a class="btn ghost" href="#packages">${commaN(hl.verify_due)} package${hl.verify_due===1?'':'s'} verify-due</a>`);
@@ -1365,6 +1372,7 @@ async function vHome(){
     }
     h+='</div>';
   }
+  if(!sf.verified_copy)h+='<div id="hchecklist"><div class="dim" style="padding:8px 2px">Loading the checklist…</div></div>';
   // Footer: the honesty link — everything the tool writes, and what it never touches —
   // plus a one-click app backup ("carry the brain to a new computer").
   h+=`<div style="text-align:center;margin:18px 0 4px;padding-top:14px;border-top:1px solid var(--line-2)">

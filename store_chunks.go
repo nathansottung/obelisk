@@ -649,3 +649,39 @@ func (s *Store) PackageHeaders(collectionID int) []*Chunk {
 	}
 	return out
 }
+
+// packageProtection says how the archive's protection profile judges each of its
+// packages (copies, media kinds, offsite, allowed media, check age), and its mirrors
+// taken together. Home uses it for an archive with no files, which the per-file counts
+// cannot judge.
+func (s *Store) packageProtection(collectionID int) (map[int]string, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	vols := map[int]*Volume{}
+	for _, v := range s.c.Volumes {
+		vols[v.ID] = v
+	}
+	locs := s.locationsMapLocked()
+	prof := s.resolveProfileLocked(collectionID, "")
+	per := map[int]string{}
+	union := map[string]physCopy{}
+	mirrors := false
+	for _, ch := range s.c.Chunks {
+		if ch.CollectionID != collectionID || ch.Status == "FAILED" {
+			continue
+		}
+		pcs := chunkPhysCopies(ch, vols, locs)
+		if ch.Mirror {
+			mirrors = true
+			for k, v := range pcs {
+				union[k] = v
+			}
+			continue
+		}
+		per[ch.ID] = statusFor(prof, dimsFromCopies(pcs, prof))
+	}
+	if !mirrors {
+		return per, ""
+	}
+	return per, statusFor(prof, dimsFromCopies(union, prof))
+}

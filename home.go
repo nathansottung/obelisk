@@ -50,20 +50,21 @@ type HomeTotals struct {
 
 // HomeArchiveCard is one archive in the "Your data" panel.
 type HomeArchiveCard struct {
-	ID           int            `json:"id"`
-	Name         string         `json:"name"`
-	Sourceless   bool           `json:"sourceless"`
-	Files        int            `json:"files"`
-	Bytes        int64          `json:"bytes"`
-	Protection   map[string]int `json:"protection"` // status -> file count
-	UnderProt    int            `json:"under_protected"`
-	Protected    int            `json:"protected"`
-	DriftChanges int            `json:"drift_changes"`
-	DriftUnknown int            `json:"drift_unknown,omitempty"` // packaged files the last rescan could not read
-	Packages     int            `json:"packages,omitempty"`      // packages of this archive
-	PackagesDue  int            `json:"packages_due,omitempty"`  // of those, needing attention
-	PackageGoal  int            `json:"package_goal,omitempty"`  // checked copies wanted per package
-	GoalFrom     string         `json:"goal_from,omitempty"`     // "settings" or "profile"
+	ID                int            `json:"id"`
+	Name              string         `json:"name"`
+	Sourceless        bool           `json:"sourceless"`
+	Files             int            `json:"files"`
+	Bytes             int64          `json:"bytes"`
+	Protection        map[string]int `json:"protection"` // status -> file count
+	UnderProt         int            `json:"under_protected"`
+	Protected         int            `json:"protected"`
+	DriftChanges      int            `json:"drift_changes"`
+	DriftUnknown      int            `json:"drift_unknown,omitempty"`       // packaged files the last rescan could not read
+	Packages          int            `json:"packages,omitempty"`            // packages of this archive
+	PackagesDue       int            `json:"packages_due,omitempty"`        // of those, needing attention
+	PackageGoal       int            `json:"package_goal,omitempty"`        // checked copies wanted per package
+	PackagesOldFailed int            `json:"packages_old_failed,omitempty"` // enough good copies, plus an old copy that failed its check
+	GoalFrom          string         `json:"goal_from,omitempty"`           // "settings" or "profile"
 }
 
 // HomeUngrouped is the distinct card for content known only from drives, in no
@@ -340,6 +341,9 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 		if prot.ArchiveProfile != nil {
 			ai.ProfileCopies = prot.ArchiveProfile.RequiredCopies
 		}
+		if files == 0 {
+			ai.PkgStatus, ai.MirrorStatus = a.Store.packageProtection(coll.ID)
+		}
 		archInfo[coll.ID] = ai
 	}
 
@@ -348,6 +352,7 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 	for i := range data.Archives {
 		ap := pkgPer[data.Archives[i].ID]
 		data.Archives[i].Packages, data.Archives[i].PackagesDue = ap.Packages, ap.Due
+		data.Archives[i].PackagesOldFailed = ap.OldFailed
 		data.Archives[i].PackageGoal, data.Archives[i].GoalFrom = ap.Goal, ap.GoalFrom
 	}
 

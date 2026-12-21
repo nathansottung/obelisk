@@ -10,14 +10,14 @@ const __fail=[];
 const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
 process.on('unhandledRejection',e=>{__fail.push('unhandled rejection: '+((e&&e.message)||e))});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-let cfgCalls=0,MIG_DELAY=0,HOME,ONLINE,ONLINE_DELAY=0,ONLINE_FAIL=false,HOME_DELAY=0,HOME_FAIL=false,PRE_DELAY=0,onlineCalls=0,preCalls=0;
+let PRE_FAIL=false,cfgCalls=0,MIG_DELAY=0,HOME,ONLINE,ONLINE_DELAY=0,ONLINE_FAIL=false,HOME_DELAY=0,HOME_FAIL=false,PRE_DELAY=0,onlineCalls=0,preCalls=0;
 const resp=out=>({status:200,ok:true,statusText:'OK',json:async()=>out,text:async()=>JSON.stringify(out)});
 globalThis.__fetch=async(u,o)=>{
   if(u==='/api/home'){if(HOME_DELAY)await wait(HOME_DELAY);if(HOME_FAIL)return {status:500,ok:false,statusText:'x',json:async()=>({error:'disk is unreadable'}),text:async()=>'{"error":"disk is unreadable"}'};return resp(HOME)}
   if(u==='/api/home/online'){onlineCalls++;await wait(ONLINE_DELAY);if(ONLINE_FAIL)return {status:500,ok:false,statusText:'x',json:async()=>({error:'x'}),text:async()=>'{"error":"x"}'};return resp(ONLINE||{volumes_online:1,volumes_snapshot:0})}
   if(u==='/api/config')cfgCalls++;
   if(u==='/api/data-migration'){if(MIG_DELAY)await wait(MIG_DELAY)}
-  if(u==='/api/preflight'){preCalls++;await wait(PRE_DELAY)}
+  if(u==='/api/preflight'){preCalls++;await wait(PRE_DELAY);if(PRE_FAIL)return {status:500,ok:false,statusText:'x',json:async()=>({error:'tool check broke'}),text:async()=>'{"error":"tool check broke"}'}}
   return resp({});
 };
 const base=()=>({empty:false,setup:{verified_copy:true},ungrouped:null,incremental:[],
@@ -51,6 +51,11 @@ HOME=base();HOME.health.packages.no_copy=2;HOME.health.packages.unchecked=1;HOME
 await vHome();
 ck(/2 packages are not on any drive yet/.test(text())&&/1 package written but not checked yet/.test(text())&&/failed its check/.test(text()),'package groups are not worded apart');
 ck(!/Nothing in your archives needs/.test(text())&&!/every package meets its goal/.test(text()),'a failed package reads as fine');
+// 4b. good copies meet the goal and one old copy failed: calm, not red, and no green sentence
+HOME=base();HOME.health.packages.failed_old=1;HOME.archives[0].packages_old_failed=1;
+await vHome();
+ck(/<a class="btn ghost"[^>]*>1 package has enough good copies, and an old copy that failed its check/.test(view()),'the old failed copy is not a calm chip: '+text().slice(0,300));
+ck(!/btn danger/.test(view())&&!/Nothing in your archives needs/.test(text())&&!/every package meets its goal/.test(text()),'an old failed copy reads as red or as all clear');
 // 5. no backup, goal not met, out of policy: separate words, honest links
 HOME=base();HOME.archives[0].files=36;HOME.archives[0].packages=0;HOME.archives[0].protection={NOT_BACKED_UP:36};
 HOME.health.under_protected=36;HOME.health.not_backed_up=36;
@@ -62,10 +67,12 @@ HOME=base();HOME.archives[0].files=36;HOME.archives[0].packages=0;HOME.archives[
 HOME.health.under_protected=36;HOME.health.goal_not_met=36;
 await vHome();
 ck(/36 files have a backup that does not meet your protection goal yet/.test(text())&&!/no backup/.test(text())&&!/fewer copies/.test(text()),'goal-not-met files are not worded apart: '+text().slice(0,300));
-ck(/href="#protection"[^>]*>Warning: 36 files have a backup/.test(view()),'the goal-not-met warning does not lead to Profiles');
+ck(/href="#vault"[^>]*>Warning: 36 files have a backup/.test(view()),'the goal-not-met warning does not lead to Archives');
+ck(/title="In: Adopted\. Open Archives and use Protection… on the archive&#39;s row/.test(view())||/In: Adopted\. Open Archives and use Protection/.test(view()),'the tooltip does not name the archive and the Protection button: '+view().match(/title="[^"]*Protection[^"]*"/));
 HOME=base();HOME.archives[0].files=2;HOME.archives[0].packages=0;HOME.archives[0].protection={OUT_OF_POLICY:2};
 HOME.health.under_protected=2;HOME.health.out_of_policy=2;
 await vHome();
+ck(/href="#vault"[^>]*>Warning: 2 files need a new check/.test(view()),'the out-of-policy warning does not lead to Archives');
 ck(/2 files need a new check, or are on media you did not allow/.test(text())&&!/fewer copies/.test(text()),'out-of-policy files are not worded apart: '+text().slice(0,300));
 // 6. files on drives that are in no archive: a chip, and no all-clear
 HOME=base();HOME.ungrouped={files:5,bytes:1,drives:1,labels:['X']};HOME.archives[0].packages=1;
@@ -107,6 +114,11 @@ ck(/Loading the checklist/.test(view())&&/hchecklist/.test(view()),'no place for
 await wait(500);
 ck(preCalls>=1&&/Getting started|GETTING STARTED|checklist/i.test(slots.hchecklist.innerHTML),'the checklist never filled in: '+slots.hchecklist.innerHTML.slice(0,100));
 PRE_DELAY=0;delete slots.hchecklist;
+ck(view().indexOf('hchecklist')>view().toUpperCase().indexOf('HEALTH'),'the checklist is above Health, so it pushes Health down when it fills in');
+// 9b. an empty data folder whose tool check fails says so, the same way
+HOME=base();HOME.empty=true;PRE_FAIL=true;
+await vHome();PRE_FAIL=false;
+ck(/Home could not be read: .*Open Home again to retry\./.test(text())&&!/Loading Home/.test(view()),'a failed tool check on an empty data folder leaves "Loading": '+text().slice(0,200));
 // 10. L4: a late Home answer must not draw over another page
 HOME=base();HOME_DELAY=200;
 p=vHome();await wait(20);
