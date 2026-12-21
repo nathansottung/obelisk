@@ -91,6 +91,10 @@ type HomeHealth struct {
 	DriftUnknown   int `json:"drift_unknown,omitempty"` // packaged files the last rescans could not read
 	DriftArchives  int `json:"drift_archives"`
 	VerifyDue      int `json:"verify_due"`
+	// FailedCopies is how many copies failed their last check and were not checked
+	// again since. Packages with another copy that passed still show VERIFIED, so this
+	// is where such a copy is counted.
+	FailedCopies   int `json:"failed_copies,omitempty"`
 	FailingVolumes int `json:"failing_volumes"`
 	OpenConflicts  int `json:"open_conflicts"`
 }
@@ -397,6 +401,7 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 		if chunkVerifyDue(c, cutoff) {
 			data.Health.VerifyDue++
 		}
+		data.Health.FailedCopies += c.copyChecks().Failed
 	}
 	for _, v := range volumes {
 		if volumeSmartFailing(v) {

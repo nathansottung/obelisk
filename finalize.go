@@ -347,22 +347,26 @@ func (a *App) writeFinalizeSidecar(mountPath string, v *Volume, as finalizeAsses
 		Encrypted      bool           `json:"encrypted"`
 		Spanned        bool           `json:"spanned,omitempty"`
 		LastVerifiedAt *time.Time     `json:"last_verified_at,omitempty"`
-		Integrity      *BuildVerified `json:"integrity,omitempty"` // effective integrity this package was built with
+		CheckFailedAt  *time.Time     `json:"check_failed_at,omitempty"` // the last check of this copy failed
+		Integrity      *BuildVerified `json:"integrity,omitempty"`       // effective integrity this package was built with
 		Files          []string       `json:"files"`
 		EncryptedList  string         `json:"encrypted_file_list,omitempty"` // private: the names are only here
 	}
 	pkgs := make([]invPkg, 0, len(chunks))
 	tally := newExtTally() // format census of what this sealed volume holds
 	for _, c := range chunks {
-		var lv *time.Time
+		var lv, cf *time.Time
 		for _, cp := range c.Copies {
 			if !cp.Superseded && cp.VolumeID == v.ID {
-				lv = cp.LastVerifiedAt
+				lv = copyPassedAt(&cp)
+				if at, failed := copyFailedAt(&cp); failed {
+					cf = &at
+				}
 			}
 		}
 		if c.PrivateManifest { // neither its names nor its file types go on the medium
 			pkgs = append(pkgs, invPkg{Name: c.Name, Bytes: c.EncBytes, Encrypted: c.Encrypted, Spanned: c.Spanned,
-				LastVerifiedAt: lv, Integrity: c.BuildVerified, Files: []string{}, EncryptedList: mediumManifestName(c)})
+				LastVerifiedAt: lv, CheckFailedAt: cf, Integrity: c.BuildVerified, Files: []string{}, EncryptedList: mediumManifestName(c)})
 			continue
 		}
 		listed, err := a.Store.ChunkFiles(c.ID)
@@ -375,7 +379,7 @@ func (a *App) writeFinalizeSidecar(mountPath string, v *Volume, as finalizeAsses
 			tally.add(cf.RelPath, cf.SizeBytes)
 		}
 		pkgs = append(pkgs, invPkg{Name: c.Name, Bytes: c.EncBytes, Encrypted: c.Encrypted,
-			Spanned: c.Spanned, LastVerifiedAt: lv, Integrity: c.BuildVerified, Files: files})
+			Spanned: c.Spanned, LastVerifiedAt: lv, CheckFailedAt: cf, Integrity: c.BuildVerified, Files: files})
 	}
 	census := a.censusFromTally(tally)
 

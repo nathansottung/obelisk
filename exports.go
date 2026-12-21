@@ -38,6 +38,9 @@ type ExportLocation struct {
 	Path         string     `json:"path,omitempty"`
 	Location     string     `json:"location,omitempty"`
 	LastVerified *time.Time `json:"last_verified,omitempty"`
+	// CheckFailed is when the last check of this copy failed. A copy that failed has no
+	// LastVerified: the date of a failed check is not a date it was verified.
+	CheckFailed *time.Time `json:"check_failed,omitempty"`
 }
 
 type ExportFile struct {
@@ -197,7 +200,10 @@ func (a *App) fileExportLocations() (map[int][]ExportLocation, error) {
 				continue
 			}
 			v := vols[cp.VolumeID]
-			base := ExportLocation{LastVerified: cp.LastVerifiedAt}
+			base := ExportLocation{LastVerified: copyPassedAt(&cp)}
+			if at, failed := copyFailedAt(&cp); failed {
+				base.CheckFailed = &at
+			}
 			if v != nil {
 				base.VolumeSerial, base.VolumeLabel = v.Serial, v.Label
 				base.Location = a.volumeLocationName(v.ID)

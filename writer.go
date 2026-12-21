@@ -752,6 +752,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 		res["reason"] = "The package on this copy holds no files: an earlier version replaced its data. The copy was not credited."
 	}
 	a.addRepairResult(res, repair, c, payloadOK, credited, sideErr)
+	a.addDamageResult(res, c, enc, !payloadOK && !emptyCopy, nil, repairable)
 	return res, nil
 }
 
@@ -828,7 +829,8 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 	if len(cands) == 0 && len(mirrorTargets) == 0 {
 		return nil, fmt.Errorf("no cataloged packages or mirrors found on %s (looked for NAME/<payload>, NAME.tar[.gpg], or a mirror rooted here)", destDir)
 	}
-	var okCount, passed, skipped int // credited to a copy; read correctly (credited or not); not read
+	var okCount, passed, skipped int      // credited to a copy; read correctly (credited or not); not read
+	var damagedCount, repairableCount int // found damaged; of those, par2 says repairable
 	results := make([]map[string]any, 0, len(cands))
 	for i, cd := range cands {
 		progress(float64(i)/float64(len(cands)+len(mirrorTargets)), "verify "+cd.c.Name)
@@ -909,6 +911,13 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			"credited": credited, "reason": adoptedAs.lostCredit(payloadOK, credited, why),
 			"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()}
 		a.addRepairResult(row, repair, cd.c, payloadOK, credited, sideErr)
+		a.addDamageResult(row, cd.c, cd.path, !payloadOK && !emptyCopy, herr, repairable)
+		if _, damaged := row["repair_state"]; damaged {
+			damagedCount++
+			if row["repair_state"] == repairYes {
+				repairableCount++
+			}
+		}
 		results = append(results, row)
 	}
 	// Mirrors: verified at the chosen level (A/C advisory, B satisfies COMPLETE).
@@ -961,6 +970,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 	progress(1.0, fmt.Sprintf("verified %d/%d ok", okCount, total))
 	a.Store.Log("verify-campaign", fmt.Sprintf("%s: %d/%d ok (mirror level %s)", destDir, okCount, total, level))
 	return map[string]any{"dest_dir": destDir, "checked": total, "ok": okCount, "passed": passed, "skipped": skipped, "level": level,
+		"damaged": damagedCount, "repairable": repairableCount,
 		"results": results, "mirror_results": mirrorResults}, nil
 }
 
@@ -976,7 +986,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string, progress func(float64, string)) (map[string]any, error) {
+func (a *App) restoreChunk(id int, sourceDir, outputDir string, members []string, progress func(float64, string)) (map[string]any, error) {
 	// Stages of unrelated length: tag the messages (see progStep) so no time is
 	// guessed from the bar, and give par2's own percentage as that stage's progress.
 	emit, stage := progress, "restore"

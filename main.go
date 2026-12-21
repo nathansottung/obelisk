@@ -2302,7 +2302,7 @@ func api(mux routeRegistrar, app *App) {
 	})
 	register(mux, "GET /api/chunks", func(w http.ResponseWriter, r *http.Request) {
 		cid, _ := strconv.Atoi(r.URL.Query().Get("collection_id"))
-		jsonOut(w, app.Store.PackageHeaders(cid))
+		jsonOut(w, viewsOfChunks(app.Store.PackageHeaders(cid)))
 	})
 	register(mux, "GET /api/chunks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		c, err := app.Store.PackageRecord(pathID(r))
@@ -2314,7 +2314,7 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 404, fmt.Errorf("package not found"))
 			return
 		}
-		jsonOut(w, c)
+		jsonOut(w, viewOfChunk(c))
 	})
 	// Refill damaged or missing staging from a verified copy, checked against that
 	// copy's own hash before it is used.
@@ -2790,7 +2790,9 @@ func api(mux routeRegistrar, app *App) {
 		type agg struct {
 			chunks map[int]bool
 			bytes  int64
-			last   *time.Time
+			last   *time.Time // newest copy whose last check passed
+			failed int        // current copies whose last check failed
+			failAt time.Time  // newest such check
 		}
 		st := map[int]*agg{}
 		for _, v := range vols {
@@ -2806,8 +2808,14 @@ func api(mux routeRegistrar, app *App) {
 						a.chunks[c.ID] = true
 						a.bytes += c.EncBytes
 					}
-					if cp.LastVerifiedAt != nil && (a.last == nil || cp.LastVerifiedAt.After(*a.last)) {
-						a.last = cp.LastVerifiedAt
+					if at := copyPassedAt(&cp); at != nil && (a.last == nil || at.After(*a.last)) {
+						a.last = at
+					}
+					if at, failed := copyFailedAt(&cp); failed {
+						a.failed++
+						if at.After(a.failAt) {
+							a.failAt = at
+						}
 					}
 				}
 			}
@@ -2825,6 +2833,9 @@ func api(mux routeRegistrar, app *App) {
 			a := st[v.ID]
 			row := map[string]any{"volume": v, "chunk_count": len(a.chunks),
 				"total_bytes": a.bytes, "last_verified_at": a.last}
+			if a.failed > 0 {
+				row["failed_copies"], row["last_failed_check_at"] = a.failed, a.failAt
+			}
 			if snap := app.Store.VolumeSnapshot(v.ID); snap != nil {
 				row["has_snapshot"] = true
 				row["snapshot_at"] = snap.CapturedAt
@@ -2982,7 +2993,11 @@ func api(mux routeRegistrar, app *App) {
 			for _, cp := range c.Copies {
 				if cp.VolumeID == v.ID && !cp.Superseded {
 					on = true
-					row["path"], row["last_verified_at"], row["verify_ok"] = cp.Path, cp.LastVerifiedAt, cp.VerifyOK
+					row["path"], row["last_verified_at"], row["verify_ok"] = cp.Path, copyPassedAt(&cp), cp.VerifyOK
+					row["repairable"] = cp.Repairable
+					if at, failed := copyFailedAt(&cp); failed {
+						row["check_failed_at"] = at
+					}
 					row["last_check_level"], row["last_check_ok"], row["last_check_at"] = cp.LastCheckLevel, cp.LastCheckOK, cp.LastCheckAt
 					row["repair_files"] = c.repairFilesLabel(&cp)
 				}
@@ -3544,7 +3559,7 @@ func api(mux routeRegistrar, app *App) {
 	// in-tree consumer (ui/index.html's job list, job detail, waitJob and the
 	// card-check poll) has been updated to read the snapshot rather than the status.
 	// External clients have not been, and cannot be by us; they must add the check.
-	mux.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, app.Store.Jobs()) })
+	mux.HandleFunc("GET /api/jobs", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, app.jobViews(app.Store.Jobs())) })
 	// One job with its full artifact list — the job detail view's source.
 	register(mux, "GET /api/jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
 		j := app.Store.Job(pathID(r))
@@ -3552,7 +3567,7 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 404, fmt.Errorf("job not found"))
 			return
 		}
-		jsonOut(w, j)
+		jsonOut(w, app.jobViews([]*Job{j})[0])
 	})
 }
 

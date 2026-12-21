@@ -608,8 +608,11 @@ function rail(c){
     h+='<i class="'+cls+'"></i>'+(i<STAGES.length-1?'<s class="'+(i<idx?'done':'')+'"></s>':'');
   });
   const now=currentCopies(c),bad=c.verify_ok!==false?'':now.some(repairLost)?'REPAIR FILES MISSING OR DAMAGED':now.length&&!now.some(x=>x.verify_ok===false)?'NOT VERIFIED':'MEDIA CHECK FAILED';
-  return h+'</div><div class="raillbl">'+esc(c.status)+(bad&&' · '+bad)+'</div>';
+  return h+'</div><div class="raillbl">'+esc(c.status)+(bad&&' · '+bad)+'</div>'+checkNoteLine(c);
 }
+// A package can be VERIFIED because another copy passed while one failed its last
+// check; the server says so in check_note. An old pass is never shown without it.
+function checkNoteLine(c){return c&&c.check_note?`<div class="raillbl" style="color:var(--bad);text-transform:none;letter-spacing:0">${esc(c.check_note)}</div>`:''}
 
 const TORDER=['tar','hash','stage_verify','encrypt','stage','crypt_verify','par2'];
 function timingStr(t){if(!t)return '';const parts=[];
@@ -645,10 +648,13 @@ async function verifyHistory(id){const c=await api('GET','/api/chunks/'+id);cons
   let h=`<h1>Verify history — ${esc(c.name)}</h1>`;
   if(!ev.length)h+='<div class="empty">No verification events recorded yet.</div>';
   else{h+='<table><tr><th>When (UTC)</th><th>Level</th><th>Result</th><th>Note</th><th>Path</th></tr>';
+    // An OK row stays as it was written. It says so when the newest check of the same place failed.
+    const lastAt={};for(const e of ev)lastAt[e.path||'']=e;
     for(const e of [...ev].reverse()){const lv=e.level||'B';const ln=(VLEVELS[lv]||{}).name||lv;
+      const later=e.ok&&lastAt[e.path||'']&&!lastAt[e.path||''].ok&&lastAt[e.path||''].at>e.at?lastAt[e.path||'']:null;
       h+=`<tr><td class="mono" style="font-size:11px">${esc((e.at||'').replace('T',' ').slice(0,19))}</td>
       <td><span class="etag" style="border:1px solid ${e.advisory?'var(--warn)':'var(--ok)'};color:${e.advisory?'var(--warn)':'var(--ok)'}">${lv}, ${esc(ln.toLowerCase())}</span></td>
-      <td>${e.ok?'<span class="stamp VERIFIED">OK</span>':'<span class="stamp FAILED">FAIL</span>'}</td>
+      <td>${e.ok?'<span class="stamp VERIFIED">OK</span>':'<span class="stamp FAILED">FAIL</span>'}${later?`<div style="font-size:10.5px;color:var(--bad)">a later check failed ${esc((later.at||'').slice(0,10))}</div>`:''}</td>
       <td>${esc(e.note||'')}</td><td class="mono dim" style="font-size:10.5px">${esc(e.path||'')}</td></tr>`}
     h+='</table>'}
   dlg(h,async()=>{})}
@@ -690,8 +696,9 @@ function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEV
     if(repairUnrecorded(cp,c))s+=` <span style="color:var(--warn)" title="Written before Obelisk recorded repair files (par2), or adopted. It counts as a copy. They are not checked, so damage to it may not be repairable. A new copy has them on record.">Warning: repair files not recorded</span>`;
     return s}
   if(repairLost(cp))return `<span style="color:var(--warn)" title="The data can be restored today. Damage to this copy could not be repaired later, so it does not count.">Warning: data matches, but its repair files (par2) are missing or damaged; not counted${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
-  if(cp.verify_ok===false&&cp.repairable)return `<span style="color:var(--warn)">repairable with par2${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
-  if(cp.verify_ok===false)return `<span style="color:var(--bad)">✗ FAILED (B, full)${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
+  const failedOn=(cp.last_check_at||cp.last_verified_at||'').slice(0,10);
+  if(cp.verify_ok===false&&cp.repairable)return `<span style="color:var(--warn)" title="par2 says its repair files can repair it. Restore package repairs the data as it restores and leaves this copy as it is.">✗ FAILED its last check${failedOn?' · '+failedOn:''}; par2 says it can be repaired</span>`;
+  if(cp.verify_ok===false)return `<span style="color:var(--bad)">✗ FAILED its last check${failedOn?' · '+failedOn:''}</span>`;
   if(cp.last_check_ok===true)return `<span style="color:var(--warn)">checked (${lvl}, ${esc(ln.toLowerCase())})${cp.last_check_at?' · '+cp.last_check_at.slice(0,10):''} — advisory, not COMPLETE</span>`;
   if(cp.last_check_ok===false)return `<span style="color:var(--bad)">✗ ${lvl} check failed${cp.last_check_at?' · '+cp.last_check_at.slice(0,10):''}</span>`;
   return '<span class="dim">not verified</span>'}
@@ -1314,6 +1321,7 @@ async function vHome(){
   if(hl.under_protected)chips.push(`<a class="btn danger" href="#protection">Warning: ${commaN(hl.under_protected)} under-protected file${hl.under_protected===1?'':'s'}</a>`);
   if(hl.drift_unknown)chips.push(`<a class="btn ghost" href="#vault" title="the last rescans could not read where these files are">${commaN(hl.drift_unknown)} file${hl.drift_unknown===1?'':'s'} not checked by the last rescan</a>`);
   if(hl.drift_alarms)chips.push(`<a class="btn ghost" href="#vault">${commaN(hl.drift_alarms)} drift change${hl.drift_alarms===1?'':'s'} · ${hl.drift_archives} archive${hl.drift_archives===1?'':'s'}</a>`);
+  if(hl.failed_copies)chips.push(`<a class="btn danger" href="#packages">Warning: ${commaN(hl.failed_copies)} cop${hl.failed_copies===1?'y':'ies'} failed ${hl.failed_copies===1?'its':'their'} last check</a>`);
   if(hl.verify_due)chips.push(`<a class="btn ghost" href="#packages">${commaN(hl.verify_due)} package${hl.verify_due===1?'':'s'} verify-due</a>`);
   if(hl.failing_volumes)chips.push(`<a class="btn danger" href="#volumes">Warning: ${hl.failing_volumes} drive${hl.failing_volumes===1?'':'s'} reporting failing health</a>`);
   if(hl.open_conflicts)chips.push(`<a class="btn ghost" href="#conflicts">${commaN(hl.open_conflicts)} unresolved conflict${hl.open_conflicts===1?'':'s'}</a>`);
@@ -2570,9 +2578,21 @@ let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
 // verifyToast says the server's own message when a check found something about the
 // repair files, because then the data itself matched.
 function verifyToast(r){
+  if(r&&r.damage)verifyDamageDlg(r);
   if(r.message)toast([r.message,r.reason].filter(Boolean).join(' '),!r.verify_ok);
   else if(r.verify_ok&&r.credited===0)toast('Read without errors, but not counted as verified: '+(r.not_credited||''),1);
   else toast(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — '+(r.reason||'medium does not match catalog'),!r.verify_ok)}
+// What a check that found damage says: what par2 reported, and the one next step.
+// Both come from the server, which claims only what par2 reported.
+function damageHTML(r){return `<div style="margin:6px 0"><b>${esc(r.damage||'')}</b></div><div style="margin:6px 0">${esc(r.next_step||'')}</div>`}
+function verifyDamageDlg(r){
+  let d=$('#dverifyres');if(!d){d=document.createElement('dialog');d.id='dverifyres';document.body.append(d)}
+  dlgShell(d,`<h1>This copy failed its check${r.chunk?' — '+esc(r.chunk):''}</h1>${damageHTML(r)}`,'<button class="btn" id="dverifyresok">OK</button>');
+  d.querySelector('#dverifyresok').onclick=()=>d.close();
+  d.showModal()}
+// The damaged packages a finished Verify a medium found, each with what par2 reported.
+function damageRows(r){
+  return (r.results||[]).filter(x=>x.repair_state).map(x=>`<div style="font-size:11.5px;margin-top:3px;color:var(--${x.repair_state==='repairable'?'warn':'bad'})"><span class="mono">${esc(x.chunk)}</span>: ${esc(x.damage||'')} <span class="dim">${esc(x.next_step||'')}</span></div>`).join('')}
 async function doVerify(id){try{const r=await api('POST',`/api/chunks/${id}/verify`,{});
   verifyToast(r);vChunks()}catch(e){toast(e.message,1)}}
 function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
@@ -2752,7 +2772,7 @@ async function vVolumes(){
     for(const r of vols){const v=r.volume;
       h+=`<tr style="cursor:pointer" tabindex="0" role="button" aria-label="Open volume ${esc(v.label)}" onclick="volDetail(${v.id})" onkeydown="if(event.key==='Enter')volDetail(${v.id})"><td><b>${esc(v.label)}</b>${v.sealed?' <span class="etag" style="border-color:var(--blue);color:var(--blue)" title="finalized &amp; ready to store away">SEALED</span>':''}${r.has_snapshot?` <span class="etag due" title="Full offline snapshot on file — browsable unplugged (last seen ${esc((r.snapshot_at||'').slice(0,10))})">snapshot</span>`:''}${(v.model||v.serial)?`<div class="dim" style="font-size:10.5px">${esc([v.model,v.serial].filter(Boolean).join(' · '))}</div>`:''}</td><td class="mono">${esc(v.barcode||'—')}</td>
         <td>${esc(kindName(v.kind))}</td><td>${esc(v.location||'—')} ${v.offsite?'<span class="etag enc" title="counts as an offsite copy">offsite</span>':'<span class="etag" style="color:var(--ink-3)">onsite</span>'}</td><td class="num">${r.chunk_count}</td>
-        <td class="num">${GB(r.total_bytes)} GB</td><td class="dim" style="font-size:11.5px">${esc(ageStr(r.last_verified_at))}</td></tr>`}
+        <td class="num">${GB(r.total_bytes)} GB</td><td class="dim" style="font-size:11.5px">${esc(ageStr(r.last_verified_at))}${r.failed_copies?`<div style="color:var(--bad)">${r.failed_copies} cop${r.failed_copies===1?'y':'ies'} failed ${r.failed_copies===1?'its':'their'} last check · ${esc((r.last_failed_check_at||'').slice(0,10))}</div>`:''}</td></tr>`}
     h+='</table>'}
   $('#view').innerHTML=h+'</div>';
 }
@@ -3376,7 +3396,7 @@ function jobMessages(r){
 function jobLabel(j){const m=j.kind==='incremental'&&j.status==='COMPLETED'&&j.result&&j.result.message;
   return m?(j.label||'').replace(' — '+m,()=>''):(j.label||'')}
 function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j.result;
-  if(j.kind==='verify')return jobSkippedNote(j)+jobMessages(r)+lostCredit(r);
+  if(j.kind==='verify')return jobSkippedNote(j)+jobMessages(r)+lostCredit(r)+damageRows(r);
   if(j.kind==='repair-files')return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.message||'')}</div>`;
   if(jobSkippedNote(j))return jobSkippedNote(j)+lostCredit(r);
   if(j.kind==='recoverykit'&&r.output_dir)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick='showKitResult(${JSON.stringify(r)})'>Show kit</button>`;
@@ -3442,7 +3462,7 @@ async function vJobs(){
   let h=`${hdr('Jobs','long operations run in the background — safe to navigate away','jobs')}<div class="panel">`;
   if(!js.length)h+='<div class="empty">No jobs yet — scans, builds, writes and verifies report their progress here.</div>';
   else{h+='<table><tr><th style="width:52%">Job</th><th>Progress</th><th>State</th></tr>';
-    for(const j of js)h+=`<tr><td><a href="#job/${j.id}" style="color:var(--act);font-weight:600">${esc(jobLabel(j))}</a>${jobArtifact(j)}${destNotes(j)}${jobWrites(j,cfg)}${jobRecordingNote(j)}</td>
+    for(const j of js)h+=`<tr><td><a href="#job/${j.id}" style="color:var(--act);font-weight:600">${esc(jobLabel(j))}</a>${jobArtifact(j)}${jobLaterNote(j)}${destNotes(j)}${jobWrites(j,cfg)}${jobRecordingNote(j)}</td>
       <td><div class="bar"><div style="width:${Math.round((j.progress||0)*100)}%"></div></div>${jobTelemetry(j)}</td>
       <td><span class="stamp ${jobStamp(j)}">${esc(jobStampText(j))}</span></td></tr>`;
     h+='</table>'}
@@ -3485,7 +3505,13 @@ function jobStamp(j){
   // A completed job is green only when it verified something and every check
   // passed; one whose check failed says so; any other is plainly COMPLETED.
   const o=jobCheckOutcome(j);
+  if(o==='pass'&&jobLaterFailed(j).length)return 'CHECKFAIL';
   return o==='pass'?'VERIFIED':o==='fail'?'CHECKFAIL':'COMPLETED';}
+// Packages this job found good whose copy failed a check made after the job ended.
+// The job's own record is true as it was written; this only says what came later.
+function jobLaterFailed(j){return (j&&Array.isArray(j.later_failed))?j.later_failed:[]}
+function jobLaterNote(j){const l=jobLaterFailed(j);if(!l.length)return '';
+  return `<div style="font-size:11.5px;margin-top:3px;color:var(--bad)">A later check failed: ${l.slice(0,5).map(x=>`<span class="mono">${esc(x.package)}</span> on ${esc(x.at)}`).join(', ')}${l.length>5?`, and ${l.length-5} more`:''}. This job passed when it ran.</div>`}
 // jobCheckOutcome reads a job's result for a verification it ran: 'pass' when
 // every check passed, 'fail' when any did not, null when it verified nothing.
 function jobCheckOutcome(j){const r=(j&&j.result)||{};
@@ -3509,7 +3535,7 @@ function jobStampText(j){
   const st=(j&&j.status)||'';
   if(j&&j.unrecorded&&st==='COMPLETED')return 'NOT RECORDED';
   if(st==='COMPLETED'&&j.result&&j.result.catalog_not_recorded)return 'NOT RECORDED';
-  if(st==='COMPLETED'){const o=jobCheckOutcome(j);if(o==='pass')return 'VERIFIED';if(o==='fail')return 'CHECK FAILED';}
+  if(st==='COMPLETED'){const o=jobCheckOutcome(j);if(o==='pass')return jobLaterFailed(j).length?'LATER CHECK FAILED':'VERIFIED';if(o==='fail')return 'CHECK FAILED';}
   return st;}
 /* The plain-language line under a job. Each state gets its OWN sentence — never one
    string doing several jobs, and never the completion sentence on a job that did not
@@ -3592,7 +3618,7 @@ async function vJobDetail(id){
         <div><span class="stamp ${jobStamp(j)}">${esc(jobStampText(j))}</span> <span class="dim" style="font-size:12px;margin-left:6px">${esc(j.kind)}</span></div>
         <button class="btn ghost" style="font-size:11px;padding:2px 12px" onclick="loc('jobs')">← All jobs</button></div>
       <div class="dim" style="font-size:12px;margin-top:8px">Started ${esc((j.created_at||'').slice(0,19).replace('T',' '))} UTC${dur?` · ${running?'running for':'took'} ${dur}`:''}</div>
-      ${(['adopt','verify','restore'].includes(j.kind)&&jobArtifact(j))||jobSkippedNote(j)}${jobRecordingNote(j)}
+      ${(['adopt','verify','restore'].includes(j.kind)&&jobArtifact(j))||jobSkippedNote(j)}${jobLaterNote(j)}${jobRecordingNote(j)}
       ${jobWrites(j,cfg)}
       ${running?`<div style="margin-top:10px"><div class="bar"><div style="width:${Math.round((j.progress||0)*100)}%"></div></div>${jobTelemetry(j)}</div>
       <div id="perfstrip" class="perfstrip" style="margin-top:12px;margin-bottom:0"></div>`:''}`;

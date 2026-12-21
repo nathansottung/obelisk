@@ -2786,9 +2786,12 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 			copies := make([]map[string]any, 0, len(ch.Copies))
 			retired := []map[string]any{}
 			for _, cp := range ch.Copies {
-				e := map[string]any{"path": cp.Path, "verify_ok": cp.VerifyOK, "last_verified_at": cp.LastVerifiedAt,
+				e := map[string]any{"path": cp.Path, "verify_ok": cp.VerifyOK, "last_verified_at": copyPassedAt(&cp),
 					"last_check_level": cp.LastCheckLevel, "last_check_ok": cp.LastCheckOK, "last_check_at": cp.LastCheckAt,
 					"repair_files": ch.repairFilesLabel(&cp)}
+				if at, failed := copyFailedAt(&cp); failed {
+					e["check_failed_at"] = at
+				}
 				if v := vol[cp.VolumeID]; v != nil {
 					e["volume_label"], e["location"], e["kind"], e["barcode"] = v.Label, v.Location, v.Kind, v.Barcode
 				}
