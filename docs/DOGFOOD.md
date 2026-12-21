@@ -189,7 +189,7 @@ hidden files; so does the scan) and size.
 **A2.** Start Obelisk (1.3, with `-init-config`). Expected: `Obelisk dogfood-<SHA> — http://127.0.0.1:7821 …`, and the browser opens signed in. Check `<SHA>`.
 
 **A3.** Click **Start fresh** and answer: any, **One main place**, **External drives**
-only, **Standard** under "How much do you want to see?" (shows **Volumes** and
+only, **Standard** under "How much to show" (shows **Volumes** and
 **Jobs**), **Most careful**; **Next →**, then **Finish setup ✓**, then **Start the
 checklist →**. Expected: **Getting started**, a checklist whose first unfinished step
 has a button. Once an archive exists it moves to the top of **Home**, and it stays
