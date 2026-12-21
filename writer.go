@@ -977,6 +977,13 @@ func (c *countingReader) Read(p []byte) (int, error) {
 }
 
 func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string, progress func(float64, string)) (map[string]any, error) {
+	// Stages of unrelated length: tag the messages (see progStep) so no time is
+	// guessed from the bar, and give par2's own percentage as that stage's progress.
+	emit, stage := progress, "restore"
+	progress = func(p float64, msg string) { emit(p, progStep(stage, -1, msg)) }
+	par2Step := func(name string, from, span float64) func(float64) {
+		return par2Rising(func(f float64) { emit(from+span*f, progStep(name, f, fmt.Sprintf("%s %.0f%%", name, f*100))) })
+	}
 	c := a.Store.Chunk(id)
 	if c == nil {
 		return nil, fmt.Errorf("package %d not found", id)
@@ -1032,10 +1039,12 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	repaired := false
 	payload, par2f := enc, enc+".par2"
 	progress(0.05, "par2 verify")
+	stage = "par2 verify"
 	_, par2Err := os.Stat(par2f)
 	was := "" // an adopted payload's own hash, when par2 did not accept it
 	if par2Err == nil {
-		verr := run(par2Bin, "", "verify", par2f)
+		verr := runPar2(par2Bin, par2LabelVerify, par2Step("par2 verify", 0.05, 0.05), "verify", par2f)
+		stage = "restore"
 		if verr != nil && c.Adopted {
 			// Nothing else says the par2 set is the payload's own. What the catalog
 			// recorded decides or, for an unchecked adoption, the records beside it.
@@ -1058,11 +1067,14 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			// ever read: par2 rewrites the file it repairs and leaves the damaged
 			// original beside it.
 			progress(0.10, "par2 repair (on a copy)")
+			stage = "par2 repair"
 			copied, cerr := copyForRepair(enc, filepath.Join(work.abs, "repair"))
 			if cerr != nil {
 				return nil, fmt.Errorf("copying the package for repair: %w", cerr)
 			}
-			if rerr := run(par2Bin, "", "repair", copied+".par2"); rerr != nil {
+			rerr := runPar2(par2Bin, par2LabelRepair, par2Step("par2 repair", 0.10, 0.10), "repair", copied+".par2")
+			stage = "restore"
+			if rerr != nil {
 				return nil, fmt.Errorf("par2 repair failed: %v", rerr)
 			}
 			enc = copied

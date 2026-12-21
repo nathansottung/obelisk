@@ -285,7 +285,7 @@ func (s *Store) loadJobsDB(read func(string) ([]byte, error)) error {
 		j.Unrecorded = false
 		if j.Status == "RUNNING" {
 			j.Status = "INTERRUPTED"
-			j.RateMBps, j.ETASeconds = 0, 0
+			j.RateMBps, j.ETASeconds, j.ETAScope = 0, 0, ""
 			changed = true
 		}
 	}
