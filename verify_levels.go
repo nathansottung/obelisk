@@ -196,9 +196,10 @@ func checkMirror(files []ChunkFileRef, base, level string) mirrorCheck {
 		m.Unreadable = true
 		return m
 	}
+	retry := &driveRetry{}
 	for _, ref := range files {
 		p := filepath.Join(base, filepath.FromSlash(ref.RelPath))
-		out := decideCheck(checkMeet{File: p, Root: base, GoneOK: true, Read: func() (bool, error) {
+		out := decideCheck(checkMeet{File: p, Root: base, GoneOK: true, Retry: retry, Read: func() (bool, error) {
 			if e := faultFor(p); e != nil {
 				return false, e
 			}

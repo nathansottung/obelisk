@@ -138,28 +138,98 @@ func TestDamaged_SidecarThatCannotBeReadIsNotChecked(t *testing.T) {
 	}
 }
 
-// A COPY-ID.txt that exists but cannot be read is not checked: the copy is not marked
-// unidentified.
-func TestDamaged_CopyIDThatCannotBeReadIsNotChecked(t *testing.T) {
-	r := newDamageRig(t, "IDFILE-1", 1)
-	p := filepath.Join(r.dirs[0], "IDFILE-1", copyIDFile)
-	os.Remove(p)
-	if err := os.Mkdir(p, 0o755); err != nil { // reading it fails, and it is not "not found"
+// A sidecar or a COPY-ID.txt replaced by a folder is not "not checked" for ever: a sidecar that
+// is a folder does not match the build (a failed check); an ID file that is a folder is no ID,
+// like one whose content is not an ID.
+func TestDamaged_FolderWhereASidecarOrIDFileWas(t *testing.T) {
+	r := newDamageRig(t, "FOLDER-1", 1)
+	side := filepath.Join(r.dirs[0], "FOLDER-1", "RESTORE.txt")
+	os.Remove(side)
+	if err := os.Mkdir(side, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	before := recordOf(r)
-	if res, err := r.app.VerifyChunk(r.c.ID, r.dirs[0]); err == nil {
-		t.Errorf("Verify medium went on: %v", res)
+	res, err := r.app.VerifyChunk(r.c.ID, r.dirs[0])
+	ev := r.cur().VerifyEvents
+	if err != nil || res["verify_ok"] != false || res["credited"] != 1 || !strings.Contains(ev[len(ev)-1].Note, "does not match the build") {
+		t.Errorf("a folder where a sidecar was: %v %v", jj(res), err)
+	}
+	if cp := copyOn(r.cur(), r.vols[0].ID); cp.VerifyOK == nil || *cp.VerifyOK {
+		t.Error("a broken copy keeps its credit")
 	}
 	camp, err := r.app.VerifyCampaign(r.dirs[0], "B", noProg)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rows := camp["results"].([]map[string]any); rows[0]["unreadable"] != true {
-		t.Errorf("campaign: %v", jj(camp))
+	if row := camp["results"].([]map[string]any)[0]; row["unreadable"] == true || row["ok"] != false {
+		t.Errorf("campaign: %v", jj(row))
 	}
-	if after := recordOf(r); after != before {
-		t.Errorf("the record changed:\n%s\n%s", before, after)
+
+	r2 := newDamageRig(t, "FOLDER-2", 1)
+	idp := filepath.Join(r2.dirs[0], "FOLDER-2", copyIDFile)
+	os.Remove(idp)
+	if err := os.Mkdir(idp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, state, rerr := readCopyIDErr(filepath.Dir(idp)); state != idUnreadable || rerr != nil {
+		t.Errorf("a folder where the ID file was: state %q error %v", state, rerr)
+	}
+	res2, err := r2.app.VerifyChunk(r2.c.ID, r2.dirs[0])
+	if err != nil {
+		t.Fatalf("Verify medium stopped: %v", err)
+	}
+	if cp := copyOn(r2.cur(), r2.vols[0].ID); cp.VerifyOK != nil && *cp.VerifyOK || res2["credited"] != 0 {
+		t.Errorf("an ID file that is a folder earned credit: %v", jj(res2))
+	}
+}
+
+// After one file has failed twice with a drive error, later files of the same check are read
+// once, with no wait and no retry. The wait is capped.
+func TestDamaged_DriveErrorIsWaitedOutOncePerCheck(t *testing.T) {
+	defer func() { readFault, sleepFn = nil, time.Sleep }()
+	waitWas, capWas := driveRetryWait, driveWaitCap
+	defer func() { driveRetryWait, driveWaitCap = waitWas, capWas }()
+	root := t.TempDir()
+	var files []ChunkFileRef
+	for i := 0; i < 6; i++ {
+		name := string(rune('a'+i)) + ".txt"
+		os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644)
+		files = append(files, ChunkFileRef{RelPath: name, SizeBytes: 1, Hash: strings.Repeat("0", 64)})
+	}
+	reads, sleeps := 0, []time.Duration{}
+	readFault = func(string) error { reads++; return sampleDriveErr }
+	sleepFn = func(d time.Duration) { sleeps = append(sleeps, d) }
+	driveRetryWait = 2 * time.Second
+	m := checkMirror(files, root, "B")
+	if m.ReadErrors != 6 || m.Bad != 6 {
+		t.Errorf("every file should fail as a drive error: %+v", m)
+	}
+	if len(sleeps) != 1 || sleeps[0] != 2*time.Second {
+		t.Errorf("waited %v: want one wait of the full time for the first file", sleeps)
+	}
+	if reads != 2+5 {
+		t.Errorf("%d reads: want 2 for the first file and 1 for each of the other 5", reads)
+	}
+	// the wait is capped
+	reads, sleeps = 0, nil
+	driveRetryWait, driveWaitCap = time.Hour, 10*time.Second
+	checkMirror(files[:1], root, "B")
+	if len(sleeps) != 1 || sleeps[0] != 10*time.Second {
+		t.Errorf("the wait was %v, want it capped at 10s", sleeps)
+	}
+	// a file that recovers on the retry does not make the drive "dying"
+	reads, sleeps = 0, nil
+	driveRetryWait = time.Second
+	calls := 0
+	readFault = func(string) error {
+		calls++
+		if calls == 1 {
+			return sampleDriveErr
+		}
+		return nil
+	}
+	checkMirror(files[:3], root, "B")
+	if len(sleeps) != 1 {
+		t.Errorf("a drive that recovered was waited on %d times", len(sleeps))
 	}
 }
 

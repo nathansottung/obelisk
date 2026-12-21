@@ -64,6 +64,8 @@ type checkMeet struct {
 	// GoneOK says a missing file may be called "gone": only where the caller knows which
 	// copy the folder is. Otherwise a missing file is a check that could not be made.
 	GoneOK bool
+	// Retry is shared by the files of one check; nil for a check of one file.
+	Retry *driveRetry
 }
 
 // readFault is a test seam: the error to report for a file a check is about to read, or nil.
@@ -109,13 +111,27 @@ func nearestReadable(file, root string) bool {
 // do not wait.
 var driveRetryWait = 2 * time.Second
 
+// driveWaitCap is the most a check waits in all, whatever driveRetryWait is.
+var driveWaitCap = 10 * time.Second
+
+// sleepFn is time.Sleep, so a test can count the waits instead of timing them.
+var sleepFn = time.Sleep
+
+// driveRetry is shared by the reads of one check that reads many files. Once a file has
+// failed twice with a drive error the drive is known to be dying: later files are read once,
+// with no wait and no retry, so a check of 100,000 files does not wait 2 seconds for each.
+type driveRetry struct{ dying bool }
+
 // decideCheck is the one function every check of a copy uses to say what it met.
 func decideCheck(m checkMeet) checkOutcome {
 	matches, err := m.Read()
-	firstDriveErr := err != nil && isDriveReadError(err)
-	if firstDriveErr {
-		time.Sleep(driveRetryWait)
+	firstDriveErr := err != nil && isDriveReadError(err) && (m.Retry == nil || !m.Retry.dying)
+	if firstDriveErr && (m.Retry == nil || !m.Retry.dying) {
+		sleepFn(min(driveRetryWait, driveWaitCap))
 		matches, err = m.Read() // once more: a loose cable is not a bad drive
+		if m.Retry != nil && err != nil && isDriveReadError(err) {
+			m.Retry.dying = true
+		}
 	}
 	sys := ""
 	if err != nil {

@@ -40,11 +40,15 @@ func checkCopySidecarsAt(c *Chunk, sidecars map[string]string, dir, root string)
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	retry := &driveRetry{}
 	for _, name := range names {
 		p := filepath.Join(dir, name)
-		out := decideCheck(checkMeet{File: p, Root: root, GoneOK: true, Read: func() (bool, error) {
+		out := decideCheck(checkMeet{File: p, Root: root, GoneOK: true, Retry: retry, Read: func() (bool, error) {
 			if e := faultFor(p); e != nil {
 				return false, e
+			}
+			if st, e := os.Stat(p); e == nil && st.IsDir() {
+				return false, nil // a folder where the sidecar was: it does not match the build
 			}
 			h, err := hashFileHex(p)
 			return h == sidecars[name], err

@@ -59,3 +59,26 @@ func TestDamaged_LockedMirrorFileIsNotAFailedCheck(t *testing.T) {
 		t.Error("a locked file failed the mirror copy")
 	}
 }
+
+// A COPY-ID.txt that another program holds cannot be read: the check is not made, and the copy
+// is not marked unidentified.
+func TestDamaged_LockedCopyIDIsNotChecked(t *testing.T) {
+	r := newDamageRig(t, "IDLOCK-1", 1)
+	unlock := lockFile(t, filepath.Join(r.dirs[0], "IDLOCK-1", copyIDFile))
+	before := recordOf(r)
+	res, verr := r.app.VerifyChunk(r.c.ID, r.dirs[0])
+	camp, err := r.app.VerifyCampaign(r.dirs[0], "B", noProg)
+	unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verr == nil {
+		t.Errorf("Verify medium went on: %v", res)
+	}
+	if rows := camp["results"].([]map[string]any); rows[0]["unreadable"] != true {
+		t.Errorf("campaign: %v", jj(camp))
+	}
+	if after := recordOf(r); after != before {
+		t.Errorf("the record changed:\n%s\n%s", before, after)
+	}
+}

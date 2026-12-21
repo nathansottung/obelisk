@@ -77,6 +77,9 @@ func readCopyIDErr(dir string) (id, state string, readErr error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return "", idMissing, nil
 	case err != nil:
+		if st, serr := os.Stat(filepath.Join(dir, copyIDFile)); serr == nil && st.IsDir() {
+			return "", idUnreadable, nil // a folder where the ID file was: no ID, like content that is not one
+		}
 		return "", idUnreadable, err
 	}
 	m := copyIDContentRe.FindSubmatch(b)
