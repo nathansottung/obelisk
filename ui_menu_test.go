@@ -88,7 +88,7 @@ const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
   for(const id of ['CHECK','RECOVER','SYSTEM'])ck(!new RegExp('class="grp collapsed" data-grp="'+id+'"').test(h),id+' is folded in Standard');
   // one heading for the control, in the nav, and the same string wherever it is built
   ck(MODE_HEADING==='How much to show','the heading is '+MODE_HEADING);
-  ck(h.includes('HOW MUCH TO SHOW'),'the menu foot uses the heading');
+  ck(__el('#navmode').innerHTML.includes('HOW MUCH TO SHOW')&&!h.includes('HOW MUCH TO SHOW'),'the foot is its own element, outside the scrolling list, and uses the heading');
   ck(modePicker().includes('<h2>How much to show</h2>'),'the picker uses the heading');
   ck(modeControl().includes('aria-label="How much to show"'),'Settings uses the heading');
   if(__fail.length){console.error('FAIL\n - '+__fail.join('\n - '));process.exit(1)}
@@ -110,16 +110,82 @@ func TestMenu_NoOldHeadings(t *testing.T) {
 	}
 }
 
-// Packages and Restore: below 1100px the buttons wrap and the panel scrolls, so none sits past the window edge.
+// Packages and Restore: below 1200px the panel scrolls sideways and the buttons stay pinned at its right edge.
+// These are CSS rules: a browser is needed to see them work, and this test only checks they are still there.
 func TestMenu_PackagesFitsSmallWindow(t *testing.T) {
 	s := menuPage(t)
 	for _, want := range []string{
-		"#view[data-v=packages] .panel,#view[data-v=restore] .panel{overflow-x:auto}",
-		"td.row{max-width:210px}",
+		"@media (max-width:1200px){#view[data-v=packages] .panel,#view[data-v=restore] .panel{overflow-x:auto}",
+		"td.row{display:table-cell;position:sticky;right:0;background:var(--panel);text-align:right}",
 		"view.dataset.v=v;",
 	} {
 		if !strings.Contains(s, want) {
 			t.Errorf("ui/index.html lost %q", want)
 		}
 	}
+}
+
+const menuRestoreAssertions = `
+const __fail=[];
+const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
+process.on('unhandledRejection',e=>{__fail.push('unhandled rejection: '+((e&&e.message)||e))});
+let chunks=[];
+globalThis.__fetch=async(u,o)=>{
+  const m=(o&&o.method)||'GET';
+  const out=/\/api\/chunks$/.test(u)?chunks:/\/api\/config$/.test(u)?{config:{}}:/\/api\/volumes$/.test(u)?[]:/verify$/.test(u)?{ok:true}:{};
+  return {status:200,ok:true,statusText:'OK',json:async()=>out,text:async()=>JSON.stringify(out)};
+};
+const tick=()=>new Promise(r=>setTimeout(r,80));
+const written={id:7,name:'Pkg-1',status:'VERIFIED',data_bytes:1,file_count:1,staged_dir:'C:\\w',written_dest:'C:\\d',copies:[]};
+(async()=>{
+  // one written package: the line, the page title and the row's button
+  chunks=[written];
+  await views.restore();
+  let h=__el('#view').innerHTML;
+  ck(h.includes('<h1>Restore</h1>'),'the page is titled Restore');
+  ck(h.includes('To restore a package')&&!h.includes('Nothing to restore'),'with a written package the line says what to press');
+  ck(h.includes('Restore package…'),'the written package has its Restore button');
+  ck(!h.includes('Go to Packages'),'a Guided user is not sent to Packages from here');
+  // a redraw after a check (doVerify, the medium check) keeps the line
+  location.hash='#restore';
+  __el('#view').innerHTML='';
+  await doVerify(7);await tick();
+  h=__el('#view').innerHTML;
+  ck(h.includes('To restore a package')&&h.includes('Restore package…'),'after a check the Restore page still has its line and button; got: '+h.slice(0,200));
+  // none written
+  chunks=[{...written,written_dest:'',id:8}];
+  await views.restore();
+  h=__el('#view').innerHTML;
+  ck(h.includes('Nothing to restore yet: no package has been written'),'with nothing written the line says so');
+  ck(!h.includes('Restore package…'),'no Restore button without a written package');
+  chunks=[];
+  await views.restore();
+  ck(__el('#view').innerHTML.includes('Nothing to restore yet'),'with no packages at all the line says so');
+  // Packages itself has no Restore line
+  await views.packages();
+  ck(!__el('#view').innerHTML.includes('To restore a package')&&__el('#view').innerHTML.includes('<h1>Packages</h1>'),'Packages is unchanged');
+  // a choice saved by the user survives a redraw of the menu
+  localStorage.setItem('navCollapsed',JSON.stringify({SYSTEM:true,PROTECT:false}));
+  _uiMode='standard';
+  renderNav();
+  const nav=__el('#navgroups').innerHTML;
+  ck(/class="grp collapsed" data-grp="SYSTEM"/.test(nav),'a folded SYSTEM stays folded after renderNav');
+  ck(!/class="grp collapsed" data-grp="PROTECT"/.test(nav),'an opened PROTECT stays open after renderNav');
+  // a narrow window folds the long groups by default, and a saved choice still wins
+  localStorage.clear();window.innerWidth=700;location.hash='#home';
+  renderNav();
+  const narrow=__el('#navgroups').innerHTML;
+  for(const id of ['CHECK','RECOVER','SYSTEM'])ck(new RegExp('class="grp collapsed" data-grp="'+id+'"').test(narrow),id+' starts folded at 700 wide');
+  ck(!/class="grp collapsed" data-grp="ORGANIZE"/.test(narrow),'ORGANIZE stays open at 700 wide');
+  localStorage.setItem('navCollapsed',JSON.stringify({SYSTEM:false}));
+  renderNav();
+  ck(!/class="grp collapsed" data-grp="SYSTEM"/.test(__el('#navgroups').innerHTML),'a saved open SYSTEM wins at 700 wide');
+  if(__fail.length){console.error('FAIL\n - '+__fail.join('\n - '));process.exit(1)}
+  console.log('PASS');process.exit(0);
+})();
+`
+
+func TestMenu_RestorePageAndSavedFolds(t *testing.T) {
+	runUIHarness(t, "menu_restore_harness.js", menuRestoreAssertions,
+		"SKIPPED, NOT PASSED: node is not on PATH, so the Restore page and the menu were NOT executed here.")
 }

@@ -2,7 +2,7 @@
 
 This guide gets Obelisk ready before you make your first backup. Take your time. None of these steps touch your original photos or files. Obelisk only ever reads your files, never changes or deletes them, and never sends anything over the internet.
 
-Before you start, make sure Obelisk is running and open in your web browser at http://127.0.0.1:7821. On the left you will see tabs: Home, Archives, Profiles, Verify, Packages, Burn, Volumes, Dock, Keys, Jobs, and Settings. At the bottom-left there is a small status "lamp" (a little indicator that tells you if the app is ready).
+Before you start, make sure Obelisk is running and open in your web browser at http://127.0.0.1:7821. On the left you will see tabs: Home, Archives, Profiles, Verify, Packages, Burn, Volumes, Inventory drives, Restore, Keys, Jobs, and Settings (some sit in folded groups; click a group's name to open it). At the bottom-left there is a small status "lamp" (a little indicator that tells you if the app is ready).
 
 ---
 

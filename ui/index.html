@@ -26,6 +26,7 @@ input:focus,select:focus,button:focus-visible{outline:2px solid var(--act);outli
 /* ---- sidebar: drawer labels ---- */
 nav{width:212px;min-height:100vh;background:var(--ink);color:#cfd6d0;padding:22px 0 14px;flex-shrink:0;display:flex;flex-direction:column;color-scheme:dark}
 nav #navgroups{flex:1 1 auto;min-height:0}
+nav #navmode{flex:none}
 .wordmark{font:700 15px/1 var(--mono);letter-spacing:.42em;color:#f2f5f2;padding:0 22px 6px}
 .wordsub{font:11px/1.4 var(--mono);color:#8fa398;padding:0 22px 20px;letter-spacing:.08em}
 nav a{display:block;padding:10px 22px;color:#cfd6d0;text-decoration:none;font-size:13.5px;
@@ -188,8 +189,8 @@ label.row{flex-wrap:nowrap}
 label.row>*:not(input){min-width:0;overflow-wrap:anywhere}
 .full{width:100%}
 @media (min-width:761px){nav{position:sticky;top:0;height:100vh;overflow:hidden}nav #navgroups{overflow-y:auto;overscroll-behavior:contain}}
-/* Packages and Restore show a wide table. Below about 1100px the buttons wrap under each other and the panel scrolls sideways, so nothing sits past the edge of the window. */
-@media (max-width:1100px){#view[data-v=packages] .panel,#view[data-v=restore] .panel{overflow-x:auto}#view[data-v=packages] td.row,#view[data-v=restore] td.row{max-width:210px}#view[data-v=packages] .rail,#view[data-v=restore] .rail{min-width:110px}}
+/* Packages and Restore show a wide table. Below 1200px the panel scrolls sideways and the buttons stay pinned at its right edge, so they are always in reach. */
+@media (max-width:1200px){#view[data-v=packages] .panel,#view[data-v=restore] .panel{overflow-x:auto}#view[data-v=packages] td.row,#view[data-v=restore] td.row{display:table-cell;position:sticky;right:0;background:var(--panel);text-align:right}#view[data-v=packages] td.row .btn,#view[data-v=restore] td.row .btn{margin:2px 0}#view[data-v=packages] .rail,#view[data-v=restore] .rail{min-width:110px}}
 @media (max-width:760px){body{flex-direction:column}nav{width:100%;min-height:0}nav a{border-left:none}main{padding:18px}
   nav .grphdr{padding:10px 18px}nav a{padding:9px 18px}}
 
@@ -404,6 +405,7 @@ button.help:hover{border-color:var(--act);color:var(--act)}
   <div class="wordmark">OBELISK</div>
   <div class="wordsub" id="wordsub">back up your data, verify it forever</div>
   <div id="navgroups"></div>
+  <div id="navmode"></div>
   <div class="lamp" id="lamp" role="status" aria-live="polite"><b></b><span>checking tools…</span></div>
 </nav>
 <div style="flex:1;min-width:0"><div id="rnotice" role="status"></div><main id="view"></main></div>
@@ -1591,7 +1593,7 @@ function renderSetupSummary(res){
     <div class="panel">
       ${line('Protecting',`<b>${esc(kindName)}</b> — ${esc(res.template||'General')} starter template`,'Shapes the organization template and the app’s vocabulary (events, sessions, projects).','#templates','Templates')}
       ${line('Lives now',`<b>${esc(locName)}</b> — new archives start ${esc(kindWord)}`,'Decides whether an archive scans a folder or adopts drives, and which tools open first.','#vault','Archives')}
-      ${line('Backing up to',`<b>${esc(targets)}</b>`,'The app shows setup for these and collapses the paths you didn’t choose.','#settings','Settings')}
+      ${line('Backing up to',`<b>${esc(targets)}</b>`,'Setup and the checklist show what these need.','#settings','Settings')}
       ${line(MODE_HEADING,`<b>${esc(modeName)}</b>`,'Only changes what’s shown and how much is explained — never data or behavior.','#settings','Settings')}
       ${line('Checking',`<b>${esc(iv.preset||'ARCHIVAL')}</b>${ivCost?' — '+esc(ivCost):''}`,'Read-back after every write is always on and can’t be turned off.','#integrity','Verify')}
     </div>`;
@@ -2412,18 +2414,18 @@ function renderPlanResult(r,adv){
 }
 
 /* ---------------- Packages ---------------- */
-// Restore: the same page as Packages, where each written package has its Restore button,
-// with a line above saying so.
-async function vRestorePage(){
-  await vChunks();
-  $('#view').insertAdjacentHTML('afterbegin','<div class="panel"><b>To restore a package</b>, click <b>Restore package…</b> on its row below. A package only has that button once it has been written to a drive, tape or disc.</div>');
+// Restore: the Packages table, titled Restore, with a line saying what to press. The line is
+// built here, so a redraw of the page keeps it.
+function restoreLine(chunks){
+  const n=(chunks||[]).filter(c=>c.written_dest).length;
+  return `<div class="panel">${n?'<b>To restore a package</b>, click <b>Restore package…</b> on its row.':'Nothing to restore yet: no package has been written.'}</div>`;
 }
-async function vChunks(){
+async function vChunks(_arg,restore){
   const [cs,cfgr,vs]=await Promise.all([api('GET','/api/chunks'),api('GET','/api/config'),api('GET','/api/volumes')]);
   const chunks=cs||[]; const cfg=cfgr.config||{}; const months=cfg.verify_due_months||12; const required=cfg.required_copies||2; const due=dueCount(chunks,months);
   const volmap={}; for(const r of (vs||[])){const v=r.volume;volmap[v.id]=v}
   const under=chunks.filter(c=>currentCopies(c).length>0&&verifiedCopies(c)<required).length;
-  let h=`${hdr('Packages','tar → AES-256 → par2 · one package per medium (large packages span several)','packages')}
+  let h=`${restore?hdr('Restore','get a package back from the drive, tape or disc it was written to','packages')+restoreLine(chunks):hdr('Packages','tar → AES-256 → par2 · one package per medium (large packages span several)','packages')}
   <div class="panel"><div class="row"><button class="btn ghost" onclick="verifyCampaignDlg()">Verify a medium…</button>
     ${due?`<span class="etag due">${due} verify due</span>`:''}
     ${under?`<span class="etag due">${under} under-protected</span>`:''}
@@ -2566,7 +2568,7 @@ function writeOverOffer(wo,id,op,body){
     <div class="mono" style="max-height:200px;overflow:auto;border:1px solid var(--line);padding:6px;font-size:11.5px">${(wo.files||[]).map(esc).join('<br>')}</div>`,`${wo.state==='intact'?'<button class="btn" id="dwoverify">Verify it</button> ':''}<button class="btn ghost" id="dwoover" style="color:var(--bad)">Overwrite…</button> <button class="btn ghost" id="dwono">Cancel</button>`);
   d.querySelector('#dwono').onclick=()=>d.close();
   const v=d.querySelector('#dwoverify');
-  if(v)v.onclick=async()=>{d.close();try{const r=await api('POST',`/api/chunks/${id}/verify`,{dest_dir:body.dest_dir});verifyToast(r);vChunks()}catch(e){toast(e.message,1)}};
+  if(v)v.onclick=async()=>{d.close();try{const r=await api('POST',`/api/chunks/${id}/verify`,{dest_dir:body.dest_dir});verifyToast(r);route()}catch(e){toast(e.message,1)}};
   d.querySelector('#dwoover').onclick=async()=>{d.close();
     try{let r;if(!(await keyDriveRetry(Object.assign({id},body),async b=>{r=await confirmDestructive(op,b)})))return;if(r){toast('Write started — see Jobs');loc('jobs')}}catch(e){toast(e.message,1)}};
   d.showModal();
@@ -2586,7 +2588,7 @@ function verifyToast(r){
   else if(r.verify_ok&&r.credited===0)toast('Read without errors, but not counted as verified: '+(r.not_credited||''),1);
   else toast(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — '+(r.reason||'medium does not match catalog'),!r.verify_ok)}
 async function doVerify(id){try{const r=await api('POST',`/api/chunks/${id}/verify`,{});
-  verifyToast(r);vChunks()}catch(e){toast(e.message,1)}}
+  verifyToast(r);route()}catch(e){toast(e.message,1)}}
 function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
   <label>Source (package folder on the medium; blank = recorded location)</label><input id="d1" class="full">
   <label>Restore into</label><input id="d2" class="full" placeholder="D:\\restore">${browseBtn('d2')}
@@ -4050,7 +4052,7 @@ async function vSettings(){
     <div class="help">Obelisk currently ships in English only. This row is here so it's obvious there's nothing hidden to set.</div>
     <label style="margin-top:14px">First-run setup</label>
     <div class="row" style="align-items:center;gap:12px">
-      <div class="help" style="flex:1;margin:0">${cfg.setup_complete?`Configured for <b>${esc(cfg.data_kind||'mixed')}</b> · backing up to <b>${esc((cfg.backup_targets||['drives']).join(', '))}</b>.`:'Not run yet.'} Re-run to change your template, locations, targets, guidance, or checking level — nothing you've made is touched.</div>
+      <div class="help" style="flex:1;margin:0">${cfg.setup_complete?`Configured for <b>${esc(cfg.data_kind||'mixed')}</b> · backing up to <b>${esc((cfg.backup_targets||['drives']).join(', '))}</b>.`:'Not run yet.'} Re-run to change your template, locations, targets, how much to show, or checking level — nothing you've made is touched.</div>
       <button class="btn ghost" onclick="startSetup(true)">Run setup again</button></div>
   </div>`;
 
@@ -5107,7 +5109,7 @@ function dlg(html,onGo){let d=$('#dlg');if(!d){d=document.createElement('dialog'
   dlgGo=async()=>{try{await onGo();d.close()}catch(e){toast(e.message,1)}};
   d.showModal();dlgFocus(d)}
 function go(){if(dlgGo)dlgGo()}
-const views={home:vHome,vault:vVault,protection:vProtection,integrity:vIntegrity,packages:vChunks,restore:vRestorePage,burn:vBurn,volumes:vVolumes,locations:vLocations,dock:vDock,cardcheck:vCardCheck,events:vEvents,templates:vTemplates,plans:vPlans,conflicts:vConflicts,compare:vCompare,quarantine:vQuarantine,keys:vKeys,jobs:vJobs,job:vJobDetail,explore:vExplore,settings:vSettings,where:vWhere};
+const views={home:vHome,vault:vVault,protection:vProtection,integrity:vIntegrity,packages:vChunks,restore:()=>vChunks(undefined,true),burn:vBurn,volumes:vVolumes,locations:vLocations,dock:vDock,cardcheck:vCardCheck,events:vEvents,templates:vTemplates,plans:vPlans,conflicts:vConflicts,compare:vCompare,quarantine:vQuarantine,keys:vKeys,jobs:vJobs,job:vJobDetail,explore:vExplore,settings:vSettings,where:vWhere};
 /* ================= Compare drives =================
    A drive's scan against a reference (a drive's latest complete scan, a chosen
    scan, or an archive's current files), saved as a run with its counts. Also the
@@ -5217,7 +5219,7 @@ const NAV_GROUPS=[
     ['compare','Compare drives','Compare a drive’s scans against a reference, and see what is on one drive only','standard'],
   ]},
   {id:'RECOVER',situational:false,items:[
-    ['restore','Restore','Get a package back from a drive, tape or disc: pick it on the Packages page','guided'],
+    ['restore','Restore','Get a package back from a drive, tape or disc','guided'],
     ['keys','Keys','The passphrases that unlock your encrypted backups — needed to restore','standard'],
     ['quarantine','Quarantine','Safely set files aside without ever deleting them','standard'],
   ]},
@@ -5241,7 +5243,9 @@ function modeBtns(){return UI_MODES.map(([m,l,d])=>`<button type="button" class=
 function modeAtLeast(need){return modeRank(_uiMode)>=modeRank(need)}
 function navCollapsedState(){try{return JSON.parse(localStorage.getItem('navCollapsed')||'{}')||{}}catch(e){return {}}}
 function navSetCollapsed(id,collapsed){const s=navCollapsedState();s[id]=collapsed;try{localStorage.setItem('navCollapsed',JSON.stringify(s))}catch(e){}}
-function navGroupCollapsed(g){const s=navCollapsedState();return (id=>id in s?s[id]:g.situational)(g.id);}
+// On a narrow window the menu sits above the page, so the long groups start folded.
+const NARROW_FOLDED=['CHECK','RECOVER','SYSTEM'];
+function navGroupCollapsed(g){const s=navCollapsedState();return (id=>id in s?s[id]:(g.situational||(window.innerWidth<=760&&NARROW_FOLDED.includes(id))))(g.id);}
 // ONE roll-up mechanism: collapsible groups. How MANY tools show is the mode
 // (Guided / Standard / Everything), chosen once at the foot of the nav — no
 // per-group "show more" reveal, so there is no second layer of nesting.
@@ -5250,6 +5254,7 @@ function renderNav(){
   const box=$('#navgroups');if(!box)return;
   const active=(location.hash||'#home').slice(1).split('/')[0];
   const guided=_uiMode==='guided';
+  const keep=box.scrollTop||0;
   const link=([v,label,desc])=>`<a href="#${v}" data-v="${v}" title="${esc(desc)}" data-desc="${esc(desc)}"${v===active?' class="on"':''}>${esc(label)}${(v==='home'&&_navStart)?'<span class="navstart">start here</span>':''}</a>`;
   box.innerHTML=NAV_GROUPS.map(g=>{
     // Guided trims each group to its core items; Standard/Everything show all.
@@ -5262,7 +5267,15 @@ function renderNav(){
     return `<div class="grp${collapsed?' collapsed':''}" data-grp="${g.id}">
       <button class="grphdr" type="button" aria-expanded="${collapsed?'false':'true'}" onclick="navToggle('${g.id}')"><span class="caret"></span>${g.id}</button>
       <div class="grpitems">${items.map(link).join('')}</div></div>`;
-  }).join('')+navModeControl();
+  }).join('');
+  const mode=$('#navmode');if(mode)mode.innerHTML=navModeControl();
+  box.scrollTop=keep;
+  // keep the current item in view inside the list, and nothing else
+  const on=box.querySelector&&box.querySelector('a.on');
+  if(on&&on.getBoundingClientRect){const b=box.getBoundingClientRect(),r=on.getBoundingClientRect();
+    if(r.top<b.top)box.scrollTop-=b.top-r.top;else if(r.bottom>b.bottom)box.scrollTop+=r.bottom-b.bottom;}
+  // a page opened from the menu starts at its top (the menu itself stays put)
+  box.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>{if(innerWidth>760)scrollTo(0,0)}));
   navBindLongPress();
 }
 // The single verbosity control — how much of the app to show. Replaces the old
