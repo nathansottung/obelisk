@@ -29,6 +29,8 @@ type StagingCheck struct {
 	Folder  string `json:"folder,omitempty"`
 	Parents int    `json:"parents,omitempty"`
 	Hint    string `json:"hint,omitempty"`
+	// Relative: the path was refused because it is not a full path.
+	Relative bool `json:"relative,omitempty"`
 }
 
 // stagingDeepest is a test seam for the drive-away answer.
@@ -44,7 +46,7 @@ func (s *Store) CheckStaging(path string) StagingCheck {
 	}
 	// A path that is not a full path would be taken from wherever Obelisk was started.
 	if !filepath.IsAbs(display) {
-		out.Status, out.Reason = "error", "Enter the full path, for example "+stagingExample()+"."
+		out.Status, out.Reason, out.Relative = "error", "Enter the full path, for example "+stagingExample()+".", true
 		return out
 	}
 	abs := filepath.Clean(display)
@@ -143,8 +145,10 @@ func (s *Store) CreateStaging(path, folder string, confirmed bool) (StagingCheck
 		root.Close()
 		return c, nil, fmt.Errorf("cannot establish the real location of %s: %w; nothing was made", existing, err)
 	}
-	// Each folder's identity is read from its own handle right after it is made, so the undo
-	// removes only that folder, never another one put in its place.
+	// Each folder's identity is read from its own handle once it has been made and opened, and
+	// the undo removes a folder only while it still has that identity. There is a small gap
+	// between the mkdir and the open: in it another empty folder could take the place of the
+	// one just made, be read as the made one, and be removed by the undo.
 	var created []string
 	var ids []*fileIdent
 	undo := func(err error) error { return stagingUndo(err, created, ids) }
@@ -219,8 +223,9 @@ func stagingRoutes(mux routeRegistrar, app *App) {
 	})
 }
 
-// stagingUndo removes the empty folders just made (each only while it is still the folder
-// that was made) and says plainly about any it had to keep.
+// stagingUndo removes the empty folders just made, each only while it still has the identity
+// read after it was made (see the note at the call: that read is not atomic with the mkdir),
+// and says plainly about any it had to keep.
 func stagingUndo(err error, made []string, ids []*fileIdent) error {
 	left := removeMadeFolders(made, ids)
 	if len(left) == 0 {

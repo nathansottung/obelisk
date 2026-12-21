@@ -1449,10 +1449,19 @@ async function stagingStepCheck(cfg){
   let c;try{c=await stagingState(path)}catch(e){return}
   const was=_stagingMissing;
   if(c.status==='missing')_stagingMissing=path;else if(c.status==='exists'&&_stagingMissing===path)_stagingMissing='';else return;
-  if(_stagingMissing!==was&&(location.hash||'#home')==='#home')route()
+  if(_stagingMissing!==was)gsRedraw()
 }
+// The checklist sits in its own element, so a change to one step redraws only that: not the
+// setup questions, not the rest of Home, and not the scroll position. If the element is no
+// longer on the page, nothing is drawn.
+let _gsArgs=null;
+function gsRedraw(){const el=document.getElementById('gschk');if(!el||!_gsArgs)return;el.innerHTML=gettingStartedHTML(..._gsArgs)}
 function gettingStarted(cfg,pre,facts,st,embedded){
+  _gsArgs=[cfg,pre,facts,st,embedded];
   setTimeout(()=>stagingStepCheck(cfg),0);
+  return '<div id="gschk">'+gettingStartedHTML(cfg,pre,facts,st,embedded)+'</div>';
+}
+function gettingStartedHTML(cfg,pre,facts,st,embedded){
   const {items,toWhere}=setupSteps(cfg,pre,facts,st);
   // embedded: shown at the top of Home beside other content, without its own header.
   let h=embedded?'':hdr('Getting started','your setup, one step at a time — scoped to what you told us','home');
@@ -4125,7 +4134,7 @@ async function vSettings(){
     <div class="setinfo" id="datadir">…</div>
     <div class="help">Where Obelisk keeps its catalog and settings (catalog.json, config.json). Shown read-only — it's chosen with the <span class="mono">-data</span> flag at startup. <b>Everything the app knows lives here; include it in your own backups.</b></div>
     <label style="margin-top:14px">Work folder for building backups (staging)</label>
-    <input id="st" class="full" value="${esc(cfg.staging_dir||'')}" placeholder="D:\\mnemo-staging or /mnt/pool/staging" onchange="stagingSpace()" oninput="stagingSoon()">${browseBtn('st')}
+    <input id="st" class="full" value="${esc(cfg.staging_dir||'')}" placeholder="D:\\mnemo-staging or /mnt/pool/staging" onchange="stagingSpace()" data-after-browse="stagingSpace">${browseBtn('st')}
     <div id="stginfo" class="memline dim">Checking free space…</div>
     <div class="help">A big, fast, empty scratch folder where each backup is assembled before it's written to tape, disc, or drive. The NAS itself is ideal. It can't be inside a folder you back up.</div>
     <label style="margin-top:14px">Where your encryption passphrases live (keystores)</label>
@@ -4513,16 +4522,26 @@ async function stagingCreate(){
   }catch(e){if(el)el.innerHTML=`<span style="color:var(--bad)">Nothing was saved. ${esc(e.message)}</span>`;toast(e.message,1)}
   finally{_stagingBusy=false}
 }
-let _stagingT;function stagingSoon(){clearTimeout(_stagingT);_stagingT=setTimeout(stagingSpace,400)}
+// Answers can come back out of order (Browse…, then a quick edit). Only the latest question
+// may draw the line, and only while the box still holds the path it was asked about.
+let _stagingSeq=0;
 async function stagingSpace(){
   const el=$('#stginfo');if(!el)return;const path=(($('#st')||{}).value||'').trim();
+  const my=++_stagingSeq,stale=()=>my!==_stagingSeq||((($('#st')||{}).value||'').trim()!==path);
   if(!path){el.textContent='No staging folder set yet — pick one above.';return;}
   try{const c=await stagingState(path);
+    if(stale())return;
+    // A folder that is there now is no longer "missing" for the next-step line either.
+    if(c.status==='exists'&&_stagingMissing===path)_stagingMissing='';
     if(c.status==='exists'){const r=await api('GET','/api/pathinfo?path='+encodeURIComponent(path));
+      if(stale())return;
       el.innerHTML=`Free space here: <b>${GB(r.free_bytes)} GB</b>.`}
     else if(c.status==='missing')el.innerHTML=stagingMissingHTML(c);
-    else el.innerHTML=`<span style="color:var(--warn)">${esc(stagingWhy(c))}</span>`;
-  }catch(e){el.innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`}
+    else{let t=stagingWhy(c);
+      // A relative setting saved before: it still works, from where Obelisk was started.
+      if(c.relative&&path===(($('#st')||{}).defaultValue||'').trim())t+=' Builds now use this folder relative to where Obelisk was started.';
+      el.innerHTML=`<span style="color:var(--warn)">${esc(t)}</span>`}
+  }catch(e){if(stale())return;el.innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`}
 }
 async function escrowStatus(){
   const el=$('#escrowStat');if(!el)return;
@@ -4675,7 +4694,7 @@ async function sysPick(kind,start,cb){
     cb(r.path)}
   return true
   }finally{_spBusy=false}}
-function browseBtn(id){return `<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFolder((($('#${id}')||{}).value||'').trim(),p=>{const el=$('#${id}');if(el){el.value=p;el.dispatchEvent(new Event('input',{bubbles:true}))}})">Browse…</button>`}
+function browseBtn(id){return `<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFolder((($('#${id}')||{}).value||'').trim(),p=>{const el=$('#${id}');if(el){el.value=p;el.dispatchEvent(new Event('input',{bubbles:true}));const f=el.dataset&&el.dataset.afterBrowse;if(f&&typeof window[f]==='function')window[f]()}})">Browse…</button>`}
 async function pickFolder(start,cb){if(await sysPick('folder',start,cb))return;_pickCb=cb;let d=$('#pick');if(!d){d=document.createElement('dialog');d.id='pick';document.body.append(d)}
   await pickRender(start||'');d.showModal()}
 async function pickRender(path){let data;

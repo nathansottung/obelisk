@@ -265,7 +265,7 @@ func TestStaging_AFolderThatIsNotAFullPathIsRefused(t *testing.T) {
 		if filepath.IsAbs(p) {
 			continue
 		}
-		if out["status"] != "error" || !strings.Contains(out["reason"].(string), "full path") {
+		if out["status"] != "error" || out["relative"] != true || !strings.Contains(out["reason"].(string), "full path") {
 			t.Errorf("check %q: %v", p, out)
 		}
 		code, cout := stagingCreate(t, app, p, filepath.Join(wd, p), true)

@@ -395,7 +395,9 @@ const cases=[
   }
 
   // the first-setup staging step: only a folder known to be missing is not done
-  let routed=0;route=()=>{routed++};location.hash='';
+  let routed=0;route=()=>{throw new Error('route() must not be used to redraw the checklist')};location.hash='';
+  const gsOld={set innerHTML(v){routed++},get innerHTML(){return ''}};document.getElementById=id=>id==='gschk'?gsOld:null;
+  gettingStarted({staging_dir:'x'},{},{},null,true);
   const step=cfg=>setupSteps(cfg,{},{},null).items.find(i=>i[0]==='Set a staging folder');
   const cfgS={staging_dir:'C:\\data\\gone'};
   ck(step(cfgS)[2]===true,'a set staging folder is done until it is known to be missing');
@@ -415,7 +417,85 @@ const cases=[
   await stagingStepCheck(cfgS);
   ck(step(cfgS)[2]===true&&routed===2,'a folder that now exists is done again');
 
-  console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
+  // M1: once the folder is made, the next step is no longer the staging step
+  {const preOK={tar:{ok:true},par2:{ok:true},gpg:{ok:true},keystores:{ok:true}};const cfgM={staging_dir:'C:\\data\\made'};
+   globalThis.__fetch=baseFetch;__over={};
+   __el('#st').value=cfgM.staging_dir;__el('#st').defaultValue=cfgM.staging_dir;
+   __over['POST /api/staging/check']=()=>J({status:'missing',path:cfgM.staging_dir,folder:cfgM.staging_dir});
+   await stagingStepCheck(cfgM);
+   ck(nextSetupStep(setupSteps(cfgM,preOK,{},null).items)[0]==='Set a staging folder','precondition: staging is the next step while missing');
+   __over['POST /api/staging/check']=()=>J({status:'exists',path:cfgM.staging_dir});
+   await stagingSpace();
+   ck(nextSetupStep(setupSteps(cfgM,preOK,{},null).items)[0]!=='Set a staging folder','after the folder is made the note still says "Next: Set a staging folder"');
+  }
+
+  // M2: a change to the staging step redraws only the checklist element, and only if it is still there
+  {let routed2=0;route=()=>{routed2++};
+   const gs={innerHTML:'untouched'};const viewBefore=__el('#view').innerHTML='setup questions open';
+   const cfgG={staging_dir:'C:\\data\\gone2'};_stagingMissing='';
+   const html=gettingStarted(cfgG,{},{},null,true);
+   ck(html.startsWith('<div id="gschk">'),'the checklist has no element of its own');
+   document.getElementById=id=>id==='gschk'?gs:null;
+   globalThis.__fetch=baseFetch;
+   __over['POST /api/staging/check']=()=>J({status:'missing',path:cfgG.staging_dir});
+   await stagingStepCheck(cfgG);
+   ck(/does not exist/.test(gs.innerHTML)&&gs.innerHTML!=='untouched','the checklist element was not redrawn');
+   ck(routed2===0&&__el('#view').innerHTML===viewBefore,'the whole page was redrawn (route called or the view replaced)');
+   // the page was left: nothing to draw into, and no error
+   document.getElementById=()=>null;_stagingMissing='';gs.innerHTML='untouched';
+   let threw=null;try{await stagingStepCheck(cfgG)}catch(e){threw=e}
+   ck(!threw&&gs.innerHTML==='untouched'&&routed2===0,'a page that was left was drawn into, or threw: '+threw);
+   _stagingMissing='';
+  }
+
+  // M3: answers that come back out of order do not draw over a newer question
+  {globalThis.__fetch=baseFetch;__over={};
+   const info3=__el('#stginfo');info3.innerHTML='';
+   let relA;const slowA=new Promise(r=>{relA=r});
+   __over['POST /api/staging/check']=async(o)=>{const p=JSON.parse(o.body).path;if(p==='C:\\A'){await slowA;return J({status:'file',path:p,reason:'A is a file'})}return J({status:'refused',path:p,reason:'B is refused'})};
+   __el('#st').value='C:\\A';const first=stagingSpace();
+   __el('#st').value='C:\\B';await stagingSpace();
+   relA();await first;
+   ck(/B is refused/.test(info3.innerHTML)&&!/A is a file/.test(info3.innerHTML),'an older answer drew over the newer one: '+info3.innerHTML);
+   // a late failure does not draw either
+   let relF;const slowF2=new Promise(r=>{relF=r});
+   __over['POST /api/staging/check']=async(o)=>{const p=JSON.parse(o.body).path;if(p==='C:\\A'){await slowF2;return {status:500,ok:false,statusText:'x',json:async()=>({error:'late failure text'})}}return J({status:'refused',path:p,reason:'B again'})};
+   __el('#st').value='C:\\A';const f2=stagingSpace();
+   __el('#st').value='C:\\B';await stagingSpace();
+   relF();await f2;
+   ck(/B again/.test(info3.innerHTML)&&!/late failure text/.test(info3.innerHTML),'a late failure drew over the newer line: '+info3.innerHTML);
+   // the box changed while waiting, nothing newer asked: the line is not drawn for the old path
+   let relG;const slowG=new Promise(r=>{relG=r});
+   __over['POST /api/staging/check']=async()=>{await slowG;return J({status:'refused',path:'C:\\A',reason:'old path text'})};
+   info3.innerHTML='kept';__el('#st').value='C:\\A';const g=stagingSpace();__el('#st').value='C:\\Z';relG();await g;
+   ck(info3.innerHTML==='kept','a line was drawn for a path the box no longer holds');
+  }
+
+  // L2: typing does not ask the server; Browse… filling the box does
+  {globalThis.__fetch=baseFetch;__over={};__calls=[];
+   globalThis.stagingSpace=stagingSpace;
+   const stEl=__el('#st');stEl.dataset={afterBrowse:'stagingSpace'};stEl.dispatchEvent=()=>true;stEl.value='C:\\typed';
+   __over['GET /api/system-picker']=()=>J({available:true});
+   __over['POST /api/system-picker/folder']=()=>J({status:'chosen',path:'C:\\picked'});
+   const checked=[];__over['POST /api/staging/check']=(o)=>{checked.push(JSON.parse(o.body).path);return J({status:'exists',path:'C:\\picked'})};
+   const onclick=browseBtn('st').match(/onclick="([^"]*)"/)[1];
+   eval(onclick);await tick(100);
+   ck(stEl.value==='C:\\picked'&&checked.includes('C:\\picked'),'Browse… did not refresh the staging line: '+__calls);
+  }
+
+  // L3: a relative setting saved before still works; the line says from where
+  {globalThis.__fetch=baseFetch;__over={};
+   const stEl=__el('#st'),info4=__el('#stginfo');stEl.value='rel\\x';stEl.defaultValue='rel\\x';
+   __over['POST /api/staging/check']=()=>J({status:'error',relative:true,path:'rel\\x',reason:'Enter the full path, for example C:\\Obelisk\\staging.'});
+   await stagingSpace();
+   ck(/relative to where Obelisk was started/.test(info4.innerHTML),'no note for a saved relative setting: '+info4.innerHTML);
+   stEl.defaultValue='';await stagingSpace();
+   ck(!/relative to where Obelisk was started/.test(info4.innerHTML),'the note shows for a path that is only being typed');
+  }
+
+  // The verdict is written synchronously: process.exit() can cut off a buffered console.log
+  // when output goes to a pipe, and then the failure message is lost.
+  (await import('node:fs')).writeSync(1,(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS')+'\n');
   process.exit(__fail.length?1:0);
 })();
 `
@@ -426,12 +506,15 @@ func TestUI_DialogErrorsBrowseAndStoppedServer(t *testing.T) {
 }
 
 // Browse… fills the box and fires only an input event, so the staging line must follow input.
-func TestUI_StagingBoxRefreshesOnInput(t *testing.T) {
+func TestUI_StagingBoxRefreshesAfterBrowseNotOnTyping(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("ui", "index.html"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`<input id="st"[^>]*oninput="stagingSoon\(\)"`).Match(b) {
-		t.Error("the staging box does not refresh its line when Browse… or typing changes it")
+	if !regexp.MustCompile(`<input id="st"[^>]*data-after-browse="stagingSpace"`).Match(b) {
+		t.Error("the staging box does not refresh its line after Browse… fills it")
+	}
+	if regexp.MustCompile(`<input id="st"[^>]*oninput=`).Match(b) {
+		t.Error("typing in the staging box makes the server read a half-typed path")
 	}
 }
