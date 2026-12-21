@@ -106,8 +106,10 @@ think.
    whichever way it was made. For the **jobs**, only the closest approved rule file counts, so
    setting a Profile in the app never stops jobs without saying so.
 4. If both exist for the **same** folder, approval shows the two side by side and asks which to
-   keep. Nothing is picked for you. Changing that folder's Profile in the app later removes the
-   link to the rule file, and the rule goes back to Waiting.
+   keep. Nothing is picked for you. Changing that folder's
+   Profile in the app later replaces only the goal. The rule's jobs go on, now towards the new
+   goal, and its row says "Goal set in the app". To go back to the rule's own goal, approve it
+   again.
 5. With no rule file or app assignment above it, a folder uses the archive's Profile, as today.
    With no rule file above it, no jobs are planned.
 6. Obelisk does not read rule files above the source folder you added. If one source lies inside
@@ -160,7 +162,7 @@ verify, and when a known drive is connected. It keeps no list of what it "did la
 
 | Job | Planned when | What it uses |
 |---|---|---|
-| Scan | The last scan is older than `scan-every-days` | `ScanFolder` on the whole source folder the rule is in. On a subfolder it would add a second source and count files twice |
+| Scan | The last scan is older than `scan-every-days` | `ScanFolder` on the whole source folder the rule is in. On a subfolder it would add a second source and count files twice. If several rules in one source ask for scans, the shortest time counts |
 | Back up | Files have fewer verified copies, kinds or offsite copies than the goal | A mirror for drives. For tape and optical: plan, build and write, each listed |
 | Verify | A copy's last full verify is older than the Profile allows, or it was never verified | Verify, level B. One mirror can hold files of several Profiles: the shortest time counts |
 
@@ -170,14 +172,17 @@ added after that scan are not known yet. **The rule file never names a drive.** 
 each archive in the app, which registered drives planned jobs may use and the folder on each.
 Obelisk suggests the drive that closes the gap and has room. Two volumes on one physical disk
 count once. A drive whose identity cannot be read waits for you to confirm it. Files in a package
-that is planned, built or staged but not written yet show as "in progress" and are not planned
-again.
+that is planned, built or staged but not written yet show as "in progress". Such a package counts as one copy on its way; other missing copies are
+still planned. A failed package does not count, and the row says how long a package has been
+waiting.
 
 **5. Approve the jobs, then they run.** You tick the jobs and press **Run the ticked jobs**. They
 run one after another. Approval covers a list: each file with its hash, and the drive and folder.
 Before a job starts, Obelisk works it out again and checks that the drive is the same physical
 drive and has the space. Files no longer needed are dropped. Any file, version, drive or folder
-not on the list sends the job back to waiting. The job copies that list and nothing else.
+not on the list sends the job back to waiting. The job copies that list and nothing else. A file
+whose contents no longer match the approved hash when it is read is not copied, and the job says
+to scan again.
 Approvals of jobs do not survive a restart.
 
 Obelisk also reads the known rule files again. New ones are found by the next scan.
@@ -277,7 +282,7 @@ is, so do not put anything private in the comments.
   acting on wrong counts would skip a backup that is needed. See
   [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 - **UI:** a review page under the archive's protection page, the **Planned jobs** page, and a
-  "from a rule file" mark   beside inherited and explicit. No new status colors.
+  "from a rule file" mark beside inherited and explicit. No new status colors.
 - **Making one:** a button that shows the text for a folder's current Profile, to copy or
   download. You save it in the folder yourself, because Obelisk does not write to sources.
 
@@ -320,7 +325,7 @@ Written first, and run on both engines.
 | Files in a package that is not written yet | Shown as in progress, not planned again |
 | Destination holds a file of the user's | Not copied, not overwritten, and the job says so |
 | Drive sealed after approval | The job is refused |
-| Profile set in the app below a rule file | The goal changes; the jobs do not stop |
+| Profile set in the app on or below a rule file's folder | The goal changes; the jobs do not stop |
 | Goal lowered to a Profile that is "never due" | Marked as lower |
 | Obelisk is stopped between jobs | Nothing is credited that was not verified; the rest is planned again |
 
