@@ -1043,6 +1043,26 @@ func api(mux routeRegistrar, app *App) {
 			Bytes  int64          `json:"bytes"`
 			Chunks int            `json:"chunks"`
 			Drift  map[string]any `json:"drift,omitempty"`
+			// LastScanAt is when the newest finished scan of this archive ended, read from
+			// the job list (no walk of the files). The page uses it to tell a drift report
+			// that is older than the catalog.
+			LastScanAt *time.Time `json:"last_scan_at,omitempty"`
+		}
+		lastScan := map[int]time.Time{}
+		for _, j := range app.Store.Jobs() {
+			if j.Kind != "scan" || j.Status != "COMPLETED" || j.FinishedAt == nil {
+				continue
+			}
+			id := 0
+			switch v := j.Result["collection_id"].(type) {
+			case int:
+				id = v
+			case float64:
+				id = int(v)
+			}
+			if id > 0 && j.FinishedAt.After(lastScan[id]) {
+				lastScan[id] = *j.FinishedAt
+			}
 		}
 		var out []row
 		for _, c := range app.Store.Collections() {
@@ -1052,6 +1072,9 @@ func api(mux routeRegistrar, app *App) {
 				return
 			}
 			rw := row{Collection: c, Files: n, Bytes: b, Chunks: len(app.Store.Chunks(c.ID))}
+			if t, ok := lastScan[c.ID]; ok {
+				rw.LastScanAt = &t
+			}
 			if d := app.Store.DriftReport(c.ID); d != nil {
 				info := d.InfoCounts["new"] + d.InfoCounts["modified"] + d.InfoCounts["missing"] + d.InfoCounts["moved"]
 				rw.Drift = map[string]any{"at": d.At, "changes": d.Changes(), "unknown": d.Unknown(), "informational": info}

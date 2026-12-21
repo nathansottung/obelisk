@@ -556,8 +556,11 @@ function _uiDispatch(attr,e){
 document.addEventListener('click',e=>_uiDispatch('data-call',e));
 // "More…" on an archive row: one open at a time; closes on Escape, on a click outside, and when an action is chosen.
 function closeMore(except){document.querySelectorAll('details.more[open]').forEach(d=>{if(d!==except)d.open=false})}
+// Capture phase: focus goes back to the row's More… before the chosen action opens its window,
+// so closing that window returns focus there.
 document.addEventListener('click',e=>{const t=e.target,own=t&&t.closest?t.closest('details.more'):null;
-  closeMore(own);if(own&&t.closest('.morebox button'))own.open=false});
+  if(own&&t.closest('.morebox button')){const sm=own.querySelector('summary');if(sm&&sm.focus)sm.focus();own.open=false}
+  else closeMore(own)},true);
 document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const d=document.querySelector('details.more[open]');
   if(d){const sm=d.querySelector('summary');d.open=false;if(sm&&sm.focus)sm.focus()}});
 document.addEventListener('toggle',e=>{if(e.target&&e.target.matches&&e.target.matches('details.more')&&e.target.open)closeMore(e.target)},true);
@@ -1132,15 +1135,37 @@ const IV_NAMES={ARCHIVAL:'Most careful (ARCHIVAL)',BALANCED:'Balanced',FAST:'Fas
 function ivName(n){return IV_NAMES[n]||n||'—'}
 // The one green button on an archive row. It never suggests a backup is finished: with
 // nothing left to do the answer is '' and every action sits under More….
+//   packages  a package is planned or built but has no copy on a drive
+//   failed    a package has a copy, and every copy failed its check
+//   mirror    a mirror has no verified copy; Mirror backup rewrites the damaged files
+//             (Back up changes only names them and leaves them), so it is the step
+//   rescan    a scan is newer than the last compare (or there was none), so files may be in no package
+//   review    the last compare found changes
 function archiveNextStep(c,chunks){
   const sl=c.kind==='SOURCELESS';
-  const own=(chunks||[]).filter(x=>x.collection_id===c.id&&!x.mirror&&!x.adopted);
-  if(own.some(x=>currentCopies(x).length===0))return 'packages'; // planned, built or written, but not on a drive yet
+  const mine=(chunks||[]).filter(x=>x.collection_id===c.id);
+  const own=mine.filter(x=>!x.mirror&&!x.adopted);
+  const failedCopy=x=>currentCopies(x).some(cp=>cp.verify_ok===false);
+  if(own.some(x=>verifiedCopies(x)===0&&!failedCopy(x)))return 'packages';
+  if(mine.some(x=>!x.mirror&&verifiedCopies(x)===0&&failedCopy(x)))return 'failed';
+  if(mine.some(x=>x.mirror&&verifiedCopies(x)===0))return 'mirror';
   if(!c.files&&!c.chunks)return sl?'adopt':'scan';              // an archive filled by Adopt media has packages but no source here
   if(sl)return '';
   if(c.files&&!c.chunks)return 'plan';
+  if(archiveScanNewer(c,chunks))return 'rescan';
   if(c.drift&&c.drift.changes>0)return 'review';
   return '';
+}
+// True when the newest scan is later than both the last compare (or there was none) and the
+// newest package planned for the archive: files scanned since may be in no package. A scan
+// followed by a plan is dealt with, so a first backup never nags to be compared.
+function archiveScanNewer(c,chunks){
+  const scan=Date.parse(c.last_scan_at||'');
+  if(!(scan>0))return false;
+  const planned=Math.max(0,...(chunks||[]).filter(x=>x.collection_id===c.id&&!x.adopted).map(x=>Date.parse(x.created_at||'')||0));
+  if(planned>=scan)return false;
+  const cmp=Date.parse((c.drift||{}).at||'')||0;
+  return scan>cmp;
 }
 function ivRank(bv){return bv==='full'?3:bv==='contents'?2:1}
 function ivColor(preset){return preset==='FAST'?'var(--warn)':preset==='Custom'?'var(--ink-3)':'var(--act)'}
@@ -1695,18 +1720,18 @@ async function vVault(){
       // The next useful step is the one green button; everything else sits under More…
       const dc=c.drift&&c.drift.changes>0;
       const next=archiveNextStep(c,chunksAll);
-      const call=(k,fn,label,style)=>({k,label,style,attrs:`data-call="${fn}" data-args="${callArgs(c.id,c.name)}"`});
-      const acts=(next==='packages'?[{k:'packages',label:'Open Packages →',attrs:`onclick="loc('packages')"`}]:[]).concat(dc?[call('review','vDrift','Review changes…')]:[]).concat(sl?[call('adopt','adoptFolderDlg','Adopt a drive…')]
-        :[call('scan','scanDlg','Scan folder…'),call('back','backupChangesDlg','Back up changes…'),call('mirror','mirrorDlg','Mirror backup…'),call('rescan','doReconcile','Rescan & compare')]).concat([
+      const call=(k,fn,label,style,title)=>({k,label,style,title,attrs:`data-call="${fn}" data-args="${callArgs(c.id,c.name)}"`});
+      const acts=(next==='packages'?[{k:'packages',label:'Open Packages →',title:'A package is planned or built but not written to a drive yet',attrs:`onclick="loc('packages')"`}]:next==='failed'?[{k:'failed',label:'Check failed: open Packages →',title:'A copy failed its check. It is not a copy you can rely on',attrs:`onclick="loc('packages')"`}]:[]).concat(dc?[call('review','vDrift','Review changes…')]:[]).concat(sl?[call('adopt','adoptFolderDlg','Adopt a drive…')]
+        :[call('scan','scanDlg','Scan folder…'),call('back','backupChangesDlg','Back up changes…'),call('mirror','mirrorDlg','Mirror backup…',undefined,'A mirror copy failed its check. Mirror backup rewrites the damaged files.'),call('rescan','doReconcile','Rescan & compare')]).concat([
         call('plan','planDlg','Plan packages…'),call('hist','backupHistoryDlg','Backup history…'),
         {k:'prot',label:'Protection…',attrs:`onclick="vArchiveProtection(${c.id})"`},
         {k:'tm',label:'Treemap…',attrs:`onclick="tmOpen(${c.id})"`},
-        call('census','censusDlg','Formats…'),call('bag','bagExportDlg','Export bag…'),call('retire','retireDlg','Retire…'),
+        {k:'adoptmedia',label:'Adopt media…',attrs:`onclick="adoptDlg(${c.id})"`},call('census','censusDlg','Formats…'),call('bag','bagExportDlg','Export bag…'),call('retire','retireDlg','Retire…'),
         call('rm','removeDlg','Remove…','color:var(--bad)')]);
-      const btn=(a,pri)=>`<button class="${pri?'btn':'btn ghost'}"${a.style?` style="${a.style}"`:''} ${a.attrs}>${a.label}</button>`;
+      const btn=(a,pri)=>`<button class="${pri?'btn':'btn ghost'}"${a.style?` style="${a.style}"`:''}${a.title&&pri?` title="${esc(a.title)}"`:''} ${a.attrs}>${a.label}</button>`;
       const prim=acts.find(a=>a.k===next);
       const moreActs=`${prim?btn(prim,true):''}<details class="more"><summary class="btn ghost" title="Every other action for ${esc(c.name)}">More…</summary><div class="morebox">${acts.filter(a=>a!==prim).map(a=>btn(a)).join('')}</div></details>`;
-      h+=`<tr><td>${!sl?`<span id="arccar-${c.id}" class="ftcar" role="button" tabindex="0" aria-expanded="false" aria-label="Show folder tree for ${esc(c.name)}" onclick="ftreeToggle(${c.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"></span>`:''}${esc(c.name)}${sl?' <span class="etag" title="No source folder — its files are the union of adopted drives">scattered</span>':''}${!sl&&dr&&(dr.changes>0||dr.unknown>0)?` <a href="#" data-call="vDrift" data-args="${callArgs(c.id,c.name)}" class="etag due" style="text-decoration:none" title="${dr.unknown?'the last rescan could not read where some files are, so it could not check them':''}">${dr.changes?dr.changes+' changes':''}${dr.changes&&dr.unknown?' · ':''}${dr.unknown?dr.unknown+' unknown':''}${dr.informational?' · '+dr.informational+' informational':''}</a>`:(!sl&&dr)?` <span class="etag enc">in sync</span>`:''}</td>
+      h+=`<tr><td>${!sl?`<span id="arccar-${c.id}" class="ftcar" role="button" tabindex="0" aria-expanded="false" aria-label="Show folder tree for ${esc(c.name)}" onclick="ftreeToggle(${c.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"></span>`:''}${esc(c.name)}${sl?' <span class="etag" title="No source folder — its files are the union of adopted drives">scattered</span>':''}${!sl&&dr&&(dr.changes>0||dr.unknown>0)?` <a href="#" data-call="vDrift" data-args="${callArgs(c.id,c.name)}" class="etag due" style="text-decoration:none" title="${dr.unknown?'the last rescan could not read where some files are, so it could not check them':''}">${dr.changes?dr.changes+' changes':''}${dr.changes&&dr.unknown?' · ':''}${dr.unknown?dr.unknown+' unknown':''}${dr.informational?' · '+dr.informational+' informational':''}</a>`:(!sl&&dr&&!archiveScanNewer(c,chunksAll))?` <span class="etag enc">in sync</span>`:(!sl&&dr)?` <span class="etag due" title="A folder was scanned after the last compare, so some files may be in no package">scanned since the last compare</span>`:''}</td>
       <td class="num">${c.files}</td><td class="num">${GB(c.bytes)} GB</td>
       <td class="num">${c.chunks}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;flex-wrap:wrap;gap:6px">
       ${moreActs}</div></td></tr>${!sl?`<tr id="tree-${c.id}" class="ftrow" style="display:none"><td colspan="5" style="padding:0"><div class="ftree" id="ftree-${c.id}" data-cid="${c.id}" data-name="${esc(c.name)}" role="tree" aria-label="Folders in ${esc(c.name)}" onkeydown="ftreeKey(event,${c.id})"><div class="ftbody"><div class="dim" style="padding:10px 14px">Loading folders…</div></div><div class="ftbar" style="display:none"></div></div></td></tr>`:''}`}
@@ -2140,7 +2165,8 @@ async function vDrift(id,name){
   const infoTotal=(info.new||0)+(info.modified||0)+(info.missing||0)+(info.moved||0);
   let h=`<h1>Drift — ${esc(name||'')}</h1><div class="crumb">rescanned ${esc((d.at||'').replace('T',' ').slice(0,19))} UTC</div>
   <div class="row" style="margin-bottom:10px"><button class="btn ghost" onclick="loc('vault')">← Archives</button>
-    <button class="btn" data-call="doReconcile" data-args="${callArgs(id,name||'')}">Rescan again</button></div>
+    ${(c.new||0)+(c.modified||0)?`<button class="btn" data-call="backupChangesDlg" data-args="${callArgs(id,name||'')}">Back up changes…</button>`:''}
+    <button class="btn ${(c.new||0)+(c.modified||0)?'ghost':''}" data-call="doReconcile" data-args="${callArgs(id,name||'')}">Rescan again</button></div>
   <div class="panel"><h2>Summary</h2><div class="row" style="gap:14px">
     <span class="stamp ${changes||c.unknown?'FAILED':'VERIFIED'}">${changes} changes${c.unknown?' · '+c.unknown+' unknown':''}</span>
     <span class="dim">unchanged ${c.unchanged||0} · <span title="present on disk, not yet in any package">unarchived ${c.new||0}</span> · modified ${c.modified||0} · missing ${c.missing||0} · moved ${c.moved||0} · <span title="in a folder or file the rescan could not read">unknown ${c.unknown||0}</span></span>
@@ -2187,7 +2213,9 @@ function addColl(){const n=($('#newname').value||'').trim();
     if(!name){toast('Name required',1);throw new Error('name');}
     const kind=(document.querySelector('input[name=ackind]:checked')||{}).value||'SOURCED';
     await api('POST','/api/collections',{name,kind});
-    toast(kind==='SOURCELESS'?'Sourceless archive created — adopt your drives into it':'Archive created');vVault()});}
+    toast(kind==='SOURCELESS'?'Sourceless archive created — adopt your drives into it':'Archive created');vVault();
+    // On the route from Volumes › Adopt media… with no archive: open the Adopt window once this one is closed.
+    if(_adoptAfterCreate){_adoptAfterCreate=false;setTimeout(()=>{adoptDlg().catch(e=>toast(e.message,1))},150)}});}
 /* ---------------- Locations — physical places (the "1" in 3-2-1) ---------------- */
 async function vLocations(){
   const [locs,volsRaw]=await Promise.all([api('GET','/api/locations'),api('GET','/api/volumes')]);
@@ -3158,14 +3186,15 @@ function showManifest(name,m){const files=m.files||[];
   $('#view').innerHTML=h;
 }
 // The Volumes page button: adopting needs an archive to adopt into, so with none it goes to create one.
+var _adoptAfterCreate=false;
 async function adoptOrCreate(){
-  let cs=[];try{cs=(await api('GET','/api/collections'))||[]}catch(e){}
-  if(!cs.some(c=>!c.retired)){loc('vault');toast('Adopt media adds to an archive. Create one here first, then come back to Volumes › Adopt media….');return}
+  let cs=[];try{cs=(await api('GET','/api/collections'))||[]}catch(e){toast(e.message,1);return}
+  if(!cs.some(c=>!c.retired)){_adoptAfterCreate=true;loc('vault');toast('Adopt media adds to an archive. Create one here; the Adopt window opens when it exists.');return}
   await adoptDlg()}
-async function adoptDlg(){
+async function adoptDlg(preId){
   const [colls,vols]=await Promise.all([api('GET','/api/collections'),api('GET','/api/volumes')]);
   if(!(colls||[]).length){toast('Create an archive first (Archives → Create archive) to adopt into',1);return}
-  const collOpts=(colls||[]).filter(c=>!c.retired).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  const collOpts=(colls||[]).filter(c=>!c.retired).map(c=>`<option value="${c.id}"${c.id===preId?' selected':''}>${esc(c.name)}</option>`).join('');
   dlg(`<h1>Adopt existing media</h1>
     <div class="dim" style="margin-bottom:8px">Point at a mounted medium (or folder). Every payload found — <span class="mono">*.tar</span> / <span class="mono">*.tar.gpg</span>, flat or one folder deep — is read in full and cataloged with a copy on the chosen volume. It is marked <b>ADOPTED-VERIFIED</b> only if it matches the records made with it: its manifest, its RESTORE.txt and its par2 set (its repair data). One with none is listed as not verified. Damage is reported, and never counts as a copy. Nothing is rewritten; already-cataloged payloads are skipped by hash.</div>
     <label>Archive to adopt into</label><select id="d0" class="full">${collOpts}</select>
@@ -5346,6 +5375,7 @@ function route(){const raw=(location.hash||'#home').slice(1);
   const sl=raw.indexOf('/');
   const v=sl>=0?raw.slice(0,sl):raw;
   const arg=sl>=0?decodeURIComponent(raw.slice(sl+1)):undefined;
+  if(v!=='vault')_adoptAfterCreate=false; // the Adopt-after-create route ends when the user goes elsewhere
   renderNav(); // active item's group auto-expands + highlights
   Promise.resolve((views[v]||vHome)(arg)).then(()=>injectModeChrome(v)).catch(e=>toast(e.message,1));
 }

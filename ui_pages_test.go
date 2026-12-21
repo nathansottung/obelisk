@@ -69,7 +69,7 @@ const cut=(h,a,n)=>{const i=h.indexOf(a);return i<0?'(missing: '+a+')':h.slice(i
   ck(/For a new, empty drive/.test(empty)&&/already holds \.tar or \.tar\.gpg/.test(empty),'one line on when to use each');
   // no archive: the Adopt button goes to create one instead of opening a dialog that refuses
   __routes={'GET /api/collections':[]};location.hash='#volumes';await adoptOrCreate();
-  ck(location.hash==='#vault'&&__toasts.some(t=>/Create one here first/.test(t.text)),'Adopt with no archive must send the user to Archives: '+location.hash);
+  ck(location.hash==='#vault'&&__toasts.some(t=>/Create one here/.test(t.text)),'Adopt with no archive must send the user to Archives: '+location.hash);
   __routes={'GET /api/collections':[{id:1,name:'A'}],'GET /api/volumes':[]};__el('#dlg').innerHTML='';await adoptOrCreate();
   ck(/Adopt existing media/.test(__el('#dlg').innerHTML),'with an archive the Adopt window opens');
 
@@ -107,14 +107,34 @@ const cut=(h,a,n)=>{const i=h.indexOf(a);return i<0?'(missing: '+a+')':h.slice(i
    ['no files, adopted packages',arch({files:0,chunks:2}),                        [ck1({adopted:true})],               ''],
    ['no files, packages only',  arch({files:0,chunks:1}),                         [ck1({})],                           ''],
    ['adopted pkg without copy', arch({files:5,chunks:1}),                         [ck1({adopted:true,copies:[]})],     ''],
-   ['mirror without copy',      arch({files:5,chunks:1}),                         [ck1({mirror:true,copies:[]})],      ''],
+   ['mirror never written',     arch({files:5,chunks:1}),                         [ck1({mirror:true,copies:[]})],      'mirror'],
+   ['mirror, copy failed',      arch({files:5,chunks:1}),                         [ck1({mirror:true,copies:[{verify_ok:false}]})],'mirror'],
+   ['mirror, verified',         arch({files:5,chunks:1}),                         [ck1({mirror:true})],                ''],
+   ['package, only copy failed',arch({files:5,chunks:1}),                         [ck1({copies:[{verify_ok:false}]})], 'failed'],
+   ['package, one good one bad',arch({files:5,chunks:1}),                         [ck1({copies:[{verify_ok:true},{verify_ok:false}]})],''],
+   ['failed copy before drift', arch({files:5,chunks:1,drift:{changes:2}}),       [ck1({copies:[{verify_ok:false}]})], 'failed'],
+   ['mirror failed before drift',arch({files:5,chunks:1,drift:{changes:2}}),      [ck1({mirror:true,copies:[{verify_ok:false}]})],'mirror'],
+   ['never written beats failed',arch({files:5,chunks:2}),                        [ck1({copies:[{verify_ok:false}]}),ck1({status:'PLANNED',copies:[]})],'packages'],
+   ['adopted, copy failed',     arch({files:5,chunks:1}),                         [ck1({adopted:true,copies:[{verify_ok:false}]})],'failed'],
+   ['scan newer than compare',  arch({files:5,chunks:1,last_scan_at:'2026-12-02T00:00:00Z',drift:{changes:0,at:'2026-12-01T00:00:00Z'}}),[ck1({})],'rescan'],
+   ['scan newer, no compare',   arch({files:5,chunks:1,last_scan_at:'2026-12-02T00:00:00Z'}),[ck1({})],                  'rescan'],
+   ['compare newer than scan',  arch({files:5,chunks:1,last_scan_at:'2026-12-01T00:00:00Z',drift:{changes:0,at:'2026-12-02T00:00:00Z'}}),[ck1({})],''],
+   ['scan newer, old changes',  arch({files:5,chunks:1,last_scan_at:'2026-12-02T00:00:00Z',drift:{changes:4,at:'2026-12-01T00:00:00Z'}}),[ck1({})],'rescan'],
+   ['first backup, never compared',arch({files:5,chunks:1,last_scan_at:'2026-12-01T00:00:00Z'}),[ck1({created_at:'2026-12-01T01:00:00Z'})],''],
+   ['second folder scanned after it',arch({files:8,chunks:1,last_scan_at:'2026-12-03T00:00:00Z'}),[ck1({created_at:'2026-12-01T01:00:00Z'})],'rescan'],
+   ['...then planned',          arch({files:8,chunks:2,last_scan_at:'2026-12-03T00:00:00Z'}),[ck1({created_at:'2026-12-01T01:00:00Z'}),ck1({created_at:'2026-12-03T02:00:00Z',status:'PLANNED',copies:[]})],'packages'],
+   ['...planned and written',   arch({files:8,chunks:2,last_scan_at:'2026-12-03T00:00:00Z'}),[ck1({created_at:'2026-12-01T01:00:00Z'}),ck1({created_at:'2026-12-03T02:00:00Z'})],''],
+   ['no scan time known',       arch({files:5,chunks:1}),                         [ck1({created_at:'2026-12-01T01:00:00Z'})],''],
+   ['adopted package is not a plan',arch({files:5,chunks:2,last_scan_at:'2026-12-03T00:00:00Z'}),[ck1({created_at:'2026-12-01T01:00:00Z'}),ck1({adopted:true,created_at:'2026-12-04T00:00:00Z'})],'rescan'],
+   ['package written, copy not yet checked',arch({files:5,chunks:1}),             [ck1({copies:[{}]})],                'packages'],
+   ['scattered, scan time',     arch({kind:'SOURCELESS',files:5,chunks:1,last_scan_at:'2026-12-02T00:00:00Z'}),[ck1({adopted:true})],''],
    ['other archive pending',    arch({files:5,chunks:1}),                         [ck1({collection_id:2,status:'PLANNED',copies:[]})],''],
    ['scattered, empty',         arch({kind:'SOURCELESS'}),                        [],                                  'adopt'],
    ['scattered, with files',    arch({kind:'SOURCELESS',files:5}),                [],                                  ''],
    ['scattered, files+adopted', arch({kind:'SOURCELESS',files:5,chunks:1}),       [ck1({adopted:true})],               ''],
    ['scattered, drift',         arch({kind:'SOURCELESS',files:5,drift:{changes:2}}),[],                                ''],
   ];
-  const LABEL={scan:'Scan folder…',plan:'Plan packages…',packages:'Open Packages →',review:'Review changes…',adopt:'Adopt a drive…'};
+  const LABEL={scan:'Scan folder…',plan:'Plan packages…',packages:'Open Packages →',failed:'Check failed: open Packages →',mirror:'Mirror backup…',rescan:'Rescan & compare',review:'Review changes…',adopt:'Adopt a drive…'};
   for(const [name,c,chs,want] of tbl){
     ck(archiveNextStep(c,chs)===want,'next step for "'+name+'": got "'+archiveNextStep(c,chs)+'", want "'+want+'"');
     __routes={'GET /api/collections':[c],'GET /api/chunks':chs,'GET /api/config':{config:{}}};await vVault();
@@ -126,10 +146,70 @@ const cut=(h,a,n)=>{const i=h.indexOf(a);return i<0?'(missing: '+a+')':h.slice(i
   // the full action list is still there (the green one moves out of More…)
   {const c=arch({files:5,chunks:1,drift:{changes:1}});__routes={'GET /api/collections':[c],'GET /api/chunks':[ck1({})],'GET /api/config':{config:{}}};await vVault();
    const hh=__el('#view').innerHTML,tr=hh.slice(hh.indexOf('<h2>Archives</h2>'),hh.indexOf('Portable exports'));
-   for(const l of ['Review changes…','Scan folder…','Back up changes…','Mirror backup…','Rescan & compare','Plan packages…','Backup history…','Protection…','Treemap…','Formats…','Export bag…','Retire…','Remove…'])
+   for(const l of ['Adopt media…','Review changes…','Scan folder…','Back up changes…','Mirror backup…','Rescan & compare','Plan packages…','Backup history…','Protection…','Treemap…','Formats…','Export bag…','Retire…','Remove…'])
      ck((tr.split('>'+l+'<').length-1)===1,'action "'+l+'" must appear exactly once in the row: '+(tr.split('>'+l+'<').length-1));
    ck(/class="btn"[^>]*data-call="vDrift"/.test(tr),'Review changes opens the drift view (vDrift)');
    ck(/class="row" style="justify-content:flex-end;flex-wrap:wrap;gap:6px"/.test(tr),'the actions wrap inside the cell');}
+  // "in sync" is not claimed when a scan is newer than the compare
+  for(const [c,want] of [[arch({files:5,chunks:1,last_scan_at:'2026-12-02T00:00:00Z',drift:{changes:0,at:'2026-12-01T00:00:00Z'}}),false],[arch({files:5,chunks:1,last_scan_at:'2026-12-01T00:00:00Z',drift:{changes:0,at:'2026-12-02T00:00:00Z'}}),true]]){
+    __routes={'GET /api/collections':[c],'GET /api/chunks':[ck1({})],'GET /api/config':{config:{}}};await vVault();
+    const hh=__el('#view').innerHTML;
+    ck(hh.includes('in sync')===want,'"in sync" shown='+hh.includes('in sync')+', want '+want);
+    if(!want)ck(/scanned since the last compare/.test(hh),'a stale compare says so');}
+  // the drift page offers Back up changes when something is new or modified, not otherwise
+  __routes={'GET /api/collections/1/drift':{counts:{new:2},at:'2026-12-01T00:00:00Z'}};await vDrift(1,'F');
+  ck(/data-call="backupChangesDlg"/.test(__el('#view').innerHTML),'the drift page needs Back up changes… when files are new');
+  __routes={'GET /api/collections/1/drift':{counts:{missing:2},at:'2026-12-01T00:00:00Z'}};await vDrift(1,'F');
+  ck(!/data-call="backupChangesDlg"/.test(__el('#view').innerHTML),'only missing files: nothing to back up');
+  // ---- the Guided adopt route: no archive -> Archives -> create -> Adopt opens by itself ----
+  __routes={'GET /api/collections':[]};location.hash='#volumes';await adoptOrCreate();
+  ck(location.hash==='#vault'&&/Adopt window opens/.test(__toasts[__toasts.length-1].text),'no archive: sent to Archives with the plan said');
+  __routes={'GET /api/collections':[],'POST /api/collections':{id:1},'GET /api/chunks':[],'GET /api/config':{config:{}}};
+  await vVault();__el('#newname').value='Mine';addColl();__el('#dlg').innerHTML='';
+  __routes['GET /api/collections']=[{id:1,name:'Mine'}];__routes['GET /api/volumes']=[];
+  const delays=[],st0=globalThis.setTimeout;globalThis.setTimeout=(f,ms,...a)=>{delays.push(ms);return st0(f,ms,...a)};
+  await dlgGo();globalThis.setTimeout=st0;
+  ck(delays.some(m=>m>=100),'the Adopt window waits for the Create window to close (a delay of 100 ms or more): '+delays);
+  ck(!/Adopt existing media/.test(__el('#dlg').innerHTML),'the Adopt window must not open before the Create window is closed');
+  await wait(500);
+  ck(/Adopt existing media/.test(__el('#dlg').innerHTML)&&/selected|value="1"/.test(__el('#dlg').innerHTML),'once the archive exists the Adopt window opens by itself');
+  // the same route must end when the user goes somewhere else
+  __routes={'GET /api/collections':[]};await adoptOrCreate();ck(_adoptAfterCreate===true,'flag set');
+  location.hash='#home';route();ck(_adoptAfterCreate===false,'leaving Archives ends the Adopt-after-create route');
+  // an error is shown, not "create an archive"
+  __routes['GET /api/collections']=undefined;const f0=globalThis.__fetch;
+  globalThis.__fetch=async(u,o)=>u==='/api/collections'?{status:500,ok:false,statusText:'x',json:async()=>({error:'catalog is busy'}),text:async()=>'catalog is busy'}:f0(u,o);
+  location.hash='#volumes';const nt=__toasts.length;await adoptOrCreate();
+  ck(location.hash==='#volumes'&&__toasts.slice(nt).some(t=>t.bad&&/busy/.test(t.text))&&!__toasts.slice(nt).some(t=>/Create one here/.test(t.text)),'a failed archive list shows its error, not the create hint: '+JSON.stringify(__toasts.slice(nt)));
+  globalThis.__fetch=f0;
+  // ---- the captured listeners: Escape, outside click, choosing an action, focus ----
+  const L=t=>(globalThis.__listeners||[]).filter(x=>x.t===t);
+  const mkD=(open)=>{const sm={focused:0,focus(){this.focused++}};return {open,sm,querySelector:q=>q==='summary'?sm:null,contains(x){return x&&x.inside===this}}};
+  {const d=mkD(true);document.querySelector=q=>q==='details.more[open]'&&d.open?d:el(q);
+   const esc=L('keydown');ck(esc.length>=1,'the page registers a keydown listener');
+   for(const l of esc)l.f({key:'Escape'});
+   ck(d.open===false&&d.sm.focused===1,'Escape closes More… and puts focus on it');
+   const d2=mkD(true);document.querySelector=q=>q==='details.more[open]'&&d2.open?d2:el(q);
+   for(const l of esc)l.f({key:'x'});ck(d2.open===true,'another key leaves it open');}
+  {const a=mkD(true),b=mkD(true);document.querySelectorAll=q=>[a,b].filter(d=>d.open);
+   const outside={closest:()=>null};
+   for(const l of L('click'))l.f({target:outside});
+   ck(a.open===false&&b.open===false,'a click outside closes More…');
+   a.open=true;b.open=true;
+   const inside={inside:a,closest(q){return q==='details.more'?a:null}};
+   for(const l of L('click'))l.f({target:inside});
+   ck(a.open===true&&b.open===false,'a click inside keeps its own open and closes the others');
+   a.open=true;a.sm.focused=0;
+   const choice={inside:a,closest(q){return q==='details.more'?a:(q==='.morebox button'?this:null)}};
+   const order=[];a.sm.focus=()=>order.push('focus');
+   for(const l of L('click'))if(l.c===true)l.f({target:choice});
+   ck(a.open===false&&order[0]==='focus','choosing an action focuses More… and closes it, in the capture phase: '+order);
+   ck(L('click').some(l=>l.c===true),'the More… click listener runs in the capture phase, before the action opens its window');
+   document.querySelectorAll=()=>[];}
+  // settingsJump scrolls the panel into view and focuses it
+  {const e=el('#set-kept');let sc=null,fo=null;e.scrollIntoView=o=>{sc=o};e.focus=o=>{fo=o||true};e.tabIndex=-1;
+   settingsJump('set-kept');ck(sc&&sc.block==='start'&&fo,'settingsJump scrolls and focuses the panel: '+JSON.stringify([sc,fo]));
+   settingsJump('set-nothing-here');}
   // More…: one at a time, Escape, outside click, choosing an action
   {const mk=o=>({open:o,contains:x=>x===mk.in,querySelector:()=>({focus:noop})});
    const a=mk(true),b=mk(true);let all=[a,b];document.querySelectorAll=()=>all.filter(d=>d.open);
