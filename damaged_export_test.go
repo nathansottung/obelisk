@@ -88,3 +88,34 @@ func TestDamaged_ExportMarksFailedLocationAndImportSkipsIt(t *testing.T) {
 		}
 	}
 }
+
+// A file's search answer dates a failed copy as failed, not as verified.
+func TestDamaged_SearchRowDatesAFailedCopy(t *testing.T) {
+	st, err := openTestStore(t, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := initializedTestApp(t, &App{DataDir: t.TempDir(), Store: st})
+	coll := app.Store.AddCollectionKind("Photos", ArchiveSourceless)
+	vol := app.Store.AddVolume(Volume{Label: "V", Serial: "S", Kind: "HDD"})
+	ids, _, _ := app.Store.UpsertUnionFiles(coll.ID, []unionFile{{RelPath: "a.jpg", Hash: testHash("hS"), Size: 10, Role: RoleOriginals}})
+	c, err := app.upsertMirrorChunk(coll.ID, vol, "V:/", []ChunkFileRef{{FileID: ids[0], RelPath: "a.jpg", SizeBytes: 10, Hash: testHash("hS")}}, "mirror")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Store.CreditCopyCheck(c, CopyAt{Path: "V:/", VolumeID: vol.ID}, false, VerifyB)
+	rows, err := app.Store.Search(SearchQuery{CollectionID: coll.ID, Limit: 10})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("search: %v %v", err, rows)
+	}
+	copies, _ := rows[0]["copies"].([]map[string]any)
+	if len(copies) != 1 {
+		t.Fatalf("copies: %v", rows[0])
+	}
+	if at, _ := copies[0]["last_verified_at"].(*time.Time); at != nil {
+		t.Errorf("a failed copy is dated as verified: %v", at)
+	}
+	if copies[0]["check_failed"] != true || copies[0]["check_failed_at"] == nil {
+		t.Errorf("a failed copy is not marked: %v", copies[0])
+	}
+}
