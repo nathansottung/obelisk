@@ -800,3 +800,29 @@ func (s *Store) MarkCopyEmpty(c *Chunk, volumeID int, path string) {
 		s.AppendVerifyEvent(c, VerifyEvent{At: now, OK: false, Path: path, Note: "the package on this copy holds no files"})
 	}
 }
+
+// copySnap is what a job view needs of a copy, copied under the store's lock.
+type copySnap struct {
+	VolumeID   int
+	CopyID     string
+	Path       string
+	Superseded bool
+	Failed     bool
+	FailedAt   time.Time
+}
+
+// copySnapshots reads every package's copies, by package name, under the lock: a view
+// of the jobs never reads a live package.
+func (s *Store) copySnapshots() map[string][]copySnap {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string][]copySnap{}
+	for _, c := range s.c.Chunks {
+		for _, cp := range c.Copies {
+			at, failed := copyFailure(&cp)
+			out[c.Name] = append(out[c.Name], copySnap{VolumeID: cp.VolumeID, CopyID: cp.CopyID, Path: cp.Path,
+				Superseded: cp.Superseded, Failed: failed, FailedAt: at})
+		}
+	}
+	return out
+}

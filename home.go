@@ -560,13 +560,22 @@ func chunkVerifyDue(c *Chunk, cutoff time.Time) bool {
 	if c.Status != "VERIFIED" && c.Status != StatusAdoptedVerified {
 		return false
 	}
+	// The newest pass of a copy that passes now. A copy that failed since keeps its
+	// older pass in the verify events, which must not count.
 	var latest time.Time
-	for _, ev := range c.VerifyEvents {
-		if ev.OK && ev.At.After(latest) {
-			latest = ev.At
+	for _, cp := range c.Copies {
+		if at := copyPassedAt(&cp); at != nil && !cp.Superseded && at.After(latest) {
+			latest = *at
 		}
 	}
-	if latest.IsZero() && c.VerifyOK != nil && *c.VerifyOK && c.VerifiedAt != nil {
+	if latest.IsZero() && c.copyChecks().Failed == 0 {
+		for _, ev := range c.VerifyEvents {
+			if ev.OK && ev.At.After(latest) {
+				latest = ev.At
+			}
+		}
+	}
+	if latest.IsZero() && c.VerifyOK != nil && *c.VerifyOK && c.VerifiedAt != nil && c.copyChecks().Failed == 0 {
 		latest = *c.VerifiedAt
 	}
 	if latest.IsZero() {

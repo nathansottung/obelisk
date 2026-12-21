@@ -120,64 +120,102 @@ func sampleHashOpen(f *os.File) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// verifyFileAtLevel checks one plain file on a medium against its catalog record
-// at the given level. wantSample may be empty for legacy records — level C then
-// degrades to exists+size (best-effort, still advisory).
-func verifyFileAtLevel(path string, wantSize int64, wantHash, wantSample, level string) (bool, string) {
+// A file's check has three outcomes. A file that could not be read (locked by another
+// program, an I/O error, the drive pulled) says nothing about its data, so it is
+// neither good nor bad.
+const (
+	fileGood = iota
+	fileBad
+	fileUnread
+)
+
+// verifyFileState checks one plain file on a medium against its catalog record at the
+// given level. wantSample may be empty for legacy records — level C then degrades to
+// exists+size (best-effort, still advisory). err is the read error behind fileUnread.
+func verifyFileState(path string, wantSize int64, wantHash, wantSample, level string) (int, string, error) {
 	st, err := os.Stat(path)
 	if err != nil {
-		return false, "missing/unreadable"
+		return fileUnread, "missing/unreadable", err
 	}
 	if st.Size() != wantSize {
-		return false, fmt.Sprintf("size %d≠%d", st.Size(), wantSize)
+		return fileBad, fmt.Sprintf("size %d≠%d", st.Size(), wantSize), nil
 	}
 	switch normLevel(level) {
 	case VerifyA:
-		return true, "exists · size ok"
+		return fileGood, "exists · size ok", nil
 	case VerifyC:
 		if strings.TrimSpace(wantSample) == "" {
-			return true, "exists · size ok · no sample baseline"
+			return fileGood, "exists · size ok · no sample baseline", nil
 		}
 		s, err := sampleHashHex(path)
 		if err != nil {
-			return false, "sample read error"
+			return fileUnread, "sample read error", err
 		}
 		if s != wantSample {
-			return false, "sample (ends) mismatch"
+			return fileBad, "sample (ends) mismatch", nil
 		}
-		return true, "exists · size · ends ok"
+		return fileGood, "exists · size · ends ok", nil
 	default: // B
 		if strings.TrimSpace(wantHash) == "" {
-			return false, "no catalog hash to compare"
+			return fileBad, "no catalog hash to compare", nil
 		}
 		h, err := hashFileHex(path)
 		if err != nil {
-			return false, "read error"
+			return fileUnread, "read error", err
 		}
 		if h != wantHash {
-			return false, "content hash mismatch"
+			return fileBad, "content hash mismatch", nil
 		}
-		return true, "full content ok"
+		return fileGood, "full content ok", nil
 	}
 }
 
-// verifyMirrorChunk checks every file of a mirror package at (base + rel path)
-// against the catalog at the given level, returning the tally and the first bad
-// file. Path-addressable: correct for native mirrors (and legacy mirror drives
-// that hold the source tree at its rel paths).
-func verifyMirrorChunk(files []ChunkFileRef, base, level string) (ok bool, checked, bad int, firstBad string) {
+// mirrorCheck is the result of checking a mirror package's files in a folder.
+type mirrorCheck struct {
+	Checked    int
+	Bad        int
+	Unread     int // files that could not be read: neither good nor bad
+	FirstBad   string
+	Unreadable bool // the folder could not be read before or after: nothing was checked
+}
+
+// OK is whether every file read matched. NotChecked is whether the check says nothing
+// about the copy: its folder could not be read, or the only trouble was files that could
+// not be read.
+func (m mirrorCheck) OK() bool         { return m.Bad == 0 && !m.NotChecked() }
+func (m mirrorCheck) NotChecked() bool { return m.Unreadable || (m.Bad == 0 && m.Unread > 0) }
+
+// checkMirror checks every file of a mirror package at (base + rel path) against the
+// catalog at the given level. A file that is gone while the folder can still be read is a
+// failure; a folder that cannot be read (before the check or after it), or a file that
+// cannot be read, is not.
+func checkMirror(files []ChunkFileRef, base, level string) mirrorCheck {
+	var m mirrorCheck
+	if !folderReadable(base) {
+		m.Unreadable = true
+		return m
+	}
 	for _, ref := range files {
 		p := filepath.Join(base, filepath.FromSlash(ref.RelPath))
-		good, _ := verifyFileAtLevel(p, ref.SizeBytes, ref.Hash, ref.SampleHash, level)
-		checked++
-		if !good {
-			bad++
-			if firstBad == "" {
-				firstBad = ref.RelPath
+		state, _, err := verifyFileState(p, ref.SizeBytes, ref.Hash, ref.SampleHash, level)
+		if state == fileUnread && readFailure(err, p, base) {
+			state = fileBad // gone, with the folder and the drive still readable
+		}
+		m.Checked++
+		switch state {
+		case fileBad:
+			m.Bad++
+			if m.FirstBad == "" {
+				m.FirstBad = ref.RelPath
 			}
+		case fileUnread:
+			m.Unread++
 		}
 	}
-	return bad == 0, checked, bad, firstBad
+	if !folderReadable(base) { // pulled during the check: what was read says nothing
+		m.Unreadable = true
+	}
+	return m
 }
 
 // VerifyMirrorVolume re-verifies the mirror package(s) with a current copy on a
@@ -233,6 +271,7 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 	}
 	results := make([]map[string]any, 0, len(targets))
 	okAll := true
+	unreadable := 0
 	for ti, t := range targets {
 		if progress != nil {
 			progress(float64(ti)/float64(len(targets)), "verify "+t.c.Name)
@@ -241,7 +280,15 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 		if err != nil {
 			return nil, err
 		}
-		ok, checked, bad, firstBad := verifyMirrorChunk(listed, t.base, level)
+		m := checkMirror(listed, t.base, level)
+		if m.NotChecked() {
+			// Nothing was read that says anything about the copy: nothing is recorded.
+			unreadable++
+			results = append(results, map[string]any{"chunk": t.c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
+				"level": level, "path": t.base, "volume_id": volumeID})
+			continue
+		}
+		ok, checked, bad, firstBad := m.OK(), m.Checked, m.Bad, m.FirstBad
 		if !ok {
 			okAll = false
 		}
@@ -262,7 +309,7 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 			a.Store.UpdateChunk(t.c)
 		}
 		results = append(results, map[string]any{"chunk": t.c.Name, "ok": ok, "level": level,
-			"checked": checked, "bad": bad, "advisory": !levelSatisfiesComplete(level)})
+			"checked": checked, "bad": bad, "advisory": !levelSatisfiesComplete(level), "path": t.base, "volume_id": volumeID})
 	}
 	// A full check or a failed one can change protection; refresh the dashboard tally.
 	if level == VerifyB || !okAll {
@@ -274,5 +321,5 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 		progress(1.0, "done")
 	}
 	a.Store.Log("mirror-verify", fmt.Sprintf("%s: level %s over %d mirror(s), all_ok=%v", vol.Label, level, len(targets), okAll))
-	return map[string]any{"level": level, "advisory": !levelSatisfiesComplete(level), "all_ok": okAll, "results": results}, nil
+	return map[string]any{"level": level, "advisory": !levelSatisfiesComplete(level), "all_ok": okAll, "unreadable": unreadable, "results": results}, nil
 }

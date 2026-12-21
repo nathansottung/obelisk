@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -62,21 +61,6 @@ func valuesForPayload(c *Chunk, path string) (CopyValues, string, error) {
 		}
 	}
 	return CopyValues{}, h, errNoCopyMatches
-}
-
-// par2CanRepair says whether the par2 set beside a damaged payload can repair it.
-// It only reads: par2's verify exit code 1 means damaged and repairable.
-func (a *App) par2CanRepair(payload string) bool {
-	par2File := payload + ".par2"
-	if _, err := os.Stat(par2File); err != nil {
-		return false
-	}
-	bin, err := a.tool("par2")
-	if err != nil {
-		return false
-	}
-	var exit *exec.ExitError
-	return errors.As(helperCommand(bin, "verify", par2File).Run(), &exit) && exit.ExitCode() == 1
 }
 
 // priorBuildAt records which build a package folder on a medium holds, before a write

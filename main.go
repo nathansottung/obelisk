@@ -2834,7 +2834,7 @@ func api(mux routeRegistrar, app *App) {
 			row := map[string]any{"volume": v, "chunk_count": len(a.chunks),
 				"total_bytes": a.bytes, "last_verified_at": a.last}
 			if a.failed > 0 {
-				row["failed_copies"], row["last_failed_check_at"] = a.failed, a.failAt
+				row["failed_copies"], row["last_failed_check_at"] = a.failed, timePtr(a.failAt)
 			}
 			if snap := app.Store.VolumeSnapshot(v.ID); snap != nil {
 				row["has_snapshot"] = true
@@ -2996,7 +2996,7 @@ func api(mux routeRegistrar, app *App) {
 					row["path"], row["last_verified_at"], row["verify_ok"] = cp.Path, copyPassedAt(&cp), cp.VerifyOK
 					row["repairable"] = cp.Repairable
 					if at, failed := copyFailedAt(&cp); failed {
-						row["check_failed_at"] = at
+						row["check_failed"], row["check_failed_at"] = true, timePtr(at)
 					}
 					row["last_check_level"], row["last_check_ok"], row["last_check_at"] = cp.LastCheckLevel, cp.LastCheckOK, cp.LastCheckAt
 					row["repair_files"] = c.repairFilesLabel(&cp)

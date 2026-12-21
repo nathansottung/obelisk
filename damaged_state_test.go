@@ -202,7 +202,7 @@ func TestDamaged_EarlierPassIsFlagged(t *testing.T) {
 
 	// the recovery kit text dates the failure as a failed check, not as a verification
 	cp := copyOn(r.app.Store.Chunk(r.c.ID), r.vols[0].ID)
-	if txt := copyResult(*cp); !strings.Contains(txt, "FAILED its last check") || strings.Contains(txt, "verified") {
+	if txt := copyResult(*cp); !strings.HasPrefix(txt, "damaged, repairable with par2 (checked "+today+")") || strings.Contains(txt, "FAILED") || strings.Contains(txt, "verified") {
 		t.Errorf("kit line for the failed copy: %q", txt)
 	}
 
@@ -309,7 +309,7 @@ func TestDamaged_RepairableIsReportedByBothChecks(t *testing.T) {
 	if !strings.Contains(strOf(res, "damage"), "par2 says its repair files can repair it") {
 		t.Errorf("damage = %q", res["damage"])
 	}
-	if next := strOf(res, "next_step"); !strings.Contains(next, "Restore package") || !strings.Contains(next, "leaves the copy on the drive as it is") {
+	if next := strOf(res, "next_step"); !strings.Contains(next, "Restore package") || !strings.Contains(next, "leaves this copy as it is") || !strings.Contains(next, r.dirs[0]) {
 		t.Errorf("next_step = %q", next)
 	}
 
@@ -452,4 +452,43 @@ func TestDamaged_VolumeRowCarriesRepairable(t *testing.T) {
 	if row["repairable"] != true || row["check_failed_at"] == nil || row["last_verified_at"] != nil {
 		t.Errorf("row = %v", row)
 	}
+}
+
+// The page: files that could not be read say so and are not a pass; the verify history
+// flags an old OK only for a copy it can tell; verify due ignores a failed copy's older
+// pass; a failure with no known date claims none.
+func TestDamaged_UIReadAndHistory(t *testing.T) {
+	runUIHarness(t, "damaged_ui2_harness.js", `
+const __fail=[];
+const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
+process.on('unhandledRejection',e=>{__fail.push('unhandled rejection: '+((e&&e.message)||e))});
+(async()=>{
+  const base={id:1,kind:'verify',label:'Verify campaign',status:'COMPLETED',progress:1,created_at:'2026-12-20T00:00:00Z',finished_at:'2026-12-20T00:00:05Z'};
+  const unread={...base,result:{checked:1,ok:0,passed:0,skipped:1,unreadable:1,results:[{chunk:'P',ok:false,unreadable:true,skipped:'could not be read, so not checked'}]}};
+  ck(jobStampText(unread)!=='CHECK FAILED'&&jobStampText(unread)!=='VERIFIED','a campaign that could not read a file is neither failed nor verified: '+jobStampText(unread));
+  const note=jobSkippedNote(unread);
+  ck(note.includes('could not be read, so not checked')&&note.includes('P')&&!note.includes('busy'),'the unreadable note: '+note);
+  const mir={...base,result:{all_ok:true,unreadable:1,results:[{chunk:'M',ok:false,unreadable:true,skipped:'could not be read, so not checked'}]}};
+  ck(jobStampText(mir)==='COMPLETED','a mirror re-verify that read nothing is not VERIFIED: '+jobStampText(mir));
+  ck(jobSkippedNote(mir).includes('M'),'the mirror note names it');
+  ck(jobStampText({...base,result:{all_ok:true,results:[{chunk:'M',ok:true}]}})==='VERIFIED','control: a mirror re-verify that passed');
+  // verify history: flagged only for a copy it can tell
+  const one={id:1,name:'P',copies:[{path:'E:\\P',verify_ok:false,last_check_ok:false,last_check_at:'2026-12-21T01:00:00Z',last_check_level:'B',last_verified_at:'2026-12-21T01:00:00Z'}]};
+  const ev={at:'2026-12-20T01:00:00Z',ok:true,path:'E:\\P\\P.tar'};
+  ck(laterFailureOf(one,ev)==='2026-12-21T01:00:00Z','an OK event of the one copy at that folder is flagged');
+  const two={...one,copies:[...one.copies,{path:'e:/p',superseded:true,verify_ok:true}]};
+  ck(laterFailureOf(two,ev)===null,'two copies ever at that folder: which one it read is not known');
+  ck(laterFailureOf(one,{...ev,at:'2026-12-22T01:00:00Z'})===null,'a failure before the event is not a later one');
+  ck(laterFailureOf({...one,copies:[{...one.copies[0],verify_ok:true}]},ev)===null,'a copy that passes now is not flagged');
+  // verify due
+  const old='2024-01-01T00:00:00Z',recent='2026-12-19T00:00:00Z';
+  const due={status:'VERIFIED',verify_ok:true,copies:[{verify_ok:true,last_verified_at:old},{verify_ok:false,last_verified_at:recent}],verify_events:[{ok:true,at:recent}]};
+  ck(latestOKTime(due)===old,'a failed copy\'s newer pass is not the package\'s: '+latestOKTime(due));
+  ck(latestOKTime({status:'WRITTEN',copies:[{verify_ok:false}],verify_events:[{ok:true,at:recent}]})===null,'only failed copies: no pass to count');
+  // no date claimed
+  ck(!jobLaterNote({later_failed:[{package:'P'}]}).includes(' on '),'no date, none claimed: '+jobLaterNote({later_failed:[{package:'P'}]}));
+  if(__fail.length){console.error('FAIL\n - '+__fail.join('\n - '));process.exit(1)}
+  console.log('PASS');process.exit(0);
+})();
+`, "SKIPPED, NOT PASSED: node is not on PATH, so the damaged-copy page rules were NOT executed here.")
 }

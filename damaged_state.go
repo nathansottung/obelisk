@@ -1,7 +1,7 @@
 package main
 
 // damaged_state.go: what a copy that failed a later check has to say wherever an
-// earlier pass can still be read, and what a check says about a damaged copy.
+// earlier pass can still be read.
 //
 // Nothing here is stored. A copy already records its last check (Copy.VerifyOK,
 // LastCheckAt, Repairable), and the records of earlier checks (verify events, job
@@ -10,37 +10,50 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
-	"strings"
 	"time"
 )
 
-// copyFailedAt says whether a current copy's last check failed, and when. A copy
-// that did not pass only because its repair files are missing or damaged read right,
-// so it is not a failed one (see copyRepairLost). A check that could not read the
-// drive records nothing on the copy, so it is never here.
-func copyFailedAt(cp *Copy) (time.Time, bool) {
-	if cp.Superseded || cp.Unidentified != "" || cp.VerifyOK == nil || *cp.VerifyOK || cp.repairFilesLost() {
+// copyFailure says whether a copy's last check failed, and the date of that check
+// (zero when the record does not hold it). A copy that did not pass only because its
+// repair files are missing or damaged read right, so it is not a failed one. A copy
+// whose check could not read the drive records nothing, so it never comes here.
+//
+// Where the date lives: a failed check at any level sets LastCheckOK false and
+// LastCheckAt to its date. A later advisory pass overwrites both and leaves VerifyOK
+// false, so the failure's date is then known only for a full (B) check, whose
+// LastVerifiedAt is that date.
+func copyFailure(cp *Copy) (time.Time, bool) {
+	if cp.Unidentified != "" || cp.VerifyOK == nil || *cp.VerifyOK || cp.repairFilesLost() {
 		return time.Time{}, false
 	}
-	return copyLastCheckAt(cp), true
+	switch {
+	case cp.LastCheckOK != nil && !*cp.LastCheckOK && cp.LastCheckAt != nil:
+		return *cp.LastCheckAt, true
+	case (cp.LastCheckAt == nil || cp.LastCheckLevel == "" || cp.LastCheckLevel == VerifyB) && cp.LastVerifiedAt != nil:
+		return *cp.LastVerifiedAt, true
+	}
+	return time.Time{}, true
 }
 
-// copyLastCheckAt is when a copy was last checked at any level.
-func copyLastCheckAt(cp *Copy) time.Time {
-	switch {
-	case cp.LastCheckAt != nil:
-		return *cp.LastCheckAt
-	case cp.LastVerifiedAt != nil:
-		return *cp.LastVerifiedAt
+// copyFailedAt is copyFailure for a current copy.
+func copyFailedAt(cp *Copy) (time.Time, bool) {
+	if cp.Superseded {
+		return time.Time{}, false
 	}
-	return time.Time{}
+	return copyFailure(cp)
+}
+
+// copyFailedAtAny is when a copy's last check failed (a replaced copy included), or nil
+// when it did not or the record does not hold the date.
+func copyFailedAtAny(cp *Copy) *time.Time {
+	if at, failed := copyFailure(cp); failed {
+		return timePtr(at)
+	}
+	return nil
 }
 
 // copyPassedAt is the date to show as "verified" for a copy: only a copy whose last
-// full check passed has one. The date a failed check was made is not a date it was
-// verified.
+// full check passed has one. The date of a failed check is not a date it was verified.
 func copyPassedAt(cp *Copy) *time.Time {
 	if cp.VerifyOK != nil && *cp.VerifyOK {
 		return cp.LastVerifiedAt
@@ -48,14 +61,33 @@ func copyPassedAt(cp *Copy) *time.Time {
 	return nil
 }
 
+func dateOf(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format("2006-01-02")
+}
+
+// timePtr is nil for a time that is not known, so it is left out of the JSON.
+func timePtr(t time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	return &t
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 // copyChecks is how a package's current copies stand after their last checks.
 type copyChecks struct {
 	Current    int
 	Failed     int
-	RepairLost int
-	LastFailed time.Time // the newest failed check
-	AllFailed  bool      // every current copy failed
-	OnlyFailed bool      // the package has one current copy, and it failed
+	LastFailed time.Time // the newest known date of a failed check; zero when none is known
 }
 
 func (c *Chunk) copyChecks() copyChecks {
@@ -70,27 +102,9 @@ func (c *Chunk) copyChecks() copyChecks {
 			if at.After(k.LastFailed) {
 				k.LastFailed = at
 			}
-		} else if cp.repairFilesLost() {
-			k.RepairLost++
 		}
 	}
-	k.AllFailed = k.Failed > 0 && k.Failed == k.Current
-	k.OnlyFailed = k.AllFailed && k.Current == 1
 	return k
-}
-
-func dateOf(t time.Time) string {
-	if t.IsZero() {
-		return ""
-	}
-	return t.UTC().Format("2006-01-02")
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
 }
 
 // note says in one plain sentence what the last checks of the copies found, or ""
@@ -105,9 +119,9 @@ func (k copyChecks) note() string {
 		when = " on " + d
 	}
 	switch {
-	case k.OnlyFailed:
+	case k.Current == 1:
 		return "Its only copy failed its last check" + when + "."
-	case k.AllFailed:
+	case k.Failed == k.Current:
 		return fmt.Sprintf("All %d copies failed their last check%s.", k.Current, when)
 	}
 	return fmt.Sprintf("%d of %d copies failed %s last check%s.", k.Failed, k.Current, plural(k.Failed, "its", "their"), when)
@@ -131,9 +145,7 @@ func viewOfChunk(c *Chunk) *chunkView {
 	if k.Failed == 0 {
 		return v
 	}
-	v.CheckNote, v.FailedCopies = k.note(), k.Failed
-	last := k.LastFailed
-	v.LastFailedAt = &last
+	v.CheckNote, v.FailedCopies, v.LastFailedAt = k.note(), k.Failed, timePtr(k.LastFailed)
 	if c.VerifiedCopyCount() == 0 && c.VerifiedAt != nil {
 		cc := *c
 		cc.VerifiedAt = nil
@@ -150,232 +162,159 @@ func viewsOfChunks(cs []*Chunk) []*chunkView {
 	return out
 }
 
+// ---- jobs ----
+
 // LaterFailure says a copy a job read was checked again later and failed.
 type LaterFailure struct {
 	Package string `json:"package"`
-	At      string `json:"at"`
+	At      string `json:"at,omitempty"`
 }
 
 // jobView is a job as the API serves it. LaterFailed lists the packages this job
-// found good whose copy at the same place failed a check made after the job ended.
-// The job's own record is not changed: it was true when it was written.
+// found good whose copy failed a check made after the job ended. The job's own record
+// is not changed: it was true when it was written.
 type jobView struct {
 	*Job
 	LaterFailed []LaterFailure `json:"later_failed,omitempty"`
 }
 
-// jobReads is each package and folder a finished verify or write job read, from its
-// result: the single-package result and the campaign's rows.
-func jobReads(j *Job) (names, paths []string) {
-	r := j.Result
-	if r == nil {
-		return nil, nil
+// jobRead is one copy a finished job found good: which package, and which copy as
+// exactly as the result says.
+type jobRead struct {
+	Chunk    string
+	VolumeID int
+	CopyID   string
+	Path     string
+}
+
+// resultRows is the row maps of a job result value, however it was built or loaded.
+func resultRows(v any) []map[string]any {
+	switch rows := v.(type) {
+	case []map[string]any:
+		return rows
+	case []any:
+		var out []map[string]any
+		for _, x := range rows {
+			if m, ok := x.(map[string]any); ok {
+				out = append(out, m)
+			}
+		}
+		return out
 	}
-	add := func(m map[string]any, passed bool) {
+	return nil
+}
+
+func intField(m map[string]any, k string) int {
+	switch n := m[k].(type) {
+	case int:
+		return n
+	case float64:
+		return int(n)
+	}
+	return 0
+}
+
+// jobReads is each copy a finished write or verify job found good: the result itself
+// (a write, or one package) and every row of a campaign or mirror check.
+func jobReads(j *Job) []jobRead {
+	switch j.Kind {
+	case "write", "copy", "verify":
+	default:
+		return nil
+	}
+	var out []jobRead
+	add := func(m map[string]any) {
 		name, _ := m["chunk"].(string)
+		pass, _ := m["ok"].(bool)
+		if v, isBool := m["verify_ok"].(bool); isBool {
+			pass = v
+		}
+		if name == "" || !pass {
+			return
+		}
 		p, _ := m["path"].(string)
 		if p == "" {
 			p, _ = m["dest"].(string)
 		}
-		if name != "" && passed {
-			names, paths = append(names, name), append(paths, p)
+		id, _ := m["copy_id"].(string)
+		out = append(out, jobRead{Chunk: name, VolumeID: intField(m, "volume_id"), CopyID: id, Path: p})
+	}
+	add(j.Result)
+	for _, k := range []string{"results", "mirror_results"} {
+		for _, m := range resultRows(j.Result[k]) {
+			add(m)
 		}
-	}
-	switch j.Kind {
-	case "write", "copy", "verify":
-	default:
-		return nil, nil
-	}
-	if ok, isBool := r["verify_ok"].(bool); isBool {
-		add(r, ok)
-	}
-	if rows, ok := r["results"].([]any); ok {
-		for _, x := range rows {
-			if m, ok := x.(map[string]any); ok {
-				pass, _ := m["ok"].(bool)
-				add(m, pass)
-			}
-		}
-	}
-	if rows, ok := r["results"].([]map[string]any); ok {
-		for _, m := range rows {
-			pass, _ := m["ok"].(bool)
-			add(m, pass)
-		}
-	}
-	return names, paths
-}
-
-// viewOfJob adds what a copy's later failed check says about the job.
-func (a *App) viewOfJob(j *Job, byName map[string]*Chunk) *jobView {
-	v := &jobView{Job: j}
-	if j.Status != "COMPLETED" || j.FinishedAt == nil {
-		return v
-	}
-	names, paths := jobReads(j)
-	seen := map[string]bool{}
-	for i, name := range names {
-		c := byName[name]
-		if c == nil || seen[name] {
-			continue
-		}
-		for _, cp := range c.Copies {
-			at, failed := copyFailedAt(&cp)
-			if !failed || !at.After(*j.FinishedAt) {
-				continue
-			}
-			if paths[i] != "" && normPath(cp.Path) != normPath(paths[i]) && normPath(cp.Path) != normPath(parentDir(paths[i])) {
-				continue
-			}
-			seen[name] = true
-			v.LaterFailed = append(v.LaterFailed, LaterFailure{Package: name, At: dateOf(at)})
-			break
-		}
-	}
-	return v
-}
-
-func parentDir(p string) string {
-	p = strings.TrimRight(strings.ReplaceAll(p, "\\", "/"), "/")
-	if i := strings.LastIndex(p, "/"); i >= 0 {
-		return p[:i]
-	}
-	return ""
-}
-
-func (a *App) jobViews(jobs []*Job) []*jobView {
-	byName := map[string]*Chunk{}
-	for _, c := range a.Store.Chunks(0) {
-		byName[c.Name] = c
-	}
-	out := make([]*jobView, 0, len(jobs))
-	for _, j := range jobs {
-		out = append(out, a.viewOfJob(j, byName))
 	}
 	return out
 }
 
-// ---- what a check says about a damaged copy ----
-
-// Repair states: what par2 reported about a damaged copy. Claim no more.
-const (
-	repairYes     = "repairable"     // par2 says its repair files can repair it
-	repairNo      = "not_repairable" // par2 says they cannot
-	repairUnknown = "unknown"        // par2 did not say
-)
-
-// repairVerdict is par2's word on a damaged payload.
-type repairVerdict struct {
-	State string
-	Why   string // for repairUnknown: why par2 did not say
-}
-
-// par2Verdict asks par2 about the payload that was read (it only reads). readErr is
-// the error that stopped the payload being read at all, if one did.
-func (a *App) par2Verdict(payload string, readErr error, repairable bool) repairVerdict {
+// copyFailedAfter says whether the copy a job read has since failed a check.
+// It finds the copy by the copy ID the result recorded, else by the volume and
+// folder; for a result from before those were recorded, only when exactly one copy,
+// a replaced one included, ever had that folder. A replaced copy that failed still
+// counts: writing a new copy to the place does not make the old result true again.
+func copyFailedAfter(r jobRead, snaps []copySnap, finished time.Time) (time.Time, bool) {
+	var hit []copySnap
 	switch {
-	case repairable:
-		return repairVerdict{State: repairYes}
-	case readErr != nil:
-		return repairVerdict{State: repairUnknown, Why: "the file could not be read to the end"}
-	}
-	if _, err := os.Stat(payload + ".par2"); err != nil {
-		return repairVerdict{State: repairUnknown, Why: "there are no par2 files beside it"}
-	}
-	can, err := a.par2RepairCheck(payload + ".par2")
-	switch {
-	case err != nil:
-		return repairVerdict{State: repairUnknown, Why: "par2 gave no clear answer"}
-	case can:
-		return repairVerdict{State: repairYes}
-	}
-	return repairVerdict{State: repairNo}
-}
-
-// damageLine is the sentence for a damaged copy. It states only what par2 reported.
-func damageLine(v repairVerdict) string {
-	switch v.State {
-	case repairYes:
-		return "Damaged, but par2 says its repair files can repair it."
-	case repairNo:
-		return "Damaged, and par2 says its repair files cannot repair it."
-	}
-	why := v.Why
-	if why == "" {
-		why = "par2 did not say"
-	}
-	return "Damaged. Obelisk could not tell whether it can be repaired: " + why + "."
-}
-
-// damageNextStep is the one thing to do that works in Obelisk today. Obelisk never
-// repairs a copy on a drive in place: a restore repairs a working copy and leaves the
-// drive as it is.
-func (a *App) damageNextStep(c *Chunk, v repairVerdict) string {
-	if v.State == repairYes {
-		return "To get the files back now, use Restore package on the Packages page and pick this medium as the source. Restore repairs the data with par2 as it goes, and leaves the copy on the drive as it is."
-	}
-	switch {
-	case c.Spanned:
-		return "Restore from another copy of this set if you have one."
-	case a.stagedPayloadPresent(c):
-		return "Use Re-write this copy on the Packages page to replace it from staging."
-	case c.VerifiedCopyCount() > 0:
-		return "Restore from a copy that passed its check, or use Refill staging on it and then Re-write this copy."
-	}
-	return "No other copy of this package passed its check and none is in staging, so Obelisk has nothing to replace it from. Use a copy you hold elsewhere."
-}
-
-// addDamageResult adds to a check's result what par2 reported about a damaged copy
-// and the one next step. It adds nothing for a copy whose data matched.
-func (a *App) addDamageResult(res map[string]any, c *Chunk, payload string, damaged bool, readErr error, repairable bool) {
-	if !damaged {
-		return
-	}
-	v := a.par2Verdict(payload, readErr, repairable)
-	res["repair_state"] = v.State
-	res["damage"] = damageLine(v)
-	res["next_step"] = a.damageNextStep(c, v)
-}
-
-// RestoreChunk restores a package (see restoreChunk). A restore that had to repair the
-// data it read has found that copy damaged, so the copy it read records a failed check
-// like any other check would. The restore itself is unchanged.
-func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string, progress func(float64, string)) (map[string]any, error) {
-	res, err := a.restoreChunk(id, sourceDir, outputDir, members, progress)
-	if err == nil && res != nil && res["repaired"] == true {
-		a.noteRestoreFoundDamage(id, sourceDir)
-	}
-	return res, err
-}
-
-// noteRestoreFoundDamage records on the copy a restore read that par2 had to repair
-// it. Only a copy recorded at the folder read is touched; a read of staging, or of a
-// folder no copy is recorded at, records nothing.
-func (a *App) noteRestoreFoundDamage(id int, sourceDir string) {
-	c := a.Store.Chunk(id)
-	if c == nil {
-		return
-	}
-	base := sourceDir
-	if base == "" {
-		base = c.WrittenDest
-	}
-	enc := findPayload(base, c)
-	if enc == "" {
-		return
-	}
-	at := CopyAt{Path: filepath.Dir(enc), Serial: driveSerialAt(base), Partition: partitionIDAt(base), Note: restoreNoteHash(filepath.Dir(enc))}
-	a.identifyRead(c, &at)
-	for _, cp := range c.Copies {
-		if _, failed := copyFailedAt(&cp); failed && normPath(cp.Path) == normPath(at.Path) {
-			return // already recorded as failed; nothing new to say
+	case r.CopyID != "":
+		for _, s := range snaps {
+			if s.CopyID == r.CopyID {
+				hit = append(hit, s)
+			}
+		}
+	default:
+		var here []copySnap
+		for _, s := range snaps {
+			if r.Path != "" && (normPath(s.Path) == normPath(r.Path) || normPath(s.Path) == normPath(parentDir(r.Path))) {
+				here = append(here, s)
+			}
+		}
+		if r.VolumeID != 0 {
+			for _, s := range here {
+				if s.VolumeID == r.VolumeID {
+					hit = append(hit, s)
+				}
+			}
+		} else if len(here) == 1 {
+			hit = here
 		}
 	}
-	if credited, _ := a.creditPackageCheck(c, at, false, true); credited == 0 {
-		return
+	for _, s := range hit {
+		if s.Failed && s.FailedAt.After(finished) {
+			return s.FailedAt, true
+		}
 	}
-	a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: enc,
-		Note: "restore: the data needed repair, so this copy is damaged · repairable with the par2 set on the medium"})
-	a.refreshChunkStatus(c)
-	a.Store.UpdateChunk(c)
+	return time.Time{}, false
+}
+
+func parentDir(p string) string {
+	for i := len(p) - 1; i > 0; i-- {
+		if p[i] == '/' || p[i] == '\\' {
+			return p[:i]
+		}
+	}
+	return ""
+}
+
+// jobViews adds to each finished job what a copy's later failed check says about it.
+func (a *App) jobViews(jobs []*Job) []*jobView {
+	snaps := a.Store.copySnapshots()
+	out := make([]*jobView, 0, len(jobs))
+	for _, j := range jobs {
+		v := &jobView{Job: j}
+		if j.Status == "COMPLETED" && j.FinishedAt != nil {
+			seen := map[string]bool{}
+			for _, r := range jobReads(j) {
+				if seen[r.Chunk] {
+					continue
+				}
+				if at, failed := copyFailedAfter(r, snaps[r.Chunk], *j.FinishedAt); failed {
+					seen[r.Chunk] = true
+					v.LaterFailed = append(v.LaterFailed, LaterFailure{Package: r.Chunk, At: dateOf(at)})
+				}
+			}
+		}
+		out = append(out, v)
+	}
+	return out
 }

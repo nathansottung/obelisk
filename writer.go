@@ -680,12 +680,16 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	}
 	enc := findPayload(base, c)
 	if enc == "" {
+		if res := a.payloadGone(c, base); res != nil {
+			return res, nil
+		}
 		return nil, fmt.Errorf("payload for %s not found under %s (looked for %s, flat or in a %s/ folder)",
 			c.Name, base, strings.Join(payloadNameCandidates(c), " or "), c.Name)
 	}
 	sums, err := sumForCheck(c, enc)
 	if err != nil {
-		return nil, err
+		// A file that cannot be read says nothing about its data: nothing is recorded.
+		return nil, fmt.Errorf("the payload of %s %s: %w", c.Name, couldNotRead, err)
 	}
 	rb := sums.SHA256
 	// The copy read is checked against what it was written with. A read that matches
@@ -698,7 +702,11 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	}
 	payloadOK := rb == vals.PayloadHash
 	adoptedAs := a.checkAdoptedCopy(c, enc, sums, vals.PayloadHash, nil)
-	repairable := !payloadOK && adoptedAs.State == "" && a.par2CanRepair(enc)
+	var rv repairVerdict // par2 is asked once; its answer is the verdict and `repairable`
+	if !payloadOK && adoptedAs.State == "" {
+		rv = a.par2Verdict(enc)
+	}
+	repairable := rv.State == repairYes
 	payloadOK, repairable = adoptedAs.apply(&at, payloadOK, repairable)
 	emptyCopy := payloadOK && a.isEmptyAdoptedCopy(c, enc, vals.KeyRef)
 	if emptyCopy {
@@ -721,7 +729,9 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	// never marks the package FAILED while another copy or the staged payload is
 	// intact. A read that matches no recorded copy (the staging folder, say)
 	// credits nothing.
-	credited, why := a.creditPackageCheck(c, at, ok, repairable)
+	var credited int
+	var why string
+	who := creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, ok, repairable) })
 	if ok && credited > 0 {
 		c.VerifiedAt = &now
 	}
@@ -753,7 +763,8 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 		res["reason"] = "The package on this copy holds no files: an earlier version replaced its data. The copy was not credited."
 	}
 	a.addRepairResult(res, repair, c, payloadOK, credited, sideErr)
-	a.addDamageResult(res, c, enc, !payloadOK && !emptyCopy, nil, repairable)
+	addCopyRef(res, who)
+	a.addDamageResult(res, c, enc, !payloadOK && !emptyCopy, rv, adoptedAs)
 	return res, nil
 }
 
@@ -844,6 +855,15 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		}
 		// Package payloads are ALWAYS level B — full content hash, no option.
 		sums, herr := sumForCheck(cd.c, cd.path)
+		if herr != nil && !readFailure(herr, cd.path, destDir) {
+			// Locked by another program, an I/O error, the drive pulled: it was not
+			// read, so it is neither a pass nor a failure and nothing is recorded.
+			release()
+			skipped++
+			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
+				"path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+			continue
+		}
 		h := sums.SHA256
 		at := CopyAt{Path: filepath.Dir(cd.path), Serial: serial, Partition: part, Hash: h, Note: restoreNoteHash(filepath.Dir(cd.path))}
 		a.identifyRead(cd.c, &at)
@@ -858,7 +878,11 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 				progress((float64(i)+0.9)/float64(len(cands)+len(mirrorTargets)), cd.c.Name+": "+msg)
 			})
 		}
-		repairable := herr == nil && !payloadOK && adoptedAs.State == "" && a.par2CanRepair(cd.path)
+		var rv repairVerdict // par2 is asked once; its answer is the verdict and `repairable`
+		if herr == nil && !payloadOK && adoptedAs.State == "" {
+			rv = a.par2Verdict(cd.path)
+		}
+		repairable := rv.State == repairYes
 		payloadOK, repairable = adoptedAs.apply(&at, payloadOK, repairable)
 		emptyCopy := payloadOK && a.isEmptyAdoptedCopy(cd.c, cd.path, vals.KeyRef)
 		if emptyCopy {
@@ -874,7 +898,8 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if emptyCopy {
 			note = "campaign: the package on this copy holds no files (an earlier version replaced its data)"
 		} else if herr != nil {
-			note = "campaign: " + herr.Error()
+			note = "campaign: the payload file is gone from this copy's folder"
+			rv = repairVerdict{}
 		} else if !ok {
 			note = "campaign: hash mismatch"
 			if repairable {
@@ -893,7 +918,9 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		// Copy-level result, on the copy recorded where this payload was read and
 		// only there; package status derives from all copies (a bad medium on this
 		// campaign does not fail a package with other verified copies).
-		credited, why := a.creditPackageCheck(cd.c, at, ok, repairable)
+		var credited int
+		var why string
+		who := creditedBy(cd.c, func() { credited, why = a.creditPackageCheck(cd.c, at, ok, repairable) })
 		if ok {
 			passed++
 		}
@@ -912,7 +939,8 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			"credited": credited, "reason": adoptedAs.lostCredit(payloadOK, credited, why),
 			"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()}
 		a.addRepairResult(row, repair, cd.c, payloadOK, credited, sideErr)
-		a.addDamageResult(row, cd.c, cd.path, !payloadOK && !emptyCopy, herr, repairable)
+		addCopyRef(row, who)
+		a.addDamageResult(row, cd.c, cd.path, herr == nil && !payloadOK && !emptyCopy, rv, adoptedAs)
 		if _, damaged := row["repair_state"]; damaged {
 			damagedCount++
 			if row["repair_state"] == repairYes {
@@ -930,13 +958,25 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if err != nil {
 			return nil, err
 		}
-		ok, checked, bad, firstBad := verifyMirrorChunk(listed, destDir, level)
+		m := checkMirror(listed, destDir, level)
+		if m.NotChecked() {
+			// The folder or a file could not be read: not a failed check. Nothing is
+			// recorded and the package's status does not change.
+			skipped++
+			mirrorResults = append(mirrorResults, map[string]any{"chunk": c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
+				"level": level, "path": destDir})
+			continue
+		}
+		ok, checked, bad, firstBad := m.OK(), m.Checked, m.Bad, m.FirstBad
 		now := time.Now().UTC()
 		note := fmt.Sprintf("campaign mirror (%s): %d/%d ok", levelTag(level), checked-bad, checked)
 		if !ok {
 			note += " · first bad: " + firstBad
 		}
-		credited := a.Store.CreditCopyCheck(c, CopyAt{Path: destDir, Serial: serial, Partition: part}, ok, level)
+		var credited int
+		who := creditedBy(c, func() {
+			credited = a.Store.CreditCopyCheck(c, CopyAt{Path: destDir, Serial: serial, Partition: part}, ok, level)
+		})
 		if credited == 0 {
 			note += " · the drive could not be told apart from another with a copy here, so no copy was credited"
 		}
@@ -959,8 +999,10 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if ok && credited > 0 && levelSatisfiesComplete(level) {
 			okCount++ // an advisory (A/C) check verifies nothing
 		}
-		mirrorResults = append(mirrorResults, map[string]any{"chunk": c.Name, "ok": ok, "level": level,
-			"checked": checked, "bad": bad, "advisory": !levelSatisfiesComplete(level)})
+		mrow := map[string]any{"chunk": c.Name, "ok": ok, "level": level,
+			"checked": checked, "bad": bad, "advisory": !levelSatisfiesComplete(level), "path": destDir}
+		addCopyRef(mrow, who)
+		mirrorResults = append(mirrorResults, mrow)
 	}
 	if (level == VerifyB && len(mirrorTargets) > 0) || mirrorFailed {
 		if _, err := a.Store.RecomputeProtection(nil); err != nil {
@@ -970,7 +1012,15 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 	total := len(cands) + len(mirrorTargets)
 	progress(1.0, fmt.Sprintf("verified %d/%d ok", okCount, total))
 	a.Store.Log("verify-campaign", fmt.Sprintf("%s: %d/%d ok (mirror level %s)", destDir, okCount, total, level))
-	return map[string]any{"dest_dir": destDir, "checked": total, "ok": okCount, "passed": passed, "skipped": skipped, "level": level,
+	unreadable := 0
+	for _, rows := range [][]map[string]any{results, mirrorResults} {
+		for _, r := range rows {
+			if r["unreadable"] == true {
+				unreadable++
+			}
+		}
+	}
+	return map[string]any{"dest_dir": destDir, "checked": total, "ok": okCount, "passed": passed, "skipped": skipped, "unreadable": unreadable, "level": level,
 		"damaged": damagedCount, "repairable": repairableCount,
 		"results": results, "mirror_results": mirrorResults}, nil
 }
@@ -987,7 +1037,7 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (a *App) restoreChunk(id int, sourceDir, outputDir string, members []string, progress func(float64, string)) (map[string]any, error) {
+func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string, progress func(float64, string)) (map[string]any, error) {
 	// Stages of unrelated length: tag the messages (see progStep) so no time is
 	// guessed from the bar, and give par2's own percentage as that stage's progress.
 	emit, stage := progress, "restore"
@@ -1085,6 +1135,9 @@ func (a *App) restoreChunk(id int, sourceDir, outputDir string, members []string
 					return nil, err
 				}
 			}
+			// Which copy this is, taken now: what the restore finds is recorded on it,
+			// whatever is mounted at the folder by the time it is done.
+			readCopy := a.restoreReadOf(c, sourceDir, enc)
 			progress(0.10, "par2 repair (on a copy)")
 			stage = "par2 repair"
 			copied, cerr := copyForRepair(enc, filepath.Join(work.abs, "repair"))
@@ -1095,13 +1148,18 @@ func (a *App) restoreChunk(id int, sourceDir, outputDir string, members []string
 			rerr := runPar2(par2Bin, par2LabelRepair, par2Step("par2 repair", 0.10, 0.10), "repair", copied+".par2")
 			stage = "restore"
 			if rerr != nil {
+				if errors.As(verr, &ex) && ex.ExitCode() == 2 {
+					a.recordRestoreDamage(c, readCopy, enc, false) // par2 itself says it cannot repair it
+				}
 				return nil, fmt.Errorf("par2 repair failed: %v", rerr)
 			}
+			damaged := enc
 			enc = copied
 			// par2 also ends well when the copy needs no repair (the first read was bad,
 			// the second good). Then it leaves no NAME.1 and the file is as it was.
 			if par2Repaired(copied, beforeRepair) {
 				repaired = true
+				a.recordRestoreDamage(c, readCopy, damaged, true)
 			} else {
 				restoreWarnings = append(restoreWarnings, notRepairedWarning(c, sourceDir))
 			}

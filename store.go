@@ -2790,7 +2790,7 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 					"last_check_level": cp.LastCheckLevel, "last_check_ok": cp.LastCheckOK, "last_check_at": cp.LastCheckAt,
 					"repair_files": ch.repairFilesLabel(&cp)}
 				if at, failed := copyFailedAt(&cp); failed {
-					e["check_failed_at"] = at
+					e["check_failed"], e["check_failed_at"] = true, timePtr(at)
 				}
 				if v := vol[cp.VolumeID]; v != nil {
 					e["volume_label"], e["location"], e["kind"], e["barcode"] = v.Label, v.Location, v.Kind, v.Barcode

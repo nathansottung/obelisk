@@ -631,6 +631,12 @@ function buildVerifiedStr(c){const b=c.build_verified;if(!b)return '';
 
 /* ---- verification history + due tracking ---- */
 function latestOKTime(c){let t=null;
+  // The newest pass of a copy that passes now. A copy that failed since keeps its older
+  // pass in the verify events, which must not count.
+  const cps=(c.copies||[]).filter(x=>!x.superseded);
+  const passed=cps.filter(x=>x.verify_ok===true&&x.last_verified_at).map(x=>x.last_verified_at).sort();
+  if(passed.length)return passed[passed.length-1];
+  if(cps.some(x=>x.verify_ok===false))return null;
   // Advisory checks (levels A and C) never count as a verification.
   for(const e of (c.verify_events||[]))if(e.ok&&!e.advisory&&(!t||e.at>t))t=e.at;
   if(!t&&c.verify_ok&&c.verified_at)t=c.verified_at;
@@ -644,17 +650,28 @@ function ringStr(c){const r=c.ring_stats;if(!r)return '';
 function verifySummary(c){const ev=c.verify_events||[];if(!ev.length)return '';
   const last=ev[ev.length-1];const mark=last.ok?'✓':'✗';
   return `<div class="dim" style="font-size:11px">${mark} last check ${esc((last.at||'').slice(0,10))} · ${ev.length} check${ev.length>1?'s':''} · <a href="#" onclick="verifyHistory(${c.id});return false" style="color:var(--act)">history</a></div>`}
+// An OK event stays as it was written. It says a later check failed only when the copy it
+// read can be told: exactly one copy, a replaced one included, ever had its folder, and
+// that copy's check failed after the event. Returns the date of that check, or null.
+function laterFailureOf(c,e){
+  const dir=p=>String(p||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
+  const folder=dir(e.path).replace(/\/[^/]*$/,'');
+  const here=(c.copies||[]).filter(x=>dir(x.path)===folder||dir(x.path)===dir(e.path));
+  if(here.length!==1)return null;
+  const cp=here[0];
+  if(cp.verify_ok!==false||cp.unidentified||repairLost(cp))return null;
+  const at=cp.last_check_ok===false?cp.last_check_at:((!cp.last_check_level||cp.last_check_level==='B')?cp.last_verified_at:null);
+  return at&&at>e.at?at:null}
 async function verifyHistory(id){const c=await api('GET','/api/chunks/'+id);const ev=c.verify_events||[];
   let h=`<h1>Verify history — ${esc(c.name)}</h1>`;
   if(!ev.length)h+='<div class="empty">No verification events recorded yet.</div>';
   else{h+='<table><tr><th>When (UTC)</th><th>Level</th><th>Result</th><th>Note</th><th>Path</th></tr>';
     // An OK row stays as it was written. It says so when the newest check of the same place failed.
-    const lastAt={};for(const e of ev)lastAt[e.path||'']=e;
     for(const e of [...ev].reverse()){const lv=e.level||'B';const ln=(VLEVELS[lv]||{}).name||lv;
-      const later=e.ok&&lastAt[e.path||'']&&!lastAt[e.path||''].ok&&lastAt[e.path||''].at>e.at?lastAt[e.path||'']:null;
+      const later=e.ok?laterFailureOf(c,e):null;
       h+=`<tr><td class="mono" style="font-size:11px">${esc((e.at||'').replace('T',' ').slice(0,19))}</td>
       <td><span class="etag" style="border:1px solid ${e.advisory?'var(--warn)':'var(--ok)'};color:${e.advisory?'var(--warn)':'var(--ok)'}">${lv}, ${esc(ln.toLowerCase())}</span></td>
-      <td>${e.ok?'<span class="stamp VERIFIED">OK</span>':'<span class="stamp FAILED">FAIL</span>'}${later?`<div style="font-size:10.5px;color:var(--bad)">a later check failed ${esc((later.at||'').slice(0,10))}</div>`:''}</td>
+      <td>${e.ok?'<span class="stamp VERIFIED">OK</span>':'<span class="stamp FAILED">FAIL</span>'}${later?`<div style="font-size:10.5px;color:var(--bad)">a later check failed ${esc(later.slice(0,10))}</div>`:''}</td>
       <td>${esc(e.note||'')}</td><td class="mono dim" style="font-size:10.5px">${esc(e.path||'')}</td></tr>`}
     h+='</table>'}
   dlg(h,async()=>{})}
@@ -2772,7 +2789,7 @@ async function vVolumes(){
     for(const r of vols){const v=r.volume;
       h+=`<tr style="cursor:pointer" tabindex="0" role="button" aria-label="Open volume ${esc(v.label)}" onclick="volDetail(${v.id})" onkeydown="if(event.key==='Enter')volDetail(${v.id})"><td><b>${esc(v.label)}</b>${v.sealed?' <span class="etag" style="border-color:var(--blue);color:var(--blue)" title="finalized &amp; ready to store away">SEALED</span>':''}${r.has_snapshot?` <span class="etag due" title="Full offline snapshot on file — browsable unplugged (last seen ${esc((r.snapshot_at||'').slice(0,10))})">snapshot</span>`:''}${(v.model||v.serial)?`<div class="dim" style="font-size:10.5px">${esc([v.model,v.serial].filter(Boolean).join(' · '))}</div>`:''}</td><td class="mono">${esc(v.barcode||'—')}</td>
         <td>${esc(kindName(v.kind))}</td><td>${esc(v.location||'—')} ${v.offsite?'<span class="etag enc" title="counts as an offsite copy">offsite</span>':'<span class="etag" style="color:var(--ink-3)">onsite</span>'}</td><td class="num">${r.chunk_count}</td>
-        <td class="num">${GB(r.total_bytes)} GB</td><td class="dim" style="font-size:11.5px">${esc(ageStr(r.last_verified_at))}${r.failed_copies?`<div style="color:var(--bad)">${r.failed_copies} cop${r.failed_copies===1?'y':'ies'} failed ${r.failed_copies===1?'its':'their'} last check · ${esc((r.last_failed_check_at||'').slice(0,10))}</div>`:''}</td></tr>`}
+        <td class="num">${GB(r.total_bytes)} GB</td><td class="dim" style="font-size:11.5px">${r.last_verified_at||!r.failed_copies?esc(ageStr(r.last_verified_at)):''}${r.failed_copies?`<div style="color:var(--bad)">${r.failed_copies} cop${r.failed_copies===1?'y':'ies'} failed ${r.failed_copies===1?'its':'their'} last check${r.last_failed_check_at?' · '+esc(r.last_failed_check_at.slice(0,10)):''}</div>`:''}</td></tr>`}
     h+='</table>'}
   $('#view').innerHTML=h+'</div>';
 }
@@ -3365,9 +3382,12 @@ function perfStripHTML(s){
 // artifact offers to show/open it (kit summary, mirror sidecar, drift, …).
 // A verify campaign leaves out a package that a build or burn holds; it says which.
 function jobSkippedNote(j){const r=(j&&j.result)||{};
-  if(typeof r.skipped!=='number'||!r.skipped||typeof r.checked!=='number')return '';
-  const names=(r.results||[]).filter(x=>x.skipped).map(x=>esc(x.chunk)).join(', ');
-  return ` <span class="dim" style="font-size:10.5px">Not checked, busy in another job: ${names}. Verify again when that job ends.</span>`}
+  const rows=[...(Array.isArray(r.results)?r.results:[]),...(Array.isArray(r.mirror_results)?r.mirror_results:[])].filter(x=>x&&x.skipped);
+  if(!rows.length)return '';
+  const names=x=>x.map(y=>esc(y.chunk)).join(', ');
+  const unread=rows.filter(x=>x.unreadable),busy=rows.filter(x=>!x.unreadable);
+  return (unread.length?` <span class="dim" style="font-size:10.5px">${names(unread)} ${esc('could not be read, so not checked')}. Check the drive and verify again.</span>`:'')
+    +(busy.length?` <span class="dim" style="font-size:10.5px">Not checked, busy in another job: ${names(busy)}. Verify again when that job ends.</span>`:'')}
 // keptNote says what a mirror kept instead of replacing, and how much space it
 // uses until removed. Files that were not Obelisk's own earlier copies are named
 // apart from the routine ones.
@@ -3515,7 +3535,7 @@ function jobStamp(j){
 // The job's own record is true as it was written; this only says what came later.
 function jobLaterFailed(j){return (j&&Array.isArray(j.later_failed))?j.later_failed:[]}
 function jobLaterNote(j){const l=jobLaterFailed(j);if(!l.length)return '';
-  return `<div style="font-size:11.5px;margin-top:3px;color:var(--bad)">A later check failed: ${l.slice(0,5).map(x=>`<span class="mono">${esc(x.package)}</span> on ${esc(x.at)}`).join(', ')}${l.length>5?`, and ${l.length-5} more`:''}. This job passed when it ran.</div>`}
+  return `<div style="font-size:11.5px;margin-top:3px;color:var(--bad)">A later check failed: ${l.slice(0,5).map(x=>`<span class="mono">${esc(x.package)}</span>${x.at?' on '+esc(x.at):''}`).join(', ')}${l.length>5?`, and ${l.length-5} more`:''}. This job passed when it ran.</div>`}
 // jobCheckOutcome reads a job's result for a verification it ran: 'pass' when
 // every check passed, 'fail' when any did not, null when it verified nothing.
 function jobCheckOutcome(j){const r=(j&&j.result)||{};
@@ -3523,7 +3543,7 @@ function jobCheckOutcome(j){const r=(j&&j.result)||{};
   if(r.verify_ok===false)return 'fail';
   if(r.verify_ok===true)return r.credited===0?null:'pass';
   // An advisory check (level A or C) verifies nothing, even when it passes.
-  if(typeof r.all_ok==='boolean')return !r.all_ok?'fail':r.advisory?null:'pass';
+  if(typeof r.all_ok==='boolean')return !r.all_ok?'fail':(r.advisory||r.unreadable)?null:'pass'; // files that could not be read are not a pass
   if(typeof r.checked==='number'&&typeof r.ok==='number'){
     const read=typeof r.passed==='number'?r.passed:r.ok;
     const skipped=typeof r.skipped==='number'?r.skipped:0; // not read: neither a pass nor a failure

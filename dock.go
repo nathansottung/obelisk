@@ -736,7 +736,11 @@ func (a *App) dockReverifyAtLevel(ds *DockSession, mountPath string, vol *Volume
 			if err != nil {
 				return nil, err
 			}
-			ok, checked, b, firstBad := verifyMirrorChunk(listed, mountPath, level)
+			m := checkMirror(listed, mountPath, level)
+			if m.NotChecked() {
+				continue // part of the drive could not be read: nothing is recorded
+			}
+			ok, checked, b, firstBad := m.OK(), m.Checked, m.Bad, m.FirstBad
 			matched += checked - b
 			bad += b
 			now := time.Now().UTC()
