@@ -1354,8 +1354,8 @@ async function vHome(){
   if(pkh.no_copy)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+'Write each one to a drive, tape or disc.')}">Warning: ${plural(pkh.no_copy,'package')} ${pkh.no_copy===1?'is':'are'} not on any drive yet</a>`);
   if(pkh.failed)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere)}">Warning: ${plural(pkh.failed,'package')} with a copy that failed its check</a>`);
   if(pkh.unchecked)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+'Check the copy on Packages.')}">${plural(pkh.unchecked,'package')} written but not checked yet</a>`);
-  if(pkh.not_met)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+(pkh.not_met_why?'Missing: '+pkh.not_met_why+'. ':'')+'Write another copy that fills the gap.')}">${plural(pkh.not_met,'package')} ${pkh.not_met===1?'has':'have'} a backup that does not meet its protection goal yet</a>`);
-  if(pkh.failed_old)chips.push(`<a class="btn ghost" href="#packages" title="${esc(namesWhere(a=>a.packages_old_failed>0)+'Re-write that copy if you still use the drive.')}">${plural(pkh.failed_old,'package')} ${pkh.failed_old===1?'has':'have'} enough good copies, and one copy that failed its check</a>`);
+  if(pkh.not_met)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+(pkh.not_met_why?'Why: '+pkh.not_met_why+'. ':'')+(pkh.not_met_add_copy?'Write another copy that fills the gap.':''))}">${plural(pkh.not_met,'package')} ${pkh.not_met===1?'has':'have'} a backup that does not meet its protection goal yet</a>`);
+  if(pkh.failed_old)chips.push(`<a class="btn ghost" href="#packages" title="${esc(namesWhere(a=>a.packages_old_failed>0)+'Re-write that copy if you still use the drive.')}">${pkh.failed_old===1?'1 package whose files have':commaN(pkh.failed_old)+' packages whose files have'} enough good copies elsewhere, and one copy that failed its check</a>`);
   if(pkh.short)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+'Write another verified copy to a volume.')}">${plural(pkh.short,'package')} with fewer checked copies than ${goalTxt}</a>`);
   if(hl.drift_unknown)chips.push(`<a class="btn ghost" href="#vault" title="the last rescans could not read where these files are">${commaN(hl.drift_unknown)} file${hl.drift_unknown===1?'':'s'} not checked by the last rescan</a>`);
   if(hl.drift_alarms)chips.push(`<a class="btn ghost" href="#vault">${commaN(hl.drift_alarms)} drift change${hl.drift_alarms===1?'':'s'} · ${hl.drift_archives} archive${hl.drift_archives===1?'':'s'}</a>`);
@@ -1394,7 +1394,7 @@ async function homeFillChecklist(sf,my){
   let html,left=null;
   try{const [cfgr,pre,st]=await Promise.all([api('GET','/api/config'),api('GET','/api/preflight'),api('GET','/api/setup')]);
     html=gettingStarted((cfgr&&cfgr.config)||{},pre||{},sf,st||null,true);
-    left=setupSteps((cfgr&&cfgr.config)||{},pre||{},sf,st||null).items.filter(i=>!i[2]).length;
+    left=setupSteps((cfgr&&cfgr.config)||{},pre||{},sf,st||null).items.filter(i=>!i[2]&&!i[5]).length; // optional steps are not counted, as in nextSetupStep
   }catch(e){html=`<div class="panel err">The getting-started checklist could not be loaded: ${esc(e.message)}. Open Home again to retry.</div>`}
   if(!homeIsCurrent(my))return;
   const el=document.getElementById('hchecklist');if(el)el.innerHTML=html;

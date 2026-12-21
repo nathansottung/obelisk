@@ -343,6 +343,10 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 		}
 		pj := a.Store.packageProtection(coll.ID)
 		ai.PkgStatus, ai.PkgMissing, ai.MirrorStatus, ai.MirrorMissing = pj.Status, pj.Missing, pj.MirrorStatus, pj.MirrorMissing
+		ai.PkgAdds, ai.PkgOverdueOnly, ai.MirrorAdds, ai.MirrorOverdueOnly = pj.Adds, pj.OverdueOnly, pj.MirrorAdds, pj.MirrorOverdue
+		// The files decide for an archive with files, but only when every count was read
+		// and agrees: any file under-protected or without a profile means "not met".
+		ai.FilesMet = homeFilesMet(files, prot, card.UnderProt)
 		archInfo[coll.ID] = ai
 	}
 

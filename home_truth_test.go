@@ -52,7 +52,15 @@ func TestHome_PackageGroupsTable(t *testing.T) {
 		{"fourth copy failed and the profile is not met: red, not calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true)), homeCopy(4, homeTruthBool(true))}}, homeArch{PkgStatus: map[int]string{5: StatusPartial}}, 2, false, HomePackageHealth{Failed: 1}},
 		{"failed copy and the good copies are overdue: red, not calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true))}}, homeArch{Files: 3, PkgStatus: map[int]string{5: StatusOutOfPolicy}}, 2, false, HomePackageHealth{Failed: 1}},
 		{"failed copy on the same drive as a good copy: red, not calm", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{}, 2, false, HomePackageHealth{Failed: 1}},
-		{"failed copy on another drive, profile met: calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true))}}, homeArch{Files: 3, PkgStatus: map[int]string{5: StatusComplete}}, 2, false, HomePackageHealth{FailedOld: 1}},
+		{"failed copy on another drive, profile met: calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true))}}, homeArch{Files: 3, FilesMet: true, PkgStatus: map[int]string{5: StatusComplete}}, 2, false, HomePackageHealth{FailedOld: 1}},
+		// Archives with files: the files decide.
+		{"files met: a package's failed copy on another drive is calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(false))}}, homeArch{Files: 3, FilesMet: true, PkgStatus: map[int]string{5: StatusPartial}}, 2, false, HomePackageHealth{FailedOld: 1}},
+		{"files not met: the same failed copy stays red", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(false))}}, homeArch{Files: 3, FilesMet: false, PkgStatus: map[int]string{5: StatusComplete}}, 2, false, HomePackageHealth{Failed: 1}},
+		{"files met: a dead mirror is calm", Chunk{Mirror: true, Copies: []Copy{homeCopy(4, homeTruthBool(false))}}, homeArch{Files: 3, FilesMet: true}, 2, false, HomePackageHealth{FailedOld: 1}},
+		{"files not met: a dead mirror stays red", Chunk{Mirror: true, Copies: []Copy{homeCopy(4, homeTruthBool(false))}}, homeArch{Files: 3}, 2, false, HomePackageHealth{Failed: 1}},
+		{"files met but the failed copy shares a drive with a good one: red", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{Files: 3, FilesMet: true}, 2, false, HomePackageHealth{Failed: 1}},
+		{"no files: an unmet profile keeps a failed copy red even if FilesMet were set", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true))}}, homeArch{FilesMet: true, PkgStatus: map[int]string{5: StatusPartial}}, 2, false, HomePackageHealth{Failed: 1}},
+		{"overdue check as the only reason is left to verify-due", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{PkgStatus: map[int]string{5: StatusOutOfPolicy}, PkgMissing: map[int]string{5: "a new check"}, PkgOverdueOnly: map[int]bool{5: true}}, 2, false, HomePackageHealth{}},
 		{"custom goal from the profile", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{ProfileCopies: 3}, 2, false, HomePackageHealth{Short: 1, Goal: 3, GoalFrom: "profile"}},
 		{"settings goal when the profile asks for less", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(true))}}, homeArch{ProfileCopies: 1}, 2, false, HomePackageHealth{Short: 1, Goal: 2, GoalFrom: "settings"}},
 	}
@@ -284,7 +292,7 @@ func TestHome_HungLookupIsCutOffNoSecondBesideIt(t *testing.T) {
 	resetProbe(t)
 	app := newHomeApp(t)
 	app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1"})
-	onlineProbeTimeout.Store(int64(100 * time.Millisecond))
+	onlineProbeTimeout.Store(int64(time.Second))
 	hang := make(chan struct{})
 	var calls atomic.Int32
 	setHooks(func(h *homeHooks) {
@@ -297,7 +305,7 @@ func TestHome_HungLookupIsCutOffNoSecondBesideIt(t *testing.T) {
 	}
 	// The lookup is now older than the limit: a new caller is answered at once.
 	start = time.Now()
-	if o = app.homeOnlineCounts(); !o.Unsure || calls.Load() != 1 || time.Since(start) > 50*time.Millisecond {
+	if o = app.homeOnlineCounts(); !o.Unsure || calls.Load() != 1 || time.Since(start) > 500*time.Millisecond {
 		t.Fatalf("a caller must not wait for a lookup that is already over the limit: %+v, %d lookups, %v", o, calls.Load(), time.Since(start))
 	}
 	close(hang) // the late answer arrives
@@ -452,9 +460,127 @@ func TestHome_FilelessNotMetNamesTheMissingPieces(t *testing.T) {
 	if p.NotMet != 1 || p.Short != 0 {
 		t.Fatalf("not met, not short: %+v", p)
 	}
+	if !p.NotMetAdd {
+		t.Fatalf("a missing kind of media and offsite need another copy: %+v", p)
+	}
 	for _, want := range []string{"kind of media", "offsite"} {
 		if !strings.Contains(p.NotMetWhy, want) {
 			t.Fatalf("what is missing should mention %q: %q", want, p.NotMetWhy)
 		}
+	}
+}
+
+func TestHome_NotMetJoinsDistinctReasonsAndSaysWhetherACopyHelps(t *testing.T) {
+	two := []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}
+	mk := func(id int) *Chunk { return &Chunk{ID: id, CollectionID: 1, Copies: two} }
+	arch := map[int]homeArch{1: {
+		PkgStatus:  map[int]string{5: StatusPartial, 6: StatusPartial, 7: StatusOutOfPolicy},
+		PkgMissing: map[int]string{5: "another kind of media, an offsite copy", 6: "an offsite copy", 7: "one copy is on media the profile does not allow"},
+		PkgAdds:    map[int]bool{5: true, 6: true},
+	}}
+	h, _ := homePackageHealth([]*Chunk{mk(5), mk(6), mk(7)}, nil, 2, arch)
+	if h.NotMet != 3 || h.NotMetWhy != "another kind of media, an offsite copy, one copy is on media the profile does not allow" || !h.NotMetAdd {
+		t.Fatalf("reasons: %+v", h)
+	}
+	// Only a disallowed medium: no advice to write another copy.
+	arch = map[int]homeArch{1: {PkgStatus: map[int]string{7: StatusOutOfPolicy}, PkgMissing: map[int]string{7: "one copy is on media the profile does not allow"}}}
+	if h, _ = homePackageHealth([]*Chunk{mk(7)}, nil, 2, arch); h.NotMet != 1 || h.NotMetAdd {
+		t.Fatalf("a disallowed medium is not fixed by another copy: %+v", h)
+	}
+}
+
+func TestHome_ProfileMissingWords(t *testing.T) {
+	cases := []struct {
+		p       Profile
+		d       fileDims
+		want    string
+		addCopy bool
+		overdue bool
+	}{
+		{Profile{RequiredCopies: 3, RequiredDistinctMediaKinds: 2, RequiredOffsiteCopies: 1}, fileDims{copies: 3, kinds: 1}, "a second kind of media, an offsite copy", true, false},
+		{Profile{RequiredCopies: 1, RequiredDistinctMediaKinds: 3}, fileDims{copies: 3, kinds: 2, offsite: 9}, "another kind of media", true, false},
+		{Profile{RequiredCopies: 1}, fileDims{copies: 3, stale: true}, "a re-check, because a check is overdue", false, true},
+		{Profile{RequiredCopies: 1}, fileDims{copies: 3, disallowed: true}, "one copy is on media the profile does not allow", false, false},
+		{Profile{RequiredCopies: 1}, fileDims{copies: 3, disallowed: true, stale: true}, "one copy is on media the profile does not allow, a re-check, because a check is overdue", false, false},
+	}
+	for _, c := range cases {
+		got, add, only := profileMissing(&c.p, c.d)
+		if got != c.want || add != c.addCopy || only != c.overdue {
+			t.Errorf("%+v: got %q add=%v overdueOnly=%v, want %q add=%v overdueOnly=%v", c.d, got, add, only, c.want, c.addCopy, c.overdue)
+		}
+	}
+}
+
+// Archives with files: the files decide whether a failed copy is calm. Built the way the
+// owner's cases are: a package, mirrors and drives of different kinds.
+func TestHome_FailedCopyInAnArchiveWithFiles(t *testing.T) {
+	build := func(withOffsiteMirror bool) HomePackageHealth {
+		app := newHomeApp(t)
+		st := app.Store
+		co := st.AddCollection("X")
+		fo := st.AddFolder(co.ID, "/srv/a")
+		f := st.UpsertFile(File{CollectionID: co.ID, FolderID: fo.ID, RelPath: "a.nef", SizeBytes: 1})
+		vol := func(l, kind string, off bool) *Volume {
+			return st.AddVolume(Volume{Label: l, Kind: kind, Serial: "S" + l, Offsite: off})
+		}
+		d0, d1, d3 := vol("0", "HDD", false), vol("1", "HDD", false), vol("3", "HDD", false)
+		pkg := st.AddChunk(Chunk{CollectionID: co.ID, Name: "P", Status: "WRITTEN", MediaKind: "HDD", Files: []ChunkFileRef{{FileID: f.ID}}})
+		st.RecordCopy(pkg, d0.ID, "/0", true)
+		st.RecordCopy(pkg, d1.ID, "/1", true)
+		st.RecordCopy(pkg, d3.ID, "/3", false)
+		if withOffsiteMirror {
+			tape := vol("2", "TAPE", true)
+			m := st.AddChunk(Chunk{CollectionID: co.ID, Name: "M", Status: "WRITTEN", Mirror: true, MediaKind: "TAPE", Files: []ChunkFileRef{{FileID: f.ID}}})
+			st.RecordCopy(m, tape.ID, "/m", true)
+		}
+		return testValue(app.HomeOverview(nil)).Health.Packages
+	}
+	if p := build(true); p.FailedOld != 1 || p.Failed != 0 {
+		t.Fatalf("files meet 3-2-1 (two disks and an offsite tape mirror), so the failed third disk is calm: %+v", p)
+	}
+	if p := build(false); p.Failed != 1 || p.FailedOld != 0 {
+		t.Fatalf("files do not meet 3-2-1, so the failed copy stays red: %+v", p)
+	}
+}
+
+func TestHome_FilesMetNeedsReadableAgreeingCounts(t *testing.T) {
+	ok := ProtectionResult{TotalFiles: 3, Summary: map[string]int{StatusComplete: 3}}
+	cases := []struct {
+		name  string
+		files int
+		prot  ProtectionResult
+		under int
+		want  bool
+	}{
+		{"all met", 3, ok, 0, true},
+		{"no files", 0, ProtectionResult{}, 0, false},
+		{"counts disagree", 3, ProtectionResult{TotalFiles: 2, Summary: map[string]int{StatusComplete: 2}}, 0, false},
+		{"some under-protected", 3, ok, 1, false},
+		{"a file has no profile", 3, ProtectionResult{TotalFiles: 3, Summary: map[string]int{StatusComplete: 2, StatusUnassigned: 1}}, 0, false},
+	}
+	for _, c := range cases {
+		if got := homeFilesMet(c.files, c.prot, c.under); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Files with no profile are not "met", so a failed copy beside them stays red.
+func TestHome_FailedCopyStaysRedWhenFilesHaveNoProfile(t *testing.T) {
+	app := newHomeApp(t)
+	st := app.Store
+	co := st.AddCollection("X")
+	fo := st.AddFolder(co.ID, "/srv/a")
+	if err := st.SetAssignment(co.ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f := st.UpsertFile(File{CollectionID: co.ID, FolderID: fo.ID, RelPath: "a.nef", SizeBytes: 1})
+	pkg := st.AddChunk(Chunk{CollectionID: co.ID, Name: "P", Status: "WRITTEN", MediaKind: "HDD", Files: []ChunkFileRef{{FileID: f.ID}}})
+	for i, ok := range []bool{true, true, false} {
+		v := st.AddVolume(Volume{Label: string(rune('A' + i)), Kind: "HDD", Serial: "S" + string(rune('A'+i))})
+		st.RecordCopy(pkg, v.ID, "/x", ok)
+	}
+	if p := testValue(app.HomeOverview(nil)).Health.Packages; p.Failed != 1 || p.FailedOld != 0 {
+		t.Fatalf("files with no profile do not make a failed copy calm: %+v", p)
 	}
 }

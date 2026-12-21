@@ -52,14 +52,16 @@ await vHome();
 ck(/2 packages are not on any drive yet/.test(text())&&/1 package written but not checked yet/.test(text())&&/failed its check/.test(text()),'package groups are not worded apart');
 ck(!/Nothing in your archives needs/.test(text())&&!/every package meets its goal/.test(text()),'a failed package reads as fine');
 // 4a. enough checked copies, but the profile wants more: counted apart from "fewer copies"
-HOME=base();HOME.health.packages.not_met=1;HOME.health.packages.not_met_why='a second kind of media, an offsite copy';HOME.archives[0].packages_due=1;
+HOME=base();HOME.health.packages.not_met=1;HOME.health.packages.not_met_why='a second kind of media, an offsite copy';HOME.health.packages.not_met_add_copy=true;HOME.archives[0].packages_due=1;
 await vHome();
 ck(/1 package has a backup that does not meet its protection goal yet/.test(text())&&!/fewer checked copies/.test(text()),'a package that lacks media kinds or offsite is called short of copies: '+text().slice(0,300));
-ck(/title="[^"]*Missing: a second kind of media, an offsite copy/.test(view()),'the tooltip does not say what is missing');
+ck(/title="[^"]*Why: a second kind of media, an offsite copy\. Write another copy/.test(view()),'the tooltip does not say what is missing');
+HOME.health.packages.not_met_why='one copy is on media the profile does not allow';HOME.health.packages.not_met_add_copy=false;await vHome();
+ck(/Why: one copy is on media the profile does not allow\./.test(view())&&!/Write another copy/.test(view()),'advice to write another copy where it would not help');
 // 4b. good copies meet the goal and one old copy failed: calm, not red, and no green sentence
 HOME=base();HOME.health.packages.failed_old=1;HOME.archives[0].packages_old_failed=1;
 await vHome();
-ck(/<a class="btn ghost"[^>]*>1 package has enough good copies, and one copy that failed its check/.test(view()),'the old failed copy is not a calm chip: '+text().slice(0,300));
+ck(/<a class="btn ghost"[^>]*>1 package whose files have enough good copies elsewhere, and one copy that failed its check/.test(view()),'the old failed copy is not a calm chip: '+text().slice(0,300));
 ck(/title="[^"]*Re-write that copy if you still use the drive\./.test(view()),'the old failed copy has no tooltip');
 ck(!/btn danger/.test(view())&&!/Nothing in your archives needs/.test(text())&&!/every package meets its goal/.test(text()),'an old failed copy reads as red or as all clear');
 // 5. no backup, goal not met, out of policy: separate words, honest links
@@ -120,7 +122,10 @@ ck(/Loading the checklist/.test(view())&&/hchecklist/.test(view()),'no place for
 await wait(500);
 ck(preCalls>=1&&/Getting started|GETTING STARTED|checklist/i.test(slots.hchecklist.innerHTML),'the checklist never filled in: '+slots.hchecklist.innerHTML.slice(0,100));
 ck(/id="hgs"[^>]*min-height/.test(view()),'no fixed-height line for the checklist before it loads: '+view().slice(0,300));
-ck(slots.hgs&&/Getting started: \d+ steps? left/.test(slots.hgs.innerHTML)&&/<button[^>]*onclick="homeShowSteps\(\)"[^>]*>Show the steps<\/button>/.test(slots.hgs.innerHTML),'the line does not say how many steps are left: '+(slots.hgs&&slots.hgs.innerHTML));
+const sv=setupSteps({},{},{verified_copy:false},null).items,leftN=sv.filter(i=>!i[2]&&!i[5]).length;
+ck(leftN<sv.filter(i=>!i[2]).length,'test needs an optional step to prove it is left out');
+ck(slots.hgs&&slots.hgs.innerHTML.includes('Getting started: '+leftN+' step'+(leftN===1?'':'s')+' left')&&/<button[^>]*onclick="homeShowSteps\(\)"[^>]*>Show the steps<\/button>/.test(slots.hgs.innerHTML),'the count includes optional steps or is missing: '+(slots.hgs&&slots.hgs.innerHTML)+' expected '+leftN);
+ck(slots.hgs&&true&&/<button[^>]*onclick="homeShowSteps\(\)"[^>]*>Show the steps<\/button>/.test(slots.hgs.innerHTML),'the line does not say how many steps are left: '+(slots.hgs&&slots.hgs.innerHTML));
 let scrolled=0,focused=0;slots.hchecklist.scrollIntoView=()=>{scrolled++};slots.hchecklist.focus=()=>{focused++};
 homeShowSteps();
 ck(scrolled===1&&focused===1,'"Show the steps" does not scroll to the checklist and move the keyboard there');

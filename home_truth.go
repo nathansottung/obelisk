@@ -13,15 +13,16 @@ import (
 // falls in at most one group, checked in this order: a failed copy first, however many
 // good copies there are, then no copy, then none checked, then too few checked copies.
 type HomePackageHealth struct {
-	Goal      int    `json:"goal"`                  // checked copies wanted; 0 when archives use different goals
-	GoalFrom  string `json:"goal_from,omitempty"`   // "settings", "profile" or "mixed": where Goal comes from
-	NoCopy    int    `json:"no_copy"`               // built, but on no drive, tape or disc yet
-	Failed    int    `json:"failed"`                // a current copy failed its last check and the good copies do not meet the goal
-	FailedOld int    `json:"failed_old"`            // good copies meet the goal, and one old copy failed its check
-	Unchecked int    `json:"unchecked"`             // written, but no copy has passed a full check
-	NotMet    int    `json:"not_met"`               // enough checked copies, but the protection profile asks for more (media kinds, offsite, check age)
-	NotMetWhy string `json:"not_met_why,omitempty"` // what is missing, in words, for the first such package
-	Short     int    `json:"short"`                 // some checked copies, fewer than the goal
+	Goal      int    `json:"goal"`                       // checked copies wanted; 0 when archives use different goals
+	GoalFrom  string `json:"goal_from,omitempty"`        // "settings", "profile" or "mixed": where Goal comes from
+	NoCopy    int    `json:"no_copy"`                    // built, but on no drive, tape or disc yet
+	Failed    int    `json:"failed"`                     // a current copy failed its last check and the good copies do not meet the goal
+	FailedOld int    `json:"failed_old"`                 // good copies meet the goal, and one old copy failed its check
+	Unchecked int    `json:"unchecked"`                  // written, but no copy has passed a full check
+	NotMet    int    `json:"not_met"`                    // enough checked copies, but the protection profile asks for more (media kinds, offsite, check age)
+	NotMetWhy string `json:"not_met_why,omitempty"`      // the distinct reasons, in words, across such packages
+	NotMetAdd bool   `json:"not_met_add_copy,omitempty"` // filling a gap takes another copy
+	Short     int    `json:"short"`                      // some checked copies, fewer than the goal
 }
 
 // Any reports whether some package needs attention.
@@ -37,6 +38,16 @@ type homeArch struct {
 	MirrorStatus  string
 	PkgMissing    map[int]string // what the profile still wants, in words, per package
 	MirrorMissing string
+	// FilesMet: the archive has files, every one of them meets its profile, and the counts
+	// could be read. Then the files decide: a failed copy is calm if it shares no drive
+	// with a good one.
+	FilesMet bool
+	// Whether filling the gap takes another copy, and whether an overdue check is the only
+	// reason a package falls short (the verify-due chip already says that).
+	PkgAdds           map[int]bool
+	PkgOverdueOnly    map[int]bool
+	MirrorAdds        bool
+	MirrorOverdueOnly bool
 }
 
 // homeArchPackages is one archive's packages, for its card.
@@ -82,6 +93,7 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 			}
 		}
 	}
+	var notMetReasons []string
 	shortGoals := map[string]int{} // "from/goal" of archives with a short package
 	for _, c := range chunks {
 		if retired[c.CollectionID] {
@@ -124,8 +136,16 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 			}
 		}
 		pkgUnmet := unmet(a.PkgStatus[c.ID])
+		// In an archive with files the files decide whether a failed copy matters; in one
+		// without, the packages' own copies and profile do.
+		calm := failed && !sharesDrive
+		if a.Files > 0 {
+			calm = calm && a.FilesMet
+		} else {
+			calm = calm && vc >= need && !pkgUnmet && !c.Mirror
+		}
 		switch {
-		case failed && vc >= need && !sharesDrive && !pkgUnmet && !(c.Mirror && a.Files == 0):
+		case calm:
 			out.FailedOld++
 			ap.OldFailed++
 			per[c.CollectionID] = ap
@@ -144,11 +164,10 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 			case len(mirrorDrives[c.CollectionID]) < goal:
 				out.Short++
 				shortGoals[from+"/"+strconv.Itoa(goal)] = goal
-			case unmet(a.MirrorStatus):
+			case unmet(a.MirrorStatus) && !a.MirrorOverdueOnly:
 				out.NotMet++
-				if out.NotMetWhy == "" {
-					out.NotMetWhy = a.MirrorMissing
-				}
+				notMetReasons = addReasons(notMetReasons, a.MirrorMissing)
+				out.NotMetAdd = out.NotMetAdd || a.MirrorAdds
 			default:
 				per[c.CollectionID] = ap
 				continue
@@ -156,11 +175,10 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 		case vc < goal:
 			out.Short++
 			shortGoals[from+"/"+strconv.Itoa(goal)] = goal
-		case a.Files == 0 && pkgUnmet:
+		case a.Files == 0 && pkgUnmet && !a.PkgOverdueOnly[c.ID]:
 			out.NotMet++
-			if out.NotMetWhy == "" {
-				out.NotMetWhy = a.PkgMissing[c.ID]
-			}
+			notMetReasons = addReasons(notMetReasons, a.PkgMissing[c.ID])
+			out.NotMetAdd = out.NotMetAdd || a.PkgAdds[c.ID]
 		default:
 			per[c.CollectionID] = ap
 			continue
@@ -168,6 +186,7 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 		ap.Due++
 		per[c.CollectionID] = ap
 	}
+	out.NotMetWhy = strings.Join(notMetReasons, ", ")
 	// Say which goal was used: one goal when every short archive shares it, else mixed.
 	switch len(shortGoals) {
 	case 0:
@@ -197,4 +216,31 @@ func distinctLocations(locs []*Location, vols []*Volume) int {
 		}
 	}
 	return len(seen)
+}
+
+// addReasons adds the reasons in a comma-separated list that are not already there.
+func addReasons(have []string, list string) []string {
+	for _, r := range strings.Split(list, ", ") {
+		r = strings.TrimSpace(r)
+		if r == "" {
+			continue
+		}
+		dup := false
+		for _, h := range have {
+			if h == r {
+				dup = true
+			}
+		}
+		if !dup {
+			have = append(have, r)
+		}
+	}
+	return have
+}
+
+// homeFilesMet says every file of an archive meets its profile: there are files, the
+// protection count covers all of them, none is under-protected and none lacks a profile.
+// When the numbers disagree they could not be read right, so the answer is no.
+func homeFilesMet(files int, prot ProtectionResult, underProtected int) bool {
+	return files > 0 && prot.TotalFiles == files && underProtected == 0 && prot.Summary[StatusUnassigned] == 0
 }

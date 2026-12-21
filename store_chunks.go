@@ -654,8 +654,12 @@ func (s *Store) PackageHeaders(collectionID int) []*Chunk {
 type packageJudgement struct {
 	Status        map[int]string // package -> status against the whole profile
 	Missing       map[int]string // package -> what the profile still wants, in words
+	Adds          map[int]bool   // package -> filling the gap takes another copy
+	OverdueOnly   map[int]bool   // package -> an overdue check is the only reason
 	MirrorStatus  string         // the archive's mirrors taken together; empty when it has none
 	MirrorMissing string
+	MirrorAdds    bool
+	MirrorOverdue bool
 }
 
 // packageProtection says how the archive's protection profile judges each of its
@@ -670,7 +674,7 @@ func (s *Store) packageProtection(collectionID int) packageJudgement {
 	}
 	locs := s.locationsMapLocked()
 	prof := s.resolveProfileLocked(collectionID, "")
-	out := packageJudgement{Status: map[int]string{}, Missing: map[int]string{}}
+	out := packageJudgement{Status: map[int]string{}, Missing: map[int]string{}, Adds: map[int]bool{}, OverdueOnly: map[int]bool{}}
 	union := map[string]physCopy{}
 	mirrors := false
 	for _, ch := range s.c.Chunks {
@@ -687,35 +691,46 @@ func (s *Store) packageProtection(collectionID int) packageJudgement {
 		}
 		d := dimsFromCopies(pcs, prof)
 		out.Status[ch.ID] = statusFor(prof, d)
-		out.Missing[ch.ID] = profileMissing(prof, d)
+		out.Missing[ch.ID], out.Adds[ch.ID], out.OverdueOnly[ch.ID] = profileMissing(prof, d)
 	}
 	if mirrors {
 		d := dimsFromCopies(union, prof)
-		out.MirrorStatus, out.MirrorMissing = statusFor(prof, d), profileMissing(prof, d)
+		out.MirrorStatus = statusFor(prof, d)
+		out.MirrorMissing, out.MirrorAdds, out.MirrorOverdue = profileMissing(prof, d)
 	}
 	return out
 }
 
 // profileMissing names, in words, what a profile still wants beyond what the copies give.
-func profileMissing(prof *Profile, d fileDims) string {
+// addsCopy says whether filling the gap takes another copy; overdueOnly says an overdue
+// check is the only reason (the verify-due warning already covers that).
+func profileMissing(prof *Profile, d fileDims) (why string, addsCopy, overdueOnly bool) {
 	if prof == nil {
-		return ""
+		return "", false, false
 	}
 	var m []string
 	if d.copies < prof.RequiredCopies {
 		m = append(m, "more checked copies")
+		addsCopy = true
 	}
 	if d.kinds < prof.RequiredDistinctMediaKinds {
-		m = append(m, "a second kind of media")
+		if d.kinds+1 == 2 {
+			m = append(m, "a second kind of media")
+		} else {
+			m = append(m, "another kind of media")
+		}
+		addsCopy = true
 	}
 	if d.offsite < prof.RequiredOffsiteCopies {
 		m = append(m, "an offsite copy")
+		addsCopy = true
 	}
 	if d.disallowed {
-		m = append(m, "a copy on media the profile allows")
+		m = append(m, "one copy is on media the profile does not allow")
 	}
 	if d.stale {
-		m = append(m, "a newer check")
+		m = append(m, "a re-check, because a check is overdue")
 	}
-	return strings.Join(m, ", ")
+	overdueOnly = d.stale && !d.disallowed && !addsCopy
+	return strings.Join(m, ", "), addsCopy, overdueOnly
 }
