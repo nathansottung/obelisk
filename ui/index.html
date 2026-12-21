@@ -1314,7 +1314,7 @@ async function vHome(){
     if(noBk)bits.push(`<span class="etag due">${commaN(noBk)} file${noBk===1?'':'s'} with no backup</span>`);
     if(shortF)bits.push(`<span class="etag due">${commaN(shortF)} file${shortF===1?'':'s'} that ${shortF===1?'does':'do'} not meet your protection goal yet</span>`);
     if(oop)bits.push(`<span class="etag due">${commaN(oop)} file${oop===1?'':'s'} to check again or on media you did not allow</span>`);
-    if(a.packages_old_failed)bits.push(`<span class="etag">${commaN(a.packages_old_failed)} package${a.packages_old_failed===1?'':'s'} with an old failed copy</span>`);
+    if(a.packages_old_failed)bits.push(`<span class="etag">${commaN(a.packages_old_failed)} package${a.packages_old_failed===1?'':'s'} with a failed copy, enough good ones elsewhere</span>`);
     if(a.packages_due)bits.push(`<span class="etag due" title="${a.package_goal?'Goal: '+a.package_goal+' checked cop'+(a.package_goal===1?'y':'ies')+(a.goal_from==='profile'?' (protection profile)':' (Settings)'):''}">${commaN(a.packages_due)} package${a.packages_due===1?'':'s'} to look at</span>`);
     if(!bits.length&&a.protected)bits.push(`<span class="etag enc">${commaN(a.protected)} protected</span>`);
     if(!bits.length&&a.packages)bits.push('<span class="etag enc">every package meets its goal</span>');
@@ -1355,7 +1355,7 @@ async function vHome(){
   if(pkh.failed)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere)}">Warning: ${plural(pkh.failed,'package')} with a copy that failed its check</a>`);
   if(pkh.unchecked)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+'Check the copy on Packages.')}">${plural(pkh.unchecked,'package')} written but not checked yet</a>`);
   if(pkh.not_met)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+(pkh.not_met_why?'Why: '+pkh.not_met_why+'. ':'')+(pkh.not_met_add_copy?'Write another copy that fills the gap.':''))}">${plural(pkh.not_met,'package')} ${pkh.not_met===1?'has':'have'} a backup that does not meet its protection goal yet</a>`);
-  if(pkh.failed_old)chips.push(`<a class="btn ghost" href="#packages" title="${esc(namesWhere(a=>a.packages_old_failed>0)+'Re-write that copy if you still use the drive.')}">${pkh.failed_old===1?'1 package whose files have':commaN(pkh.failed_old)+' packages whose files have'} enough good copies elsewhere, and one copy that failed its check</a>`);
+  if(pkh.failed_old)chips.push(`<a class="btn ghost" href="#packages" title="${esc(namesWhere(a=>a.packages_old_failed>0)+'Re-write that copy if you still use the drive.')}">${plural(pkh.failed_old,'package')} with a failed copy, but enough good copies elsewhere</a>`);
   if(pkh.short)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+'Write another verified copy to a volume.')}">${plural(pkh.short,'package')} with fewer checked copies than ${goalTxt}</a>`);
   if(hl.drift_unknown)chips.push(`<a class="btn ghost" href="#vault" title="the last rescans could not read where these files are">${commaN(hl.drift_unknown)} file${hl.drift_unknown===1?'':'s'} not checked by the last rescan</a>`);
   if(hl.drift_alarms)chips.push(`<a class="btn ghost" href="#vault">${commaN(hl.drift_alarms)} drift change${hl.drift_alarms===1?'':'s'} · ${hl.drift_archives} archive${hl.drift_archives===1?'':'s'}</a>`);

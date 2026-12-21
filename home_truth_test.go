@@ -7,6 +7,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -54,9 +56,11 @@ func TestHome_PackageGroupsTable(t *testing.T) {
 		{"failed copy on the same drive as a good copy: red, not calm", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{}, 2, false, HomePackageHealth{Failed: 1}},
 		{"failed copy on another drive, profile met: calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true))}}, homeArch{Files: 3, FilesMet: true, PkgStatus: map[int]string{5: StatusComplete}}, 2, false, HomePackageHealth{FailedOld: 1}},
 		// Archives with files: the files decide.
-		{"files met: a package's failed copy on another drive is calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(false))}}, homeArch{Files: 3, FilesMet: true, PkgStatus: map[int]string{5: StatusPartial}}, 2, false, HomePackageHealth{FailedOld: 1}},
-		{"files not met: the same failed copy stays red", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(false))}}, homeArch{Files: 3, FilesMet: false, PkgStatus: map[int]string{5: StatusComplete}}, 2, false, HomePackageHealth{Failed: 1}},
-		{"files met: a dead mirror is calm", Chunk{Mirror: true, Copies: []Copy{homeCopy(4, homeTruthBool(false))}}, homeArch{Files: 3, FilesMet: true}, 2, false, HomePackageHealth{FailedOld: 1}},
+		{"files not met but the package's own good copies meet the profile: calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(false))}}, homeArch{Files: 3, FilesMet: false, PkgStatus: map[int]string{5: StatusComplete}}, 2, false, HomePackageHealth{FailedOld: 1}},
+		{"files met: a package's failed copy on another drive is calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(false))}}, homeArch{Files: 3, FilesMet: true, Covered: map[int]bool{5: true}, PkgStatus: map[int]string{5: StatusPartial}}, 2, false, HomePackageHealth{FailedOld: 1}},
+		{"files not met: the same failed copy stays red", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(false))}}, homeArch{Files: 3, FilesMet: false, PkgStatus: map[int]string{5: StatusPartial}}, 2, false, HomePackageHealth{Failed: 1}},
+		{"files met: a dead mirror is calm", Chunk{Mirror: true, Copies: []Copy{homeCopy(4, homeTruthBool(false))}}, homeArch{Files: 3, FilesMet: true, Covered: map[int]bool{0: true}}, 2, false, HomePackageHealth{FailedOld: 1}},
+		{"files met but the package holds more than the files cover: red", Chunk{ID: 5, Mirror: true, Copies: []Copy{homeCopy(4, homeTruthBool(false))}}, homeArch{Files: 3, FilesMet: true}, 2, false, HomePackageHealth{Failed: 1}},
 		{"files not met: a dead mirror stays red", Chunk{Mirror: true, Copies: []Copy{homeCopy(4, homeTruthBool(false))}}, homeArch{Files: 3}, 2, false, HomePackageHealth{Failed: 1}},
 		{"files met but the failed copy shares a drive with a good one: red", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{Files: 3, FilesMet: true}, 2, false, HomePackageHealth{Failed: 1}},
 		{"no files: an unmet profile keeps a failed copy red even if FilesMet were set", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true))}}, homeArch{FilesMet: true, PkgStatus: map[int]string{5: StatusPartial}}, 2, false, HomePackageHealth{Failed: 1}},
@@ -519,12 +523,13 @@ func TestHome_FailedCopyInAnArchiveWithFiles(t *testing.T) {
 		st := app.Store
 		co := st.AddCollection("X")
 		fo := st.AddFolder(co.ID, "/srv/a")
-		f := st.UpsertFile(File{CollectionID: co.ID, FolderID: fo.ID, RelPath: "a.nef", SizeBytes: 1})
+		f := st.UpsertFile(File{CollectionID: co.ID, FolderID: fo.ID, RelPath: "a.nef", SizeBytes: 1, Hash: strings.Repeat("cd", 32)})
+		ref := ChunkFileRef{FileID: f.ID, RelPath: "a.nef", SizeBytes: 1, Hash: f.Hash}
 		vol := func(l, kind string, off bool) *Volume {
 			return st.AddVolume(Volume{Label: l, Kind: kind, Serial: "S" + l, Offsite: off})
 		}
 		d0, d1, d3 := vol("0", "HDD", false), vol("1", "HDD", false), vol("3", "HDD", false)
-		pkg := st.AddChunk(Chunk{CollectionID: co.ID, Name: "P", Status: "WRITTEN", MediaKind: "HDD", Files: []ChunkFileRef{{FileID: f.ID}}})
+		pkg := st.AddChunk(Chunk{CollectionID: co.ID, Name: "P", Status: "WRITTEN", MediaKind: "HDD", Files: []ChunkFileRef{ref}})
 		st.RecordCopy(pkg, d0.ID, "/0", true)
 		st.RecordCopy(pkg, d1.ID, "/1", true)
 		st.RecordCopy(pkg, d3.ID, "/3", false)
@@ -576,11 +581,160 @@ func TestHome_FailedCopyStaysRedWhenFilesHaveNoProfile(t *testing.T) {
 	}
 	f := st.UpsertFile(File{CollectionID: co.ID, FolderID: fo.ID, RelPath: "a.nef", SizeBytes: 1})
 	pkg := st.AddChunk(Chunk{CollectionID: co.ID, Name: "P", Status: "WRITTEN", MediaKind: "HDD", Files: []ChunkFileRef{{FileID: f.ID}}})
-	for i, ok := range []bool{true, true, false} {
+	for i, ok := range []bool{true, false} {
 		v := st.AddVolume(Volume{Label: string(rune('A' + i)), Kind: "HDD", Serial: "S" + string(rune('A'+i))})
 		st.RecordCopy(pkg, v.ID, "/x", ok)
 	}
 	if p := testValue(app.HomeOverview(nil)).Health.Packages; p.Failed != 1 || p.FailedOld != 0 {
 		t.Fatalf("files with no profile do not make a failed copy calm: %+v", p)
+	}
+}
+
+// refsOf lists a package's files the way a build does: id, path, size and hash.
+func refsOf(t *testing.T, app *App, coll int, names ...string) []ChunkFileRef {
+	t.Helper()
+	var out []ChunkFileRef
+	for _, n := range names {
+		for f, err := range app.Store.FilesOf(coll) {
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f.RelPath == n {
+				out = append(out, ChunkFileRef{FileID: f.ID, RelPath: f.RelPath, SizeBytes: f.SizeBytes, Hash: f.Hash})
+			}
+		}
+	}
+	return out
+}
+
+// A package whose only copy failed, in an archive whose scanned files are all protected
+// by another package. Home may call that failure calm only when the failed package holds
+// nothing the files do not cover.
+func TestHome_FailedOnlyCopyIsCalmOnlyWhenItsContentsAreCovered(t *testing.T) {
+	type scenario struct {
+		name     string
+		failed   func(t *testing.T, app *App, coll int, src string) Chunk // the failed package
+		wantCalm bool
+	}
+	scenarios := []scenario{
+		{"adopted, listing unknown", func(t *testing.T, app *App, coll int, src string) Chunk {
+			return Chunk{ListingUnknown: true, Adopted: true}
+		}, false},
+		{"listing marked unknown even though entries are present", func(t *testing.T, app *App, coll int, src string) Chunk {
+			return Chunk{ListingUnknown: true, Files: refsOf(t, app, coll, "a.txt", "b.txt")}
+		}, false},
+		{"adopted, empty listing", func(t *testing.T, app *App, coll int, src string) Chunk {
+			return Chunk{Adopted: true}
+		}, false},
+		{"adopted, entries match no scanned file", func(t *testing.T, app *App, coll int, src string) Chunk {
+			refs := refsOf(t, app, coll, "a.txt")
+			refs = append(refs, ChunkFileRef{FileID: 987654, RelPath: "elsewhere.txt", Hash: strings.Repeat("ab", 32)})
+			return Chunk{Adopted: true, Files: refs}
+		}, false},
+		{"entry with no hash", func(t *testing.T, app *App, coll int, src string) Chunk {
+			refs := refsOf(t, app, coll, "a.txt", "b.txt")
+			refs[0].Hash = ""
+			return Chunk{Files: refs}
+		}, false},
+		{"file edited and rescanned: the package holds the old version", func(t *testing.T, app *App, coll int, src string) Chunk {
+			old := refsOf(t, app, coll, "a.txt", "b.txt") // taken before the edit
+			if err := os.WriteFile(filepath.Join(src, "a.txt"), []byte("a edited"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := app.ScanFolder(coll, src, func(float64, string) {}); err != nil {
+				t.Fatal(err)
+			}
+			return Chunk{Files: old}
+		}, false},
+		{"file removed from the source and rescanned: its record stays, unprotected", func(t *testing.T, app *App, coll int, src string) Chunk {
+			if err := os.Remove(filepath.Join(src, "b.txt")); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := app.ScanFolder(coll, src, func(float64, string) {}); err != nil {
+				t.Fatal(err)
+			}
+			return Chunk{Files: refsOf(t, app, coll, "a.txt", "b.txt")}
+		}, false},
+		{"an entry is a file of another archive", func(t *testing.T, app *App, coll int, src string) Chunk {
+			other := app.Store.AddCollection("Other")
+			ofo := app.Store.AddFolder(other.ID, "/srv/other")
+			of := app.Store.UpsertFile(File{CollectionID: other.ID, FolderID: ofo.ID, RelPath: "o.txt", SizeBytes: 1, Hash: strings.Repeat("ef", 32)})
+			refs := refsOf(t, app, coll, "a.txt", "b.txt")
+			return Chunk{Files: append(refs, ChunkFileRef{FileID: of.ID, RelPath: "o.txt", SizeBytes: 1, Hash: of.Hash})}
+		}, false},
+		{"a file and its entry both have no hash", func(t *testing.T, app *App, coll int, src string) Chunk {
+			var folder int
+			for f, err := range app.Store.FilesOf(coll) {
+				if err != nil {
+					t.Fatal(err)
+				}
+				folder = f.FolderID
+			}
+			n := app.Store.UpsertFile(File{CollectionID: coll, FolderID: folder, RelPath: "n.txt", SizeBytes: 1})
+			refs := refsOf(t, app, coll, "a.txt", "b.txt")
+			return Chunk{Files: append(refs, ChunkFileRef{FileID: n.ID, RelPath: "n.txt", SizeBytes: 1})}
+		}, false},
+		{"contents are current files with the same hashes", func(t *testing.T, app *App, coll int, src string) Chunk {
+			return Chunk{Files: refsOf(t, app, coll, "a.txt", "b.txt")}
+		}, true},
+	}
+	for _, sc := range scenarios {
+		app := newHomeApp(t)
+		st := app.Store
+		src := t.TempDir()
+		writeTree(t, src, map[string]string{"a.txt": "alpha", "b.txt": "bravo"})
+		coll := st.AddCollection("X")
+		if err := st.SetAssignment(coll.ID, "", "single-copy"); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := app.ScanFolder(coll.ID, src, func(float64, string) {}); err != nil {
+			t.Fatal(err)
+		}
+		fc := sc.failed(t, app, coll.ID, src)
+		fc.CollectionID, fc.Name, fc.Status, fc.MediaKind = coll.ID, "F", "WRITTEN", "HDD"
+		failed := st.AddChunk(fc)
+		bad := st.AddVolume(Volume{Label: "BAD", Kind: "HDD", Serial: "SB"})
+		st.RecordCopy(failed, bad.ID, "/bad", false)
+		// Another package holds the current version of every file that still has a record, and has a good copy.
+		good := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "G", Status: "WRITTEN", MediaKind: "HDD", HashAlg: "SHA256",
+			Files: refsOf(t, app, coll.ID, "a.txt", "b.txt", "n.txt")})
+		gv := st.AddVolume(Volume{Label: "GOOD", Kind: "HDD", Serial: "SG"})
+		st.RecordCopy(good, gv.ID, "/good", true)
+		if sc.name == "file removed from the source and rescanned: its record stays, unprotected" {
+			// the removed file's content is held by nothing that works: only the failed package has it
+			if err := st.SetChunkFiles(good, refsOf(t, app, coll.ID, "a.txt")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p := testValue(app.HomeOverview(nil)).Health.Packages
+		calm := p.FailedOld == 1 && p.Failed == 0
+		red := p.Failed == 1 && p.FailedOld == 0
+		if sc.wantCalm && !calm || !sc.wantCalm && !red {
+			t.Errorf("%s: want calm=%v, got %+v", sc.name, sc.wantCalm, p)
+		}
+	}
+}
+
+// The package's own good copies can be enough: then a failed third copy is calm even when
+// its listing cannot be read.
+func TestHome_FailedCopyIsCalmWhenThePackageHasEnoughGoodCopies(t *testing.T) {
+	app := newHomeApp(t)
+	st := app.Store
+	src := t.TempDir()
+	writeTree(t, src, map[string]string{"a.txt": "alpha"})
+	coll := st.AddCollection("X")
+	if err := st.SetAssignment(coll.ID, "", "single-copy"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := app.ScanFolder(coll.ID, src, func(float64, string) {}); err != nil {
+		t.Fatal(err)
+	}
+	ch := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "P", Status: "WRITTEN", MediaKind: "HDD", ListingUnknown: true, Adopted: true})
+	for i, ok := range []bool{true, true, false} {
+		v := st.AddVolume(Volume{Label: string(rune('A' + i)), Kind: "HDD", Serial: "S" + string(rune('A'+i))})
+		st.RecordCopy(ch, v.ID, "/x", ok)
+	}
+	if p := testValue(app.HomeOverview(nil)).Health.Packages; p.FailedOld != 1 || p.Failed != 0 {
+		t.Fatalf("two good copies meet the goal, so the failed third is calm: %+v", p)
 	}
 }

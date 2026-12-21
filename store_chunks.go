@@ -734,3 +734,41 @@ func profileMissing(prof *Profile, d fileDims) (why string, addsCopy, overdueOnl
 	overdueOnly = d.stale && !d.disallowed && !addsCopy
 	return strings.Join(m, ", "), addsCopy, overdueOnly
 }
+
+// packagesCovered says, for each package given, whether everything it holds is covered by
+// the archive's current files: its listing is known and not empty, nothing is set aside as
+// unknown, and every entry has a hash and is a current file of the same archive with that
+// same hash. One lock, one read of each listing. A listing that cannot be read is not
+// covered.
+func (s *Store) packagesCovered(ids []int) map[int]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		ch := s.chunkLocked(id)
+		if ch == nil || ch.ListingUnknown {
+			continue
+		}
+		refs, err := s.chunkListLocked(ch, listFiles)
+		if err != nil || len(refs) == 0 {
+			continue
+		}
+		if unknown, err := s.chunkListLocked(ch, listUnknown); err != nil || len(unknown) > 0 {
+			continue
+		}
+		covered := true
+		for _, ref := range refs {
+			if ref.Hash == "" {
+				covered = false
+				break
+			}
+			f, err := s.fileLocked(ref.FileID)
+			if err != nil || f == nil || f.CollectionID != ch.CollectionID || f.Hash != ref.Hash {
+				covered = false
+				break
+			}
+		}
+		out[id] = covered
+	}
+	return out
+}

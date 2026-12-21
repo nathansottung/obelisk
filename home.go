@@ -350,6 +350,34 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 		archInfo[coll.ID] = ai
 	}
 
+	// For a failed copy in an archive with files, ask once which packages hold nothing but
+	// what the archive's current files cover.
+	var failedIDs []int
+	for _, c := range chunks {
+		if ai, ok := archInfo[c.CollectionID]; !ok || ai.Files == 0 || retired[c.CollectionID] {
+			continue
+		}
+		for _, cp := range c.Copies {
+			if !cp.Superseded && cp.VerifyOK != nil && !*cp.VerifyOK {
+				failedIDs = append(failedIDs, c.ID)
+				break
+			}
+		}
+	}
+	if len(failedIDs) > 0 {
+		covered := a.Store.packagesCovered(failedIDs)
+		for _, c := range chunks {
+			if covered[c.ID] {
+				ai := archInfo[c.CollectionID]
+				if ai.Covered == nil {
+					ai.Covered = map[int]bool{}
+				}
+				ai.Covered[c.ID] = true
+				archInfo[c.CollectionID] = ai
+			}
+		}
+	}
+
 	var pkgPer map[int]homeArchPackages
 	data.Health.Packages, pkgPer = homePackageHealth(chunks, retired, cfg.RequiredCopies, archInfo)
 	for i := range data.Archives {

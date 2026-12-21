@@ -61,7 +61,7 @@ ck(/Why: one copy is on media the profile does not allow\./.test(view())&&!/Writ
 // 4b. good copies meet the goal and one old copy failed: calm, not red, and no green sentence
 HOME=base();HOME.health.packages.failed_old=1;HOME.archives[0].packages_old_failed=1;
 await vHome();
-ck(/<a class="btn ghost"[^>]*>1 package whose files have enough good copies elsewhere, and one copy that failed its check/.test(view()),'the old failed copy is not a calm chip: '+text().slice(0,300));
+ck(/<a class="btn ghost"[^>]*>1 package with a failed copy, but enough good copies elsewhere/.test(view()),'the old failed copy is not a calm chip: '+text().slice(0,300));
 ck(/title="[^"]*Re-write that copy if you still use the drive\./.test(view()),'the old failed copy has no tooltip');
 ck(!/btn danger/.test(view())&&!/Nothing in your archives needs/.test(text())&&!/every package meets its goal/.test(text()),'an old failed copy reads as red or as all clear');
 // 5. no backup, goal not met, out of policy: separate words, honest links

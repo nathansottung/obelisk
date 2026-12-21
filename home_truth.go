@@ -44,6 +44,9 @@ type homeArch struct {
 	FilesMet bool
 	// Whether filling the gap takes another copy, and whether an overdue check is the only
 	// reason a package falls short (the verify-due chip already says that).
+	// Covered: packages (with a failed copy) whose contents are all current files of the
+	// archive, with the same hashes.
+	Covered           map[int]bool
 	PkgAdds           map[int]bool
 	PkgOverdueOnly    map[int]bool
 	MirrorAdds        bool
@@ -138,12 +141,10 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 		pkgUnmet := unmet(a.PkgStatus[c.ID])
 		// In an archive with files the files decide whether a failed copy matters; in one
 		// without, the packages' own copies and profile do.
-		calm := failed && !sharesDrive
-		if a.Files > 0 {
-			calm = calm && a.FilesMet
-		} else {
-			calm = calm && vc >= need && !pkgUnmet && !c.Mirror
-		}
+		// Calm when the package's own good copies are enough, or (archive with files) when
+		// the files are all met and this package holds nothing the files do not cover.
+		ownEnough := vc >= need && !pkgUnmet && !c.Mirror
+		calm := failed && !sharesDrive && (ownEnough || (a.Files > 0 && a.FilesMet && a.Covered[c.ID]))
 		switch {
 		case calm:
 			out.FailedOld++
