@@ -14,7 +14,7 @@ A couple of words used below:
 ## Setup
 
 **Symptom:** The status lamp says **"setup needed — see Settings."**
-**Why:** One of the three tools (tar, gpg, or par2) is not installed on your computer, so the app is not fully ready.
+**Why:** tar or par2 is not installed on your computer (gpg too, if you use encryption), so the app is not fully ready.
 **Fix:** Open the **Settings** tab — it shows per-computer hints for installing each tool. On **Windows**, `tar` already ships with Windows 10 and later; get `gpg` from **Gpg4win**; get `par2` with `choco install par2cmdline`. On a **Mac**, use Homebrew: `brew install gnupg` and `brew install par2`. On **Linux**, use your package manager (for example `apt install par2 gnupg tar`). After installing, click around Settings and confirm each tool shows **"found."**
 
 **Symptom:** The **Settings** page or another screen seems slow the very first time you open it.

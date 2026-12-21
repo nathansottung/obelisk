@@ -240,7 +240,7 @@ func detectLTFSMountsBounded(d time.Duration) []string {
 // a slow tool probe.
 func (a *App) Preflight() map[string]any {
 	if _, err := a.LoadConfig(); err != nil {
-		return map[string]any{"ok": false, "error": err.Error()}
+		return map[string]any{"ok": false, "ready": false, "error": err.Error()}
 	}
 	a.pfMu.Lock()
 	defer a.pfMu.Unlock()
@@ -251,10 +251,42 @@ func (a *App) Preflight() map[string]any {
 	return a.pfVal
 }
 
+// preflightReady says whether the status lamp reads ready. tar and par2 are always
+// needed. gpg and the keystores are needed only when encryption is in use.
+func preflightReady(tar, par2, gpg, encryptionInUse, keystoresOK bool) bool {
+	if !tar || !par2 {
+		return false
+	}
+	if !encryptionInUse {
+		return true
+	}
+	return gpg && keystoresOK
+}
+
+// encryptionInUse is true when keystores are configured, or an encrypted package
+// or a key is on record.
+func (a *App) encryptionInUse(cfg Config) bool {
+	if len(cfg.KeystorePaths) > 0 {
+		return true
+	}
+	if a.Store == nil {
+		return false
+	}
+	if len(a.Store.KeyMetas()) > 0 {
+		return true
+	}
+	for _, c := range a.Store.Chunks(0) {
+		if c.Encrypted {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *App) computePreflight() map[string]any {
 	cfg, err := a.LoadConfig()
 	if err != nil {
-		return map[string]any{"ok": false, "error": err.Error()}
+		return map[string]any{"ok": false, "ready": false, "error": err.Error()}
 	}
 	out := map[string]any{}
 	hints := []string{}
@@ -278,6 +310,8 @@ func (a *App) computePreflight() map[string]any {
 	}
 	ks := a.KeystoreStatus()
 	out["keystores"] = ks
+	inUse := a.encryptionInUse(cfg)
+	out["encryption_in_use"] = inUse
 	// LTFS tape detection is purely informational — it NEVER affects "ok". Absence
 	// just means "no tape mounted"; HDD and optical need no LTFS. Bounded by a
 	// timeout so a slow volume probe can never hang Preflight.
@@ -321,6 +355,11 @@ func (a *App) computePreflight() map[string]any {
 	// informational; never affects "ok". Reads drive health only.
 	out["tape_tool"] = a.tapeToolStatus(cfg)
 	out["ok"] = allOK && ks["ok"].(bool)
+	// "ready" is what the status lamp shows: keystores and gpg only count when
+	// encryption is in use. "ok" keeps its meaning (all tools and keystores).
+	toolOK := func(name string) bool { m, _ := out[name].(map[string]any); b, _ := m["ok"].(bool); return b }
+	ksOK, _ := ks["ok"].(bool)
+	out["ready"] = preflightReady(toolOK("tar"), toolOK("par2"), toolOK("gpg"), inUse, ksOK)
 	out["hints"] = hints
 	return out
 }
@@ -2077,4 +2116,11 @@ Full file list: %[13]s
 No compression anywhere — extracted bytes are the originals.
 ==========================================================
 `, c.Name, n, n, par2Home, segJoinList(c), decrypt, c.HashAlg, c.EncHash, c.TarHash, pl, pl, mediumManifestName(c), fileListNote(c))
+}
+
+// dropPreflightCache makes the next Preflight read the current settings.
+func (a *App) dropPreflightCache() {
+	a.pfMu.Lock()
+	a.pfVal = nil
+	a.pfMu.Unlock()
 }

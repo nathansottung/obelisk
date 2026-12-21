@@ -10,7 +10,7 @@ We will do five things:
 4. **Build** one package.
 5. **Write** that package to an external hard drive and let the app verify it.
 
-Before you start, open Obelisk in your browser at http://127.0.0.1:7821 and check the status **lamp** at the bottom-left reads **"tar · gpg · par2 · keys ready"**. If it says **"setup needed — see Settings"**, do the "Set up safely" guide first.
+Before you start, open Obelisk in your browser at http://127.0.0.1:7821 and check the status **lamp** at the bottom-left reads **"tar · gpg · par2 · keys ready"** (with encryption) or **"tar · par2 ready · encryption not set up"** (without). If it says **"setup needed — see Settings"**, do the "Set up safely" guide first.
 
 Have your external hard drive plugged in. A "mounted" drive means it shows up with a drive letter like `E:\` that you can open. Make sure yours is mounted before the writing step.
 
