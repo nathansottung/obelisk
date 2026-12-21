@@ -56,17 +56,13 @@ func (d *DestRoot) removeWork(rel string) error {
 	return removeKindInRoot(d.root, v, kindRestoreWork)
 }
 
-// copyForRepair copies the payload enc and every par2 file of its set (enc.par2,
-// enc.vol….par2) into dir, and returns the copy of the payload. Only enc's folder
-// is read; nothing is written there.
-func copyForRepair(enc, dir string) (string, error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
+// repairFileNames lists the payload enc and every par2 file of its set (enc.par2,
+// enc.vol….par2) in enc's folder, by name.
+func repairFileNames(enc string) ([]string, error) {
 	src, base := filepath.Dir(enc), filepath.Base(enc)
 	entries, err := os.ReadDir(src)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	names := []string{base}
 	for _, e := range entries {
@@ -75,12 +71,80 @@ func copyForRepair(enc, dir string) (string, error) {
 			names = append(names, n)
 		}
 	}
+	return names, nil
+}
+
+// copyForRepair copies the payload enc and every par2 file of its set (enc.par2,
+// enc.vol….par2) into dir, and returns the copy of the payload. Only enc's folder
+// is read; nothing is written there.
+func copyForRepair(enc, dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	names, err := repairFileNames(enc)
+	if err != nil {
+		return "", err
+	}
+	src := filepath.Dir(enc)
 	for _, n := range names {
 		if err := copyFile(filepath.Join(src, n), filepath.Join(dir, n)); err != nil {
 			return "", err
 		}
 	}
-	return filepath.Join(dir, base), nil
+	return filepath.Join(dir, filepath.Base(enc)), nil
+}
+
+// repairSpaceNeed is what a par2 repair of enc takes in the restore's work folder:
+// the copy of the payload and of its par2 files, and the repaired payload par2
+// writes beside the damaged copy, which it keeps as NAME.1. When the whole package is
+// to be extracted (no members named), the files unpacked into the same folder come
+// on top: the package's data size, or the payload's size when that is not recorded.
+func repairSpaceNeed(c *Chunk, enc string, members []string) (int64, error) {
+	names, err := repairFileNames(enc)
+	if err != nil {
+		return 0, err
+	}
+	var payload, sets int64
+	for i, n := range names {
+		fi, err := os.Stat(filepath.Join(filepath.Dir(enc), n))
+		if err != nil {
+			return 0, err
+		}
+		if i == 0 {
+			payload = fi.Size()
+		} else {
+			sets += fi.Size()
+		}
+	}
+	need := 2*payload + sets
+	if len(members) == 0 {
+		if c != nil && c.DataBytes > 0 {
+			need += c.DataBytes
+		} else {
+			need += payload
+		}
+	}
+	return need, nil
+}
+
+// checkRepairSpace stops a repair that would not fit, before anything is copied.
+// Free space that cannot be read does not stop it, as the other space checks.
+func checkRepairSpace(c *Chunk, enc, outputDir string, work restoreWork, members []string) error {
+	need, err := repairSpaceNeed(c, enc, members)
+	if err != nil {
+		return nil
+	}
+	free, err := destFree(work.abs)
+	if err != nil || free < 0 || free >= need {
+		return nil
+	}
+	return fmt.Errorf("not enough room to repair %s: the repair needs %s free in %s, but only %s is free. The data under %s is damaged, and par2 repairs a copy in the restore's work folder, so the damaged copy stays as it is. Nothing was copied. To go on, restore into a folder on a drive with at least %s free",
+		c.Name, humanBytes(need), outputDir, humanBytes(free), filepath.Dir(enc), humanBytes(need))
+}
+
+// repairedNote says what a successful repair did and did not do.
+func repairedNote(c *Chunk, sourceDir string) string {
+	return fmt.Sprintf("The copy of %s at %s was damaged. Obelisk repaired it with par2 in its own work folder, and the restored files come from the repaired data. The damaged copy itself was NOT changed and is still damaged: replace it, or repair it with par2.", c.Name, sourceDir)
 }
 
 // publishRestored moves what was extracted into w to its real names in dest.

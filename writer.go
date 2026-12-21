@@ -1066,6 +1066,9 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			// whatever folder the package is read from, a source included) is only
 			// ever read: par2 rewrites the file it repairs and leaves the damaged
 			// original beside it.
+			if err := checkRepairSpace(c, enc, outputDir, work, members); err != nil {
+				return nil, err
+			}
 			progress(0.10, "par2 repair (on a copy)")
 			stage = "par2 repair"
 			copied, cerr := copyForRepair(enc, filepath.Join(work.abs, "repair"))
@@ -1133,7 +1136,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 		if xerr != nil {
 			return nil, fmt.Errorf("tar extract failed: %v", xerr)
 		}
-		res, err := a.finishRestore(c, tgt, outputDir, repaired, restoreWarnings, progress)
+		res, err := a.finishRestore(c, tgt, sourceDir, outputDir, repaired, restoreWarnings, progress)
 		succeeded = err == nil
 		return res, err
 	}
@@ -1185,7 +1188,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 		}
 		return nil, fmt.Errorf("tar extract failed: %v", terr)
 	}
-	res, err := a.finishRestore(c, tgt, outputDir, repaired, restoreWarnings, progress)
+	res, err := a.finishRestore(c, tgt, sourceDir, outputDir, repaired, restoreWarnings, progress)
 	succeeded = err == nil
 	return res, err
 }
@@ -1209,7 +1212,7 @@ func hashRefusal(c *Chunk, sourceDir string, noPar2 bool) error {
 
 // finishRestore publishes what was extracted into the work folder to its real
 // names in the output folder (refusing any name already taken) and reports.
-func (a *App) finishRestore(c *Chunk, tgt *restoreTarget, outputDir string, repaired bool, warnings []string, progress func(float64, string)) (map[string]any, error) {
+func (a *App) finishRestore(c *Chunk, tgt *restoreTarget, sourceDir, outputDir string, repaired bool, warnings []string, progress func(float64, string)) (map[string]any, error) {
 	progress(0.9, "placing restored files")
 	n, warns, err := tgt.publish()
 	if err != nil {
@@ -1222,6 +1225,10 @@ func (a *App) finishRestore(c *Chunk, tgt *restoreTarget, outputDir string, repa
 	progress(1.0, "restored")
 	a.Store.Log("restore", fmt.Sprintf("%s -> %s: %d file(s) (repaired=%v)", c.Name, outputDir, n, repaired))
 	res := restoreResult(c, outputDir, repaired, warnings)
+	if repaired {
+		res["repair_note"] = repairedNote(c, sourceDir)
+		a.Store.Log("restore", res["repair_note"].(string))
+	}
 	res["files"] = n
 	return res, nil
 }

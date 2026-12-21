@@ -3384,10 +3384,12 @@ function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j
   if(j.kind==='incremental')return (r.message?`<div style="font-size:11px;margin-top:3px">${esc(r.message).replace(/Warning:/g,'<b style="color:var(--warn)">Warning:</b>')}</div>`:'')+keptNote(r);
   if(j.kind==='reconcile'&&r.collection_id)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick="vDrift(${r.collection_id},'')">View drift (${r.changes||0}${r.unknown?' · '+r.unknown+' unknown':''})</button>`;
   if(j.kind==='adopt'&&r.verified!=null)return adoptResult(r);
-  if(j.kind==='restore')return lostCredit(r);
+  if(j.kind==='restore')return repairedLine(r)+lostCredit(r);
   if((j.kind==='write'||j.kind==='burn')&&r.repair_set)return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.repair_set)}</div>`;
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
+// A restore that repaired a damaged copy says so, and that the copy itself was not changed.
+function repairedLine(r){return r&&r.repair_note?`<div style="font-size:11.5px;margin-top:3px;color:var(--warn)"><b>Repaired.</b> ${esc(r.repair_note)}</div>`:''}
 // Each adopted package a check left without credit, why, and what to do; and what a
 // restore has to warn about.
 function lostCredit(r){
