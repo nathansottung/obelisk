@@ -565,7 +565,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // (input), and its arguments as JSON in data-args, built with callArgs (escaped
 // as an attribute value, so the browser hands back exactly the JSON). Only the
 // functions listed in UI_CALLS can be called this way.
-const UI_CALLS=new Set(['adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','sysPickCancel','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
+const UI_CALLS=new Set(['stagingCreate','adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','sysPickCancel','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
 const callArgs=(...a)=>esc(JSON.stringify(a));
 function _uiDispatch(attr,e){
   const el=e&&e.target&&e.target.closest?e.target.closest('['+attr+']'):null;if(!el)return;
@@ -4465,13 +4465,33 @@ async function removeLeftover(path){
 // What the server says about a staging folder path (it only reads). Statuses: exists, missing,
 // file, refused, away, error. A request that itself fails is shown as that failure.
 async function stagingState(path){return api('POST','/api/staging/check',{path})}
-function stagingWhy(c){return c.status==='missing'?'The staging folder '+c.path+' does not exist yet. Create it first, then save again.':(c.reason||'It cannot be used.')}
+function stagingWhy(c){return c.status==='missing'?'The staging folder '+c.path+' does not exist yet. Use "Create this folder" under the box, then save.':(c.reason||'It cannot be used.')}
+// Said once, with the button: how many empty folders the click makes.
+function stagingMissingHTML(c){const n=(c.parents||0)+1;
+  return `<span style="color:var(--warn)">This folder does not exist yet.</span> Creating it makes ${n===1?'1 empty folder':n+' empty folders ('+(n-1)+' above it too)'}; nothing that exists is changed. <button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px" data-call="stagingCreate">Create this folder</button>`}
+// The only place a staging folder is made: the user's click on "Create this folder". It makes
+// the empty folder(s), then saves the settings. A refusal or failure shows the real reason and
+// saves nothing.
+let _stagingBusy=false;
+async function stagingCreate(){
+  if(_stagingBusy)return;_stagingBusy=true;
+  const el=$('#stginfo'),path=(($('#st')||{}).value||'').trim();
+  try{
+    const c=await stagingState(path);
+    if(c.status!=='missing'){await stagingSpace();return}
+    await api('POST','/api/staging/create',{path,folder:c.folder,confirm:true});
+    toast('Staging folder created');
+    if(!_saveBusy){_saveBusy=true;try{await saveCfgRun(beginSave('stginfo'))}finally{_saveBusy=false}}
+  }catch(e){if(el)el.innerHTML=`<span style="color:var(--bad)">Nothing was saved. ${esc(e.message)}</span>`;toast(e.message,1)}
+  finally{_stagingBusy=false}
+}
 async function stagingSpace(){
   const el=$('#stginfo');if(!el)return;const path=(($('#st')||{}).value||'').trim();
   if(!path){el.textContent='No staging folder set yet — pick one above.';return;}
   try{const c=await stagingState(path);
     if(c.status==='exists'){const r=await api('GET','/api/pathinfo?path='+encodeURIComponent(path));
       el.innerHTML=`Free space here: <b>${GB(r.free_bytes)} GB</b>.`}
+    else if(c.status==='missing')el.innerHTML=stagingMissingHTML(c);
     else el.innerHTML=`<span style="color:var(--warn)">${esc(stagingWhy(c))}</span>`;
   }catch(e){el.innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`}
 }

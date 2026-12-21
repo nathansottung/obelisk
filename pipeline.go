@@ -2186,7 +2186,7 @@ func (a *App) dropPreflightCache() {
 func checkStagingExists(dir string) error {
 	if _, err := os.Stat(dir); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("the staging folder %s does not exist. Create it, or choose another in Settings (Storage & staging). Nothing was changed", dir)
+			return fmt.Errorf("the staging folder %s does not exist. In Settings (Storage & staging), use the Create this folder button, or choose another folder. Nothing was changed", dir)
 		}
 	}
 	return nil

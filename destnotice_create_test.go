@@ -37,7 +37,7 @@ func TestDestCreateNotice_IsAQuestionNamingTheFolderOnce(t *testing.T) {
 
 func TestCheckStagingExists_SaysPlainlyWhenMissing(t *testing.T) {
 	err := checkStagingExists(filepath.Join(t.TempDir(), "gone"))
-	if err == nil || !strings.Contains(err.Error(), "does not exist") || !strings.Contains(err.Error(), "Settings") || strings.Contains(err.Error(), "GetFileAttributes") {
+	if err == nil || !strings.Contains(err.Error(), "does not exist") || !strings.Contains(err.Error(), "Create this folder") || strings.Contains(err.Error(), "GetFileAttributes") {
 		t.Fatalf("a missing staging folder gave %v", err)
 	}
 	if err := checkStagingExists(t.TempDir()); err != nil {

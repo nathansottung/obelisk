@@ -291,6 +291,39 @@ const cases=[
   await saveCfgRun({seq:0,where:'x'});
   ck(__calls.includes('PUT /api/config'),'an existing staging folder was not saved (stubbed Mac answer)');
 
+  // the "Create this folder" button: shown for a missing folder only, makes folders only on
+  // the click, then saves; a refusal or failure saves nothing and shows the reason
+  __over={};
+  const info=__el('#stginfo');
+  __el('#st').value='C:\\data\\a\\stage';__el('#st').defaultValue='';
+  stage({status:'missing',path:'C:\\data\\a\\stage',folder:'C:\\data\\a\\stage',parents:1});
+  await stagingSpace();
+  ck(info.innerHTML.includes('data-call="stagingCreate"')&&/2 empty folders \(1 above it too\)/.test(info.innerHTML),'a missing folder offers the button and says how many folders: '+info.innerHTML);
+  ck(UI_CALLS.has('stagingCreate'),'the button is not in UI_CALLS');
+  for(const st of ['file','refused','away','error']){
+    stage({status:st,path:'X',reason:'reason '+st});await stagingSpace();
+    ck(!info.innerHTML.includes('stagingCreate')&&info.innerHTML.includes('reason '+st),'status '+st+' must not offer the button: '+info.innerHTML);
+  }
+  stage({status:'missing',path:'C:\\data\\a\\stage',folder:'C:\\data\\a\\stage',parents:0});
+  __calls=[];await saveCfgRun({seq:0,where:'x'});
+  ck(!__calls.some(c=>c.includes('/api/staging/create'))&&!__calls.includes('PUT /api/config'),'saving alone made a folder or saved: '+__calls);
+  // the click
+  __calls=[];
+  __over['POST /api/staging/create']=()=>{stage({status:'exists',path:'C:\\\\data\\\\a\\\\stage'});return J({status:'exists',made:1})};
+  await stagingCreate();
+  const iC=__calls.indexOf('POST /api/staging/create'),iP=__calls.indexOf('PUT /api/config');
+  ck(iC>=0&&iP>iC,'the click should create, then save: '+__calls);
+  // creation fails: nothing is saved, and the real reason shows
+  stage({status:'missing',path:'C:\\\\data\\\\a\\\\stage',folder:'C:\\\\data\\\\a\\\\stage',parents:0});
+  __calls=[];globalThis.__toasts.length=0;
+  __over['POST /api/staging/create']=()=>({status:400,ok:false,statusText:'x',json:async()=>({error:'cannot create the staging folder component "a": access denied'})});
+  await stagingCreate();
+  ck(!__calls.includes('PUT /api/config')&&/access denied/.test(info.innerHTML)&&/Nothing was saved/.test(info.innerHTML),'a failed creation: '+info.innerHTML+' '+__calls);
+  // a folder that is no longer missing is not made again
+  __calls=[];stage({status:'exists',path:'C:\\data\\a\\stage'});
+  await stagingCreate();
+  ck(!__calls.some(c=>c.includes('/api/staging/create')),'the click made a folder that already exists');
+
   console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
   process.exit(__fail.length?1:0);
 })();
