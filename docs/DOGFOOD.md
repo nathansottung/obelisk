@@ -11,13 +11,15 @@ the table at the end, and write down what you saw ("When something fails").
 **How this was checked.** Written against commit `dd271ca`. The app was driven through
 its web API (not the browser) on one Windows PC, with small made-up files and a folder
 standing in for the drive; a second and third copy of Obelisk on the same PC, each with
-its own empty catalog, stood in for the other machines. No one has clicked through the
-steps in a browser, no second PC was used, and no real exFAT drive was used. Every
+its own empty catalog, stood in for the other machines. No one clicked through the steps in
+a browser for that check, and no second PC was used. Every
 PowerShell block below was run with a folder standing in for the drive. The drive-label
 lookup in 1.3 was **not** run against a real volume: it was tested only by replacing it
 with that folder's path. The bash blocks were run in Git Bash on Windows. Button labels
-come from reading `ui/index.html`. A step marked **(not tried)** has never been run by
-anyone: Mac, NAS, Docker, a real exFAT drive, a drive really unplugged.
+come from reading `ui/index.html`. A step marked **(not tried)** had never been run by
+anyone when this guide was written: Mac, NAS, Docker, a real exFAT drive, a drive really
+unplugged. The owner has since run part of the laptop steps with a real exFAT drive: see
+the table in section 9.
 
 **Order.** First evening: steps A, H, B and S, on the two Windows PCs. Second evening:
 C (Mac) and D (NAS). Do them in order; later steps need the drive from A.
@@ -514,23 +516,28 @@ run `compare_hashes /PATH/TO/THE/MOUNTED/DRIVE/originals-hashes.txt /PATH/TO/A/N
 
 ## 9. Pass/fail table
 
-✓ pass, ✗ fail, n/a not applicable. `G1` and the others are in section 8.
+✓ pass, ✗ fail, n/a not applicable. An empty cell has no result yet. `G1` and the others
+are in section 8.
+
+Laptop results so far, as the owner reported them on 2026-12-20: "laptop scan, build, exFAT
+write, offline search and restore passed; 105 files matched". Only the cells those words
+cover are ticked.
 
 | Check | A laptop | B desktop | C Mac | D NAS |
 |---|---|---|---|---|
 | Start-up line shows `dogfood-<SHA>` | | | | n/a if only D1 to D3 |
-| Scan count equals source (A1, A7) | | n/a | n/a | n/a |
+| Scan count equals source (A1, A7) | scan passed; count not reported | n/a | n/a | n/a |
 | Plan encryption off; row says plaintext (A8, A9) | | n/a | n/a | n/a |
-| Build reaches STAGED (A9) | | n/a | n/a | n/a |
-| Write reaches VERIFIED (A10, A11) | | n/a | n/a (G1) | n/a |
+| Build reaches STAGED (A9) | ✓ | n/a | n/a | n/a |
+| Write reaches VERIFIED (A10, A11) | ✓ | n/a | n/a (G1) | n/a |
 | Drive holds the expected files (A12) | | | | |
 | Verify medium passes (A13, B5, C6, D6) | | | | n/a if only D1 to D3 |
-| Find a file by name, drive unplugged (A15) | | n/a (G3) | n/a (G3) | n/a (G3) |
+| Find a file by name, drive unplugged (A15) | ✓ | n/a (G3) | n/a (G3) | n/a (G3) |
 | Hand restore: par2 verify, tar, hash matches RESTORE.txt (H2, H3, C4, D1, D3) | n/a | | | |
 | Hand restore hashes equal the originals (H4, C4, D2) | n/a | | | |
 | Adopt: one adopted package (B3, C6, D6) | n/a | | | n/a if only D1 to D3 |
-| Full restore into a new folder (A16, B6, C7, D7) | | | | n/a (G5) unless D7 works |
-| Restored hashes match (A17, B7, C8, D7) | | | | n/a (G5) unless D7 works |
+| Full restore into a new folder (A16, B6, C7, D7) | ✓ | | | n/a (G5) unless D7 works |
+| Restored hashes match (A17, B7, C8, D7) | ✓ 105 files | | | n/a (G5) unless D7 works |
 | Damaged copy: par2 verify fails (S3) | | | n/a | n/a |
 | par2 repair, then verify passes (S4, S5) | | | n/a | n/a |
 | Restore from repaired copy matches (S6) | | | n/a | n/a |
@@ -543,8 +550,8 @@ n/a. Step S runs on either Windows PC; put the result in that PC's column.
 |---|---|
 | Date | |
 | Commit `<SHA>` | |
-| Drive: make, size, format | |
-| File count and size | |
+| Drive: make, size, format | exFAT; make and size not recorded |
+| File count and size | 105 files on the laptop run; size not recorded |
 | Notes | |
 
 ### When something fails
