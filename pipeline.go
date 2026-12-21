@@ -919,9 +919,34 @@ type PlanResult struct {
 	Spanned   []map[string]any `json:"spanned_chunks"` // each: chunk, rel_path, size_bytes, media_required
 	Payload   int64            `json:"payload_budget_bytes"`
 	Staging   map[string]any   `json:"staging"`
+	// Drive is set when the plan was made for a plugged-in drive: how the packages
+	// together compare with that drive's free space.
+	Drive *PlanDriveFit `json:"drive,omitempty"`
+}
+
+// PlanDriveFit compares a drive plan's packages with the drive's free space. Each
+// package is sized for the whole drive, so several packages usually do not fit
+// together on it.
+type PlanDriveFit struct {
+	Path       string `json:"path"`
+	Label      string `json:"label,omitempty"`
+	FreeBytes  int64  `json:"free_bytes"`
+	TotalBytes int64  `json:"total_bytes"`
+	Packages   int    `json:"packages"`
+	Fits       bool   `json:"fits"`
 }
 
 func (a *App) Plan(collectionID int, mediaKind string, targetGB float64, par2 int, encrypted bool, scopePrefix string) (*PlanResult, error) {
+	return a.planSized(collectionID, mediaKind, targetGB, par2, encrypted, scopePrefix, false)
+}
+
+// planSized is Plan; with tarOverhead each file counts with its tar header and
+// padding, used when a drive is the target and the packages must really fit it.
+func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, par2 int, encrypted bool, scopePrefix string, tarOverhead bool) (*PlanResult, error) {
+	cost := func(f *File) int64 { return f.SizeBytes }
+	if tarOverhead {
+		cost = func(f *File) int64 { return tarCost(f.SizeBytes, f.RelPath) }
+	}
 	cfg, cfgErr := a.LoadConfig()
 	if cfgErr != nil {
 		return nil, cfgErr
@@ -973,7 +998,7 @@ func (a *App) Plan(collectionID int, mediaKind string, targetGB float64, par2 in
 		if bh, ok := backedHash[f.ID]; ok && (bh == "" || bh == f.Hash) {
 			continue // genuinely backed up (or a legacy chunk with no recorded hash)
 		}
-		if f.SizeBytes > payload {
+		if cost(f) > payload {
 			bigFiles = append(bigFiles, f)
 			continue
 		}
@@ -1005,7 +1030,7 @@ func (a *App) Plan(collectionID int, mediaKind string, targetGB float64, par2 in
 		group := byRoot[fid]
 		sort.Slice(group, func(i, j int) bool { return group[i].RelPath < group[j].RelPath })
 		var batch []ChunkFileRef
-		var size int64
+		var size, used int64 // size: file bytes; used: what they take in the package
 		flush := func() error {
 			if len(batch) == 0 {
 				return nil
@@ -1019,17 +1044,18 @@ func (a *App) Plan(collectionID int, mediaKind string, targetGB float64, par2 in
 				return err
 			}
 			res.Chunks = append(res.Chunks, c)
-			batch, size = nil, 0
+			batch, size, used = nil, 0, 0
 			return nil
 		}
 		for _, f := range group {
-			if len(batch) > 0 && size+f.SizeBytes > payload {
+			if len(batch) > 0 && used+cost(f) > payload {
 				if err := flush(); err != nil {
 					return nil, err
 				}
 			}
 			batch = append(batch, ChunkFileRef{FileID: f.ID, RelPath: f.RelPath, SizeBytes: f.SizeBytes, Hash: f.Hash})
 			size += f.SizeBytes
+			used += cost(f)
 		}
 		if err := flush(); err != nil {
 			return nil, err
