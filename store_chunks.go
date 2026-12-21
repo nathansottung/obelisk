@@ -650,11 +650,18 @@ func (s *Store) PackageHeaders(collectionID int) []*Chunk {
 	return out
 }
 
+// packageJudgement is how an archive's protection profile judges its packages.
+type packageJudgement struct {
+	Status        map[int]string // package -> status against the whole profile
+	Missing       map[int]string // package -> what the profile still wants, in words
+	MirrorStatus  string         // the archive's mirrors taken together; empty when it has none
+	MirrorMissing string
+}
+
 // packageProtection says how the archive's protection profile judges each of its
 // packages (copies, media kinds, offsite, allowed media, check age), and its mirrors
-// taken together. Home uses it for an archive with no files, which the per-file counts
-// cannot judge.
-func (s *Store) packageProtection(collectionID int) (map[int]string, string) {
+// taken together. Home uses it to judge packages the per-file counts cannot.
+func (s *Store) packageProtection(collectionID int) packageJudgement {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	vols := map[int]*Volume{}
@@ -663,7 +670,7 @@ func (s *Store) packageProtection(collectionID int) (map[int]string, string) {
 	}
 	locs := s.locationsMapLocked()
 	prof := s.resolveProfileLocked(collectionID, "")
-	per := map[int]string{}
+	out := packageJudgement{Status: map[int]string{}, Missing: map[int]string{}}
 	union := map[string]physCopy{}
 	mirrors := false
 	for _, ch := range s.c.Chunks {
@@ -678,10 +685,37 @@ func (s *Store) packageProtection(collectionID int) (map[int]string, string) {
 			}
 			continue
 		}
-		per[ch.ID] = statusFor(prof, dimsFromCopies(pcs, prof))
+		d := dimsFromCopies(pcs, prof)
+		out.Status[ch.ID] = statusFor(prof, d)
+		out.Missing[ch.ID] = profileMissing(prof, d)
 	}
-	if !mirrors {
-		return per, ""
+	if mirrors {
+		d := dimsFromCopies(union, prof)
+		out.MirrorStatus, out.MirrorMissing = statusFor(prof, d), profileMissing(prof, d)
 	}
-	return per, statusFor(prof, dimsFromCopies(union, prof))
+	return out
+}
+
+// profileMissing names, in words, what a profile still wants beyond what the copies give.
+func profileMissing(prof *Profile, d fileDims) string {
+	if prof == nil {
+		return ""
+	}
+	var m []string
+	if d.copies < prof.RequiredCopies {
+		m = append(m, "more checked copies")
+	}
+	if d.kinds < prof.RequiredDistinctMediaKinds {
+		m = append(m, "a second kind of media")
+	}
+	if d.offsite < prof.RequiredOffsiteCopies {
+		m = append(m, "an offsite copy")
+	}
+	if d.disallowed {
+		m = append(m, "a copy on media the profile allows")
+	}
+	if d.stale {
+		m = append(m, "a newer check")
+	}
+	return strings.Join(m, ", ")
 }

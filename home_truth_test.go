@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -44,23 +45,27 @@ func TestHome_PackageGroupsTable(t *testing.T) {
 		{"mirror, archive has files, unchecked", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, nil)}}, homeArch{Files: 5}, 2, false, HomePackageHealth{Unchecked: 1}},
 		{"mirror, archive has files, failed", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, homeTruthBool(false))}}, homeArch{Files: 5}, 2, false, HomePackageHealth{Failed: 1}},
 		{"mirror, no files, one drive of two", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, homeTruthBool(true))}}, homeArch{}, 2, false, HomePackageHealth{Short: 1}},
-		{"no files: copies met but the profile wants another kind", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{PkgStatus: map[int]string{5: StatusPartial}}, 2, false, HomePackageHealth{Short: 1}},
+		{"no files: copies met but the profile wants another kind", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{PkgStatus: map[int]string{5: StatusPartial}, PkgMissing: map[int]string{5: "a second media kind"}}, 2, false, HomePackageHealth{NotMet: 1}},
 		{"no files: profile fully met", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{PkgStatus: map[int]string{5: StatusComplete}}, 2, false, HomePackageHealth{}},
-		{"no files: out of policy", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{PkgStatus: map[int]string{5: StatusOutOfPolicy}}, 2, false, HomePackageHealth{Short: 1}},
-		{"no files: mirrors on two drives but the profile wants offsite", Chunk{ID: 5, Mirror: true, Copies: []Copy{homeCopy(1, homeTruthBool(true))}}, homeArch{MirrorStatus: StatusPartial}, 1, false, HomePackageHealth{Short: 1}},
+		{"no files: out of policy", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{PkgStatus: map[int]string{5: StatusOutOfPolicy}}, 2, false, HomePackageHealth{NotMet: 1}},
+		{"no files: mirrors on two drives but the profile wants offsite", Chunk{ID: 5, Mirror: true, Copies: []Copy{homeCopy(1, homeTruthBool(true))}}, homeArch{MirrorStatus: StatusPartial}, 1, false, HomePackageHealth{NotMet: 1}},
+		{"fourth copy failed and the profile is not met: red, not calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true)), homeCopy(4, homeTruthBool(true))}}, homeArch{PkgStatus: map[int]string{5: StatusPartial}}, 2, false, HomePackageHealth{Failed: 1}},
+		{"failed copy and the good copies are overdue: red, not calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true))}}, homeArch{Files: 3, PkgStatus: map[int]string{5: StatusOutOfPolicy}}, 2, false, HomePackageHealth{Failed: 1}},
+		{"failed copy on the same drive as a good copy: red, not calm", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{}, 2, false, HomePackageHealth{Failed: 1}},
+		{"failed copy on another drive, profile met: calm", Chunk{ID: 5, Copies: []Copy{homeCopy(1, homeTruthBool(false)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true))}}, homeArch{Files: 3, PkgStatus: map[int]string{5: StatusComplete}}, 2, false, HomePackageHealth{FailedOld: 1}},
 		{"custom goal from the profile", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true))}}, homeArch{ProfileCopies: 3}, 2, false, HomePackageHealth{Short: 1, Goal: 3, GoalFrom: "profile"}},
 		{"settings goal when the profile asks for less", Chunk{Copies: []Copy{homeCopy(1, homeTruthBool(true))}}, homeArch{ProfileCopies: 1}, 2, false, HomePackageHealth{Short: 1, Goal: 2, GoalFrom: "settings"}},
 	}
 	for _, c := range cases {
 		c.chunk.CollectionID = 1
 		got, per := homePackageHealth([]*Chunk{&c.chunk}, map[int]bool{1: c.retired}, c.settings, map[int]homeArch{1: c.arch})
-		if got.NoCopy != c.want.NoCopy || got.Failed != c.want.Failed || got.FailedOld != c.want.FailedOld || got.Unchecked != c.want.Unchecked || got.Short != c.want.Short {
+		if got.NoCopy != c.want.NoCopy || got.Failed != c.want.Failed || got.FailedOld != c.want.FailedOld || got.NotMet != c.want.NotMet || got.Unchecked != c.want.Unchecked || got.Short != c.want.Short {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
 		if c.want.Goal != 0 && (got.Goal != c.want.Goal || got.GoalFrom != c.want.GoalFrom) {
 			t.Errorf("%s: goal %d from %q, want %d from %q", c.name, got.Goal, got.GoalFrom, c.want.Goal, c.want.GoalFrom)
 		}
-		if due := per[1].Due; !c.retired && due != got.NoCopy+got.Failed+got.Unchecked+got.Short {
+		if due := per[1].Due; !c.retired && due != got.NoCopy+got.Failed+got.Unchecked+got.NotMet+got.Short {
 			t.Errorf("%s: card says %d to look at, health says %+v", c.name, due, got)
 		}
 	}
@@ -177,7 +182,7 @@ func resetProbe(t *testing.T) {
 	orig, to := hooks.Load(), onlineProbeTimeout.Load() // orig may be nil: the real hooks
 	clear := func() {
 		onlineProbe.mu.Lock()
-		onlineProbe.val = nil
+		onlineProbe.val, onlineProbe.inflight = nil, nil
 		onlineProbe.mu.Unlock()
 	}
 	clear()
@@ -273,7 +278,8 @@ func TestHome_HTTPDoesNotWaitForTheDriveLookup(t *testing.T) {
 }
 
 // A lookup that hangs is cut off and reported as unsure. No second lookup starts beside
-// it; when it finally answers, that answer is kept for the next caller.
+// it, and once it is older than the limit nobody waits for it again. When it finally
+// answers, the answer is kept, but it counts as unsure because it took too long.
 func TestHome_HungLookupIsCutOffNoSecondBesideIt(t *testing.T) {
 	resetProbe(t)
 	app := newHomeApp(t)
@@ -289,16 +295,17 @@ func TestHome_HungLookupIsCutOffNoSecondBesideIt(t *testing.T) {
 	if time.Since(start) > 3*time.Second || !o.Unsure || o.VolumesOnline != 0 {
 		t.Fatalf("a hung lookup must be cut off and reported as unsure: %+v after %v", o, time.Since(start))
 	}
-	// Asked again while the first is still running: no second lookup, same doubt.
-	if o = app.homeOnlineCounts(); !o.Unsure || calls.Load() != 1 {
-		t.Fatalf("a second lookup started beside the running one: %+v, %d lookups", o, calls.Load())
+	// The lookup is now older than the limit: a new caller is answered at once.
+	start = time.Now()
+	if o = app.homeOnlineCounts(); !o.Unsure || calls.Load() != 1 || time.Since(start) > 50*time.Millisecond {
+		t.Fatalf("a caller must not wait for a lookup that is already over the limit: %+v, %d lookups, %v", o, calls.Load(), time.Since(start))
 	}
 	close(hang) // the late answer arrives
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		if r, ok := onlineFresh(); ok {
-			if !r.IDs[7] || r.Unsure() {
-				t.Fatalf("the late answer was not kept: %+v", r)
+			if !r.IDs[7] || !r.Unsure() {
+				t.Fatalf("the late answer must be kept and count as unsure: %+v", r)
 			}
 			break
 		}
@@ -307,8 +314,8 @@ func TestHome_HungLookupIsCutOffNoSecondBesideIt(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if o = app.homeOnlineCounts(); o.VolumesOnline != 1 || o.Unsure || calls.Load() != 1 {
-		t.Fatalf("the next caller should read the kept answer: %+v, %d lookups", o, calls.Load())
+	if o = app.homeOnlineCounts(); o.VolumesOnline != 1 || !o.Unsure || calls.Load() != 1 {
+		t.Fatalf("the next caller should read the kept, unsure answer: %+v, %d lookups", o, calls.Load())
 	}
 }
 
@@ -411,7 +418,7 @@ func TestHome_FilelessArchiveIsJudgedByTheWholeProfile(t *testing.T) {
 		app.Store.RecordCopy(ch, v.ID, "/x/P1", true)
 	}
 	d := testValue(app.HomeOverview(nil))
-	if p := d.Health.Packages; p.Short != 1 {
+	if p := d.Health.Packages; p.NotMet != 1 {
 		t.Fatalf("three onsite HDD copies do not meet 3-2-1: %+v", p)
 	}
 	// Add a tape copy offsite: now the profile is met.
@@ -419,5 +426,35 @@ func TestHome_FilelessArchiveIsJudgedByTheWholeProfile(t *testing.T) {
 	app.Store.RecordCopy(ch, tape.ID, "/x/P1", true)
 	if p := testValue(app.HomeOverview(nil)).Health.Packages; p.Any() {
 		t.Fatalf("a package that meets 3-2-1 must not be flagged: %+v", p)
+	}
+}
+
+func TestHome_NotMetSaysWhatIsMissing(t *testing.T) {
+	c := &Chunk{ID: 5, CollectionID: 1, Copies: []Copy{homeCopy(1, homeTruthBool(true)), homeCopy(2, homeTruthBool(true)), homeCopy(3, homeTruthBool(true))}}
+	arch := map[int]homeArch{1: {PkgStatus: map[int]string{5: StatusPartial}, PkgMissing: map[int]string{5: "a second media kind, an offsite copy"}}}
+	h, _ := homePackageHealth([]*Chunk{c}, nil, 2, arch)
+	if h.NotMet != 1 || h.Short != 0 || h.NotMetWhy != "a second media kind, an offsite copy" {
+		t.Fatalf("three of three checked copies with a profile that wants more: %+v", h)
+	}
+}
+
+// Three checked copies on one kind and onsite, against the default profile: Home names
+// what is missing instead of calling it "fewer copies".
+func TestHome_FilelessNotMetNamesTheMissingPieces(t *testing.T) {
+	app := newHomeApp(t)
+	coll := app.Store.AddCollection("Adopted")
+	ch := app.Store.AddChunk(Chunk{Name: "P1", CollectionID: coll.ID, Status: "WRITTEN", MediaKind: "HDD", HashAlg: "SHA256", Adopted: true})
+	for _, l := range []string{"A", "B", "C"} {
+		v := app.Store.AddVolume(Volume{Label: l, Kind: "HDD", Serial: "S" + l})
+		app.Store.RecordCopy(ch, v.ID, "/x/P1", true)
+	}
+	p := testValue(app.HomeOverview(nil)).Health.Packages
+	if p.NotMet != 1 || p.Short != 0 {
+		t.Fatalf("not met, not short: %+v", p)
+	}
+	for _, want := range []string{"kind of media", "offsite"} {
+		if !strings.Contains(p.NotMetWhy, want) {
+			t.Fatalf("what is missing should mention %q: %q", want, p.NotMetWhy)
+		}
 	}
 }

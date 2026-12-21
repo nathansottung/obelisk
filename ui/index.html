@@ -1265,6 +1265,9 @@ async function vHome(){
   }
   const t=home.totals||{}, arcs=home.archives||[], ung=home.ungrouped, hl=home.health||{}, inc=home.incremental||[];
   let h=hdr('Home','what this tool knows about all your data','home');
+  // While setup is unfinished, one fixed-height line under the title points at the steps
+  // (kept at full height before the count is known, so nothing moves when it fills in).
+  if(!(home.setup||{}).verified_copy)h+='<div id="hgs" style="min-height:30px;display:flex;align-items:center;gap:8px;font-size:12.5px"></div>';
   // The checklist stays until a backup is verified (a package copy or a mirror that passed its check).
   const sf=home.setup||{};
   // Home draws first; the checklist (it waits on the tool check) fills in after, below
@@ -1351,7 +1354,8 @@ async function vHome(){
   if(pkh.no_copy)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+'Write each one to a drive, tape or disc.')}">Warning: ${plural(pkh.no_copy,'package')} ${pkh.no_copy===1?'is':'are'} not on any drive yet</a>`);
   if(pkh.failed)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere)}">Warning: ${plural(pkh.failed,'package')} with a copy that failed its check</a>`);
   if(pkh.unchecked)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+'Check the copy on Packages.')}">${plural(pkh.unchecked,'package')} written but not checked yet</a>`);
-  if(pkh.failed_old)chips.push(`<a class="btn ghost" href="#packages" title="${esc(namesWhere(a=>a.packages_old_failed>0)+'The good copies meet the goal. Re-write or remove the old copy that failed.')}">${plural(pkh.failed_old,'package')} ${pkh.failed_old===1?'has':'have'} enough good copies, and an old copy that failed its check</a>`);
+  if(pkh.not_met)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+(pkh.not_met_why?'Missing: '+pkh.not_met_why+'. ':'')+'Write another copy that fills the gap.')}">${plural(pkh.not_met,'package')} ${pkh.not_met===1?'has':'have'} a backup that does not meet its protection goal yet</a>`);
+  if(pkh.failed_old)chips.push(`<a class="btn ghost" href="#packages" title="${esc(namesWhere(a=>a.packages_old_failed>0)+'Re-write that copy if you still use the drive.')}">${plural(pkh.failed_old,'package')} ${pkh.failed_old===1?'has':'have'} enough good copies, and one copy that failed its check</a>`);
   if(pkh.short)chips.push(`<a class="btn danger" href="#packages" title="${esc(pkWhere+'Write another verified copy to a volume.')}">${plural(pkh.short,'package')} with fewer checked copies than ${goalTxt}</a>`);
   if(hl.drift_unknown)chips.push(`<a class="btn ghost" href="#vault" title="the last rescans could not read where these files are">${commaN(hl.drift_unknown)} file${hl.drift_unknown===1?'':'s'} not checked by the last rescan</a>`);
   if(hl.drift_alarms)chips.push(`<a class="btn ghost" href="#vault">${commaN(hl.drift_alarms)} drift change${hl.drift_alarms===1?'':'s'} · ${hl.drift_archives} archive${hl.drift_archives===1?'':'s'}</a>`);
@@ -1384,12 +1388,18 @@ async function vHome(){
   if(!sf.verified_copy)homeFillChecklist(sf,my);
   if(t.online_pending)homeFillOnline(volUText,my);
 }
+function homeShowSteps(){const el=document.getElementById('hchecklist');if(!el)return;
+  el.scrollIntoView({behavior:'smooth',block:'start'});el.tabIndex=-1;el.focus({preventScroll:true})}
 async function homeFillChecklist(sf,my){
-  let html;
+  let html,left=null;
   try{const [cfgr,pre,st]=await Promise.all([api('GET','/api/config'),api('GET','/api/preflight'),api('GET','/api/setup')]);
     html=gettingStarted((cfgr&&cfgr.config)||{},pre||{},sf,st||null,true);
+    left=setupSteps((cfgr&&cfgr.config)||{},pre||{},sf,st||null).items.filter(i=>!i[2]).length;
   }catch(e){html=`<div class="panel err">The getting-started checklist could not be loaded: ${esc(e.message)}. Open Home again to retry.</div>`}
-  const el=homeIsCurrent(my)&&document.getElementById('hchecklist');if(el)el.innerHTML=html;
+  if(!homeIsCurrent(my))return;
+  const el=document.getElementById('hchecklist');if(el)el.innerHTML=html;
+  const gs=document.getElementById('hgs');
+  if(gs)gs.innerHTML=left?`<span class="dim">Getting started: ${left} step${left===1?'':'s'} left.</span><button type="button" class="btn ghost" style="font-size:11px;padding:2px 10px" onclick="homeShowSteps()">Show the steps</button>`:'';
 }
 // The connected-drive lookup is slow, so Home shows first and fills this tile in after.
 async function homeFillOnline(volUText,my){

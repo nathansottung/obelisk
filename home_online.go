@@ -53,7 +53,10 @@ var onlineProbe struct {
 	inflight *probeCall
 }
 
-type probeCall struct{ done chan struct{} }
+type probeCall struct {
+	done    chan struct{}
+	started time.Time
+}
 
 // onlineProbeTimeout is how long one caller waits for a lookup.
 // Zero means the default of 20 seconds; tests set it shorter.
@@ -79,12 +82,20 @@ func (a *App) onlineResultCached() onlineResult {
 		return r
 	}
 	call := onlineProbe.inflight
+	if call != nil && time.Since(call.started) > probeTimeout() {
+		// The running lookup is already over the limit: nobody waits for it again.
+		onlineProbe.mu.Unlock()
+		return onlineResult{IDs: map[int]bool{}, TimedOut: true}
+	}
 	if call == nil {
-		call = &probeCall{done: make(chan struct{})}
+		call = &probeCall{done: make(chan struct{}), started: time.Now()}
 		onlineProbe.inflight = call
 		probe := homeHooksNow().probe
 		go func() {
 			r := probe(a)
+			if time.Since(call.started) > probeTimeout() {
+				r.TimedOut = true // it took too long to be trusted as current
+			}
 			onlineProbe.mu.Lock()
 			onlineProbe.val, onlineProbe.at = &r, time.Now()
 			onlineProbe.inflight = nil

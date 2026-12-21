@@ -13,17 +13,19 @@ import (
 // falls in at most one group, checked in this order: a failed copy first, however many
 // good copies there are, then no copy, then none checked, then too few checked copies.
 type HomePackageHealth struct {
-	Goal      int    `json:"goal"`                // checked copies wanted; 0 when archives use different goals
-	GoalFrom  string `json:"goal_from,omitempty"` // "settings", "profile" or "mixed": where Goal comes from
-	NoCopy    int    `json:"no_copy"`             // built, but on no drive, tape or disc yet
-	Failed    int    `json:"failed"`              // a current copy failed its last check and the good copies do not meet the goal
-	FailedOld int    `json:"failed_old"`          // good copies meet the goal, and one old copy failed its check
-	Unchecked int    `json:"unchecked"`           // written, but no copy has passed a full check
-	Short     int    `json:"short"`               // some checked copies, fewer than the goal
+	Goal      int    `json:"goal"`                  // checked copies wanted; 0 when archives use different goals
+	GoalFrom  string `json:"goal_from,omitempty"`   // "settings", "profile" or "mixed": where Goal comes from
+	NoCopy    int    `json:"no_copy"`               // built, but on no drive, tape or disc yet
+	Failed    int    `json:"failed"`                // a current copy failed its last check and the good copies do not meet the goal
+	FailedOld int    `json:"failed_old"`            // good copies meet the goal, and one old copy failed its check
+	Unchecked int    `json:"unchecked"`             // written, but no copy has passed a full check
+	NotMet    int    `json:"not_met"`               // enough checked copies, but the protection profile asks for more (media kinds, offsite, check age)
+	NotMetWhy string `json:"not_met_why,omitempty"` // what is missing, in words, for the first such package
+	Short     int    `json:"short"`                 // some checked copies, fewer than the goal
 }
 
 // Any reports whether some package needs attention.
-func (p HomePackageHealth) Any() bool { return p.NoCopy+p.Failed+p.Unchecked+p.Short > 0 }
+func (p HomePackageHealth) Any() bool { return p.NoCopy+p.Failed+p.Unchecked+p.NotMet+p.Short > 0 }
 
 // homeArch is what package health needs to know about one archive.
 type homeArch struct {
@@ -31,8 +33,10 @@ type homeArch struct {
 	ProfileCopies int // copies the archive's protection profile asks for; 0 when it has none
 	// For an archive with no files, how the whole profile (copies, media kinds, offsite)
 	// judges each package, and the archive's mirrors taken together. Empty when not judged.
-	PkgStatus    map[int]string
-	MirrorStatus string
+	PkgStatus     map[int]string
+	MirrorStatus  string
+	PkgMissing    map[int]string // what the profile still wants, in words, per package
+	MirrorMissing string
 }
 
 // homeArchPackages is one archive's packages, for its card.
@@ -105,8 +109,23 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 		if c.Mirror {
 			need = 1
 		}
+		// A failed copy is only "old" when the good copies meet the goal and the whole
+		// profile, and no failed copy shares a drive with a good one.
+		goodVols := map[int]bool{}
+		for _, cp := range c.Copies {
+			if !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK && cp.Unidentified == "" {
+				goodVols[cp.VolumeID] = true
+			}
+		}
+		sharesDrive := false
+		for _, cp := range c.Copies {
+			if !cp.Superseded && cp.VerifyOK != nil && !*cp.VerifyOK && goodVols[cp.VolumeID] {
+				sharesDrive = true
+			}
+		}
+		pkgUnmet := unmet(a.PkgStatus[c.ID])
 		switch {
-		case failed && vc >= need && !(c.Mirror && a.Files == 0):
+		case failed && vc >= need && !sharesDrive && !pkgUnmet && !(c.Mirror && a.Files == 0):
 			out.FailedOld++
 			ap.OldFailed++
 			per[c.CollectionID] = ap
@@ -121,15 +140,27 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 			per[c.CollectionID] = ap
 			continue
 		case c.Mirror:
-			if len(mirrorDrives[c.CollectionID]) >= goal && !unmet(a.MirrorStatus) {
+			switch {
+			case len(mirrorDrives[c.CollectionID]) < goal:
+				out.Short++
+				shortGoals[from+"/"+strconv.Itoa(goal)] = goal
+			case unmet(a.MirrorStatus):
+				out.NotMet++
+				if out.NotMetWhy == "" {
+					out.NotMetWhy = a.MirrorMissing
+				}
+			default:
 				per[c.CollectionID] = ap
 				continue
 			}
+		case vc < goal:
 			out.Short++
 			shortGoals[from+"/"+strconv.Itoa(goal)] = goal
-		case vc < goal || (a.Files == 0 && unmet(a.PkgStatus[c.ID])):
-			out.Short++
-			shortGoals[from+"/"+strconv.Itoa(goal)] = goal
+		case a.Files == 0 && pkgUnmet:
+			out.NotMet++
+			if out.NotMetWhy == "" {
+				out.NotMetWhy = a.PkgMissing[c.ID]
+			}
 		default:
 			per[c.CollectionID] = ap
 			continue

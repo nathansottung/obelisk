@@ -341,9 +341,8 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 		if prot.ArchiveProfile != nil {
 			ai.ProfileCopies = prot.ArchiveProfile.RequiredCopies
 		}
-		if files == 0 {
-			ai.PkgStatus, ai.MirrorStatus = a.Store.packageProtection(coll.ID)
-		}
+		pj := a.Store.packageProtection(coll.ID)
+		ai.PkgStatus, ai.PkgMissing, ai.MirrorStatus, ai.MirrorMissing = pj.Status, pj.Missing, pj.MirrorStatus, pj.MirrorMissing
 		archInfo[coll.ID] = ai
 	}
 
