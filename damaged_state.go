@@ -280,7 +280,12 @@ func copyFailedAfter(r jobRead, snaps []copySnap, finished time.Time) (time.Time
 		}
 	}
 	for _, s := range hit {
-		if s.Failed && s.FailedAt.After(finished) {
+		// A copy written after the job is another copy, whatever sits at its place.
+		if s.WrittenAt != nil && s.WrittenAt.After(finished) {
+			continue
+		}
+		// A failure whose date the record does not hold still contradicts the job.
+		if s.Failed && (s.FailedAt.IsZero() || s.FailedAt.After(finished)) {
 			return s.FailedAt, true
 		}
 	}

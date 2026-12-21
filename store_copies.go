@@ -801,6 +801,18 @@ func (s *Store) MarkCopyEmpty(c *Chunk, volumeID int, path string) {
 	}
 }
 
+// ClearCopyCredits takes the verified credit from every copy of a package, and the date of
+// a check that never happened here: its copies were listed, not read.
+func (s *Store) ClearCopyCredits(c *Chunk) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range c.Copies {
+		c.Copies[i].VerifyOK, c.Copies[i].Repairable, c.Copies[i].LastVerifiedAt = nil, false, nil
+	}
+	c.VerifyOK, c.VerifiedAt = nil, nil
+	_ = s.save()
+}
+
 // copySnap is what a job view needs of a copy, copied under the store's lock.
 type copySnap struct {
 	VolumeID   int
@@ -808,7 +820,34 @@ type copySnap struct {
 	Path       string
 	Superseded bool
 	Failed     bool
-	FailedAt   time.Time
+	FailedAt   time.Time  // zero when the record does not hold it
+	WrittenAt  *time.Time // when the copy was written
+}
+
+// copyStamps is when each copy of a package was last checked, read under the lock, so a
+// caller can tell which copies a check recorded a result on.
+func (s *Store) copyStamps(c *Chunk) []*time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]*time.Time, len(c.Copies))
+	for i := range c.Copies {
+		out[i] = c.Copies[i].LastCheckAt
+	}
+	return out
+}
+
+// copiesChecked says which current copies have a different last check than stamps, read
+// under the lock.
+func (s *Store) copiesChecked(c *Chunk, stamps []*time.Time) []copyRef {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var who []copyRef
+	for i := range c.Copies {
+		if i < len(stamps) && c.Copies[i].LastCheckAt != stamps[i] && !c.Copies[i].Superseded {
+			who = append(who, copyRef{c.Copies[i].VolumeID, c.Copies[i].CopyID})
+		}
+	}
+	return who
 }
 
 // copySnapshots reads every package's copies, by package name, under the lock: a view
@@ -821,7 +860,7 @@ func (s *Store) copySnapshots() map[string][]copySnap {
 		for _, cp := range c.Copies {
 			at, failed := copyFailure(&cp)
 			out[c.Name] = append(out[c.Name], copySnap{VolumeID: cp.VolumeID, CopyID: cp.CopyID, Path: cp.Path,
-				Superseded: cp.Superseded, Failed: failed, FailedAt: at})
+				Superseded: cp.Superseded, Failed: failed, FailedAt: at, WrittenAt: cp.WrittenAt})
 		}
 	}
 	return out

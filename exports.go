@@ -443,23 +443,32 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 		vol  *Volume
 		refs []ChunkFileRef
 	}
-	byVol := map[string]*volRefs{}
+	byVol, listedOnly := map[string]*volRefs{}, map[string]*volRefs{}
+	credited, uncredited := 0, 0
 	for i, f := range exp.Files {
 		for _, l := range f.Locations {
 			v := volBySerial[l.VolumeSerial]
 			if v == nil {
 				v = volByLabel[l.VolumeLabel]
 			}
-			if v == nil || l.CheckFailed {
-				// A location whose last check failed is not a verified home: importing
-				// it must not credit that volume with a copy of the file.
+			if v == nil {
 				continue
 			}
+			// Only a location with a verified date, and no failed check, is credited as a
+			// copy. The rest is listed, so the file shows where it was, but no copy is
+			// counted: an export from an older version cannot tell a failed copy apart.
+			into := byVol
+			if l.LastVerified == nil || l.CheckFailed {
+				into = listedOnly
+				uncredited++
+			} else {
+				credited++
+			}
 			key := fmt.Sprint(v.ID)
-			vr := byVol[key]
+			vr := into[key]
 			if vr == nil {
 				vr = &volRefs{vol: v}
-				byVol[key] = vr
+				into[key] = vr
 			}
 			vr.refs = append(vr.refs, ChunkFileRef{FileID: ids[i], RelPath: nonEmpty(l.Path, f.RelPath), SizeBytes: f.Size, Hash: f.Hash})
 		}
@@ -470,11 +479,23 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 			return nil, err
 		}
 	}
+	for _, vr := range listedOnly {
+		sort.Slice(vr.refs, func(i, j int) bool { return vr.refs[i].RelPath < vr.refs[j].RelPath })
+		c, err := a.upsertMirrorChunkAt(coll.ID, vr.vol, "(imported, not verified)", "(imported)", vr.refs, "mirror", nil)
+		if err != nil {
+			return nil, err
+		}
+		a.Store.ClearCopyCredits(c)
+		a.refreshChunkStatus(c)
+		a.Store.UpdateChunk(c)
+	}
 
 	a.Store.Log("export", fmt.Sprintf("imported structure %q: %d file(s), %d event(s), %d volume(s)",
 		exp.Archive, len(exp.Files), len(exp.Events), len(exp.Volumes)))
 	return map[string]any{"archive_id": coll.ID, "archive": coll.Name,
-		"files": len(exp.Files), "events": len(exp.Events), "volumes": len(exp.Volumes)}, nil
+		"files": len(exp.Files), "events": len(exp.Events), "volumes": len(exp.Volumes),
+		"credited_locations": credited, "uncredited_locations": uncredited,
+		"credit_note": "Only a location with a verified date and no failed check was counted as a copy. The rest is listed without credit. An export made by an older version cannot tell a failed copy apart from a good one."}, nil
 }
 
 func derefT(t *time.Time) time.Time {

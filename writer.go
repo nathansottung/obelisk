@@ -602,7 +602,10 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		progress(1.0, "read-back MISMATCH — copy marked failed")
 	}
 	res := map[string]any{"chunk": c.Name, "dest": dest, "verify_ok": ok,
-		"status": c.Status, "verified_copies": c.VerifiedCopyCount(), "ring_buffer": stats}
+		"status": c.Status, "verified_copies": c.VerifiedCopyCount(), "ring_buffer": stats, "volume_id": volumeID}
+	if copyID != "" {
+		res["copy_id"] = copyID // which copy this write made: a later check of it is told from one of another
+	}
 	if keyNotice != "" {
 		res["key_drive_notice"] = keyNotice
 	}
@@ -668,6 +671,9 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	if c == nil {
 		return nil, fmt.Errorf("package %d not found", id)
 	}
+	if c.Mirror {
+		return nil, fmt.Errorf("%s is a mirror: its files are plain files on its drive, and its own check (Verify a medium, or the volume's mirror check) reads them", c.Name)
+	}
 	// A running build may change the hash this compares against, then take it back.
 	release, err := a.Store.shareWork(packageWorkKey(id), packageBeingBuilt(c))
 	if err != nil {
@@ -686,16 +692,32 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 		return nil, fmt.Errorf("payload for %s not found under %s (looked for %s, flat or in a %s/ folder)",
 			c.Name, base, strings.Join(payloadNameCandidates(c), " or "), c.Name)
 	}
-	sums, err := sumForCheck(c, enc)
-	if err != nil {
-		// A file that cannot be read says nothing about its data: nothing is recorded.
-		return nil, fmt.Errorf("the payload of %s %s: %w", c.Name, couldNotRead, err)
+	var sums payloadSums
+	read := decideCheck(checkMeet{File: enc, Root: base, // whether the hash matches is decided below, with what the copy was written with
+		Read: func() (bool, error) {
+			if e := faultFor(enc); e != nil {
+				return false, e
+			}
+			var e error
+			sums, e = sumForCheck(c, enc)
+			return true, e
+		}})
+	at := CopyAt{Path: filepath.Dir(enc), Serial: driveSerialAt(base), Partition: partitionIDAt(base), Hash: sums.SHA256, Note: restoreNoteHash(filepath.Dir(enc))}
+	a.identifyRead(c, &at)
+	switch {
+	case read.NotChecked():
+		// Locked, refused, the drive pulled: it was not read, so nothing is recorded.
+		return nil, fmt.Errorf("the payload of %s %s: %s", c.Name, couldNotRead, read.SysErr)
+	case read.Failed(): // the drive reported an error reading the data
+		credited, why, who := a.driveReadFailure(c, at, enc, "media verify", read)
+		res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": false, "repairable": false, "credited": credited, "not_credited": why,
+			"reason": read.Text, "read_error": read.SysErr, "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
+		addCopyRef(res, who)
+		return res, nil
 	}
 	rb := sums.SHA256
 	// The copy read is checked against what it was written with. A read that matches
 	// no recorded copy (the staging folder, say) is compared with the current build.
-	at := CopyAt{Path: filepath.Dir(enc), Serial: driveSerialAt(base), Partition: partitionIDAt(base), Hash: rb, Note: restoreNoteHash(filepath.Dir(enc))}
-	a.identifyRead(c, &at)
 	vals, found := a.Store.copyValuesAt(c, at)
 	if !found {
 		vals = unidentifiedValues(c)
@@ -731,7 +753,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	// credits nothing.
 	var credited int
 	var why string
-	who := creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, ok, repairable) })
+	who := a.creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, ok, repairable) })
 	if ok && credited > 0 {
 		c.VerifiedAt = &now
 	}
@@ -754,9 +776,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	if credited == 0 {
 		note += " · no copy was credited: " + why
 	}
-	a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: ok, Path: enc, Note: note, Advisory: credited == 0})
-	a.refreshChunkStatus(c)
-	a.Store.UpdateChunk(c)
+	a.recordCheck(c, VerifyEvent{At: now, OK: ok, Path: enc, Note: note, Advisory: credited == 0})
 	res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": ok, "expected": vals.PayloadHash, "actual": rb,
 		"repairable": repairable, "credited": credited, "not_credited": why, "reason": adoptedAs.lostCredit(payloadOK, credited, why), "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
 	if emptyCopy {
@@ -766,6 +786,13 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	addCopyRef(res, who)
 	a.addDamageResult(res, c, enc, !payloadOK && !emptyCopy, rv, adoptedAs)
 	return res, nil
+}
+
+// restoreFinding is the damage a restore found on the copy it read, to record once the
+// repaired data is accepted.
+type restoreFinding struct {
+	at   CopyAt
+	file string
 }
 
 // creditPackageCheck is the store's CreditPackageCheck, except that a spanned set
@@ -854,15 +881,28 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			continue
 		}
 		// Package payloads are ALWAYS level B — full content hash, no option.
-		sums, herr := sumForCheck(cd.c, cd.path)
-		if herr != nil && !readFailure(herr, cd.path, destDir) {
-			// Locked by another program, an I/O error, the drive pulled: it was not
-			// read, so it is neither a pass nor a failure and nothing is recorded.
+		var sums payloadSums
+		read := decideCheck(checkMeet{File: cd.path, Root: destDir, // whether the hash matches is decided below
+			Read: func() (bool, error) {
+				if e := faultFor(cd.path); e != nil {
+					return false, e
+				}
+				var e error
+				sums, e = sumForCheck(cd.c, cd.path)
+				return true, e
+			}})
+		if read.NotChecked() {
+			// Locked by another program, refused, the drive pulled: it was not read, so it
+			// is neither a pass nor a failure and nothing is recorded.
 			release()
 			skipped++
 			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
-				"path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+				"error": read.SysErr, "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
 			continue
+		}
+		var herr error // the drive reported an error reading the data
+		if read.Failed() {
+			herr = errors.New(read.SysErr)
 		}
 		h := sums.SHA256
 		at := CopyAt{Path: filepath.Dir(cd.path), Serial: serial, Partition: part, Hash: h, Note: restoreNoteHash(filepath.Dir(cd.path))}
@@ -898,7 +938,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if emptyCopy {
 			note = "campaign: the package on this copy holds no files (an earlier version replaced its data)"
 		} else if herr != nil {
-			note = "campaign: the payload file is gone from this copy's folder"
+			note = "campaign: the drive reported an error reading this copy: " + read.SysErr
 			rv = repairVerdict{}
 		} else if !ok {
 			note = "campaign: hash mismatch"
@@ -920,7 +960,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		// campaign does not fail a package with other verified copies).
 		var credited int
 		var why string
-		who := creditedBy(cd.c, func() { credited, why = a.creditPackageCheck(cd.c, at, ok, repairable) })
+		who := a.creditedBy(cd.c, func() { credited, why = a.creditPackageCheck(cd.c, at, ok, repairable) })
 		if ok {
 			passed++
 		}
@@ -931,14 +971,15 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if credited == 0 {
 			note += " · no copy was credited: " + why
 		}
-		a.Store.AppendVerifyEvent(cd.c, VerifyEvent{At: now, OK: ok, Path: cd.path, Note: note, Level: VerifyB, Advisory: credited == 0})
-		a.refreshChunkStatus(cd.c)
-		a.Store.UpdateChunk(cd.c)
+		a.recordCheck(cd.c, VerifyEvent{At: now, OK: ok, Path: cd.path, Note: note, Level: VerifyB, Advisory: credited == 0})
 		release()
 		row := map[string]any{"chunk": cd.c.Name, "ok": ok, "repairable": repairable, "path": cd.path, "level": VerifyB,
 			"credited": credited, "reason": adoptedAs.lostCredit(payloadOK, credited, why),
 			"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()}
 		a.addRepairResult(row, repair, cd.c, payloadOK, credited, sideErr)
+		if herr != nil {
+			row["reason"], row["read_error"] = read.Text, read.SysErr
+		}
 		addCopyRef(row, who)
 		a.addDamageResult(row, cd.c, cd.path, herr == nil && !payloadOK && !emptyCopy, rv, adoptedAs)
 		if _, damaged := row["repair_state"]; damaged {
@@ -964,7 +1005,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			// recorded and the package's status does not change.
 			skipped++
 			mirrorResults = append(mirrorResults, map[string]any{"chunk": c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
-				"level": level, "path": destDir})
+				"error": m.SysErr, "level": level, "path": destDir})
 			continue
 		}
 		ok, checked, bad, firstBad := m.OK(), m.Checked, m.Bad, m.FirstBad
@@ -973,26 +1014,25 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if !ok {
 			note += " · first bad: " + firstBad
 		}
+		if m.ReadErrors > 0 {
+			note += fmt.Sprintf(" · the drive reported an error reading %d file(s): %s", m.ReadErrors, m.SysErr)
+		}
 		var credited int
-		who := creditedBy(c, func() {
+		who := a.creditedBy(c, func() {
 			credited = a.Store.CreditCopyCheck(c, CopyAt{Path: destDir, Serial: serial, Partition: part}, ok, level)
 		})
 		if credited == 0 {
 			note += " · the drive could not be told apart from another with a copy here, so no copy was credited"
 		}
-		a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: ok, Path: destDir, Note: note, Level: level, Advisory: !levelSatisfiesComplete(level) || credited == 0})
-		// A full check, or any failed one, can change the package's state: a
-		// copy found damaged loses its credit at once.
-		if level == VerifyB || !ok {
-			if !ok {
-				mirrorFailed = true
-			}
-			if ok && credited > 0 {
-				c.VerifiedAt = &now
-			}
-			a.refreshChunkStatus(c)
-			a.Store.UpdateChunk(c)
+		// A copy found damaged loses its credit at once, and a check that changed a copy
+		// is always followed by its event, the package's status and a save.
+		if !ok {
+			mirrorFailed = true
 		}
+		if ok && credited > 0 && level == VerifyB {
+			c.VerifiedAt = &now
+		}
+		a.recordCheck(c, VerifyEvent{At: now, OK: ok, Path: destDir, Note: note, Level: level, Advisory: !levelSatisfiesComplete(level) || credited == 0})
 		if ok {
 			passed++
 		}
@@ -1001,6 +1041,9 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		}
 		mrow := map[string]any{"chunk": c.Name, "ok": ok, "level": level,
 			"checked": checked, "bad": bad, "advisory": !levelSatisfiesComplete(level), "path": destDir}
+		if m.ReadErrors > 0 {
+			mrow["read_error"], mrow["reason"] = m.SysErr, driveReadErrorText
+		}
 		addCopyRef(mrow, who)
 		mirrorResults = append(mirrorResults, mrow)
 	}
@@ -1098,6 +1141,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	}
 
 	repaired := false
+	var found *restoreFinding // damage a restore found on the copy it read
 	payload, par2f := enc, enc+".par2"
 	progress(0.05, "par2 verify")
 	stage = "par2 verify"
@@ -1129,15 +1173,20 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			// original beside it.
 			// Only when par2 says a repair is possible (exit 1): any other answer is
 			// its own error, below, and more room would not help.
-			var ex *exec.ExitError
-			if errors.As(verr, &ex) && ex.ExitCode() == 1 {
-				if err := a.checkRepairSpace(c, enc, sourceDir, outputDir, work, members, tgt.dest != nil); err != nil {
-					return nil, err
-				}
-			}
 			// Which copy this is, taken now: what the restore finds is recorded on it,
 			// whatever is mounted at the folder by the time it is done.
 			readCopy := a.restoreReadOf(c, sourceDir, enc)
+			var ex *exec.ExitError
+			if errors.As(verr, &ex) && ex.ExitCode() == 1 {
+				if err := a.checkRepairSpace(c, enc, sourceDir, outputDir, work, members, tgt.dest != nil); err != nil {
+					// par2 said the data is damaged; the restore could not go on for room. The
+					// hash decides whether it is this package's data that is damaged.
+					if payloadOffRecord(c, enc) {
+						a.recordRestoreDamage(c, readCopy, enc, true)
+					}
+					return nil, err
+				}
+			}
 			progress(0.10, "par2 repair (on a copy)")
 			stage = "par2 repair"
 			copied, cerr := copyForRepair(enc, filepath.Join(work.abs, "repair"))
@@ -1148,8 +1197,8 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			rerr := runPar2(par2Bin, par2LabelRepair, par2Step("par2 repair", 0.10, 0.10), "repair", copied+".par2")
 			stage = "restore"
 			if rerr != nil {
-				if errors.As(verr, &ex) && ex.ExitCode() == 2 {
-					a.recordRestoreDamage(c, readCopy, enc, false) // par2 itself says it cannot repair it
+				if errors.As(verr, &ex) && ex.ExitCode() == 2 && payloadOffRecord(c, enc) {
+					a.recordRestoreDamage(c, readCopy, enc, false) // par2 says it cannot repair it, and the data is no build on record
 				}
 				return nil, fmt.Errorf("par2 repair failed: %v", rerr)
 			}
@@ -1159,7 +1208,9 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			// the second good). Then it leaves no NAME.1 and the file is as it was.
 			if par2Repaired(copied, beforeRepair) {
 				repaired = true
-				a.recordRestoreDamage(c, readCopy, damaged, true)
+				// Recorded below, once the repaired data is accepted by its recorded hash: a
+				// par2 set that is another build's may "repair" a payload that was right.
+				found = &restoreFinding{at: readCopy, file: damaged}
 			} else {
 				restoreWarnings = append(restoreWarnings, notRepairedWarning(c, sourceDir))
 			}
@@ -1179,9 +1230,15 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	}
 	switch {
 	case errors.Is(verr, errNoCopyMatches):
+		if par2Err != nil { // no par2 set, and the data is no build on record: it is damaged
+			a.recordRestoreDamage(c, a.restoreReadOf(c, sourceDir, enc), enc, false)
+		}
 		return nil, hashRefusal(c, sourceDir, par2Err != nil)
 	case verr != nil:
 		return nil, fmt.Errorf("reading the data to check it against its recorded hash: %w", verr)
+	}
+	if found != nil { // the repaired data is accepted: the copy that was read was damaged
+		a.recordRestoreDamage(c, found.at, found.file, true)
 	}
 	confirmed := !offRecord // by the recorded hash, or by the package's own records
 	if c.Adopted && !adoptionProven(c, h) {

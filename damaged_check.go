@@ -111,8 +111,8 @@ func (a *App) damageNextStep(c *Chunk, v repairVerdict, folder string) string {
 // the one next step. verdict is par2's answer, already asked once; an adopted copy's own
 // check gives the verdict and the step itself. It adds nothing for a copy that matched.
 func (a *App) addDamageResult(res map[string]any, c *Chunk, payload string, damaged bool, rv repairVerdict, proof adoptProof) {
-	if !damaged {
-		return
+	if !damaged || (proof.State != "" && proof.State != adoptDamaged) {
+		return // an adopted copy that is not damaged has its own reason, which speaks
 	}
 	next := proof.Next
 	if proof.State == adoptDamaged {
@@ -135,19 +135,10 @@ type copyRef struct {
 }
 
 // creditedBy runs a check's credit and returns which copies it recorded a result on.
-func creditedBy(c *Chunk, credit func()) []copyRef {
-	before := make([]*time.Time, len(c.Copies))
-	for i := range c.Copies {
-		before[i] = c.Copies[i].LastCheckAt
-	}
+func (a *App) creditedBy(c *Chunk, credit func()) []copyRef {
+	stamps := a.Store.copyStamps(c)
 	credit()
-	var who []copyRef
-	for i := range c.Copies {
-		if i < len(before) && c.Copies[i].LastCheckAt != before[i] && !c.Copies[i].Superseded {
-			who = append(who, copyRef{c.Copies[i].VolumeID, c.Copies[i].CopyID})
-		}
-	}
-	return who
+	return a.Store.copiesChecked(c, stamps)
 }
 
 // addCopyRef names the one copy a check was recorded on in its result row, so a later
@@ -173,18 +164,86 @@ func folderReadable(dir string) bool {
 	return err == nil
 }
 
-// readFailure says what a failed read of a file means. A file that is gone while its
-// folder and its drive can still be read is a copy that lost it: a failure. Anything
-// else (the drive pulled, the folder gone, the file locked by another program, an I/O
-// error) is a copy that could not be read, which says nothing of its data.
-func readFailure(err error, file, root string) (gone bool) {
-	if err == nil || !errors.Is(err, fs.ErrNotExist) {
-		return false
-	}
-	return folderReadable(filepath.Dir(file)) && folderReadable(root)
+const couldNotRead = "could not be read, so not checked"
+
+// ---- recording a check ----
+
+// recordCheck follows a credit that changed a copy with the event, the package's status and
+// a save, always, so that a package never reads VERIFIED with no verified copy, whatever
+// comes after.
+func (a *App) recordCheck(c *Chunk, ev VerifyEvent) {
+	a.Store.AppendVerifyEvent(c, ev)
+	a.refreshChunkStatus(c)
+	a.Store.UpdateChunk(c)
 }
 
-const couldNotRead = "could not be read, so not checked"
+// namesACopy says whether the folder read is known to be one of the package's copies:
+// the copy ID in it is on record, or the drive's serial is the recorded serial of the
+// drive a copy is recorded on at that folder.
+func (a *App) namesACopy(c *Chunk, at CopyAt) bool {
+	if at.IDState == "ok" {
+		for _, cp := range c.Copies {
+			if cp.CopyID == at.CopyID && !cp.Superseded {
+				return true
+			}
+		}
+	}
+	if at.Serial == "" {
+		return false
+	}
+	for _, cp := range c.Copies {
+		if cp.Superseded || normPath(cp.Path) != normPath(at.Path) {
+			continue
+		}
+		if v := a.Store.Volume(cp.VolumeID); v != nil && v.Serial != "" && strings.EqualFold(v.Serial, at.Serial) {
+			return true
+		}
+	}
+	return false
+}
+
+// payloadGone handles a check of a package folder that can be read but no longer holds the
+// package's payload. Only a package in its own NAME folder, whose copy ID or drive serial
+// names the copy, can be said to have lost its payload: a failed check. A mirror, a spanned
+// set, a payload lying flat in a folder, or a folder nothing names is a check that could not
+// be made, and the caller reports the plain error (nil here).
+func (a *App) payloadGone(c *Chunk, base string) map[string]any {
+	if c.Mirror || c.Spanned {
+		return nil
+	}
+	folder := filepath.Join(base, c.Name)
+	if st, err := os.Stat(folder); err != nil || !st.IsDir() {
+		return nil
+	}
+	at := CopyAt{Path: folder, Serial: driveSerialAt(base), Partition: partitionIDAt(base)}
+	a.identifyRead(c, &at)
+	file := filepath.Join(folder, payloadNameCandidates(c)[0])
+	out := decideCheck(checkMeet{File: file, Root: base, GoneOK: a.namesACopy(c, at),
+		Read: func() (bool, error) { return false, &fs.PathError{Op: "open", Path: file, Err: fs.ErrNotExist} }})
+	if !out.Failed() || out.Reason != failGone {
+		return nil
+	}
+	var credited int
+	var why string
+	who := a.creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, false, false) })
+	if credited == 0 {
+		return nil
+	}
+	a.recordCheck(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: folder, Note: "media verify: the payload file is gone from this copy's folder"})
+	res := map[string]any{"chunk": c.Name, "path": folder, "verify_ok": false, "repairable": false, "credited": credited, "not_credited": why,
+		"reason": "The payload file is gone from this copy's folder, though the folder can be read.", "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
+	addCopyRef(res, who)
+	return res
+}
+
+// driveReadFailure records a check that failed because the drive reported a read error:
+// the copy cannot be relied on. par2 is not asked.
+func (a *App) driveReadFailure(c *Chunk, at CopyAt, file, label string, out checkOutcome) (credited int, why string, who []copyRef) {
+	who = a.creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, false, false) })
+	a.recordCheck(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: file, Level: VerifyB, Advisory: credited == 0,
+		Note: label + ": the drive reported an error reading this copy: " + out.SysErr})
+	return
+}
 
 // ---- a restore that had to repair what it read ----
 
@@ -197,8 +256,16 @@ func (a *App) restoreReadOf(c *Chunk, sourceDir, enc string) CopyAt {
 	return at
 }
 
-// recordRestoreDamage records on the copy a restore read that its data was damaged:
-// par2 repaired it (repairable), or said it cannot (not). It never fails the restore.
+// payloadOffRecord says the data in the file was read and its hash is on no record of the
+// package: it is not any build of this package. A file that cannot be read says nothing.
+func payloadOffRecord(c *Chunk, file string) bool {
+	_, _, err := valuesForPayload(c, file)
+	return errors.Is(err, errNoCopyMatches)
+}
+
+// recordRestoreDamage records on the copy a restore read that its data was damaged. It
+// never fails the restore. When no copy on record is credited the event says so: the data
+// read for the restore was damaged, which is all that is known.
 func (a *App) recordRestoreDamage(c *Chunk, at CopyAt, enc string, repairable bool) {
 	release, err := a.Store.shareWork(packageWorkKey(c.ID), packageBeingBuilt(c))
 	if err != nil {
@@ -207,41 +274,12 @@ func (a *App) recordRestoreDamage(c *Chunk, at CopyAt, enc string, repairable bo
 		defer release()
 	}
 	credited, _ := a.creditPackageCheck(c, at, false, repairable)
-	note := "restore: the data on this copy was damaged"
-	if repairable {
-		note += " and par2 repaired it · repairable with the par2 set on the medium"
+	note := "restore: the data read for this restore was damaged; no copy on record was credited"
+	if credited > 0 {
+		note = "restore: the data on this copy was damaged"
+		if repairable {
+			note += " and par2 repaired it · repairable with the par2 set on the medium"
+		}
 	}
-	a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: enc, Note: note, Advisory: credited == 0})
-	a.refreshChunkStatus(c)
-	a.Store.UpdateChunk(c)
-}
-
-// payloadGone handles a check of a folder that can be read but no longer holds the
-// package's payload: the copy there lost it, which is a failed check. It returns nil
-// when no copy is recorded at that folder (a wrong folder says nothing of any copy), and
-// then the caller reports the payload as not found.
-func (a *App) payloadGone(c *Chunk, base string) map[string]any {
-	folder := filepath.Join(base, c.Name)
-	if st, err := os.Stat(folder); err != nil || !st.IsDir() {
-		folder = base
-	}
-	if !folderReadable(folder) {
-		return nil
-	}
-	at := CopyAt{Path: folder, Serial: driveSerialAt(base), Partition: partitionIDAt(base)}
-	a.identifyRead(c, &at)
-	var credited int
-	var why string
-	who := creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, false, false) })
-	if credited == 0 {
-		return nil
-	}
-	a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: folder,
-		Note: "media verify: the payload file is gone from this copy's folder"})
-	a.refreshChunkStatus(c)
-	a.Store.UpdateChunk(c)
-	res := map[string]any{"chunk": c.Name, "path": folder, "verify_ok": false, "repairable": false, "credited": credited, "not_credited": why,
-		"reason": "The payload file is gone from this copy's folder, though the folder can be read.", "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
-	addCopyRef(res, who)
-	return res
+	a.recordCheck(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: enc, Note: note, Advisory: credited == 0})
 }

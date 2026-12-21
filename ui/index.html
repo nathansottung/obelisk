@@ -651,27 +651,34 @@ function verifySummary(c){const ev=c.verify_events||[];if(!ev.length)return '';
   const last=ev[ev.length-1];const mark=last.ok?'✓':'✗';
   return `<div class="dim" style="font-size:11px">${mark} last check ${esc((last.at||'').slice(0,10))} · ${ev.length} check${ev.length>1?'s':''} · <a href="#" onclick="verifyHistory(${c.id});return false" style="color:var(--act)">history</a></div>`}
 // An OK event stays as it was written. It says a later check failed only when the copy it
-// read can be told: exactly one copy, a replaced one included, ever had its folder, and
-// that copy's check failed after the event. Returns the date of that check, or null.
+// read can be told: exactly one copy, a replaced one included, ever had its folder, it was
+// not written after the event, and it fails now. Returns {at} (at is '' when the record does
+// not hold the date), or null.
 function laterFailureOf(c,e){
-  const dir=p=>String(p||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
-  const folder=dir(e.path).replace(/\/[^/]*$/,'');
-  const here=(c.copies||[]).filter(x=>dir(x.path)===folder||dir(x.path)===dir(e.path));
+  const here=copiesAtFolder(c,e.path);
   if(here.length!==1)return null;
   const cp=here[0];
   if(cp.verify_ok!==false||cp.unidentified||repairLost(cp))return null;
-  const at=cp.last_check_ok===false?cp.last_check_at:((!cp.last_check_level||cp.last_check_level==='B')?cp.last_verified_at:null);
-  return at&&at>e.at?at:null}
+  if(cp.written_at&&cp.written_at>e.at)return null; // another copy, written after
+  const at=failedDateOf(cp);
+  if(at&&at<=e.at)return null;
+  return {at:at||''}}
+function folderKey(p){return String(p||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase()}
+function copiesAtFolder(c,payloadPath){
+  const folder=folderKey(payloadPath).replace(/\/[^/]*$/,'');
+  return (c.copies||[]).filter(x=>folderKey(x.path)===folder||folderKey(x.path)===folderKey(payloadPath))}
 async function verifyHistory(id){const c=await api('GET','/api/chunks/'+id);const ev=c.verify_events||[];
   let h=`<h1>Verify history — ${esc(c.name)}</h1>`;
   if(!ev.length)h+='<div class="empty">No verification events recorded yet.</div>';
-  else{h+='<table><tr><th>When (UTC)</th><th>Level</th><th>Result</th><th>Note</th><th>Path</th></tr>';
+  else{
+    if(ev.some(e=>copiesAtFolder(c,e.path).length>1))h+='<div class="dim" style="font-size:11px;margin-bottom:6px">More than one copy has been at some of these folders, so an OK row there may be about another copy.</div>';
+    h+='<table><tr><th>When (UTC)</th><th>Level</th><th>Result</th><th>Note</th><th>Path</th></tr>';
     // An OK row stays as it was written. It says so when the newest check of the same place failed.
     for(const e of [...ev].reverse()){const lv=e.level||'B';const ln=(VLEVELS[lv]||{}).name||lv;
       const later=e.ok?laterFailureOf(c,e):null;
       h+=`<tr><td class="mono" style="font-size:11px">${esc((e.at||'').replace('T',' ').slice(0,19))}</td>
       <td><span class="etag" style="border:1px solid ${e.advisory?'var(--warn)':'var(--ok)'};color:${e.advisory?'var(--warn)':'var(--ok)'}">${lv}, ${esc(ln.toLowerCase())}</span></td>
-      <td>${e.ok?'<span class="stamp VERIFIED">OK</span>':'<span class="stamp FAILED">FAIL</span>'}${later?`<div style="font-size:10.5px;color:var(--bad)">a later check failed ${esc(later.slice(0,10))}</div>`:''}</td>
+      <td>${e.ok?'<span class="stamp VERIFIED">OK</span>':'<span class="stamp FAILED">FAIL</span>'}${later?`<div style="font-size:10.5px;color:var(--bad)">a later check failed${later.at?' '+esc(later.at.slice(0,10)):''}</div>`:''}</td>
       <td>${esc(e.note||'')}</td><td class="mono dim" style="font-size:10.5px">${esc(e.path||'')}</td></tr>`}
     h+='</table>'}
   dlg(h,async()=>{})}
@@ -699,6 +706,12 @@ function levelSelectorHTML(id){return `<label>Verification level (only B satisfi
 // damaged repair files; repairUnrecorded is a copy the catalog has no record of them
 // for. A row without its package carries the server's word in repair_files.
 function repairLost(cp){return cp.repair_files==='lost'||(cp.verify_ok===false&&cp.last_check_ok===true&&cp.last_check_level==='B')}
+// The date a copy's last failed check was made, or null when the record does not hold it: a later
+// advisory check overwrites the last check's date, and only a full check keeps its own.
+function failedDateOf(cp){
+  if(cp.last_check_ok===false&&cp.last_check_at)return cp.last_check_at;
+  if(!cp.last_check_at||!cp.last_check_level||cp.last_check_level==='B')return cp.last_verified_at||null;
+  return null}
 function repairUnrecorded(cp,c){if(!c)return cp.repair_files==='unrecorded';
   if(!(c.par2_redundancy>0||(c.adopted&&!c.tar_hash))||c.mirror)return false;
   const kept=(cp.payload_hash||cp.key_ref?cp.sidecars:c.sidecars)||{};
@@ -713,7 +726,7 @@ function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEV
     if(repairUnrecorded(cp,c))s+=` <span style="color:var(--warn)" title="Written before Obelisk recorded repair files (par2), or adopted. It counts as a copy. They are not checked, so damage to it may not be repairable. A new copy has them on record.">Warning: repair files not recorded</span>`;
     return s}
   if(repairLost(cp))return `<span style="color:var(--warn)" title="The data can be restored today. Damage to this copy could not be repaired later, so it does not count.">Warning: data matches, but its repair files (par2) are missing or damaged; not counted${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
-  const failedOn=(cp.last_check_at||cp.last_verified_at||'').slice(0,10);
+  const failedOn=(failedDateOf(cp)||'').slice(0,10);
   if(cp.verify_ok===false&&cp.repairable)return `<span style="color:var(--warn)" title="par2 says its repair files can repair it. Restore package repairs the data as it restores and leaves this copy as it is.">✗ FAILED its last check${failedOn?' · '+failedOn:''}; par2 says it can be repaired</span>`;
   if(cp.verify_ok===false)return `<span style="color:var(--bad)">✗ FAILED its last check${failedOn?' · '+failedOn:''}</span>`;
   if(cp.last_check_ok===true)return `<span style="color:var(--warn)">checked (${lvl}, ${esc(ln.toLowerCase())})${cp.last_check_at?' · '+cp.last_check_at.slice(0,10):''} — advisory, not COMPLETE</span>`;
@@ -1338,7 +1351,6 @@ async function vHome(){
   if(hl.under_protected)chips.push(`<a class="btn danger" href="#protection">Warning: ${commaN(hl.under_protected)} under-protected file${hl.under_protected===1?'':'s'}</a>`);
   if(hl.drift_unknown)chips.push(`<a class="btn ghost" href="#vault" title="the last rescans could not read where these files are">${commaN(hl.drift_unknown)} file${hl.drift_unknown===1?'':'s'} not checked by the last rescan</a>`);
   if(hl.drift_alarms)chips.push(`<a class="btn ghost" href="#vault">${commaN(hl.drift_alarms)} drift change${hl.drift_alarms===1?'':'s'} · ${hl.drift_archives} archive${hl.drift_archives===1?'':'s'}</a>`);
-  if(hl.failed_copies)chips.push(`<a class="btn danger" href="#packages">Warning: ${commaN(hl.failed_copies)} cop${hl.failed_copies===1?'y':'ies'} failed ${hl.failed_copies===1?'its':'their'} last check</a>`);
   if(hl.verify_due)chips.push(`<a class="btn ghost" href="#packages">${commaN(hl.verify_due)} package${hl.verify_due===1?'':'s'} verify-due</a>`);
   if(hl.failing_volumes)chips.push(`<a class="btn danger" href="#volumes">Warning: ${hl.failing_volumes} drive${hl.failing_volumes===1?'':'s'} reporting failing health</a>`);
   if(hl.open_conflicts)chips.push(`<a class="btn ghost" href="#conflicts">${commaN(hl.open_conflicts)} unresolved conflict${hl.open_conflicts===1?'':'s'}</a>`);
@@ -2475,7 +2487,7 @@ function actions(c){
     b.push(`<button class="btn" data-call="writeDlg" data-args="${callArgs(c.id,c.name,c.enc_bytes||c.data_bytes||0)}">Write to volume…</button>`);
   }
   if(c.written_dest){
-    if(!c.spanned)b.push(`<button class="btn ghost" onclick="doVerify(${c.id})">Verify medium</button>`);
+    if(!c.spanned&&!c.mirror)b.push(`<button class="btn ghost" onclick="doVerify(${c.id})">Verify medium</button>`); // a mirror is checked from its volume
     b.push(`<button class="btn ghost" data-call="restoreDlg" data-args="${callArgs(c.id,c.name)}">Restore package…</button>`)}
   if(c.staged_dir&&c.par2_redundancy>0&&c.status!=='BUILDING')b.push(`<button class="btn ghost" onclick="doMakeRepairFiles(${c.id})" title="Use when the repair files (par2) in staging are missing or damaged. Makes them from the staged data, after checking it.">Make repair files again</button>`);
   if(c.encrypted&&c.staged_dir)b.push(`<button class="btn ghost" data-call="readMediumDlg" data-args="${callArgs(c.id,c.name)}">Read manifest…</button>`);
@@ -2595,13 +2607,13 @@ let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
 // verifyToast says the server's own message when a check found something about the
 // repair files, because then the data itself matched.
 function verifyToast(r){
-  if(r&&r.damage)verifyDamageDlg(r);
+  if(r&&(r.damage||r.read_error))verifyDamageDlg(r);
   if(r.message)toast([r.message,r.reason].filter(Boolean).join(' '),!r.verify_ok);
   else if(r.verify_ok&&r.credited===0)toast('Read without errors, but not counted as verified: '+(r.not_credited||''),1);
   else toast(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — '+(r.reason||'medium does not match catalog'),!r.verify_ok)}
 // What a check that found damage says: what par2 reported, and the one next step.
 // Both come from the server, which claims only what par2 reported.
-function damageHTML(r){return `<div style="margin:6px 0"><b>${esc(r.damage||'')}</b></div><div style="margin:6px 0">${esc(r.next_step||'')}</div>`}
+function damageHTML(r){return `<div style="margin:6px 0"><b>${esc(r.damage||r.reason||'')}</b></div>${r.read_error?`<div class="dim" style="margin:6px 0">${esc(r.read_error)}</div>`:''}<div style="margin:6px 0">${esc(r.next_step||'')}</div>`}
 function verifyDamageDlg(r){
   let d=$('#dverifyres');if(!d){d=document.createElement('dialog');d.id='dverifyres';document.body.append(d)}
   dlgShell(d,`<h1>This copy failed its check${r.chunk?' — '+esc(r.chunk):''}</h1>${damageHTML(r)}`,'<button class="btn" id="dverifyresok">OK</button>');
@@ -2609,7 +2621,8 @@ function verifyDamageDlg(r){
   d.showModal()}
 // The damaged packages a finished Verify a medium found, each with what par2 reported.
 function damageRows(r){
-  return (r.results||[]).filter(x=>x.repair_state).map(x=>`<div style="font-size:11.5px;margin-top:3px;color:var(--${x.repair_state==='repairable'?'warn':'bad'})"><span class="mono">${esc(x.chunk)}</span>: ${esc(x.damage||'')} <span class="dim">${esc(x.next_step||'')}</span></div>`).join('')}
+  const drive=(r.results||[]).filter(x=>x.read_error).map(x=>`<div style="font-size:11.5px;margin-top:3px;color:var(--bad)"><span class="mono">${esc(x.chunk)}</span>: ${esc(x.reason||'')} <span class="dim">(${esc(x.read_error)})</span></div>`).join('');
+  return drive+(r.results||[]).filter(x=>x.repair_state).map(x=>`<div style="font-size:11.5px;margin-top:3px;color:var(--${x.repair_state==='repairable'?'warn':'bad'})"><span class="mono">${esc(x.chunk)}</span>: ${esc(x.damage||'')} <span class="dim">${esc(x.next_step||'')}</span></div>`).join('')}
 async function doVerify(id){try{const r=await api('POST',`/api/chunks/${id}/verify`,{});
   verifyToast(r);vChunks()}catch(e){toast(e.message,1)}}
 function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
@@ -3384,7 +3397,7 @@ function perfStripHTML(s){
 function jobSkippedNote(j){const r=(j&&j.result)||{};
   const rows=[...(Array.isArray(r.results)?r.results:[]),...(Array.isArray(r.mirror_results)?r.mirror_results:[])].filter(x=>x&&x.skipped);
   if(!rows.length)return '';
-  const names=x=>x.map(y=>esc(y.chunk)).join(', ');
+  const names=x=>x.map(y=>esc(y.chunk)+(y.error?` (${esc(y.error)})`:'')).join(', ');
   const unread=rows.filter(x=>x.unreadable),busy=rows.filter(x=>!x.unreadable);
   return (unread.length?` <span class="dim" style="font-size:10.5px">${names(unread)} ${esc('could not be read, so not checked')}. Check the drive and verify again.</span>`:'')
     +(busy.length?` <span class="dim" style="font-size:10.5px">Not checked, busy in another job: ${names(busy)}. Verify again when that job ends.</span>`:'')}
@@ -3543,7 +3556,10 @@ function jobCheckOutcome(j){const r=(j&&j.result)||{};
   if(r.verify_ok===false)return 'fail';
   if(r.verify_ok===true)return r.credited===0?null:'pass';
   // An advisory check (level A or C) verifies nothing, even when it passes.
-  if(typeof r.all_ok==='boolean')return !r.all_ok?'fail':(r.advisory||r.unreadable)?null:'pass'; // files that could not be read are not a pass
+  if(typeof r.all_ok==='boolean'){
+    // Files that could not be read are neither a pass nor a failure; a file found bad still is one.
+    if(r.unreadable&&!(Array.isArray(r.results)&&r.results.some(x=>x.ok===false&&!x.unreadable)))return null;
+    return !r.all_ok?'fail':r.advisory?null:'pass'}
   if(typeof r.checked==='number'&&typeof r.ok==='number'){
     const read=typeof r.passed==='number'?r.passed:r.ok;
     const skipped=typeof r.skipped==='number'?r.skipped:0; // not read: neither a pass nor a failure

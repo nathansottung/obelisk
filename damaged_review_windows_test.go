@@ -52,7 +52,7 @@ func TestDamaged_LockedMirrorFileIsNotAFailedCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res["all_ok"] != true || res["unreadable"] != 1 {
+	if res["all_ok"] != false || res["unreadable"] != 1 {
 		t.Errorf("%v", jj(res))
 	}
 	if cp := copyOn(r.cur(), r.vols[0].ID); cp.VerifyOK == nil || !*cp.VerifyOK {

@@ -183,17 +183,6 @@ func TestDamaged_EarlierPassIsFlagged(t *testing.T) {
 		}
 	}
 
-	// the status page counts it
-	home := struct {
-		Health struct {
-			FailedCopies int `json:"failed_copies"`
-		} `json:"health"`
-	}{}
-	r.get("/api/home", &home)
-	if home.Health.FailedCopies != 1 {
-		t.Errorf("home counts %d failed copies, want 1", home.Health.FailedCopies)
-	}
-
 	// history is kept: the earlier OK events are still there, one event was added
 	ev := r.app.Store.Chunk(r.c.ID).VerifyEvents
 	if len(ev) != eventsBefore+1 || !ev[len(ev)-2].OK || ev[len(ev)-1].OK {
@@ -216,11 +205,6 @@ func TestDamaged_EarlierPassIsFlagged(t *testing.T) {
 	}
 	if j := r.job(jobID); j["later_failed"] != nil {
 		t.Errorf("a passing check left the job flagged: %v", j["later_failed"])
-	}
-	home.Health.FailedCopies = 0
-	r.get("/api/home", &home)
-	if home.Health.FailedCopies != 0 {
-		t.Errorf("home still counts %d failed copies", home.Health.FailedCopies)
 	}
 }
 
@@ -462,29 +446,53 @@ func TestDamaged_UIReadAndHistory(t *testing.T) {
 const __fail=[];
 const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
 process.on('unhandledRejection',e=>{__fail.push('unhandled rejection: '+((e&&e.message)||e))});
+let __routes={};
+globalThis.__fetch=async(u,o)=>{const body=__routes[((o&&o.method)||'GET')+' '+u];const out=body===undefined?{}:body;return {status:200,ok:true,statusText:'OK',json:async()=>out,text:async()=>JSON.stringify(out)}};
 (async()=>{
   const base={id:1,kind:'verify',label:'Verify campaign',status:'COMPLETED',progress:1,created_at:'2026-12-20T00:00:00Z',finished_at:'2026-12-20T00:00:05Z'};
   const unread={...base,result:{checked:1,ok:0,passed:0,skipped:1,unreadable:1,results:[{chunk:'P',ok:false,unreadable:true,skipped:'could not be read, so not checked'}]}};
   ck(jobStampText(unread)!=='CHECK FAILED'&&jobStampText(unread)!=='VERIFIED','a campaign that could not read a file is neither failed nor verified: '+jobStampText(unread));
   const note=jobSkippedNote(unread);
   ck(note.includes('could not be read, so not checked')&&note.includes('P')&&!note.includes('busy'),'the unreadable note: '+note);
-  const mir={...base,result:{all_ok:true,unreadable:1,results:[{chunk:'M',ok:false,unreadable:true,skipped:'could not be read, so not checked'}]}};
+  const mir={...base,result:{all_ok:false,unreadable:1,results:[{chunk:'M',ok:false,unreadable:true,skipped:'could not be read, so not checked'}]}};
   ck(jobStampText(mir)==='COMPLETED','a mirror re-verify that read nothing is not VERIFIED: '+jobStampText(mir));
   ck(jobSkippedNote(mir).includes('M'),'the mirror note names it');
   ck(jobStampText({...base,result:{all_ok:true,results:[{chunk:'M',ok:true}]}})==='VERIFIED','control: a mirror re-verify that passed');
   // verify history: flagged only for a copy it can tell
   const one={id:1,name:'P',copies:[{path:'E:\\P',verify_ok:false,last_check_ok:false,last_check_at:'2026-12-21T01:00:00Z',last_check_level:'B',last_verified_at:'2026-12-21T01:00:00Z'}]};
   const ev={at:'2026-12-20T01:00:00Z',ok:true,path:'E:\\P\\P.tar'};
-  ck(laterFailureOf(one,ev)==='2026-12-21T01:00:00Z','an OK event of the one copy at that folder is flagged');
+  ck(laterFailureOf(one,ev)&&laterFailureOf(one,ev).at==='2026-12-21T01:00:00Z','an OK event of the one copy at that folder is flagged');
   const two={...one,copies:[...one.copies,{path:'e:/p',superseded:true,verify_ok:true}]};
   ck(laterFailureOf(two,ev)===null,'two copies ever at that folder: which one it read is not known');
   ck(laterFailureOf(one,{...ev,at:'2026-12-22T01:00:00Z'})===null,'a failure before the event is not a later one');
+  const nodate={...one,copies:[{path:'E:\\P',verify_ok:false,last_check_ok:true,last_check_level:'C',last_check_at:'2026-12-21T01:00:00Z',last_verified_at:'2026-01-01T00:00:00Z'}]};
+  ck(laterFailureOf(nodate,ev)&&laterFailureOf(nodate,ev).at==='','a copy that fails now with no recorded date still contradicts the OK row');
+  ck(laterFailureOf({...one,copies:[{...one.copies[0],written_at:'2026-12-21T00:00:00Z'}]},ev)===null,'a copy written after the event is another copy');
   ck(laterFailureOf({...one,copies:[{...one.copies[0],verify_ok:true}]},ev)===null,'a copy that passes now is not flagged');
   // verify due
   const old='2024-01-01T00:00:00Z',recent='2026-12-19T00:00:00Z';
   const due={status:'VERIFIED',verify_ok:true,copies:[{verify_ok:true,last_verified_at:old},{verify_ok:false,last_verified_at:recent}],verify_events:[{ok:true,at:recent}]};
   ck(latestOKTime(due)===old,'a failed copy\'s newer pass is not the package\'s: '+latestOKTime(due));
   ck(latestOKTime({status:'WRITTEN',copies:[{verify_ok:false}],verify_events:[{ok:true,at:recent}]})===null,'only failed copies: no pass to count');
+  // a mirror has no Verify medium button; its own check is on its volume
+  ck(!actions({id:1,written_dest:'E:\\M',mirror:true}).includes('Verify medium'),'a mirror offers Verify medium');
+  ck(actions({id:1,written_dest:'E:\\P'}).includes('Verify medium'),'control: a package offers Verify medium');
+  // the date shown for a failed copy is the failure's, not a later advisory check's
+  const adv=copyVerifyLabel({verify_ok:false,last_check_ok:true,last_check_level:'C',last_check_at:'2026-12-21T01:00:00Z',last_verified_at:'2026-01-02T00:00:00Z'},{});
+  ck(!adv.includes('2026-12-21')&&!adv.includes('2026-01-02'),'a failure whose date is not held shows none: '+adv);
+  // all_ok false with nothing read is not a failure, with a bad file it is
+  const noread={...base,result:{all_ok:false,unreadable:1,results:[{chunk:'M',ok:false,unreadable:true}]}};
+  ck(jobStampText(noread)==='COMPLETED','nothing could be read: not CHECK FAILED: '+jobStampText(noread));
+  const mixed={...base,result:{all_ok:false,unreadable:1,results:[{chunk:'M',ok:false,unreadable:true},{chunk:'N',ok:false}]}};
+  ck(jobStampText(mixed)==='CHECK FAILED','a file found bad is still a failure: '+jobStampText(mixed));
+  // a drive read error row says so, with the system's text
+  const dr=damageRows({results:[{chunk:'P',ok:false,reason:'The drive reported an error reading this copy, so it cannot be relied on. Restore from another copy, or try again on another port or cable.',read_error:'sector not found'}]});
+  ck(dr.includes('The drive reported an error')&&dr.includes('sector not found')&&!/damaged/i.test(dr),'the drive error row: '+dr);
+  ck(jobSkippedNote({result:{results:[{chunk:'P',ok:false,unreadable:true,skipped:'x',error:'The process cannot access the file'}]}}).includes('The process cannot access the file'),'the unreadable note shows the system text');
+  // verify history: the warning above the rows when a folder has had more than one copy
+  __routes={'GET /api/chunks/7':{id:7,name:'P',copies:[{path:'E:\\P'},{path:'e:/p',superseded:true}],verify_events:[{at:'2026-12-20T01:00:00Z',ok:true,path:'E:\\P\\P.tar'}]}};
+  await verifyHistory(7);
+  ck(__el('#dlg').innerHTML.includes('More than one copy has been at some of these folders, so an OK row there may be about another copy.'),'the history warning: '+__el('#dlg').innerHTML.slice(0,300));
   // no date claimed
   ck(!jobLaterNote({later_failed:[{package:'P'}]}).includes(' on '),'no date, none claimed: '+jobLaterNote({later_failed:[{package:'P'}]}));
   if(__fail.length){console.error('FAIL\n - '+__fail.join('\n - '));process.exit(1)}

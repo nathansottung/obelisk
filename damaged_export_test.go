@@ -77,14 +77,46 @@ func TestDamaged_ExportMarksFailedLocationAndImportSkipsIt(t *testing.T) {
 	}
 	dst, _ := openTestStore(t, t.TempDir())
 	app2 := initializedTestApp(t, &App{DataDir: t.TempDir(), Store: dst})
-	if _, err := app2.ImportStructure(rt); err != nil {
+	ires, err := app2.ImportStructure(rt)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if ires["credited_locations"] != 1 || ires["uncredited_locations"] != 1 || !strings.Contains(ires["credit_note"].(string), "older version cannot tell a failed copy apart") {
+		t.Errorf("the import result does not say what was credited: %v", ires)
+	}
+	listed := false
 	for _, ch := range app2.Store.Chunks(0) {
 		for _, cp := range ch.Copies {
-			if v := app2.Store.Volume(cp.VolumeID); v != nil && v.Label == "BAD" {
-				t.Errorf("the import credited the volume whose last check failed with a copy: %+v", cp)
+			v := app2.Store.Volume(cp.VolumeID)
+			if v == nil {
+				continue
 			}
+			switch v.Label {
+			case "BAD":
+				listed = true
+				if cp.VerifyOK != nil || cp.LastVerifiedAt != nil || ch.VerifiedCopyCount() != 0 {
+					t.Errorf("the import credited the volume whose last check failed with a copy: %+v", cp)
+				}
+			case "GOOD":
+				if cp.VerifyOK == nil || !*cp.VerifyOK {
+					t.Errorf("the volume with a verified date lost its credit: %+v", cp)
+				}
+			}
+		}
+	}
+	if !listed {
+		t.Error("the failed location is not listed at all")
+	}
+	// an old export has no way to say a copy failed: a location with no verified date is not credited
+	rt.Files[0].Locations[0].LastVerified, rt.Files[0].Locations[0].CheckFailed = nil, false
+	dst2, _ := openTestStore(t, t.TempDir())
+	app3 := initializedTestApp(t, &App{DataDir: t.TempDir(), Store: dst2})
+	if _, err := app3.ImportStructure(rt); err != nil {
+		t.Fatal(err)
+	}
+	for _, ch := range app3.Store.Chunks(0) {
+		if n := ch.VerifiedCopyCount(); n > 1 {
+			t.Errorf("more copies credited than locations with a verified date: %d", n)
 		}
 	}
 }

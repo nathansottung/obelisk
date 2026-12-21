@@ -347,6 +347,7 @@ func mirrorRig(t *testing.T, name string) (r *damageRig, da, db string) {
 	r.vols = []*Volume{va, vb}
 	for _, d := range []string{da, db} {
 		os.WriteFile(filepath.Join(d, "f.txt"), []byte("hello"), 0o644)
+		os.WriteFile(filepath.Join(d, "other.txt"), []byte("not in the catalog"), 0o644) // a mirror folder is never empty
 	}
 	h, _ := hashFileHex(filepath.Join(da, "f.txt"))
 	c := m.AddChunk(Chunk{Name: name + "-M", Status: "VERIFIED", Mirror: true, HashAlg: "SHA256", FileCount: 1, DataBytes: 5,
@@ -372,7 +373,7 @@ func TestDamaged_MirrorUnreadableIsNotAFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res2["all_ok"] != true || res2["unreadable"] != 1 {
+	if res2["all_ok"] != false || res2["unreadable"] != 1 {
 		t.Errorf("an unreadable mirror folder: %v", jj(res2))
 	}
 	for _, v := range r.vols {
@@ -390,11 +391,11 @@ func TestDamaged_MirrorUnreadableIsNotAFailure(t *testing.T) {
 
 // jobCheckOutcomeForTest mirrors the page's rule for a mirror re-verify result.
 func jobCheckOutcomeForTest(r map[string]any) string {
-	if ok, _ := r["all_ok"].(bool); !ok {
-		return "fail"
-	}
 	if n, _ := r["unreadable"].(int); n > 0 {
 		return "none"
+	}
+	if ok, _ := r["all_ok"].(bool); !ok {
+		return "fail"
 	}
 	return "pass"
 }
