@@ -387,3 +387,101 @@ func TestPackages_IntactDiscNeedsItsRepairFiles(t *testing.T) {
 		}
 	}
 }
+
+// A first burn onto an empty picked volume holds nothing back, so it never says an earlier
+// burn is not known to be good; a burn that was not read back says that, and how to fix it.
+func TestPackages_FirstBurnSaysNothingAboutAnEarlierOne(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		withMount  bool
+		program    func() error
+		wantUnread bool
+	}{
+		{"fails, never burned before", true, func() error { return errors.New("exit 1") }, false},
+		{"good but not read back", false, nil, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRewritable(t, tc.withMount)
+			v := r.app.Store.AddVolume(Volume{Label: "NEW-EMPTY", Kind: "OPTICAL"})
+			r.program = tc.program
+			r.burn(t, BurnVolume{ID: v.ID})
+			d := r.lastDetail()
+			if strings.Contains(d, "earlier burn") || strings.Contains(d, "not known to be good") || strings.Contains(d, "Verify the disc") {
+				t.Errorf("nothing was held, so nothing should be said: %q", d)
+			}
+			if has := strings.Contains(d, "This burn was not read back, so it is not counted. Set the verify folder in Settings and burn it again."); has != tc.wantUnread {
+				t.Errorf("not-read-back note present=%v: %q", has, d)
+			}
+		})
+	}
+}
+
+// A burn with no verify folder that replaced a counted copy says it was not read back,
+// not "verify the disc".
+func TestPackages_UnreadReburnSaysToSetTheVerifyFolder(t *testing.T) {
+	r := newRewritable(t, true)
+	v := r.app.Store.AddVolume(Volume{Label: "RW", Kind: "OPTICAL"})
+	if _, err := r.burn(t, BurnVolume{ID: v.ID}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := mustConfig(t, r.app)
+	cfg.BurnVerifyMount = ""
+	if err := writeConfigForTest(r.app, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.burn(t, BurnVolume{ID: v.ID}); err != nil {
+		t.Fatal(err)
+	}
+	d := r.lastDetail()
+	if !strings.Contains(d, "Set the verify folder in Settings") || strings.Contains(d, "Verify the disc") {
+		t.Errorf("detail %q", d)
+	}
+	if r.count() != 0 {
+		t.Errorf("the unread burn counts: %d", r.count())
+	}
+}
+
+// When another package's copy becomes history the disc line and the log say so; the other
+// package's FAILED or WRITING state is not the burn's to change, its own is.
+func TestPackages_OtherPackageHistoryIsSaidAndItsStateKept(t *testing.T) {
+	for _, status := range []string{"VERIFIED", "FAILED", "WRITING"} {
+		t.Run(status, func(t *testing.T) {
+			r := newRewritable(t, true)
+			if _, err := r.burn(t, named("RW")); err != nil {
+				t.Fatal(err)
+			}
+			first := r.c
+			r.app.Store.mu.Lock()
+			for _, ch := range r.app.Store.c.Chunks {
+				if ch.ID == first.ID {
+					ch.Status = status
+				}
+			}
+			r.app.Store.mu.Unlock()
+			d, _ := privateChunk(t, r.app, "OTHER-PKG", false)
+			r.c = d
+			runBurnProgram = func([]string) error {
+				r.wipe()
+				copyFolderFiles(t, r.app.Store.Chunk(d.ID).StagedDir, r.disc, all)
+				return nil
+			}
+			if _, err := r.burn(t, BurnVolume{}); err != nil {
+				t.Fatal(err)
+			}
+			want := "The disc held a copy of " + first.Name + ", which no longer counts."
+			if !strings.Contains(r.lastDetail(), want) {
+				t.Errorf("disc line %q", r.lastDetail())
+			}
+			if a := r.app.Store.LastAudit(); a == nil || !strings.Contains(a.Detail, want) {
+				t.Errorf("log %+v", a)
+			}
+			got := r.app.Store.Chunk(first.ID).Status
+			if status == "VERIFIED" && got == "VERIFIED" {
+				t.Errorf("a package that lost its only counted copy stays VERIFIED")
+			}
+			if status != "VERIFIED" && got != status {
+				t.Errorf("another package's %s state was changed to %s", status, got)
+			}
+		})
+	}
+}

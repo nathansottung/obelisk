@@ -390,8 +390,11 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: !repair.lost(), Path: payload, Note: note})
 		if repair.lost() {
 			repairLost = true
-			holds.retire() // the disc was burned and reads back: what it held is gone
-			set("FAILED", fmt.Sprintf("the data on the disc matches and can be restored, but its repair files (par2) are %s. Damage to the disc could not be repaired later, so it does not count as a verified copy. Re-burn on a fresh blank", repair.problem()))
+			gone := holds.retire(c) // the disc was burned and reads back: what it held is gone
+			set("FAILED", strings.TrimSpace(fmt.Sprintf("the data on the disc matches and can be restored, but its repair files (par2) are %s. Damage to the disc could not be repaired later, so it does not count as a verified copy. Re-burn on a fresh blank. ", repair.problem())+gone))
+			if gone != "" {
+				a.Store.Log("burn", gone)
+			}
 			recordBurnCopy(true, false)
 			return nil, errors.New(disc.Detail)
 		}
@@ -412,13 +415,21 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	disc.BurnedAt = &now
 	// verify_ok reflects whether a mount read-back actually happened.
 	recordBurnCopy(verified, true)
+	gone := ""
 	if verified {
-		holds.retire() // the disc was read back as the new burn: what it held is gone
-	} else if len(holds) > 0 {
-		volumeNote = strings.TrimSpace(volumeNote + " " + holds.heldNotes(c))
+		gone = holds.retire(c) // the disc was read back as the new burn: what it held is gone
+		volumeNote = strings.TrimSpace(volumeNote + " " + gone)
+	} else {
+		volumeNote = strings.TrimSpace(volumeNote + " This burn was not read back, so it is not counted. Set the verify folder in Settings and burn it again.")
+		if len(holds) > 0 {
+			volumeNote += " " + holds.heldNotes(c)
+		}
 	}
 	set("DONE", volumeNote)
 	a.Store.Log("burn", fmt.Sprintf("%s burned in %q", c.Name, q.Name))
+	if gone != "" {
+		a.Store.Log("burn", gone)
+	}
 	progress(1.0, "done")
 	return map[string]any{"queue": q.Name, "chunk": c.Name, "status": "DONE", "repair_set": repairSet, "volume_note": volumeNote}, nil
 }

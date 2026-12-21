@@ -36,7 +36,13 @@ func (a *App) holdDiscCredit(c *Chunk, volumeID int, mount string) (holds burnHo
 			ids = append(ids, onVol...)
 		}
 		h := &burnHold{ch: ch, ids: ids}
-		h.credit = &replacedCredit{s: a.Store, c: ch, status: func() { a.refreshChunkStatus(ch) },
+		h.credit = &replacedCredit{s: a.Store, c: ch, status: func() {
+			// Another package's FAILED or WRITING state is not the burn's to change.
+			if ch.ID != c.ID && (ch.Status == "FAILED" || ch.Status == "WRITING") {
+				return
+			}
+			a.refreshChunkStatus(ch)
+		},
 			clear: func() bool {
 				changed := false
 				if id != "" {
@@ -74,13 +80,17 @@ func (a *App) holdDiscCredit(c *Chunk, volumeID int, mount string) (holds burnHo
 	if !seenOwn && volumeID > 0 {
 		add(c, "", volumeID)
 	}
+	var held burnHolds
 	for _, h := range holds {
 		if err := h.credit.take(); err != nil {
 			holds.settle(nil)
 			return nil, "", err
 		}
+		if len(h.credit.taken) > 0 { // nothing counted there: nothing was held, nothing to say
+			held = append(held, h)
+		}
 	}
-	return holds, onDisc, nil
+	return held, onDisc, nil
 }
 
 // settle gives the credit back (ok to give back all), or, with only, just those held.
@@ -142,19 +152,27 @@ func (h *burnHold) note(c *Chunk) string {
 	return fmt.Sprintf("The disc held a copy of %s; it is not known to be good now. Verify it, or burn it again.", h.ch.Name)
 }
 
-// heldNotes says which copies are still held after a burn that worked but was not
-// read back.
+// heldNotes says which other packages' copies are still held after a burn that worked
+// but was not read back.
 func (h burnHolds) heldNotes(c *Chunk) string {
 	var notes []string
 	for _, x := range h {
-		notes = append(notes, x.note(c))
+		if x.ch.ID != c.ID { // this package's own is said by "not read back"
+			notes = append(notes, x.note(c))
+		}
 	}
 	return strings.Join(notes, " ")
 }
 
-// retire makes history of the held copies after a burn that was read back.
-func (h burnHolds) retire() {
+// retire makes history of the held copies after a burn that was read back. It says
+// of each copy of another package that it no longer counts, for the disc line and the log.
+func (h burnHolds) retire(c *Chunk) string {
+	var notes []string
 	for _, x := range h {
+		if x.ch.ID != c.ID && len(x.credit.taken) > 0 {
+			notes = append(notes, fmt.Sprintf("The disc held a copy of %s, which no longer counts.", x.ch.Name))
+		}
 		x.credit.retireTaken()
 	}
+	return strings.Join(notes, " ")
 }
