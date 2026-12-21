@@ -169,7 +169,7 @@ const cut=(h,a,n)=>{const i=h.indexOf(a);return i<0?'(missing: '+a+')':h.slice(i
   __routes['GET /api/collections']=[{id:1,name:'Mine'}];__routes['GET /api/volumes']=[];
   const delays=[],st0=globalThis.setTimeout;globalThis.setTimeout=(f,ms,...a)=>{delays.push(ms);return st0(f,ms,...a)};
   await dlgGo();globalThis.setTimeout=st0;
-  ck(delays.some(m=>m>=100),'the Adopt window waits for the Create window to close (a delay of 100 ms or more): '+delays);
+  ck(delays.some(m=>m>=100&&m<=1000),'the Adopt window waits for the Create window to close (a delay of 100 ms or more): '+delays);
   ck(!/Adopt existing media/.test(__el('#dlg').innerHTML),'the Adopt window must not open before the Create window is closed');
   await wait(500);
   ck(/Adopt existing media/.test(__el('#dlg').innerHTML)&&/selected|value="1"/.test(__el('#dlg').innerHTML),'once the archive exists the Adopt window opens by itself');
