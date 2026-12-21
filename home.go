@@ -26,8 +26,6 @@ package main
 import (
 	"fmt"
 	"sort"
-	"strings"
-	"sync"
 	"time"
 )
 
@@ -45,6 +43,7 @@ type HomeTotals struct {
 	VolumesSnapshot  int    `json:"volumes_snapshot"` // known from an offline inventory snapshot and NOT currently connected
 	Locations        int    `json:"locations"`
 	OnlinePending    bool   `json:"online_pending,omitempty"` // connected-now not looked up yet; ask /api/home/online
+	OnlineUnsure     bool   `json:"online_unsure,omitempty"`  // some drive could not be identified, so "connected" may be incomplete
 	LastActivityAt   string `json:"last_activity_at,omitempty"`
 	LastActivityWhat string `json:"last_activity_what,omitempty"`
 }
@@ -62,7 +61,9 @@ type HomeArchiveCard struct {
 	DriftChanges int            `json:"drift_changes"`
 	DriftUnknown int            `json:"drift_unknown,omitempty"` // packaged files the last rescan could not read
 	Packages     int            `json:"packages,omitempty"`      // packages of this archive
-	PackagesDue  int            `json:"packages_due,omitempty"`  // of those, short of the goal or not checked
+	PackagesDue  int            `json:"packages_due,omitempty"`  // of those, needing attention
+	PackageGoal  int            `json:"package_goal,omitempty"`  // checked copies wanted per package
+	GoalFrom     string         `json:"goal_from,omitempty"`     // "settings" or "profile"
 }
 
 // HomeUngrouped is the distinct card for content known only from drives, in no
@@ -91,7 +92,8 @@ type HomeIncremental struct {
 type HomeHealth struct {
 	UnderProtected int               `json:"under_protected"`
 	NotBackedUp    int               `json:"not_backed_up"` // files with no copy at all (part of under_protected)
-	ShortOfGoal    int               `json:"short_of_goal"` // files with a copy, but fewer than the goal (part of under_protected)
+	GoalNotMet     int               `json:"goal_not_met"`  // files with a copy that does not meet their profile yet (part of under_protected)
+	OutOfPolicy    int               `json:"out_of_policy"` // files needing a new check, or on media the profile does not allow (part of under_protected)
 	Unassigned     int               `json:"unassigned"`    // files no protection profile covers yet
 	Packages       HomePackageHealth `json:"packages"`
 	DriftAlarms    int               `json:"drift_alarms"`
@@ -298,7 +300,7 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 	}
 
 	// ---- archive cards + protection rollup ----
-	var pkgDue map[int]int
+	archInfo := map[int]homeArch{}
 	for _, coll := range archives {
 		if retired[coll.ID] {
 			continue // retired archives are hidden as an entity (and their under-protected nags with them)
@@ -307,14 +309,21 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 		if err != nil {
 			return HomeData{}, err
 		}
+		cardProt := map[string]int{}
+		for k, v := range prot.Summary {
+			cardProt[k] = v
+		}
+		// A file with no profile and no copy counts as having no backup on the card too.
+		cardProt[StatusNotBackedUp] += prot.UnassignedNoCopy
+		cardProt[StatusUnassigned] -= prot.UnassignedNoCopy
 		card := HomeArchiveCard{ID: coll.ID, Name: coll.Name, Sourceless: coll.IsSourceless(),
-			Protection: prot.Summary}
+			Protection: cardProt}
 		files, bytes, err := a.Store.FileStats(coll.ID)
 		if err != nil {
 			return HomeData{}, err
 		}
 		card.Files, card.Bytes = files, bytes
-		card.UnderProt = prot.Summary[StatusNotBackedUp] + prot.Summary[StatusPartial] + prot.Summary[StatusOutOfPolicy]
+		card.UnderProt = cardProt[StatusNotBackedUp] + cardProt[StatusPartial] + cardProt[StatusOutOfPolicy]
 		card.Protected = prot.Summary[StatusComplete] + prot.Summary[StatusOverComplete]
 		if dr := a.Store.DriftReport(coll.ID); dr != nil {
 			card.DriftChanges = dr.Changes()
@@ -322,19 +331,24 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 		}
 		data.Archives = append(data.Archives, card)
 		data.Health.UnderProtected += card.UnderProt
-		data.Health.NotBackedUp += prot.Summary[StatusNotBackedUp]
-		data.Health.ShortOfGoal += prot.Summary[StatusPartial] + prot.Summary[StatusOutOfPolicy]
-		data.Health.Unassigned += prot.Summary[StatusUnassigned]
+		// A file with no profile and no copy has no backup, whatever its profile.
+		data.Health.NotBackedUp += prot.Summary[StatusNotBackedUp] + prot.UnassignedNoCopy
+		data.Health.GoalNotMet += prot.Summary[StatusPartial]
+		data.Health.OutOfPolicy += prot.Summary[StatusOutOfPolicy]
+		data.Health.Unassigned += prot.Summary[StatusUnassigned] - prot.UnassignedNoCopy
+		ai := homeArch{Files: files}
+		if prot.ArchiveProfile != nil {
+			ai.ProfileCopies = prot.ArchiveProfile.RequiredCopies
+		}
+		archInfo[coll.ID] = ai
 	}
 
-	data.Health.Packages, pkgDue = homePackageHealth(chunks, retired, cfg.RequiredCopies)
+	var pkgPer map[int]homeArchPackages
+	data.Health.Packages, pkgPer = homePackageHealth(chunks, retired, cfg.RequiredCopies, archInfo)
 	for i := range data.Archives {
-		for _, c := range chunks {
-			if c.CollectionID == data.Archives[i].ID {
-				data.Archives[i].Packages++
-			}
-		}
-		data.Archives[i].PackagesDue = pkgDue[data.Archives[i].ID]
+		ap := pkgPer[data.Archives[i].ID]
+		data.Archives[i].Packages, data.Archives[i].PackagesDue = ap.Packages, ap.Due
+		data.Archives[i].PackageGoal, data.Archives[i].GoalFrom = ap.Goal, ap.GoalFrom
 	}
 
 	// ---- ungrouped data: drive content in no archive ----
@@ -599,95 +613,4 @@ func volumeSmartFailing(v *Volume) bool {
 	}
 	last := v.SmartHistory[len(v.SmartHistory)-1]
 	return last.Advisory || (last.Passed != nil && !*last.Passed)
-}
-
-// onlineProbe caches the connected-volume probe briefly. Resolving device identity
-// per mount can shell out (Get-Disk / lsblk), so the dashboard must not re-probe on
-// every load; a few seconds is fresh enough for "connected right now."
-var onlineProbe struct {
-	mu  sync.Mutex
-	run sync.Mutex // held while a probe runs
-	at  time.Time
-	val map[int]bool
-}
-
-// onlineVolumeIDsCached returns the connected-volume set, refreshing at most every
-// few seconds. Handler-only; HomeOverview itself takes the set as a parameter so it
-// stays pure under test.
-func (a *App) onlineVolumeIDsCached() map[int]bool {
-	onlineProbe.mu.Lock()
-	if onlineProbe.val != nil && time.Since(onlineProbe.at) < 5*time.Second {
-		v := onlineProbe.val
-		onlineProbe.mu.Unlock()
-		return v
-	}
-	onlineProbe.mu.Unlock()
-	// One probe at a time: it runs a system call per drive, so a second caller waits
-	// for the first and then reads its answer.
-	onlineProbe.run.Lock()
-	defer onlineProbe.run.Unlock()
-	onlineProbe.mu.Lock()
-	if onlineProbe.val != nil && time.Since(onlineProbe.at) < 5*time.Second {
-		v := onlineProbe.val
-		onlineProbe.mu.Unlock()
-		return v
-	}
-	onlineProbe.mu.Unlock()
-	v := a.onlineVolumeIDs()
-	onlineProbe.mu.Lock()
-	onlineProbe.val, onlineProbe.at = v, time.Now()
-	onlineProbe.mu.Unlock()
-	return v
-}
-
-// onlineVolumeIDsIfKnown never probes: it gives the connected set when it is fresh, or
-// when no volume is registered (nothing to look for), and false otherwise. Home uses
-// it so the page does not wait for the per-drive identity lookup.
-func (a *App) onlineVolumeIDsIfKnown() (map[int]bool, bool) {
-	if len(a.Store.Volumes()) == 0 {
-		return map[int]bool{}, true
-	}
-	onlineProbe.mu.Lock()
-	defer onlineProbe.mu.Unlock()
-	if onlineProbe.val != nil && time.Since(onlineProbe.at) < 5*time.Second {
-		return onlineProbe.val, true
-	}
-	return nil, false
-}
-
-// homeOnline is the part of Home that needs the live drive lookup.
-type homeOnline struct {
-	VolumesOnline   int `json:"volumes_online"`
-	VolumesSnapshot int `json:"volumes_snapshot"`
-}
-
-func (a *App) homeOnlineCounts() homeOnline {
-	online := a.onlineVolumeIDsCached()
-	out := homeOnline{VolumesOnline: len(online)}
-	for _, snap := range a.Store.VolumeSnapshots() {
-		if !online[snap.VolumeID] {
-			out.VolumesSnapshot++
-		}
-	}
-	return out
-}
-
-// onlineVolumeIDs is the live probe (handler-only, never under test): the registered
-// volumes whose drives are connected right now, matched by device serial. Best-effort
-// and non-fatal — an undetectable mount just isn't counted.
-func (a *App) onlineVolumeIDs() map[int]bool {
-	out := map[int]bool{}
-	if len(a.Store.Volumes()) == 0 {
-		return out // nothing registered: skip the per-drive lookup
-	}
-	for _, m := range enumerateMounts() {
-		id, err := resolveDeviceIdentity(m.Path)
-		if err != nil || (strings.TrimSpace(id.Serial) == "" && id.Partition == "") {
-			continue
-		}
-		if v := a.Store.VolumeByIdentity(id.Serial, id.Partition); v != nil {
-			out[v.ID] = true
-		}
-	}
-	return out
 }

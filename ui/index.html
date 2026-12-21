@@ -1240,15 +1240,23 @@ async function doMigrate(){
     toast('Migrated '+r.files+' verified file(s) to '+r.to);loc('home');
   }catch(e){toast(e.message,1);}
 }
+let _homeSeq=0;
+// True while Home is still the page on screen, so a late answer never draws over another page.
+function homeIsCurrent(my){if(my!==_homeSeq)return false;const v=(location.hash||'#home').slice(1).split('/')[0];return v==='home'||!views[v]}
 async function vHome(){
+  const my=++_homeSeq;
   // Show at once that the page is loading; the first lookups can take a few seconds.
   $('#view').innerHTML='<div class="dim" id="homeloading" style="padding:28px 4px">Loading Home…</div>';
-  const home=await api('GET','/api/home');
+  let home;
+  try{home=await api('GET','/api/home')}
+  catch(e){if(homeIsCurrent(my))$('#view').innerHTML=`<div class="panel err">Home could not be read: ${esc(e.message)}. Open Home again to retry.</div>`;return}
+  if(!homeIsCurrent(my))return;
   if(_navStart!==!!home.empty){_navStart=!!home.empty;renderNav();} // keep the "start here" cue in sync
   // Truly-empty catalog (no archives, no drives): the very first time, run the setup
   // interview; once setup is done (or skipped), show the checklist scoped to the answers.
   if(home.empty){
     const [cfgr,pre,st]=await Promise.all([api('GET','/api/config'),api('GET','/api/preflight'),api('GET','/api/setup')]);
+    if(!homeIsCurrent(my))return;
     const cfg=(cfgr&&cfgr.config)||{};
     if(!cfg.setup_complete){startSetup(false,cfg);return;}
     $('#view').innerHTML=gettingStarted(cfg,pre||{},home.setup||{},st||null); return;
@@ -1257,11 +1265,8 @@ async function vHome(){
   let h=hdr('Home','what this tool knows about all your data','home');
   // The checklist stays until a backup is verified (a package copy or a mirror that passed its check).
   const sf=home.setup||{};
-  if(!sf.verified_copy){
-    try{const [cfgr,pre,st]=await Promise.all([api('GET','/api/config'),api('GET','/api/preflight'),api('GET','/api/setup')]);
-      h+=gettingStarted((cfgr&&cfgr.config)||{},pre||{},sf,st||null,true);
-    }catch(e){h+=`<div class="panel err">The getting-started checklist could not be loaded: ${esc(e.message)}. Open Home again to retry.</div>`}
-  }
+  // Home draws first; the checklist (it waits on the tool check) fills in after.
+  if(!sf.verified_copy)h+='<div id="hchecklist"><div class="dim" style="padding:8px 2px">Loading the checklist…</div></div>';
 
   // One-time offer: if the records still live in the pre-rename ~/.mnemo location,
   // offer to copy (never move) them into ~/.obelisk, verified before switching.
@@ -1272,10 +1277,13 @@ async function vHome(){
         <div class="row" style="margin-top:10px"><button class="btn" onclick="doMigrate()">Migrate my records</button></div></div>`;
     }
   }catch(e){}
+  if(!homeIsCurrent(my))return;
 
   // (1) Totals strip.
   const tile=(k,v,u)=>`<div class="htile"><div class="hk">${esc(k)}</div><div class="hv">${v}</div>${u?`<div class="hu">${esc(u)}</div>`:''}</div>`;
   const volUText=x=>{const u=[]; if(x.volumes_online)u.push(x.volumes_online+' connected now'); if(x.volumes_snapshot)u.push(x.volumes_snapshot+' offline (from a snapshot)');
+    const unsure=x.unsure||x.online_unsure;
+    if(unsure)u.push(x.volumes_online?'some drives could not be identified':'could not tell which are connected');
     return u.join(' · ')||(t.volumes_known?'none connected now':'none registered yet')};
   const volU=t.online_pending?'checking which are connected…':volUText(t);
   h+=`<div class="hstrip">
@@ -1295,12 +1303,13 @@ async function vHome(){
   if(!arcs.length&&!ung)h+='<div class="dim">No archives yet.</div>';
   h+='<div class="hcards">';
   for(const a of arcs){
-    const pc=a.protection||{}, noBk=pc.NOT_BACKED_UP||0, shortF=(pc.PARTIAL||0)+(pc.OUT_OF_POLICY||0);
+    const pc=a.protection||{}, noBk=pc.NOT_BACKED_UP||0, shortF=pc.PARTIAL||0, oop=pc.OUT_OF_POLICY||0;
     const pk=a.packages?`<span class="dim" style="font-size:11px">${commaN(a.packages)} package${a.packages===1?'':'s'}</span> `:'';
     const bits=[];
     if(noBk)bits.push(`<span class="etag due">${commaN(noBk)} file${noBk===1?'':'s'} with no backup</span>`);
-    if(shortF)bits.push(`<span class="etag due">${commaN(shortF)} file${shortF===1?'':'s'} with fewer copies than your goal</span>`);
-    if(a.packages_due)bits.push(`<span class="etag due">${commaN(a.packages_due)} package${a.packages_due===1?'':'s'} short of the goal or not checked</span>`);
+    if(shortF)bits.push(`<span class="etag due">${commaN(shortF)} file${shortF===1?'':'s'} that ${shortF===1?'does':'do'} not meet your protection goal yet</span>`);
+    if(oop)bits.push(`<span class="etag due">${commaN(oop)} file${oop===1?'':'s'} to check again or on media you did not allow</span>`);
+    if(a.packages_due)bits.push(`<span class="etag due" title="${a.package_goal?'Goal: '+a.package_goal+' checked cop'+(a.package_goal===1?'y':'ies')+(a.goal_from==='profile'?' (protection profile)':' (Settings)'):''}">${commaN(a.packages_due)} package${a.packages_due===1?'':'s'} to look at</span>`);
     if(!bits.length&&a.protected)bits.push(`<span class="etag enc">${commaN(a.protected)} protected</span>`);
     if(!bits.length&&a.packages)bits.push('<span class="etag enc">every package meets its goal</span>');
     if(!bits.length)bits.push('<span class="dim" style="font-size:11px">no verified copies yet</span>');
@@ -1325,19 +1334,24 @@ async function vHome(){
   const chips=[];
   const plural=(n,w)=>commaN(n)+' '+w+(n===1?'':'s');
   const pkh=hl.packages||{};
+  const goalTxt=pkh.goal_from==='settings'?`the ${pkh.goal} checked cop${pkh.goal===1?'y':'ies'} set in Settings`
+    :pkh.goal_from==='profile'?`the ${pkh.goal} checked cop${pkh.goal===1?'y':'ies'} in its protection profile`
+    :'the goal set in Settings or in its protection profile';
   if(hl.not_backed_up)chips.push(`<a class="btn danger" href="#vault" title="Plan packages, build them and write them to a drive.">Warning: ${plural(hl.not_backed_up,'file')} ${hl.not_backed_up===1?'has':'have'} no backup</a>`);
-  if(hl.short_of_goal)chips.push(`<a class="btn danger" href="#packages" title="Write another verified copy to a volume.">Warning: ${plural(hl.short_of_goal,'file')} ${hl.short_of_goal===1?'has':'have'} a backup, but fewer copies than your goal</a>`);
+  if(hl.goal_not_met)chips.push(`<a class="btn danger" href="#protection" title="Open Profiles to see what is short: copies, media kinds or offsite.">Warning: ${plural(hl.goal_not_met,'file')} ${hl.goal_not_met===1?'has':'have'} a backup that does not meet your protection goal yet</a>`);
+  if(hl.out_of_policy)chips.push(`<a class="btn danger" href="#protection" title="Open Profiles to see which files and why.">Warning: ${plural(hl.out_of_policy,'file')} need${hl.out_of_policy===1?'s':''} a new check, or ${hl.out_of_policy===1?'is':'are'} on media you did not allow</a>`);
+  if(ung)chips.push(`<a class="btn ghost" href="#dock">${plural(ung.files,'file')} on drives ${ung.files===1?'is':'are'} in no archive yet</a>`);
   if(hl.unassigned)chips.push(`<a class="btn ghost" href="#protection">${plural(hl.unassigned,'file')} ${hl.unassigned===1?'has':'have'} no protection goal yet</a>`);
   if(pkh.no_copy)chips.push(`<a class="btn danger" href="#packages" title="Write each one to a drive, tape or disc.">Warning: ${plural(pkh.no_copy,'package')} ${pkh.no_copy===1?'is':'are'} not on any drive yet</a>`);
   if(pkh.failed)chips.push(`<a class="btn danger" href="#packages">Warning: ${plural(pkh.failed,'package')} with a copy that failed its check</a>`);
   if(pkh.unchecked)chips.push(`<a class="btn danger" href="#packages" title="Check the copy on Packages.">${plural(pkh.unchecked,'package')} written but not checked yet</a>`);
-  if(pkh.short)chips.push(`<a class="btn danger" href="#packages" title="Write another verified copy to a volume.">${plural(pkh.short,'package')} with fewer verified copies than your goal of ${pkh.goal}</a>`);
+  if(pkh.short)chips.push(`<a class="btn danger" href="#packages" title="Write another verified copy to a volume.">${plural(pkh.short,'package')} with fewer checked copies than ${goalTxt}</a>`);
   if(hl.drift_unknown)chips.push(`<a class="btn ghost" href="#vault" title="the last rescans could not read where these files are">${commaN(hl.drift_unknown)} file${hl.drift_unknown===1?'':'s'} not checked by the last rescan</a>`);
   if(hl.drift_alarms)chips.push(`<a class="btn ghost" href="#vault">${commaN(hl.drift_alarms)} drift change${hl.drift_alarms===1?'':'s'} · ${hl.drift_archives} archive${hl.drift_archives===1?'':'s'}</a>`);
   if(hl.verify_due)chips.push(`<a class="btn ghost" href="#packages">${commaN(hl.verify_due)} package${hl.verify_due===1?'':'s'} verify-due</a>`);
   if(hl.failing_volumes)chips.push(`<a class="btn danger" href="#volumes">Warning: ${hl.failing_volumes} drive${hl.failing_volumes===1?'':'s'} reporting failing health</a>`);
   if(hl.open_conflicts)chips.push(`<a class="btn ghost" href="#conflicts">${commaN(hl.open_conflicts)} unresolved conflict${hl.open_conflicts===1?'':'s'}</a>`);
-  h+=`<div class="panel"><h2>Health</h2>${chips.length?`<div class="row" style="flex-wrap:wrap;gap:8px">${chips.join('')}</div>`:`<div class="dim">${(arcs.some(a=>a.files||a.packages))?'✓ Nothing needs your attention: every file and package you have recorded meets its goal and has passed a check.':'Nothing to check yet: no files or packages are recorded in your archives.'}</div>`}</div>`;
+  h+=`<div class="panel"><h2>Health</h2>${chips.length?`<div class="row" style="flex-wrap:wrap;gap:8px">${chips.join('')}</div>`:`<div class="dim">${(arcs.some(a=>a.files||a.packages))?'✓ Nothing in your archives needs your attention: every file and package recorded in them meets its goal and has passed a check.':'Nothing to check yet: no files or packages are recorded in your archives.'}</div>`}</div>`;
 
   // (4) Incremental-backup recognition — adopted drives characterized against archives.
   if(inc.length){
@@ -1359,14 +1373,22 @@ async function vHome(){
     <a href="#" class="wherelink" onclick="appBackupDlg();return false">Back up this app's records</a></div>`;
   $('#view').innerHTML=h;
   perfMount();
-  if(t.online_pending)homeFillOnline(volUText);
+  if(!sf.verified_copy)homeFillChecklist(sf,my);
+  if(t.online_pending)homeFillOnline(volUText,my);
+}
+async function homeFillChecklist(sf,my){
+  let html;
+  try{const [cfgr,pre,st]=await Promise.all([api('GET','/api/config'),api('GET','/api/preflight'),api('GET','/api/setup')]);
+    html=gettingStarted((cfgr&&cfgr.config)||{},pre||{},sf,st||null,true);
+  }catch(e){html=`<div class="panel err">The getting-started checklist could not be loaded: ${esc(e.message)}. Open Home again to retry.</div>`}
+  const el=homeIsCurrent(my)&&document.getElementById('hchecklist');if(el)el.innerHTML=html;
 }
 // The connected-drive lookup is slow, so Home shows first and fills this tile in after.
-async function homeFillOnline(volUText){
+async function homeFillOnline(volUText,my){
   let txt;
   try{const o=await api('GET','/api/home/online');txt=volUText(o||{})}
   catch(e){txt='could not check which are connected'}
-  const el=document.getElementById('homevolu');if(el)el.textContent=txt;
+  const el=homeIsCurrent(my)&&document.getElementById('homevolu');if(el)el.textContent=txt;
 }
 function clip(s,n){s=String(s||'');return s.length>n?s.slice(0,n-1)+'…':s}
 // The getting-started checklist, SCOPED to the setup answers (st = GET /api/setup).

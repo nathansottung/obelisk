@@ -1,12 +1,80 @@
+//go:build !guionly
+
 package main
 
 import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
-// An adopted package on a second PC: no scanned files, one verified copy of a goal of
-// two. Home must count the package, not leave the health strip empty.
+func okp(v bool) *bool { return &v }
+
+// homeCopy is a current copy on a drive; ok nil means not checked yet.
+func homeCopy(vol int, ok *bool) Copy { return Copy{VolumeID: vol, VerifyOK: ok} }
+
+// The package groups, in the order they are decided: a failed copy first.
+func TestHome_PackageGroupsTable(t *testing.T) {
+	sup := homeCopy(9, okp(true))
+	sup.Superseded = true
+	cases := []struct {
+		name     string
+		chunk    Chunk
+		arch     homeArch
+		settings int
+		retired  bool
+		want     HomePackageHealth // only the counts and the goal fields that matter
+	}{
+		{"meets goal", Chunk{Copies: []Copy{homeCopy(1, okp(true)), homeCopy(2, okp(true))}}, homeArch{}, 2, false, HomePackageHealth{}},
+		{"no copy", Chunk{}, homeArch{}, 2, false, HomePackageHealth{NoCopy: 1}},
+		{"retired archive is ignored", Chunk{}, homeArch{}, 2, true, HomePackageHealth{}},
+		{"only a superseded copy is no copy", Chunk{Copies: []Copy{sup}}, homeArch{}, 2, false, HomePackageHealth{NoCopy: 1}},
+		{"unchecked", Chunk{Copies: []Copy{homeCopy(1, nil)}}, homeArch{}, 2, false, HomePackageHealth{Unchecked: 1}},
+		{"one checked of two", Chunk{Copies: []Copy{homeCopy(1, okp(true))}}, homeArch{}, 2, false, HomePackageHealth{Short: 1}},
+		{"failed alone", Chunk{Copies: []Copy{homeCopy(1, okp(false))}}, homeArch{}, 2, false, HomePackageHealth{Failed: 1}},
+		{"failed plus two good is still failed", Chunk{Copies: []Copy{homeCopy(1, okp(false)), homeCopy(2, okp(true)), homeCopy(3, okp(true))}}, homeArch{}, 2, false, HomePackageHealth{Failed: 1}},
+		{"a failed superseded copy does not count", Chunk{Copies: []Copy{func() Copy { c := homeCopy(1, okp(false)); c.Superseded = true; return c }(), homeCopy(2, okp(true)), homeCopy(3, okp(true))}}, homeArch{}, 2, false, HomePackageHealth{}},
+		{"mirror, archive has files, checked: not short", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, okp(true))}}, homeArch{Files: 5}, 2, false, HomePackageHealth{}},
+		{"mirror, archive has files, unchecked", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, nil)}}, homeArch{Files: 5}, 2, false, HomePackageHealth{Unchecked: 1}},
+		{"mirror, archive has files, failed", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, okp(false))}}, homeArch{Files: 5}, 2, false, HomePackageHealth{Failed: 1}},
+		{"mirror, no files, one drive of two", Chunk{Mirror: true, Copies: []Copy{homeCopy(1, okp(true))}}, homeArch{}, 2, false, HomePackageHealth{Short: 1}},
+		{"custom goal from the profile", Chunk{Copies: []Copy{homeCopy(1, okp(true)), homeCopy(2, okp(true))}}, homeArch{ProfileCopies: 3}, 2, false, HomePackageHealth{Short: 1, Goal: 3, GoalFrom: "profile"}},
+		{"settings goal when the profile asks for less", Chunk{Copies: []Copy{homeCopy(1, okp(true))}}, homeArch{ProfileCopies: 1}, 2, false, HomePackageHealth{Short: 1, Goal: 2, GoalFrom: "settings"}},
+	}
+	for _, c := range cases {
+		c.chunk.CollectionID = 1
+		got, per := homePackageHealth([]*Chunk{&c.chunk}, map[int]bool{1: c.retired}, c.settings, map[int]homeArch{1: c.arch})
+		if got.NoCopy != c.want.NoCopy || got.Failed != c.want.Failed || got.Unchecked != c.want.Unchecked || got.Short != c.want.Short {
+			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
+		}
+		if c.want.Goal != 0 && (got.Goal != c.want.Goal || got.GoalFrom != c.want.GoalFrom) {
+			t.Errorf("%s: goal %d from %q, want %d from %q", c.name, got.Goal, got.GoalFrom, c.want.Goal, c.want.GoalFrom)
+		}
+		if due := per[1].Due; !c.retired && due != got.NoCopy+got.Failed+got.Unchecked+got.Short {
+			t.Errorf("%s: card says %d to look at, health says %+v", c.name, due, got)
+		}
+	}
+}
+
+// A mirror in an archive with no files is judged by distinct drives, not by one record.
+func TestHome_MirrorsWithoutFilesAreJudgedByDrives(t *testing.T) {
+	m := func(vol int) *Chunk {
+		return &Chunk{CollectionID: 1, Mirror: true, Copies: []Copy{homeCopy(vol, okp(true))}}
+	}
+	arch := map[int]homeArch{1: {}}
+	if h, _ := homePackageHealth([]*Chunk{m(1), m(2)}, nil, 2, arch); h.Any() {
+		t.Fatalf("two drives hold checked mirrors, goal 2: %+v", h)
+	}
+	if h, _ := homePackageHealth([]*Chunk{m(1), m(1)}, nil, 2, arch); h.Short != 2 {
+		t.Fatalf("two mirrors on one drive are one drive: %+v", h)
+	}
+}
+
 func TestHome_AdoptedPackageShortOfGoalIsCounted(t *testing.T) {
 	app := newHomeApp(t)
 	coll := app.Store.AddCollection("Adopted")
@@ -16,36 +84,64 @@ func TestHome_AdoptedPackageShortOfGoalIsCounted(t *testing.T) {
 
 	d := testValue(app.HomeOverview(nil))
 	p := d.Health.Packages
-	if p.Goal != 2 || p.Short != 1 || !p.Any() {
-		t.Fatalf("one verified copy of two must count as short: %+v", p)
+	// The default profile asks for three copies, more than the Settings goal of two.
+	if p.Short != 1 || p.Goal != 3 || p.GoalFrom != "profile" || !p.Any() {
+		t.Fatalf("one checked copy must count as short, against the profile goal: %+v", p)
 	}
-	if len(d.Archives) != 1 || d.Archives[0].Packages != 1 || d.Archives[0].PackagesDue != 1 {
-		t.Fatalf("the archive card must show its package: %+v", d.Archives)
+	if len(d.Archives) != 1 || d.Archives[0].Packages != 1 || d.Archives[0].PackagesDue != 1 || d.Archives[0].PackageGoal != 3 {
+		t.Fatalf("the archive card must show its package and goal: %+v", d.Archives)
 	}
 }
 
-func TestHome_PackageGroups(t *testing.T) {
+// File counts: no backup, backup that does not meet the profile, out of policy, and a
+// file with no profile and no copy (which has no backup).
+func TestHome_FileCounts(t *testing.T) {
 	app := newHomeApp(t)
-	coll := app.Store.AddCollection("A")
-	vol := app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1"})
-	vol2 := app.Store.AddVolume(Volume{Label: "W", Kind: "HDD", Serial: "S2"})
-	mk := func(name string) *Chunk {
-		return app.Store.AddChunk(Chunk{Name: name, CollectionID: coll.ID, Status: "WRITTEN", MediaKind: "HDD", HashAlg: "SHA256"})
+	st := app.Store
+	coll := st.AddCollection("A")
+	fo := st.AddFolder(coll.ID, "/srv/a")
+	vol := st.AddVolume(Volume{Label: "HD", Kind: "HDD"})
+	prof := st.AddProfile(Profile{Name: "Tape only", RequiredCopies: 1, RequiredDistinctMediaKinds: 1, MediaKindsAllowed: []string{"TAPE"}, VerifyDueMonths: 12})
+	if err := st.SetAssignment(coll.ID, "/srv/a/tapeonly", prof.ID); err != nil {
+		t.Fatal(err)
 	}
-	mk("none")
-	app.Store.RecordCopy(mk("failed"), vol.ID, "/x/f", false)
-	ok := mk("ok")
-	app.Store.RecordCopy(ok, vol.ID, "/x/o", true)
-	app.Store.RecordCopy(ok, vol2.ID, "/x/o2", true)
+	partial := st.UpsertFile(File{CollectionID: coll.ID, FolderID: fo.ID, RelPath: "p.nef", SizeBytes: 1})
+	st.UpsertFile(File{CollectionID: coll.ID, FolderID: fo.ID, RelPath: "none1.nef", SizeBytes: 1})
+	st.UpsertFile(File{CollectionID: coll.ID, FolderID: fo.ID, RelPath: "none2.nef", SizeBytes: 1})
+	oop := st.UpsertFile(File{CollectionID: coll.ID, FolderID: fo.ID, RelPath: "tapeonly/o.nef", SizeBytes: 1})
+	ch := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "C1", Status: "WRITTEN", Files: []ChunkFileRef{{FileID: partial.ID}, {FileID: oop.ID}}})
+	st.RecordCopy(ch, vol.ID, "/x/C1", true)
 
-	p := testValue(app.HomeOverview(nil)).Health.Packages
-	if p.NoCopy != 1 || p.Failed != 1 || p.Short != 0 || p.Unchecked != 0 {
-		t.Fatalf("groups wrong: %+v", p)
+	// A second archive with no profile at all.
+	c2 := st.AddCollection("B")
+	f2 := st.AddFolder(c2.ID, "/srv/b")
+	if err := st.SetAssignment(c2.ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	st.UpsertFile(File{CollectionID: c2.ID, FolderID: f2.ID, RelPath: "u-none.nef", SizeBytes: 1})
+	un := st.UpsertFile(File{CollectionID: c2.ID, FolderID: f2.ID, RelPath: "u-copy.nef", SizeBytes: 1})
+	ch2 := st.AddChunk(Chunk{CollectionID: c2.ID, Name: "C2", Status: "WRITTEN", Files: []ChunkFileRef{{FileID: un.ID}}})
+	st.RecordCopy(ch2, vol.ID, "/x/C2", true)
+
+	h := testValue(app.HomeOverview(nil)).Health
+	if h.NotBackedUp != 3 {
+		t.Errorf("no backup: got %d, want 3 (two with a profile, one without)", h.NotBackedUp)
+	}
+	if h.GoalNotMet != 1 {
+		t.Errorf("backup that does not meet the profile: got %d, want 1", h.GoalNotMet)
+	}
+	if h.OutOfPolicy != 1 {
+		t.Errorf("out of policy: got %d, want 1", h.OutOfPolicy)
+	}
+	if h.Unassigned != 1 {
+		t.Errorf("no profile but a copy: got %d, want 1", h.Unassigned)
+	}
+	if h.UnderProtected != 5 {
+		t.Errorf("under-protected total: got %d, want 5", h.UnderProtected)
 	}
 }
 
-// Files with no backup are counted apart from files with fewer copies than the goal.
-func TestHome_NoBackupCountedApartFromShortOfGoal(t *testing.T) {
+func TestHome_NoBackupCountedApartFromGoalNotMet(t *testing.T) {
 	app := newHomeApp(t)
 	src := t.TempDir()
 	writeTree(t, src, map[string]string{"a.jpg": "AAA", "b.jpg": "BBB"})
@@ -54,8 +150,8 @@ func TestHome_NoBackupCountedApartFromShortOfGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := testValue(app.HomeOverview(nil)).Health
-	if h.UnderProtected == 0 || h.NotBackedUp != h.UnderProtected || h.ShortOfGoal != 0 {
-		t.Fatalf("before any backup every under-protected file has no backup: %+v", h)
+	if h.NotBackedUp != 2 || h.GoalNotMet != 0 || h.OutOfPolicy != 0 || h.UnderProtected != 2 {
+		t.Fatalf("before any backup every file has no backup: %+v", h)
 	}
 }
 
@@ -64,42 +160,193 @@ func TestHome_LocationsCountsPlacesTypedOnVolumes(t *testing.T) {
 	app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1", Location: "Office shelf"})
 	app.Store.AddVolume(Volume{Label: "W", Kind: "HDD", Serial: "S2", Location: " office SHELF "})
 	app.Store.AddLocation("Home", false, "")
-	d := testValue(app.HomeOverview(nil))
-	if d.Totals.Locations != 2 {
+	if d := testValue(app.HomeOverview(nil)); d.Totals.Locations != 2 {
 		t.Fatalf("locations = %d, want 2 (a typed place counts once)", d.Totals.Locations)
 	}
 }
 
-// Home must not wait for the per-drive lookup: with volumes registered and nothing
-// cached it reports "not known" without probing; with none registered it is known.
-func TestHome_OnlineLookupIsNotAwaited(t *testing.T) {
-	app := newHomeApp(t)
+// resetProbe clears the cached lookup and the test stubs when the test ends.
+func resetProbe(t *testing.T) {
+	t.Helper()
 	onlineProbe.mu.Lock()
-	saved, savedAt := onlineProbe.val, onlineProbe.at
 	onlineProbe.val = nil
 	onlineProbe.mu.Unlock()
-	defer func() {
+	fn, to := probeOnlineVolumes, onlineProbeTimeout
+	t.Cleanup(func() {
+		probeOnlineVolumes, onlineProbeTimeout = fn, to
 		onlineProbe.mu.Lock()
-		onlineProbe.val, onlineProbe.at = saved, savedAt
+		onlineProbe.val = nil
 		onlineProbe.mu.Unlock()
-	}()
+	})
+}
 
-	if m, known := app.onlineVolumeIDsIfKnown(); !known || len(m) != 0 {
-		t.Fatalf("no volumes registered: want known and empty, got %v %v", m, known)
+func getJSON(t *testing.T, url string, into any) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := app.onlineVolumeIDs(); len(got) != 0 {
-		t.Fatalf("no volumes registered: the lookup must find nothing, got %v", got)
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {
+		t.Fatal(err)
 	}
+}
+
+// /api/home answers while the drive lookup is blocked, says it is pending, and the
+// lookup runs one at a time however many ask for it.
+func TestHome_HTTPDoesNotWaitForTheDriveLookup(t *testing.T) {
+	resetProbe(t)
+	app := newHomeApp(t)
 	app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1"})
+	release := make(chan struct{})
+	var calls, running, maxRunning atomic.Int32
+	probeOnlineVolumes = func(*App) onlineResult {
+		calls.Add(1)
+		n := running.Add(1)
+		for {
+			m := maxRunning.Load()
+			if n <= m || maxRunning.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		<-release
+		running.Add(-1)
+		return onlineResult{IDs: map[int]bool{}}
+	}
+	mux := http.NewServeMux()
+	api(mux, app)
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	answered := make(chan HomeData, 1)
+	go func() {
+		var d HomeData
+		getJSON(t, ts.URL+"/api/home", &d)
+		answered <- d
+	}()
+	select {
+	case d := <-answered:
+		if !d.Totals.OnlinePending || d.Totals.VolumesOnline != 0 || d.Totals.VolumesSnapshot != 0 {
+			t.Fatalf("Home must say the lookup is pending and claim nothing: %+v", d.Totals)
+		}
+		if d.Totals.VolumesKnown != 1 {
+			t.Fatalf("known volumes: %+v", d.Totals)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("/api/home waited for the blocked drive lookup")
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("/api/home ran the lookup itself: %d", calls.Load())
+	}
+
 	var wg sync.WaitGroup
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 4; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, known := app.onlineVolumeIDsIfKnown(); known {
-				t.Error("with a volume and nothing cached, the set must not be reported as known")
-			}
+			var o homeOnline
+			getJSON(t, ts.URL+"/api/home/online", &o)
 		}()
 	}
+	time.Sleep(300 * time.Millisecond)
+	if running.Load() != 1 {
+		t.Fatalf("exactly one lookup must be running while it is blocked, got %d", running.Load())
+	}
+	close(release)
 	wg.Wait()
+	if maxRunning.Load() != 1 || calls.Load() != 1 {
+		t.Fatalf("lookups ran %d at once, %d in all; want one lookup shared", maxRunning.Load(), calls.Load())
+	}
+}
+
+// A lookup that hangs is cut off, says so, and does not block the next one.
+func TestHome_HungLookupIsCutOffAndDoesNotBlockLater(t *testing.T) {
+	resetProbe(t)
+	app := newHomeApp(t)
+	app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1"})
+	onlineProbeTimeout = 100 * time.Millisecond
+	hang := make(chan struct{})
+	defer close(hang)
+	probeOnlineVolumes = func(*App) onlineResult { <-hang; return onlineResult{} }
+	start := time.Now()
+	o := app.homeOnlineCounts()
+	if time.Since(start) > 3*time.Second || !o.Unsure || o.VolumesOnline != 0 {
+		t.Fatalf("a hung lookup must be cut off and reported as unsure: %+v after %v", o, time.Since(start))
+	}
+	onlineProbe.mu.Lock()
+	onlineProbe.val = nil
+	onlineProbe.mu.Unlock()
+	probeOnlineVolumes = func(*App) onlineResult { return onlineResult{IDs: map[int]bool{7: true}} }
+	done := make(chan homeOnline, 1)
+	go func() { done <- app.homeOnlineCounts() }()
+	select {
+	case o = <-done:
+		if o.VolumesOnline != 1 || o.Unsure {
+			t.Fatalf("the next lookup: %+v", o)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a later lookup stayed blocked behind the hung one")
+	}
+}
+
+func TestHome_UnidentifiedDrivesMakeTheAnswerUnsure(t *testing.T) {
+	resetProbe(t)
+	app := newHomeApp(t)
+	app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1"})
+	probeOnlineVolumes = func(*App) onlineResult { return onlineResult{IDs: map[int]bool{}, Unidentified: 2} }
+	if o := app.homeOnlineCounts(); !o.Unsure {
+		t.Fatalf("drives that could not be identified must make the answer unsure: %+v", o)
+	}
+	// Once known, /api/home carries the same doubt.
+	mux := http.NewServeMux()
+	api(mux, app)
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	var d HomeData
+	getJSON(t, ts.URL+"/api/home", &d)
+	if d.Totals.OnlinePending || !d.Totals.OnlineUnsure {
+		t.Fatalf("known but unsure: %+v", d.Totals)
+	}
+}
+
+// With no volume registered the lookup is skipped and the answer is known at once.
+func TestHome_NoVolumesNoLookup(t *testing.T) {
+	resetProbe(t)
+	app := newHomeApp(t)
+	probeOnlineVolumes = func(*App) onlineResult { t.Error("lookup ran with no volume registered"); return onlineResult{} }
+	if r, known := app.onlineResultIfKnown(); !known || len(r.IDs) != 0 {
+		t.Fatalf("no volumes: want known and empty: %+v %v", r, known)
+	}
+	mounts, ident := homeMounts, homeIdentity
+	defer func() { homeMounts, homeIdentity = mounts, ident }()
+	homeMounts = func() []MountInfo { t.Error("drives were looked up with no volume registered"); return nil }
+	if r := app.lookupOnlineVolumes(); len(r.IDs) != 0 || r.Unsure() {
+		t.Fatalf("no volumes: %+v", r)
+	}
+	app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1"})
+	if _, known := app.onlineResultIfKnown(); known {
+		t.Fatal("with a volume and nothing cached, the set must not be reported as known")
+	}
+}
+
+// The lookup matches drives to volumes by identity and counts the ones it cannot read.
+func TestHome_LookupCountsUnidentifiedDrives(t *testing.T) {
+	app := newHomeApp(t)
+	v := app.Store.AddVolume(Volume{Label: "V", Kind: "HDD", Serial: "S1", PartitionID: "P1"})
+	mounts, ident := homeMounts, homeIdentity
+	defer func() { homeMounts, homeIdentity = mounts, ident }()
+	homeMounts = func() []MountInfo { return []MountInfo{{Path: "X"}, {Path: "Y"}, {Path: "Z"}} }
+	homeIdentity = func(p string) (DeviceIdentity, error) {
+		switch p {
+		case "X":
+			return DeviceIdentity{Serial: "S1", Partition: "P1"}, nil
+		case "Y":
+			return DeviceIdentity{}, errors.New("cannot read")
+		}
+		return DeviceIdentity{}, nil // no serial, no partition
+	}
+	r := app.lookupOnlineVolumes()
+	if !r.IDs[v.ID] || len(r.IDs) != 1 || r.Unidentified != 2 || !r.Unsure() {
+		t.Fatalf("lookup: %+v", r)
+	}
 }
