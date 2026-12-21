@@ -4659,6 +4659,31 @@ func (s *Store) SetJobResult(id int, result map[string]any) error {
 	return s.saveJobs()
 }
 
+// LastScanTimes is when the newest completed scan of each archive ended, read from every
+// job row (not only the newest hundred that Jobs returns), without copying any row's
+// Result. The Archives page uses it to tell a compare older than the catalog.
+func (s *Store) LastScanTimes() map[int]time.Time {
+	s.jobs.mu.Lock()
+	defer s.jobs.mu.Unlock()
+	out := map[int]time.Time{}
+	for _, j := range s.jobs.rows {
+		if j.Kind != "scan" || j.Status != "COMPLETED" || j.FinishedAt == nil {
+			continue
+		}
+		id := 0
+		switch v := j.Result["collection_id"].(type) {
+		case int:
+			id = v
+		case float64:
+			id = int(v)
+		}
+		if id > 0 && j.FinishedAt.After(out[id]) {
+			out[id] = *j.FinishedAt
+		}
+	}
+	return out
+}
+
 func (s *Store) Jobs() []*Job {
 	s.jobs.mu.Lock()
 	defer s.jobs.mu.Unlock()

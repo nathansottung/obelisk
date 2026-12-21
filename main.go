@@ -681,6 +681,7 @@ func api(mux routeRegistrar, app *App) {
 	mirrorPreviousRoutes(mux, app)
 	exportRoutes(mux, app)
 	pickerRoutes(mux, app)
+	stagingRoutes(mux, app)
 	mux.HandleFunc("POST /api/restore-notice/dismiss", func(w http.ResponseWriter, r *http.Request) {
 		jsonResult(w, map[string]any{"dismissed": true}, app.dismissRestoreNotice())
 	})
@@ -716,7 +717,13 @@ func api(mux routeRegistrar, app *App) {
 			return
 		}
 		free, err := pathFree(p)
-		out := map[string]any{"path": p, "free_bytes": free, "exists": err == nil}
+		// free_bytes is read from the nearest folder that exists; "exists" is about p itself,
+		// and only a folder counts.
+		st, statErr := os.Stat(p)
+		out := map[string]any{"path": p, "free_bytes": free, "exists": statErr == nil && st.IsDir()}
+		if statErr == nil && !st.IsDir() {
+			out["is_file"] = true
+		}
 		if err != nil {
 			out["error"] = err.Error()
 		}
@@ -1043,7 +1050,12 @@ func api(mux routeRegistrar, app *App) {
 			Bytes  int64          `json:"bytes"`
 			Chunks int            `json:"chunks"`
 			Drift  map[string]any `json:"drift,omitempty"`
+			// LastScanAt is when the newest finished scan of this archive ended, read from
+			// the job list (no walk of the files). The page uses it to tell a drift report
+			// that is older than the catalog.
+			LastScanAt *time.Time `json:"last_scan_at,omitempty"`
 		}
+		lastScan := app.Store.LastScanTimes()
 		var out []row
 		for _, c := range app.Store.Collections() {
 			n, b, err := app.Store.FileStats(c.ID)
@@ -1052,6 +1064,9 @@ func api(mux routeRegistrar, app *App) {
 				return
 			}
 			rw := row{Collection: c, Files: n, Bytes: b, Chunks: len(app.Store.Chunks(c.ID))}
+			if t, ok := lastScan[c.ID]; ok {
+				rw.LastScanAt = &t
+			}
 			if d := app.Store.DriftReport(c.ID); d != nil {
 				info := d.InfoCounts["new"] + d.InfoCounts["modified"] + d.InfoCounts["missing"] + d.InfoCounts["moved"]
 				rw.Drift = map[string]any{"at": d.At, "changes": d.Changes(), "unknown": d.Unknown(), "informational": info}

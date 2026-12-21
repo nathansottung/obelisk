@@ -16,21 +16,24 @@
   --mono:ui-monospace,'Cascadia Mono','JetBrains Mono',Menlo,Consolas,monospace;
   --sans:system-ui,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
 }
-*{box-sizing:border-box} html,body{margin:0;height:100%}
-body{font:14px/1.5 var(--sans);color:var(--ink);background:var(--bg);display:flex}
+*{box-sizing:border-box} html,body{margin:0}
+/* The page is at least one screen high and grows with its content, so the sticky menu has the whole page to stay in. */
+body{font:14px/1.5 var(--sans);color:var(--ink);background:var(--bg);display:flex;min-height:100vh}
 button{font:inherit;cursor:pointer}
 input,select{font:inherit;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:3px;padding:6px 8px}
 input:focus,select:focus,button:focus-visible{outline:2px solid var(--act);outline-offset:1px}
 
 /* ---- sidebar: drawer labels ---- */
-nav{width:212px;min-height:100vh;background:var(--ink);color:#cfd6d0;padding:22px 0;flex-shrink:0}
+nav{width:212px;min-height:100vh;background:var(--ink);color:#cfd6d0;padding:22px 0 14px;flex-shrink:0;display:flex;flex-direction:column;color-scheme:dark}
+nav #navgroups{flex:1 1 auto;min-height:0}
+nav #navmode{flex:none}
 .wordmark{font:700 15px/1 var(--mono);letter-spacing:.42em;color:#f2f5f2;padding:0 22px 6px}
 .wordsub{font:11px/1.4 var(--mono);color:#8fa398;padding:0 22px 20px;letter-spacing:.08em}
 nav a{display:block;padding:10px 22px;color:#cfd6d0;text-decoration:none;font-size:13.5px;
   border-left:3px solid transparent}
 nav a:hover{background:#28352f}
 nav a.on{background:#28352f;color:#fff;border-left-color:#b9c8bf}
-nav .lamp{margin:26px 22px 0;padding:10px 12px;border:1px solid #3a4a42;border-radius:4px;
+nav .lamp{flex:none;min-height:50px;margin:12px 22px 0;padding:10px 12px;border:1px solid #3a4a42;border-radius:4px;
   font:11.5px var(--mono);color:#9fb2a7}
 nav .lamp b{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
 nav .lamp.ok b{background:#6fbf9a}.lamp.bad b{background:#e08573}nav .lamp.idle b{background:#a9b4ae}
@@ -69,6 +72,10 @@ label+.help,select+.help,input+.help,textarea+.help{margin-top:3px}
   border-left:3px solid var(--act);border-radius:5px;padding:9px 13px;margin:0 0 16px}
 .advnote{font-size:12px;color:var(--ink-2);background:rgba(154,107,31,.10);border:1px solid var(--warn);
   border-radius:5px;padding:8px 12px;margin:0 0 16px}
+details.more{display:inline-block;position:relative}
+details.more>summary{cursor:pointer;list-style:none;display:inline-block;user-select:none}
+details.more>summary::-webkit-details-marker{display:none}
+.morebox{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;position:absolute;right:0;top:100%;margin-top:4px;z-index:20;width:max-content;max-width:min(440px,calc(100vw - 280px));background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:8px;box-shadow:0 4px 14px #0002;white-space:normal}
 details.adv{margin:6px 0 12px;border-top:1px dashed var(--line);padding-top:8px}
 details.adv>summary{cursor:pointer;font:600 11.5px var(--sans);color:var(--ink-3);letter-spacing:.04em;list-style:none;user-select:none}
 details.adv>summary::before{content:'';display:inline-block;width:0;height:0;border:4px solid transparent;border-left-color:currentColor;margin-right:7px;vertical-align:2px;transition:transform .12s ease}
@@ -80,9 +87,9 @@ details.adv>summary:hover{color:var(--ink)}
 .modepick button.on{background:var(--act);color:var(--act-ink)}
 /* the single "how much to see" control at the foot of the nav (replaces per-group
    reveals — one roll-up mechanism, no double nesting) */
-nav .navmode{display:flex;margin:16px 16px 0;border:1px solid #3a4a42;border-radius:6px;overflow:hidden}
-nav .navmode button{flex:1;background:none;border:none;border-right:1px solid #3a4a42;color:#8fa398;
-  padding:6px 4px;font:600 10.5px var(--mono);letter-spacing:.02em;cursor:pointer}
+nav .navmode{display:flex;margin:10px 14px 0;border:1px solid #3a4a42;border-radius:6px;overflow:hidden}
+nav .navmode button{flex:1 1 auto;background:none;border:none;border-right:1px solid #3a4a42;color:#8fa398;
+  padding:6px 3px;font:600 10px var(--mono);letter-spacing:0;white-space:nowrap;cursor:pointer}
 nav .navmode button:last-child{border-right:none}
 nav .navmode button:hover{color:#cfd6d0;background:#28352f}
 nav .navmode button.on{background:#28352f;color:#fff}
@@ -178,6 +185,8 @@ dialog table{display:block;max-width:100%;overflow-x:auto}
 dialog table>tbody,dialog table>thead{display:table;width:100%}
 dialog.dsh[open]{display:flex;flex-direction:column;overflow:hidden}
 .dsh .dlgbody{flex:1 1 auto;min-height:0;overflow:auto;padding-right:8px;margin-right:-8px}
+dialog .dlgerr{flex:none;margin-top:10px;color:var(--bad);font-size:13px;font-weight:600}
+dialog .dlgerr:empty{display:none}
 dialog .dlgfoot{flex:none;margin-top:10px;padding-top:10px;border-top:1px solid var(--line-2)}
 label{display:block;font:600 12px var(--sans);color:var(--ink-2);margin:12px 0 4px}
 /* A radio button or checkbox sits beside its text, never on a line above it: the box keeps its own size and the text takes the rest of the line. */
@@ -185,7 +194,9 @@ input[type=radio],input[type=checkbox]{width:auto;padding:0;margin:3px 0 0;flex:
 label.row{flex-wrap:nowrap}
 label.row>*:not(input){min-width:0;overflow-wrap:anywhere}
 .full{width:100%}
-@media (min-width:761px){nav{position:sticky;top:0;height:100vh;overflow-y:auto}}
+@media (min-width:761px){nav{position:sticky;top:0;height:100vh;overflow:hidden}nav #navgroups{overflow-y:auto;overscroll-behavior:contain}}
+/* Packages and Restore show a wide table. Below 1200px the panel scrolls sideways and the buttons stay pinned at its right edge, so they are always in reach. */
+@media (max-width:1200px){#view[data-v=packages] .panel,#view[data-v=restore] .panel{overflow-x:auto}#view[data-v=packages] td.row,#view[data-v=restore] td.row{display:table-cell;position:sticky;right:0;background:var(--panel);box-shadow:18px 0 0 var(--panel);text-align:right}#view[data-v=packages] td:first-child,#view[data-v=restore] td:first-child{overflow-wrap:anywhere}#view[data-v=packages] td.row .btn,#view[data-v=restore] td.row .btn{margin:2px 0}#view[data-v=packages] .rail,#view[data-v=restore] .rail{min-width:110px}}
 @media (max-width:760px){body{flex-direction:column}nav{width:100%;min-height:0}nav a{border-left:none}main{padding:18px}
   nav .grphdr{padding:10px 18px}nav a{padding:9px 18px}}
 
@@ -400,6 +411,7 @@ button.help:hover{border-color:var(--act);color:var(--act)}
   <div class="wordmark">OBELISK</div>
   <div class="wordsub" id="wordsub">back up your data, verify it forever</div>
   <div id="navgroups"></div>
+  <div id="navmode"></div>
   <div class="lamp" id="lamp" role="status" aria-live="polite"><b></b><span>checking tools…</span></div>
 </nav>
 <div style="flex:1;min-width:0"><div id="rnotice" role="status"></div><main id="view"></main></div>
@@ -422,12 +434,20 @@ function signInDialog(){
   d.oncancel=e=>e.preventDefault();
   return d;
 }
-function showOwnerSignIn(){
+function showOwnerSignIn(info){
   const d=signInDialog();if(!d)return;
   const where=location.host!=='127.0.0.1:7821'?' -listen '+location.host:'';
+  // A program in the current folder is not found by its bare name in PowerShell or a shell.
+  // The server names its own program and system; the browser's own system is only a fallback.
+  info=info||{};
+  const win=typeof info.windows==='boolean'?info.windows:/Windows/i.test((globalThis.navigator||{}).userAgent||'');
+  const name=(info.program&&/^[^\\/]+$/.test(info.program))?info.program:(win?'obelisk.exe':'obelisk');
+  const plain=/^[\w.\-]+$/.test(name);
+  // A name with other characters is quoted: '' inside quotes in PowerShell, '\'' in a shell.
+  const prog=win?(plain?'.\\'+name:"& '.\\"+name.replace(/'/g,"''")+"'"):(plain?'./'+name:"'./"+name.replace(/'/g,"'\\''")+"'");
   d.innerHTML=`<h1>Sign in to Obelisk</h1>
-    <div style="margin:6px 0">This browser has no session. From the computer account that started Obelisk, run:</div>
-    <div class="mono" style="margin:8px 0">obelisk -signin${esc(where)}</div>
+    <div style="margin:6px 0">This browser has no session. From the computer account that started Obelisk, open a terminal in the folder that holds Obelisk and run:</div>
+    <div class="mono" style="margin:8px 0">${esc(prog+' -signin'+where)}</div>${win&&!plain?'<div class="dim">This form is for PowerShell.</div>':''}
     <div class="dim">A new sign-in link opens in your browser. It works once and expires in a minute.</div>`;
   d.showModal();
 }
@@ -506,19 +526,42 @@ const api=async(m,u,b,sig)=>{
   // never grant, so this closes CSRF / DNS-rebinding. Set globally on every request.
   const key=pageKey();
   const h={'Content-Type':'application/json','X-Requested-By':'obelisk-ui','X-Obelisk-Session':_sid,'X-Obelisk-Page-Key':key};
-  const r=await fetch(u,{method:m,headers:h,body:b?JSON.stringify(b):undefined,signal:sig});
+  let r;
+  try{r=await fetch(u,{method:m,headers:h,body:b?JSON.stringify(b):undefined,signal:sig})}
+  catch(e){throw await connectionError(e,m,u)}
   const j=await r.json().catch(()=>({}));
   if(r.status===401){
     // Another tab signed in while this call was out. The call was refused before it
     // did anything, so it is safe to send again, and only a changed key retries.
     if(pageKey()!==key)return api(m,u,b,sig);
     if(j.sign_in==='token')showTokenSignIn();
-    else showOwnerSignIn();
+    else showOwnerSignIn(j);
     throw new Error('Sign-in required');
   }
   if(!r.ok){const e=new Error(j.error||r.statusText);e.body=j;throw e}
   return j;};
 const GB=n=>((n||0)/1e9).toFixed(2);
+// A request that never got an answer. Say only what was checked: ask the page's own address
+// once. A proxy's 502/503/504 is not an answer from Obelisk. A change that got no answer may
+// still have gone through, so it points at Jobs.
+const JOB_URL=/\/(scan|build|write|span-write|restore|verify|verify-mirror|verify-campaign|mirror|backup-changes|adopt|adopt-folder|adopt-destination|refill|bagit-export|recoverykit|execute|reconcile|rewrite|next|repair-files|ingest|card-check|fetch)(\?|$)|\/api\/(adopt|mirror|verify-campaign|recoverykit|appbackup\/export|catalog\/export|cardcheck|escrow\/fetch)(\?|$)/;
+const NOT_JOB_URL=/\/(keysheet\/verify|quarantine\/\d+\/restore)(\?|$)/;
+async function connectionError(e,method,url){
+  if(e&&e.name==='AbortError')return e;
+  let up=false;
+  try{const r=await fetch('/',{method:'HEAD',cache:'no-store'});up=![502,503,504].includes(r&&r.status)}catch(x){}
+  const loop=['127.0.0.1','localhost','[::1]','::1'].includes(location.hostname);
+  // Jobs is named only for a request that starts a job; any other change is just checked.
+  const change=method&&method!=='GET';
+  const after=(JOB_URL.test(url||'')&&!NOT_JOB_URL.test(url||''))?'Check Jobs before you try again.':'Check whether it went through before you try again.';
+  let m;
+  if(up)m=change?'No answer came back. '+after:'That request did not get through. Try again.';
+  else{
+    lampStopped();
+    m='This page cannot reach Obelisk. If it has stopped, start it the way you did before.'+(loop?'':' Otherwise check the network between this computer and it.');
+    if(change)m+=' No answer came back, so '+after.charAt(0).toLowerCase()+after.slice(1)}
+  const err=new Error(m);err.unreachable=!up;return err}
+function lampStopped(){const l=$('#lamp');if(!l)return;l.className='lamp bad';const s=l.querySelector('span');if(s)s.textContent='Cannot reach Obelisk'}
 
 // ---- space advice: all numbers/verdicts come from GET /api/space-advice; the
 // UI only formats them so the staging math lives in exactly one place (Go).
@@ -538,7 +581,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // (input), and its arguments as JSON in data-args, built with callArgs (escaped
 // as an attribute value, so the browser hands back exactly the JSON). Only the
 // functions listed in UI_CALLS can be called this way.
-const UI_CALLS=new Set(['burnNextDlg','setVolKindDlg','adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','sysPickCancel','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
+const UI_CALLS=new Set(['stagingCreate','burnNextDlg','setVolKindDlg','adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','sysPickCancel','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
 const callArgs=(...a)=>esc(JSON.stringify(a));
 function _uiDispatch(attr,e){
   const el=e&&e.target&&e.target.closest?e.target.closest('['+attr+']'):null;if(!el)return;
@@ -550,6 +593,16 @@ function _uiDispatch(attr,e){
   fn.apply(null,args);
 }
 document.addEventListener('click',e=>_uiDispatch('data-call',e));
+// "More…" on an archive row: one open at a time; closes on Escape, on a click outside, and when an action is chosen.
+function closeMore(except){document.querySelectorAll('details.more[open]').forEach(d=>{if(d!==except)d.open=false})}
+// Capture phase: focus goes back to the row's More… before the chosen action opens its window,
+// so closing that window returns focus there.
+document.addEventListener('click',e=>{const t=e.target,own=t&&t.closest?t.closest('details.more'):null;
+  if(own&&t.closest('.morebox button')){const sm=own.querySelector('summary');if(sm&&sm.focus)sm.focus();own.open=false}
+  else closeMore(own)},true);
+document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;const d=document.querySelector('details.more[open]');
+  if(d){const sm=d.querySelector('summary');d.open=false;if(sm&&sm.focus)sm.focus()}});
+document.addEventListener('toggle',e=>{if(e.target&&e.target.matches&&e.target.matches('details.more')&&e.target.open)closeMore(e.target)},true);
 document.addEventListener('input',e=>_uiDispatch('data-input-call',e));
 function dockIngestAnyway(sid,path,mode,level){const d=$('#dlg');if(d)d.close();dockIngest(sid,path,mode,level,true)}
 
@@ -558,7 +611,7 @@ const HELP={
   home:['Home — archive health at a glance','This board shows the state of everything you keep. The strip across the top (Catalog → Package → Write → Verify) shows live totals for each stage of the pipeline and doubles as navigation — click a stage to go there. The table below breaks every archive down by package status, protection (verified copies vs. your goal), unresolved drift, and packages due for re-verification. Every number links straight to the relevant view.'],
   vault:['Archives — what you keep, and file search','An Archive is a body of work you keep together (e.g. "Personal", "Client Work"). Scan folders into it — every file is SHA-256 hashed at the source. Plan groups files into media-sized packages; Rescan & compare detects what changed since you backed up. The search box answers the real questions: which package and which physical volume holds a given file — searchable by path, by SHA-256 (exact or prefix, to ask "is THIS file backed up?"), by extension, and by protection status, scoped to one archive (e.g. "show me every unprotected original").'],
   protection:['Protection — the 3-2-1 model, made explicit','The real 3-2-1 rule has THREE dimensions: how many copies, across how many distinct kinds of media, and how many offsite. A Profile expresses all three; you assign one to an Archive and, optionally, override it on any folder path (nearest-ancestor-wins). Every file then gets exactly one of six statuses — Unassigned, Not backed up, Partial, Complete, Over-complete, Out-of-policy — always shown as colour + icon + text. Only verified copies count toward requirements. Built-in profiles are immutable; duplicate one to start a custom policy.'],
-  integrity:['Integrity — how hard each copy is proven','The app has many independent assurance knobs — build verification depth, par2 redundancy, routine verify level, the re-verify window, read-back. This panel unifies them into three presets: ARCHIVAL (prove everything — for anything irreplaceable), BALANCED, and FAST (skip proving contents — only for re-creatable data, and flagged amber). Pick one globally or override per archive; every individual knob stays editable, at which point the preset reads "Custom". Read-back after every write is always on and cannot be disabled. Each package\'s manifest and each volume inventory record the effective settings used, so the media self-document how much assurance they were built with.'],
+  integrity:['Integrity — how hard each copy is proven','The app has many independent assurance knobs — build verification depth, par2 redundancy, routine verify level, the re-verify window, read-back. This panel unifies them into three presets: Most careful (ARCHIVAL) (prove everything — for anything irreplaceable), Balanced, and Fastest (FAST) (skip proving contents — only for re-creatable data, and flagged amber). Pick one globally or override per archive; every individual knob stays editable, at which point the preset reads "Custom". Read-back after every write is always on and cannot be disabled. Each package\'s manifest and each volume inventory record the effective settings used, so the media self-document how much assurance they were built with.'],
   packages:['Packages — the archival units','A Package is one self-contained, media-sized unit: a tar of files + par2 parity + manifest + RESTORE.txt (a self-describing archival bundle — an OAIS AIP, in plain English). The lifecycle rail reads PLANNED → BUILDING → STAGED → WRITING → WRITTEN → VERIFIED; red means FAILED. Build a package, then Write it to a volume with read-back verification. Packages too big for one medium are spanned across several, one tape at a time.'],
   burn:['Burn — the optical disc queue','Optical media can\'t stream continuously, so discs are fed one at a time. A burn queue holds one disc per package and survives reboots (a disc caught mid-burn resets to pending — it may be a coaster). Click "Burn next disc", wait, then write the package name on the physical disc. Square colours: green = done, red = failed, amber = in progress, grey = pending.'],
   volumes:['Volumes — where the bytes physically live','A Volume is a physical medium you can hold: a tape, drive, or disc, with a barcode, kind, an Onsite/Offsite flag (the "1" in 3-2-1), and free-text location ("office safe"). Each Copy records which package sits on which volume and when it last verified. Scan a barcode into the lookup box to jump straight to a medium\'s contents — no mounting needed. When a volume is done, Finalize seals it: it enforces preconditions (recent verify, free-space buffer, SMART), writes a seal record + inventory onto the medium, marks it SEALED (further writes need an audit-logged unseal), and opens the printable label — the "close the box and label it" moment.'],
@@ -567,7 +620,7 @@ const HELP={
   keys:['Keys — encryption secrets','Encrypted packages use per-package random ~288-bit passphrases that live ONLY in keystore files — the catalog stores fingerprints, never the secret. Keystores are optional: only encrypted backups need them. Encrypted builds refuse to run until ≥2 keystores on different devices are registered and in sync. Print a QR card per key, and export a Recovery Kit for the fireproof box.'],
   jobs:['Jobs — background work','Long operations (scan, build, write, verify, compare, recovery kit) run in the background so the UI stays responsive. It is safe to navigate away; this list refreshes automatically while anything is still running. Click any job — running or finished — to open its detail: a plain summary, live counters, and an Artifacts list where every output has a Show action that opens the thing itself. Jobs persist across restarts; one interrupted by a shutdown shows as INTERRUPTED so you can re-run it.'],
   explore:['Explore data — structure, sizes & what’s verified','One screen to browse any archive or inventoried drive the same way: a size-weighted treemap (area = bytes) plus a breakdown panel (totals, largest folders, roles, per-extension counts). Colour the map by Protection, Drift, or Validation — verified ✓ (a proven copy exists), hashed-but-unverified, or failed ✗ — always shown as colour + text. Reachable on its own, or opened scoped from a scan/verify job’s "View results".'],
-  settings:['Settings — one config file','Everything lives in one config.json in the data folder: paths to the external tools, the staging folder, keystore locations, redundancy goal, re-verify window, write throttle, and the optical burn command. Preflight at the top shows whether tar/gpg/par2 (and any LTFS tape) are ready.'],
+  settings:['Settings — one config file','Everything lives in one config.json in the data folder: paths to the external tools, the staging folder, keystore locations, redundancy goal, re-verify window, write throttle, and the optical burn command. The External tools panel, lower down on the page, shows whether tar, gpg and par2 (and any LTFS tape) are ready; the links at the top of the page jump to it.'],
   compare:['Compare drives — reports only','Pick a drive or an archive as the reference, then compare any drive scan against it: each file is Same, Changed, Moved, New, Missing or Unknown (in a place one side could not read). Each comparison is saved with its counts, and its list exports as CSV or JSON. Files by drive lists what only one drive holds and what two or more hold, from each drive’s latest complete scan. Nothing here changes a package, copy or count.'],
   where:['Where your data lives — the honesty map','One screen listing everything Obelisk ever writes — the catalog and its daily backups, config, keystores, staging, the destinations you pick, the small inventory/seal sidecars it puts ONLY on media it writes itself, and the reversible quarantine folders — followed by the equally prominent inverse: what it NEVER writes to (your source folders and drives you adopt). Every path is read from your live settings. The one enforcement rule (every write destination is checked against your sources and refused if it lands inside one) is backed by named tests you can run yourself.'],
 };
@@ -620,7 +673,7 @@ function timingStr(t){if(!t)return '';const parts=[];
    shows a green stamp; "fast" shows the amber warning that contents +
    decryptability are unproven. */
 function buildVerifiedStr(c){const b=c.build_verified;if(!b)return '';
-  const preset=b.preset?` <span class="dim">· ${esc(b.preset)}${b.par2_percent?' · par2 '+b.par2_percent+'%':''}</span>`:'';
+  const preset=b.preset?` <span class="dim">· ${esc(ivName(b.preset))}${b.par2_percent?' · par2 '+b.par2_percent+'%':''}</span>`:'';
   if(b.mode==='none'||b.mode==='fast')return `<div style="font-size:11px;margin-top:2px"><span class="etag due" title="${esc(b.warning||'')}">Warning: FAST build — contents &amp; decrypt UNPROVEN</span>${preset}</div>`;
   const parts=[];if(b.contents)parts.push('contents');if(b.decrypt_roundtrip)parts.push('decrypt round-trip');
   if(!parts.length)return '';
@@ -707,7 +760,7 @@ function verifyCampaignDlg(){dlg(`<h1>Verify a medium</h1>
   <label>Mounted medium / folder to scan</label><input id="d1" class="full" placeholder="T:\\  or  E:\\  or  /mnt/ltfs">${browseBtn('d1')}
   ${levelSelectorHTML('vcl')}
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Verify everything found</button></div>`,
-  async()=>{const d=$('#d1').value.trim();if(!d)return;
+  async()=>{const d=need('d1','Choose the drive or folder to check.');
     await api('POST','/api/verify-campaign',{dest_dir:d,level:$('#vcl').value});toast('Verify campaign started — see Jobs');loc('jobs')})}
 
 let _lampBusy=false,_lampAgain=false;
@@ -719,7 +772,7 @@ async function lamp(){if(_lampBusy){_lampAgain=true;return}_lampBusy=true;try{co
   l.querySelector('span').textContent=!ready?'setup needed — see Settings'
     :(p.encryption_in_use||p.ready===undefined)?'tar · gpg · par2 · keys ready'
     :gpgOk?'tar · par2 ready · encryption not set up':'tar · par2 ready · encryption unavailable (no gpg)';
-}catch(e){}finally{_lampBusy=false;if(_lampAgain){_lampAgain=false;lamp()}}}
+}catch(e){if(e&&e.unreachable)lampStopped()}finally{_lampBusy=false;if(_lampAgain){_lampAgain=false;lamp()}}}
 
 /* ---------------- Protection profiles & the six-status model ----------------
    The real 3-2-1 rule has THREE dimensions: copies, distinct media kinds, and
@@ -832,7 +885,7 @@ async function vArchiveProtection(id){
   <div class="panel"><h2>Integrity — how hard each copy is proven</h2>
     <div class="row" style="align-items:center;gap:10px">
       <div style="flex:1">The Profile says how many copies; Integrity says how hard each is proven.
-        <b style="color:${ivColor(ieff.preset)}">${esc(ieff.preset||'—')}</b>
+        <b style="color:${ivColor(ieff.preset)}">${esc(ivName(ieff.preset))}</b>
         <span class="dim">· ${esc(IV_BV[ieff.build_verify]||ieff.build_verify||'')} · par2 ${ieff.par2_redundancy}% · verify ${esc(ieff.routine_verify_level||'')} · due ${ieff.verify_due_months}mo${iv&&iv.override?'':' · inherited (global)'}</span></div>
       <button class="btn" data-call="integrityArchiveDlg" data-args="${callArgs(id,name)}">Change…</button></div></div>
   <div class="panel"><h2>Folders — give a folder its own profile to override the inherited one</h2>
@@ -1099,7 +1152,7 @@ function profileForm(p){const e=p||{required_copies:3,required_distinct_media_ki
       required_copies:parseInt($('#pf_c').value)||0,required_distinct_media_kinds:parseInt($('#pf_k').value)||0,
       required_offsite_copies:parseInt($('#pf_o').value)||0,verify_due_months:parseInt($('#pf_v').value)||0,
       media_kinds_allowed:$('#pf_m').value.split(',').map(s=>s.trim().toUpperCase()).filter(Boolean)};
-    if(!body.name){toast('Name required',1);return}
+    if(!body.name)fail('pf_name','Enter a name for the profile.')
     if(p){const r=await api('PUT','/api/profiles/'+encodeURIComponent(p.id),body);recomputeToast(r);toast('Profile saved')}
     else{await api('POST','/api/profiles',body);toast('Profile created')}
     vProtection()})}
@@ -1124,12 +1177,51 @@ const IV_ONELINERS={
   BALANCED:'Proves the tar contains your files; routine re-checks sample the ends, going full on the due date.',
   FAST:'Skips proving the tar contains your files — packages could preserve a mistake. Only for re-creatable data.',
 };
+const IV_NAMES={ARCHIVAL:'Most careful (ARCHIVAL)',BALANCED:'Balanced',FAST:'Fastest (FAST)'};
+function ivName(n){return IV_NAMES[n]||n||'—'}
+// The one green button on an archive row. It never suggests a backup is finished: with
+// nothing left to do the answer is '' and every action sits under More….
+//   packages  a package is planned or built but has no copy on a drive
+//   failed    a package has a copy, and every copy failed its check
+//   mirror    a mirror has no verified copy; Mirror backup rewrites the damaged files
+//             (Back up changes only names them and leaves them), so it is the step
+//   rescan    a scan is newer than the last compare (or there was none), so files may be in no package
+//   review    the last compare found changes
+function archiveNextStep(c,chunks){
+  const sl=c.kind==='SOURCELESS';
+  const mine=(chunks||[]).filter(x=>x.collection_id===c.id);
+  const own=mine.filter(x=>!x.mirror&&!x.adopted);
+  const failedCopy=x=>currentCopies(x).some(cp=>cp.verify_ok===false);
+  if(own.some(x=>verifiedCopies(x)===0&&!failedCopy(x)))return 'packages';
+  if(mine.some(x=>!x.mirror&&verifiedCopies(x)===0&&failedCopy(x)))return 'failed';
+  if(mine.some(x=>x.mirror&&verifiedCopies(x)===0))return 'mirror';
+  if(!c.files&&!c.chunks)return sl?'adopt':'scan';              // an archive filled by Adopt media has packages but no source here
+  if(sl)return '';
+  if(c.files&&!c.chunks)return 'plan';
+  if(archiveScanNewer(c,chunks))return 'rescan';
+  if(c.drift&&c.drift.changes>0)return 'review';
+  return '';
+}
+// True when files scanned since the last compare may be in no package.
+//  - Once a compare exists: only when the newest scan is later than it. Planning part of the
+//    new files does not count, because the compare is what checks them.
+//  - Never compared: a scan followed by a plan is dealt with, so a normal first backup does
+//    not nag; the newest package decides. (Every mirror is stored with adopted:true too.)
+function archiveScanNewer(c,chunks){
+  const scan=Date.parse(c.last_scan_at||'');
+  if(!(scan>0))return false;
+  const cmp=Date.parse((c.drift||{}).at||'')||0;
+  if(cmp>0)return scan>cmp;
+  const planned=Math.max(0,...(chunks||[]).filter(x=>x.collection_id===c.id&&(!x.adopted||x.mirror)).map(x=>Date.parse(x.created_at||'')||0));
+  return planned<scan;
+}
+function compareDay(d){const t=new Date(d);return isNaN(t)?'':t.toLocaleDateString('en-US',{month:'short',day:'numeric'})}
 function ivRank(bv){return bv==='full'?3:bv==='contents'?2:1}
 function ivColor(preset){return preset==='FAST'?'var(--warn)':preset==='Custom'?'var(--ink-3)':'var(--act)'}
 function integrityTable(data,active){
   const presets=data.presets||[];
   let h='<div style="overflow-x:auto"><table><tr><th>Setting</th>';
-  for(const p of presets)h+=`<th style="text-align:center;${p.name===active?'color:var(--act)':''}">${p.name}${p.name===active?' ✓':''}</th>`;
+  for(const p of presets)h+=`<th style="text-align:center;${p.name===active?'color:var(--act)':''}">${esc(ivName(p.name))}${p.name===active?' ✓':''}</th>`;
   h+='</tr>';
   for(const row of IV_ROWS){
     h+=`<tr><td class="dim">${row.label}</td>`;
@@ -1147,14 +1239,17 @@ async function vIntegrity(){
   const data=await api('GET','/api/integrity');
   _ivPresets={};for(const p of (data.presets||[]))_ivPresets[p.name]=p;
   const eff=data.effective||data.global||{};_ivEff=eff;const active=eff.preset;
-  let h=hdr('Verify','how thoroughly each copy is checked — pick a preset, or check now','integrity');
+  let h=hdr('Verify','how thoroughly each copy is checked','integrity');
+  h+=`<div class="panel" style="border-left:3px solid var(--act)"><div class="row" style="align-items:center"><div class="dim" style="flex:1;min-width:240px">This page only sets how thoroughly copies are checked. It does not check a drive.</div>
+    <button class="btn" onclick="verifyCampaignDlg()">Verify a medium…</button></div>
+    <div class="dim" style="font-size:11.5px;margin-top:6px">The window checks every package it finds there that is in this catalog, reading it in full. You can also check one copy from <a href="#packages" style="color:var(--act)">Packages</a>.</div></div>`;
   h+=`<div class="panel"><div class="row" style="justify-content:space-between;align-items:center">
     <h2 style="margin:0">Global integrity</h2>
-    <span class="protbadge" style="border-color:${ivColor(active)};color:${ivColor(active)}">${esc(active)}</span></div>
+    <span class="protbadge" style="border-color:${ivColor(active)};color:${ivColor(active)}">${esc(ivName(active))}</span></div>
     <div class="dim" style="font-size:11.5px;margin:6px 0 10px">The active preset is highlighted. Every value stays editable below — change one and the preset reads <b>Custom</b>.</div>
     ${integrityTable(data,active)}
-    <div class="row" style="margin-top:12px">${(data.presets||[]).map(p=>`<button class="btn ${p.name==='FAST'?'ghost':''}" onclick="applyIntegrityPreset(0,'${p.name}')">${p.name}</button>`).join('')}</div>
-    <div class="dim" style="font-size:11.5px;margin-top:10px">${['ARCHIVAL','BALANCED','FAST'].map(n=>`<div style="margin:2px 0"><b style="color:${ivColor(n)}">${n}:</b> ${esc(IV_ONELINERS[n])}</div>`).join('')}</div>
+    <div class="row" style="margin-top:12px">${(data.presets||[]).map(p=>`<button class="btn ${p.name==='FAST'?'ghost':''}" onclick="applyIntegrityPreset(0,'${p.name}')">${esc(ivName(p.name))}</button>`).join('')}</div>
+    <div class="dim" style="font-size:11.5px;margin-top:10px">${['ARCHIVAL','BALANCED','FAST'].map(n=>`<div style="margin:2px 0"><b style="color:${ivColor(n)}">${esc(ivName(n))}:</b> ${esc(IV_ONELINERS[n])}</div>`).join('')}</div>
   </div>`;
   h+=`<div class="panel" style="border-left:3px solid var(--act)"><b>Read-back after write is always on.</b> <span class="dim">Every write is immediately re-read and hash-checked before the copy is trusted — there is no toggle to disable it, because writing unverified media defeats the entire point of a backup. (Looking for that switch? This is where it would be.)</span></div>`;
   h+=`<div class="panel"><h2>Individual knobs (advanced) — editing sets the preset to Custom</h2>
@@ -1180,7 +1275,7 @@ async function applyIntegrityPreset(cid,name){
   const tgt=_ivPresets[name]||{};
   if(!ivConfirmLower(tgt.build_verify,(_ivEff||{}).build_verify,cid?'this archive':''))return;
   try{await api('PUT',cid?`/api/collections/${cid}/integrity`:'/api/integrity',{preset:name});
-    toast('Integrity → '+name);cid?vArchiveProtection(cid):vIntegrity()}catch(e){toast(e.message,1)}
+    toast('Checking level: '+ivName(name));cid?vArchiveProtection(cid):vIntegrity()}catch(e){toast(e.message,1)}
 }
 async function saveIntegrityKnobs(cid){
   const bv=$('#iv_bv').value;
@@ -1195,9 +1290,9 @@ async function integrityArchiveDlg(cid,name){
   _ivPresets={};for(const p of (data.presets||[]))_ivPresets[p.name]=p;
   const eff=data.effective||{};_ivEff=eff;
   dlg(`<h1>Integrity — ${esc(name)}</h1>
-    <div class="dim" style="font-size:11.5px;margin-bottom:8px">${data.override?'This archive overrides the global integrity.':'Inheriting the <b>global</b> integrity ('+esc((data.global||{}).preset)+').'} Effective: <b style="color:${ivColor(eff.preset)}">${esc(eff.preset)}</b> · ${esc(IV_BV[eff.build_verify]||eff.build_verify)} · par2 ${eff.par2_redundancy}% · verify ${eff.routine_verify_level} · due ${eff.verify_due_months}mo · read-back always.</div>
+    <div class="dim" style="font-size:11.5px;margin-bottom:8px">${data.override?'This archive overrides the global integrity.':'Inheriting the <b>global</b> integrity ('+esc(ivName((data.global||{}).preset))+').'} Effective: <b style="color:${ivColor(eff.preset)}">${esc(ivName(eff.preset))}</b> · ${esc(IV_BV[eff.build_verify]||eff.build_verify)} · par2 ${eff.par2_redundancy}% · verify ${eff.routine_verify_level} · due ${eff.verify_due_months}mo · read-back always.</div>
     ${integrityTable(data,eff.preset)}
-    <div class="row" style="margin-top:12px">${(data.presets||[]).map(p=>`<button class="btn ${p.name==='FAST'?'ghost':''}" onclick="applyIntegrityPreset(${cid},'${p.name}');document.querySelector('#dlg').close()">${p.name}</button>`).join('')}
+    <div class="row" style="margin-top:12px">${(data.presets||[]).map(p=>`<button class="btn ${p.name==='FAST'?'ghost':''}" onclick="applyIntegrityPreset(${cid},'${p.name}');document.querySelector('#dlg').close()">${esc(ivName(p.name))}</button>`).join('')}
       ${data.override?`<button class="btn ghost" onclick="clearArchiveIntegrity(${cid})">Inherit global</button>`:''}</div>
     <div class="dim" style="font-size:11px;margin-top:8px">For finer control, set knobs on the global <a href="#integrity" onclick="document.querySelector('#dlg').close()" style="color:var(--act)">Integrity panel</a>.</div>
     <div class="row" style="margin-top:8px"><button class="btn ghost" onclick="document.querySelector('#dlg').close()">Close</button></div>`,async()=>{});
@@ -1357,18 +1452,18 @@ function clip(s,n){s=String(s||'');return s.length>n?s.slice(0,n-1)+'…':s}
 function setupSteps(cfg,pre,facts,st){
   const ok=x=>x&&x.ok;
   const tools=ok(pre.tar)&&ok(pre.par2)&&(ok(pre.gpg)||!pre.encryption_in_use);
-  const staging=!!(cfg.staging_dir);
+  // A folder the server has found missing does not count as set (found after the checklist is drawn).
+  const staging=!!(cfg.staging_dir)&&_stagingMissing!==cfg.staging_dir;
   const keystores=ok(pre.keystores);
   const built=!!facts.built;
   const verified=!!facts.verified_copy;
   const hasArchive=facts.archives>0||built; // a package implies the steps before it
   const hasScan=!!facts.scanned||built;
-  const p6=facts.packages?['packages','Go to Packages →']:['vault','Go to Archives →'];
   const reqs=(st&&st.requirements)||[];
   const wants=t=>reqs.some(r=>r.target===t);
   const sourceless=(st&&st.archive_kind)==='SOURCELESS';
   const items=[
-    ['Install the tools','tar and par2 are needed; gpg only for encrypted backups. Preflight in Settings checks them.',tools,'settings','Go to tools',false,'','toolsbox'],
+    ['Install the tools','tar and par2 are needed; gpg only for encrypted backups. Settings › External tools checks them.',tools,'settings','Go to tools',false,'','toolsbox'],
   ];
   // Per-target install steps — only for what the user said they'd back up TO.
   for(const r of reqs){
@@ -1383,14 +1478,15 @@ function setupSteps(cfg,pre,facts,st){
   }
   const onlyExtra=reqs.length>0&&reqs.every(r=>r.checklist_step);
   items.push(
-    ['Set a staging folder','Big, fast scratch space where packages are built before being written to media.',staging,'settings','Go to staging folder',false,'','st'],
+    ['Set a staging folder',(_stagingMissing&&_stagingMissing===cfg.staging_dir)?'The staging folder '+esc(cfg.staging_dir)+' does not exist yet. Go to the box and use “Create this folder”.':'Big, fast scratch space where packages are built before being written to media.',staging,'settings','Go to staging folder',false,'','st'],
     sourceless
       ? ['Create your first archive','A scattered-drives archive — it has no source folder; its files come from the drives you adopt into it.',hasArchive,'vault','Go to Archives →']
       : ['Create your first archive','A body of work you keep together — e.g. "Personal" or "Client Work". It has a source folder you scan.',hasArchive,'vault','Go to Archives →'],
     sourceless
       ? ['Adopt a drive into it','Plug in a drive; Obelisk hashes every file and records what it holds — no source folder needed.',hasScan,'dock','Inventory drives →']
       : ['Scan a folder into it','Reads every file in the folder and records a unique fingerprint of each — the start of the safety trail.',hasScan,'vault','Go to Archives →'],
-    ['Plan & build a package','Group files into a disc- or tape-sized set, then build it into one sealed, repairable bundle.',built,p6[0],p6[1]]
+    ['Plan packages','Group the scanned files into sets sized for your drive, tape or disc. On Archives, choose Plan packages….',(facts.planned!==undefined?facts.planned:facts.packages)>0||built,'vault','Go to Archives →'],
+    ['Build a package','Build one planned set into a sealed, repairable bundle in the staging folder. On Packages, choose Build package.',built,'packages','Go to Packages →']
   );
   // The write step names only the media the user picked.
   const targetNames=reqs.map(r=>r.label).filter(Boolean);
@@ -1402,6 +1498,7 @@ function setupSteps(cfg,pre,facts,st){
 }
 // A step's button: go to its page, and when it names a field there, scroll to it and focus it.
 // On the same page only the scroll and focus happen (setting the same hash does nothing).
+function settingsJump(id){const e=$('#'+id);if(!e)return;e.scrollIntoView({block:'start'});if(e.tabIndex<0)e.setAttribute('tabindex','-1');e.focus({preventScroll:true})}
 function setupGo(page,field){
   if(location.hash!=='#'+page)loc(page);
   if(!field)return;
@@ -1414,7 +1511,27 @@ function setupGo(page,field){
 }
 // The first step still to do that is not optional, or null when there is none.
 function nextSetupStep(items){return items.find(it=>!it[2]&&!it[5])||null}
+// Set only by the page, from /api/staging/check after the checklist is drawn, so a slow folder
+// never delays Home. Only a folder known to be missing counts; away, or no answer, changes nothing.
+let _stagingMissing='';
+async function stagingStepCheck(cfg){
+  const path=(cfg&&cfg.staging_dir)||'';if(!path)return;
+  let c;try{c=await stagingState(path)}catch(e){return}
+  const was=_stagingMissing;
+  if(c.status==='missing')_stagingMissing=path;else if(c.status==='exists'&&_stagingMissing===path)_stagingMissing='';else return;
+  if(_stagingMissing!==was)gsRedraw()
+}
+// The checklist sits in its own element, so a change to one step redraws only that: not the
+// setup questions, not the rest of Home, and not the scroll position. If the element is no
+// longer on the page, nothing is drawn.
+let _gsArgs=null;
+function gsRedraw(){const el=document.getElementById('gschk');if(!el||!_gsArgs)return;el.innerHTML=gettingStartedHTML(..._gsArgs)}
 function gettingStarted(cfg,pre,facts,st,embedded){
+  _gsArgs=[cfg,pre,facts,st,embedded];
+  setTimeout(()=>stagingStepCheck(cfg),0);
+  return '<div id="gschk">'+gettingStartedHTML(cfg,pre,facts,st,embedded)+'</div>';
+}
+function gettingStartedHTML(cfg,pre,facts,st,embedded){
   const {items,toWhere}=setupSteps(cfg,pre,facts,st);
   // embedded: shown at the top of Home beside other content, without its own header.
   let h=embedded?'':hdr('Getting started','your setup, one step at a time — scoped to what you told us','home');
@@ -1465,6 +1582,8 @@ const SETUP_Q2=[
 const SETUP_Q3=['drives','nas','tape','optical','cloud'];
 // How much to show: the ONE list. The first-run picker, the setup question, Settings,
 // the nav foot and modeLabel all read it. The saved values stay guided/standard/complete.
+// The one heading for that control, wherever it appears.
+const MODE_HEADING='How much to show';
 const UI_MODES=[
   ['guided','Guided','The main tools only, with a line on each screen saying what it is for. Advanced settings are folded away.'],
   ['standard','Standard','All the tools, no explaining lines. Advanced settings are folded away.'],
@@ -1533,6 +1652,7 @@ function renderSetup(){
         <div role="button" tabindex="0" ${kd0} class="opt" onclick="setupStartFresh()"><span class="box"></span><span style="flex:1"><span class="ot">Start fresh</span><span class="od">Answer five short questions to set things up.</span></span></div>
         <div role="button" tabindex="0" ${kd0} class="opt" onclick="appRestoreDlg()"><span class="box"></span><span style="flex:1"><span class="ot">Restore from an app backup</span><span class="od">Point at a <span class="mono">.tar</span> backup from your old machine — the catalog, settings, and verification history come back exactly as they were.</span></span></div>
       </div>
+      <div class="q" style="margin-top:14px;font-size:12.5px">Only have the backup drive, not an app backup? In order: 1. Choose Start fresh and finish setup. 2. On Archives, create an archive. 3. Open <a href="#volumes" style="color:var(--act)">Volumes</a> (Guided hides it from the menu; the link works) and choose Adopt media…. It reads the <span class="mono">.tar</span> and <span class="mono">.tar.gpg</span> packages on the drive and changes nothing on it. For a drive of plain files, use Inventory drives instead.</div>
       <div class="acts"><div class="sp"></div>
         <button class="skip" onclick="skipSetup()">Skip setup</button></div></div>`;
     return;
@@ -1549,12 +1669,12 @@ function renderSetup(){
     opts=SETUP_Q1.map(([v,t,d,tm])=>card(`onclick="setupPick('data_kind','${v}')"`,s.data_kind===v,false,esc(t),esc(d)+' · '+esc(tm))).join('');
   }else if(step===2){title='Where does it mainly live right now?';q='Sets whether new archives start with a source folder, and which parts of the app open first.';
     opts=SETUP_Q2.map(([v,t,d])=>card(`onclick="setupPick('primary_location','${v}')"`,s.primary_location===v,false,esc(t),esc(d))).join('');
-  }else if(step===3){title='What will you back up TO?';q='Pick every kind of media you’ll use. We’ll show what each needs and hide the rest.';
+  }else if(step===3){title='What will you back up TO?';q='Pick every kind of media you’ll use. We’ll show what each one needs.';
     opts=SETUP_Q3.map(v=>{const r=SETUP_REQ[v];const on=s.backup_targets.includes(v);
       const link=r.link_url?` · <a href="${esc(r.link_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(r.link_text)} →</a>`:'';
       const need=on?`<span class="oneed">${esc(r.need)}${link}</span>`:'';
       return card(`onclick="setupToggleTarget('${v}')"`,on,true,esc(r.label),'',need);}).join('');
-  }else if(step===4){title='How much do you want to see?';q='Changes only what’s shown and how much is explained — never your data or how the app works. Switch anytime.';
+  }else if(step===4){title=MODE_HEADING;q='Changes only what’s shown and how much is explained — never your data or how the app works. Switch anytime.';
     opts=SETUP_Q4.map(([v,t,d])=>card(`onclick="setupPick('ui_mode','${v}')"`,s.ui_mode===v,false,esc(t),esc(d))).join('');
   }else{title='How careful should checking be?';q='How hard each backup is proven before it counts. You can change this anytime, globally or per archive.';
     opts=SETUP_Q5.map(([v,t,d])=>card(`onclick="setupPick('integrity_preset','${v}')"`,s.integrity_preset===v,false,esc(t),esc(d))).join('');
@@ -1592,9 +1712,9 @@ function renderSetupSummary(res){
     <div class="panel">
       ${line('Protecting',`<b>${esc(kindName)}</b> — ${esc(res.template||'General')} starter template`,'Shapes the organization template and the app’s vocabulary (events, sessions, projects).','#templates','Templates')}
       ${line('Lives now',`<b>${esc(locName)}</b> — new archives start ${esc(kindWord)}`,'Decides whether an archive scans a folder or adopts drives, and which tools open first.','#vault','Archives')}
-      ${line('Backing up to',`<b>${esc(targets)}</b>`,'The app shows setup for these and collapses the paths you didn’t choose.','#settings','Settings')}
-      ${line('Guidance',`<b>${esc(modeName)}</b>`,'Only changes what’s shown and how much is explained — never data or behavior.','#settings','Settings')}
-      ${line('Checking',`<b>${esc(iv.preset||'ARCHIVAL')}</b>${ivCost?' — '+esc(ivCost):''}`,'Read-back after every write is always on and can’t be turned off.','#integrity','Verify')}
+      ${line('Backing up to',`<b>${esc(targets)}</b>`,'Setup and the checklist show what these need.','#settings','Settings')}
+      ${line(MODE_HEADING,`<b>${esc(modeName)}</b>`,'Only changes what’s shown and how much is explained — never data or behavior.','#settings','Settings')}
+      ${line('Checking',`<b>${esc(ivName(iv.preset||'ARCHIVAL'))}</b>${ivCost?' — '+esc(ivCost):''}`,'Read-back after every write is always on and can’t be turned off.','#integrity','Verify')}
     </div>`;
   const installs=(res.requirements||[]).filter(r=>r.checklist_step);
   if(installs.length){
@@ -1634,7 +1754,7 @@ async function vVault(){
     <div class="row">
       <input id="q" placeholder="path contains…" oninput="doSearch()" style="flex:2;min-width:180px">
       <input id="qhash" placeholder="hash (exact or prefix) — is THIS file backed up?" oninput="doSearch()" style="flex:2;min-width:170px;font:12px var(--mono)">
-      <input id="qext" placeholder=".nef" oninput="doSearch()" style="flex:1;min-width:72px;font:12px var(--mono)">
+      <label class="row" style="flex:1;min-width:110px;gap:6px;margin:0"><span class="dim" style="font-size:11.5px">Extension</span><input id="qext" placeholder=".nef" oninput="doSearch()" style="flex:1;min-width:64px;font:12px var(--mono)"></label>
     </div>
     <div class="row" style="margin-top:6px">
       <select id="qstatus" onchange="doSearch()"><option value="">any protection status</option>${PROT_ORDER.map(sx=>`<option value="${sx}">${PROT[sx].t}</option>`).join('')}</select>
@@ -1656,8 +1776,8 @@ async function vVault(){
   <div class="panel"><div class="row">
     <input id="newname" placeholder="New archive name (e.g. Family Archive or Client Work)" style="flex:1;min-width:220px">
     <button class="btn" onclick="addColl()">Create archive</button>
-  </div></div>
-  <div class="panel"><div class="row" style="align-items:baseline"><h2 style="flex:1">Portable exports <span class="dim" style="font-weight:400;font-size:11.5px">· the organization scheme, hash-keyed</span></h2>
+  </div></div>`;
+  const exportsPanel=`<div class="panel"><div class="row" style="align-items:baseline"><h2 style="flex:1">Portable exports <span class="dim" style="font-weight:400;font-size:11.5px">· the organization scheme, hash-keyed</span></h2>
       <button class="btn ghost" onclick="importDlg()">Import…</button></div>
     <div class="dim" style="font-size:11.5px;margin-bottom:8px">A Structure Export lists every file's hash, role, event, capture date, and where it lives — <b>no file content</b>. <b>It does list your file names, folder names, hashes and where copies are, so share it only with people who may see those.</b> Import into a fresh install to reconstruct the knowledge (not the data).</div>
     ${activeCs.length?`<table><tr><th>Archive</th><th>Structure export</th></tr>${activeCs.map(c=>`<tr><td>${esc(c.name)}</td><td>
@@ -1669,23 +1789,24 @@ async function vVault(){
   else if(!activeCs.length) h+='<div class="empty">No active archives — all are retired (see below).</div>';
   else{h+='<table><tr><th>Name</th><th class="num">Files</th><th class="num">Size</th><th class="num">Packages</th><th></th></tr>';
     for(const c of activeCs){const dr=c.drift;const sl=c.kind==='SOURCELESS';
-      const srcActions=`<button class="btn ghost" data-call="scanDlg" data-args="${callArgs(c.id,c.name)}">Scan folder…</button>
-      <button class="btn ghost" data-call="backupChangesDlg" data-args="${callArgs(c.id,c.name)}">Back up changes…</button>
-      <button class="btn ghost" data-call="mirrorDlg" data-args="${callArgs(c.id,c.name)}">Mirror backup…</button>
-      <button class="btn ghost" data-call="doReconcile" data-args="${callArgs(c.id,c.name)}">Rescan & compare</button>`;
-      const slActions=`<button class="btn ghost" data-call="adoptFolderDlg" data-args="${callArgs(c.id,c.name)}">Adopt a drive…</button>`;
-      h+=`<tr><td>${!sl?`<span id="arccar-${c.id}" class="ftcar" role="button" tabindex="0" aria-expanded="false" aria-label="Show folder tree for ${esc(c.name)}" onclick="ftreeToggle(${c.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"></span>`:''}${esc(c.name)}${sl?' <span class="etag" title="No source folder — its files are the union of adopted drives">scattered</span>':''}${!sl&&dr&&(dr.changes>0||dr.unknown>0)?` <a href="#" data-call="vDrift" data-args="${callArgs(c.id,c.name)}" class="etag due" style="text-decoration:none" title="${dr.unknown?'the last rescan could not read where some files are, so it could not check them':''}">${dr.changes?dr.changes+' changes':''}${dr.changes&&dr.unknown?' · ':''}${dr.unknown?dr.unknown+' unknown':''}${dr.informational?' · '+dr.informational+' informational':''}</a>`:(!sl&&dr)?` <span class="etag enc">in sync</span>`:''}</td>
+      // The next useful step is the one green button; everything else sits under More…
+      const dc=c.drift&&c.drift.changes>0;
+      const next=archiveNextStep(c,chunksAll);
+      const call=(k,fn,label,style,title)=>({k,label,style,title,attrs:`data-call="${fn}" data-args="${callArgs(c.id,c.name)}"`});
+      const acts=(next==='packages'?[{k:'packages',label:'Open Packages →',title:'A package is planned or built but not written to a drive yet',attrs:`onclick="loc('packages')"`}]:next==='failed'?[{k:'failed',label:'Check failed: open Packages →',title:'A copy failed its check. It is not a copy you can rely on',attrs:`onclick="loc('packages')"`}]:[]).concat(dc?[call('review','vDrift','Review changes…')]:[]).concat(sl?[call('adopt','adoptFolderDlg','Adopt a drive…')]
+        :[call('scan','scanDlg','Scan folder…'),call('back','backupChangesDlg','Back up changes…'),call('mirror','mirrorDlg','Mirror backup…',undefined,'A mirror copy failed its check. Mirror backup rewrites the damaged files.'),call('rescan','doReconcile','Rescan & compare')]).concat([
+        call('plan','planDlg','Plan packages…'),call('hist','backupHistoryDlg','Backup history…'),
+        {k:'prot',label:'Protection…',attrs:`onclick="vArchiveProtection(${c.id})"`},
+        {k:'tm',label:'Treemap…',attrs:`onclick="tmOpen(${c.id})"`},
+        {k:'adoptmedia',label:'Adopt media…',attrs:`onclick="adoptDlg(${c.id})"`},call('census','censusDlg','Formats…'),call('bag','bagExportDlg','Export bag…'),call('retire','retireDlg','Retire…'),
+        call('rm','removeDlg','Remove…','color:var(--bad)')]);
+      const btn=(a,pri)=>`<button class="${pri?'btn':'btn ghost'}"${a.style?` style="${a.style}"`:''}${a.title&&pri?` title="${esc(a.title)}"`:''} ${a.attrs}>${a.label}</button>`;
+      const prim=acts.find(a=>a.k===next);
+      const moreActs=`${prim?btn(prim,true):''}<details class="more"><summary class="btn ghost" title="Every other action for ${esc(c.name)}">More…</summary><div class="morebox">${acts.filter(a=>a!==prim).map(a=>btn(a)).join('')}</div></details>`;
+      h+=`<tr><td>${!sl?`<span id="arccar-${c.id}" class="ftcar" role="button" tabindex="0" aria-expanded="false" aria-label="Show folder tree for ${esc(c.name)}" onclick="ftreeToggle(${c.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"></span>`:''}${esc(c.name)}${sl?' <span class="etag" title="No source folder — its files are the union of adopted drives">scattered</span>':''}${!sl&&dr&&(dr.changes>0||dr.unknown>0)?` <a href="#" data-call="vDrift" data-args="${callArgs(c.id,c.name)}" class="etag due" style="text-decoration:none" title="${dr.unknown?'the last rescan could not read where some files are, so it could not check them':''}">${dr.changes?dr.changes+' changes':''}${dr.changes&&dr.unknown?' · ':''}${dr.unknown?dr.unknown+' unknown':''}${dr.informational?' · '+dr.informational+' informational':''}</a>`:(!sl&&dr&&!archiveScanNewer(c,chunksAll))?` <span class="etag enc" title="The last compare, ${esc(String(dr.at||'').slice(0,10))}, found the folders and the packages the same. It covers only what was scanned before then.">matched on ${esc(compareDay(dr.at))}</span>`:(!sl&&dr)?` <span class="etag due" title="A folder was scanned after the last compare, so some files may be in no package">scanned since the compare of ${esc(compareDay(dr.at))}</span>`:''}</td>
       <td class="num">${c.files}</td><td class="num">${GB(c.bytes)} GB</td>
-      <td class="num">${c.chunks}</td><td class="row" style="justify-content:flex-end">
-      ${sl?slActions:srcActions}
-      <button class="btn ghost" data-call="planDlg" data-args="${callArgs(c.id,c.name)}">Plan packages…</button>
-      <button class="btn ghost" data-call="backupHistoryDlg" data-args="${callArgs(c.id,c.name)}">Backup history…</button>
-      <button class="btn ghost" onclick="vArchiveProtection(${c.id})">Protection…</button>
-      <button class="btn ghost" onclick="tmOpen(${c.id})">Treemap…</button>
-      <button class="btn ghost" data-call="censusDlg" data-args="${callArgs(c.id,c.name)}">Formats…</button>
-      <button class="btn ghost" data-call="bagExportDlg" data-args="${callArgs(c.id,c.name)}">Export bag…</button>
-      <button class="btn ghost" data-call="retireDlg" data-args="${callArgs(c.id,c.name)}">Retire…</button>
-      <button class="btn ghost" style="color:var(--bad)" data-call="removeDlg" data-args="${callArgs(c.id,c.name)}">Remove…</button></td></tr>${!sl?`<tr id="tree-${c.id}" class="ftrow" style="display:none"><td colspan="5" style="padding:0"><div class="ftree" id="ftree-${c.id}" data-cid="${c.id}" data-name="${esc(c.name)}" role="tree" aria-label="Folders in ${esc(c.name)}" onkeydown="ftreeKey(event,${c.id})"><div class="ftbody"><div class="dim" style="padding:10px 14px">Loading folders…</div></div><div class="ftbar" style="display:none"></div></div></td></tr>`:''}`}
+      <td class="num">${c.chunks}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;flex-wrap:wrap;gap:6px">
+      ${moreActs}</div></td></tr>${!sl?`<tr id="tree-${c.id}" class="ftrow" style="display:none"><td colspan="5" style="padding:0"><div class="ftree" id="ftree-${c.id}" data-cid="${c.id}" data-name="${esc(c.name)}" role="tree" aria-label="Folders in ${esc(c.name)}" onkeydown="ftreeKey(event,${c.id})"><div class="ftbody"><div class="dim" style="padding:10px 14px">Loading folders…</div></div><div class="ftbar" style="display:none"></div></div></td></tr>`:''}`}
     h+='</table>'}
   // Retired archives — reversible, out of the way. Each shows its tier and can be
   // brought back (either tier) or removed for good.
@@ -1700,7 +1821,7 @@ async function vVault(){
           <button class="btn ghost" style="color:var(--bad)" data-call="removeDlg" data-args="${callArgs(c.id,c.name)}">Remove…</button>
         </td></tr>`).join('')}</table></details>`;
   }
-  h+='</div>';
+  h+='</div>'+exportsPanel;
   $('#view').innerHTML=h;
 }
 async function unretire(id){try{await api('POST','/api/collections/'+id+'/unretire');toast('Archive is back.');vVault();}catch(e){toast(e.message,1)}}
@@ -1732,7 +1853,7 @@ async function removeDlg(id,name){
     ? `This forgets where <b>${commaN(info.files)}</b> file${info.files===1?' is':'s are'} stored. Your files and your <b>${commaN(info.volumes)}</b> ${info.volumes===1?'volume':'volumes'} are untouched, but this app will no longer know what is on them.`
     : `This archive has no packages — removing it just clears a test or a mistake. Your files on disk are untouched.`;
   const exportRow=guarded?`<label style="margin-top:12px">Save a fresh Structure Export first — required</label>
-    <div class="dim" style="font-size:11px;margin-bottom:4px">A content-free record of every file's hash and where it lives, so you keep a note of what was on those media. Safe to store anywhere.</div>
+    <div class="dim" style="font-size:11px;margin-bottom:4px">A record of every file's hash and where it lives, so you keep a note of what was on those media. It holds no file content, but it lists your file and folder names, so keep it private.</div>
     <div class="row"><input id="rm_exp" class="mono" placeholder="no folder chosen yet" style="flex:1" readonly>
       <button type="button" class="btn ghost" data-call="rmPickExport" data-args="${callArgs(id,name)}">Choose folder &amp; save…</button></div>`:'';
   dlg(`<h1>Remove “${esc(name)}”</h1>
@@ -1900,12 +2021,16 @@ async function mirrorDlg(id,name,scope){
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Start mirror job(s)</button></div>`,
   async()=>{
     const folder_ids=[...document.querySelectorAll('.mfolder:checked')].map(e=>parseInt(e.value));
-    const targets=[...document.querySelectorAll('.mtarget')].map(row=>{
-      const dest=row.querySelector('.mdest').value.trim();
+    // Every row counts: a row left blank or half filled stops the mirror, it is never dropped.
+    const rows=[...document.querySelectorAll('.mtarget')];
+    if(!rows.length)fail('','Add a target: a folder to mirror to, and its volume.');
+    const targets=rows.map(row=>{
+      const box=row.querySelector('.mdest'),dest=box.value.trim();
       const vid=parseInt(row.querySelector('.mvol').value)||0;
-      return dest&&vid?{dest_dir:dest,volume_id:vid}:null}).filter(Boolean);
-    if(!targets.length){toast('Add at least one target (dest folder + volume)',1);return}
-    for(const t of targets){if(!(await destGate(t.dest_dir)))throw new Error('No mirror started: choose what to do about '+t.dest_dir+' first');}
+      if(!dest)fail(box.id,'Enter a folder to mirror to in every row, or remove the row with ×.');
+      if(!vid)fail(row.querySelector('.mvol').id||box.id,'Choose a volume for '+dest+'.');
+      return {dest_dir:dest,volume_id:vid}});
+    for(const t of targets){if(!(await destGate(t.dest_dir,true)))throw destNo('No mirror started',t.dest_dir);}
     const r=await api('POST','/api/mirror',{collection_id:id,folder_ids:folder_ids,
       throttle_mbps:parseFloat($('#mthrottle').value)||0,targets:targets,scope_prefix:window._mscope||''});
     toast(`${(r.jobs||[]).length} mirror job(s) started — see Jobs`);loc('jobs');
@@ -1916,8 +2041,9 @@ function addMirrorTarget(){
   const c=$('#mtargets');if(!c)return;
   const opts=(window._mvols||[]).map(v=>`<option value="${v.id}">${esc(v.label)}${v.location?' · '+esc(v.location):''}${v.kind?' · '+esc(kindName(v.kind)):''}</option>`).join('');
   const row=document.createElement('div');row.className='row mtarget';row.style.marginTop='6px';
-  row.innerHTML=`<input class="mdest" placeholder="T:\\Mirror  or  /mnt/backup" style="flex:2">
-    <select class="mvol" style="flex:1">${opts}</select>
+  const n=window._mtN=(window._mtN||0)+1;
+  row.innerHTML=`<input class="mdest" id="mt_dest${n}" placeholder="T:\\Mirror  or  /mnt/backup" style="flex:2">${browseBtn('mt_dest'+n)}
+    <select class="mvol" id="mt_vol${n}" style="flex:1">${opts}</select>
     <button class="btn ghost" onclick="this.parentNode.remove()" title="remove target">×</button>`;
   c.appendChild(row);
 }
@@ -1930,19 +2056,24 @@ function addMirrorTarget(){
 // restoreGate asks about a restore's output folder. Where the destination guard
 // is not available (macOS, the BSDs) a restore goes only into a new folder that
 // Obelisk creates, and the server checks that; there is nothing to ask here.
-async function restoreGate(path){
+async function restoreGate(path,quiet){
   const c=await api('POST','/api/destinations/check',{path});
   if(c.new_folder_only)return true;
-  return destGate(path);
+  return destGate(path,quiet);
 }
-async function destGate(path){
+// The reason the last check refused. A window shows it inside itself (destNo); other callers
+// pass no 'quiet' and get it as a message.
+let _destWhy='';
+function destNo(what,path){return new Error(_destWhy||(what+'. You did not choose what to do about '+path+'.'))}
+async function destGate(path,quiet){
+  _destWhy='';
   let c=await api('POST','/api/destinations/check',{path});
   if(c.status==='create'){
     // The folder does not exist yet: nothing is created until the user confirms.
     if(!(await destCreateDlg(c)))return false;
     c=await api('POST','/api/destinations/create',{path:c.path,folder:c.folder,confirm:true});
   }
-  if(c.status==='refuse'){toast(c.reason,1);return false}
+  if(c.status==='refuse'){_destWhy=c.reason||'';if(!quiet)toast(c.reason,1);return false}
   if(c.status!=='choose')return true;
   return destChoiceDlg(c);
 }
@@ -1951,7 +2082,7 @@ function destCreateDlg(c){
     let d=$('#dcreate');if(!d){d=document.createElement('dialog');d.id='dcreate';document.body.append(d)}
     const n=c.notice;
     dlgShell(d,`<h1>${esc(n.title)}</h1>
-      ${n.lines.map(l=>`<div style="margin:6px 0;white-space:pre-wrap">${esc(l)}</div>`).join('')}`,`<button class="btn" id="dcrok">Create ${esc(c.folder)}</button> <button class="btn ghost" id="dcrno">Pick another folder</button>`);
+      ${n.lines.map(l=>`<div style="margin:6px 0;white-space:pre-wrap">${esc(l)}</div>`).join('')}`,`<button class="btn" id="dcrok">Create folder</button> <button class="btn ghost" id="dcrno">Pick another folder</button>`);
     let settled=false;
     const done=v=>{if(settled)return;settled=true;d.close();resolve(v)};
     d.onclose=()=>{if(!settled){settled=true;resolve(false)}};
@@ -2056,10 +2187,10 @@ async function backupChangesDlg(id,name,scope){
     const payload={base,dest_dir:(($('#bcdest')||{}).value||'').trim(),folder_ids,scope_prefix:window._bcscope||''};
     if(($('#bcmedia')||{style:{}}).style.display==='block')payload.media_kind=($('#bcmedia_sel')||{}).value||'';
     const vsel=$('#bcvol').value;
-    if(vsel==='__new'){const lbl=($('#bcnewlabel').value||'').trim();if(!lbl){toast('Name the new volume first',1);throw new Error('vol');}
+    if(vsel==='__new'){const lbl=($('#bcnewlabel').value||'').trim();if(!lbl)fail('bcnewlabel','Enter a name for the new volume.');
       payload.new_volume={label:lbl,kind:needKind($('#bcnewkind').value)};}
-    else{const vid=parseInt(vsel)||0;if(!vid){toast('Pick a destination volume',1);throw new Error('vol');}payload.volume_id=vid;}
-    if(payload.dest_dir&&!(await destGate(payload.dest_dir)))throw new Error('Nothing backed up: choose what to do about '+payload.dest_dir+' first');
+    else{const vid=parseInt(vsel)||0;if(!vid)fail('bcvol','Choose the destination volume.');payload.volume_id=vid;}
+    if(payload.dest_dir&&!(await destGate(payload.dest_dir,true)))throw destNo('Nothing backed up',payload.dest_dir);
     await api('POST','/api/collections/'+id+'/backup-changes',payload);
     toast('Back up changes started — see Jobs');loc('jobs');
   });
@@ -2123,7 +2254,8 @@ async function vDrift(id,name){
   const infoTotal=(info.new||0)+(info.modified||0)+(info.missing||0)+(info.moved||0);
   let h=`<h1>Drift — ${esc(name||'')}</h1><div class="crumb">rescanned ${esc((d.at||'').replace('T',' ').slice(0,19))} UTC</div>
   <div class="row" style="margin-bottom:10px"><button class="btn ghost" onclick="loc('vault')">← Archives</button>
-    <button class="btn" data-call="doReconcile" data-args="${callArgs(id,name||'')}">Rescan again</button></div>
+    ${(c.new||0)+(c.modified||0)?`<button class="btn" data-call="backupChangesDlg" data-args="${callArgs(id,name||'')}">Back up changes…</button>`:''}
+    <button class="btn ${(c.new||0)+(c.modified||0)?'ghost':''}" data-call="doReconcile" data-args="${callArgs(id,name||'')}">Rescan again</button></div>
   <div class="panel"><h2>Summary</h2><div class="row" style="gap:14px">
     <span class="stamp ${changes||c.unknown?'FAILED':'VERIFIED'}">${changes} changes${c.unknown?' · '+c.unknown+' unknown':''}</span>
     <span class="dim">unchanged ${c.unchanged||0} · <span title="present on disk, not yet in any package">unarchived ${c.new||0}</span> · modified ${c.modified||0} · missing ${c.missing||0} · moved ${c.moved||0} · <span title="in a folder or file the rescan could not read">unknown ${c.unknown||0}</span></span>
@@ -2167,10 +2299,12 @@ function addColl(){const n=($('#newname').value||'').trim();
     <label class="row" style="gap:8px;align-items:flex-start;margin-top:8px"><input type="radio" name="ackind" value="SOURCELESS" style="width:auto;margin-top:3px"> <span><b>Scattered across drives</b> — no single source folder. The archive is simply whatever I find on the drives I adopt into it (no scan, no NAS needed).</span></label>
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Create archive</button></div>`,
   async()=>{const name=n||(($('#acname')||{}).value||'').trim();
-    if(!name){toast('Name required',1);throw new Error('name');}
+    if(!name)fail('acname','Enter a name for the archive.');
     const kind=(document.querySelector('input[name=ackind]:checked')||{}).value||'SOURCED';
     await api('POST','/api/collections',{name,kind});
-    toast(kind==='SOURCELESS'?'Sourceless archive created — adopt your drives into it':'Archive created');vVault()});}
+    toast(kind==='SOURCELESS'?'Sourceless archive created — adopt your drives into it':'Archive created');vVault();
+    // On the route from Volumes › Adopt media… with no archive: open the Adopt window once this one is closed.
+    if(_adoptAfterCreate){_adoptAfterCreate=false;setTimeout(()=>{adoptDlg().catch(e=>toast(e.message,1))},150)}});}
 /* ---------------- Locations — physical places (the "1" in 3-2-1) ---------------- */
 async function vLocations(){
   const [locs,volsRaw]=await Promise.all([api('GET','/api/locations'),api('GET','/api/volumes')]);
@@ -2202,7 +2336,7 @@ function locationDlg(l){const e=l||{};dlg(`<h1>${e.id?'Edit location':'Add locat
   <label class="row" style="gap:8px;align-items:center;margin-top:10px"><input id="loff" type="checkbox" ${e.offsite?'checked':''}> <span>This place is <b>offsite</b> — a different building than my main copies (this is what makes a drive count as the “1” in 3-2-1).</span></label>
   <label style="margin-top:10px">Notes</label><input id="lnotes" class="full" value="${esc(e.notes||'')}" placeholder="e.g. bank deposit box; brother's house across town">
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">${e.id?'Save':'Add'}</button></div>`,
-  async()=>{const name=$('#lname').value.trim();if(!name){toast('Name required',1);throw new Error('name');}
+  async()=>{const name=need('lname','Enter a name for the location.');
     const b={name,offsite:$('#loff').checked,notes:$('#lnotes').value.trim()};
     if(e.id)await api('POST','/api/locations/'+e.id,b);else await api('POST','/api/locations',b);
     toast('Location saved');vLocations()});}
@@ -2210,6 +2344,7 @@ function locationDlg(l){const e=l||{};dlg(`<h1>${e.id?'Edit location':'Add locat
 async function adoptFolderDlg(id,name){
   const [volsRaw,locs]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/locations')]);
   const V=(volsRaw||[]).map(r=>r.volume||r).filter(v=>v.label!=='(unregistered)');
+  let madeVol=0,locSet=0;
   dlg(`<h1>Adopt a drive into “${esc(name)}”</h1>
     <div class="dim" style="font-size:11.5px;margin-bottom:8px">Point Obelisk at a folder of loose files (a drive). It hashes every file, folds them into this archive’s <b>union</b> (identical content across drives counts once), and records a verified copy on the drive you choose — so a file on two drives shows two copies across two locations. <b>Read-only:</b> your files are only hashed, never changed.</div>
     <label>Folder to adopt (the drive)</label>
@@ -2227,11 +2362,18 @@ async function adoptFolderDlg(id,name){
       <select id="afvloc" class="full"><option value="0">— unassigned —</option>${(locs||[]).filter(l=>l.id).map(l=>`<option value="${l.id}">${esc(l.name)}${l.offsite?' (offsite)':''}</option>`).join('')}</select>
     </div>
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Adopt drive</button></div>`,
-  async()=>{const path=$('#afpath').value.trim();if(!path){toast('Folder required',1);throw new Error('path');}
+  async()=>{const path=need('afpath','Choose the folder to adopt.');
     let volId=$('#afvol').value;
-    if(volId==='new'||!V.length){const label=(($('#afvlabel')||{}).value||'').trim()||'Adopted drive';
-      const nv=(await api('POST','/api/volumes',{label,kind:needKind($('#afkind').value)})).volume;volId=nv.id;
-      const lid=$('#afvloc')?parseInt($('#afvloc').value):0;if(lid)await api('POST','/api/volumes/'+nv.id+'/location',{location_id:lid});}
+    if(volId==='new'||!V.length){
+      // The new drive is made once; a retry after a later failure reuses it.
+      if(!madeVol){const label=(($('#afvlabel')||{}).value||'').trim()||'Adopted drive';
+        const nv=(await api('POST','/api/volumes',{label,kind:needKind($('#afkind').value)})).volume;madeVol=nv.id;
+        // From here the volume exists with this label and kind: they cannot be changed in this window.
+        for(const i of ['afvlabel','afkind','afvol']){const e=$('#'+i);if(e)e.disabled=true}}
+      // Its place is a separate step, so a failure there is tried again, not skipped.
+      const lid=$('#afvloc')?parseInt($('#afvloc').value):0;
+      if(lid&&lid!==locSet){await api('POST','/api/volumes/'+madeVol+'/location',{location_id:lid});locSet=lid;const e=$('#afvloc');if(e)e.disabled=true}
+      volId=madeVol;}
     await api('POST','/api/collections/'+id+'/adopt-folder',{path,volume_id:parseInt(volId)});
     toast('Adopting drive — see Jobs');loc('jobs')});}
 function searchCopies(r){const cps=r.copies||[];
@@ -2251,10 +2393,11 @@ let sT;function doSearch(){clearTimeout(sT);fillEventFilter();sT=setTimeout(asyn
   if(q)p.set('q',q);if(hash)p.set('hash',hash);if(ext)p.set('ext',ext);
   if(status)p.set('status',status);if(arch)p.set('collection_id',arch);
   if(role)p.set('role',role);if(ev)p.set('event_id',ev);if(from)p.set('from',from);if(to)p.set('to',to);
-  const rs=await api('GET','/api/search?'+p.toString());
-  let h=`<div class="dim" style="font-size:11.5px;margin:6px 0">${(rs||[]).length} match${(rs||[]).length===1?'':'es'}${(rs||[]).length>=200?' (showing first 200)':''}</div>`;
+  let rs=await api('GET','/api/search?'+p.toString());
+  let h=`<div class="dim" style="font-size:11.5px;margin:6px 0">${(rs||[]).length>=200?'Showing 200 matches; there may be more, and files missing here may still match. Narrow the search. These 200 are sorted by path.':`${(rs||[]).length} match${(rs||[]).length===1?'':'es'} · sorted by file path`}</div>`;
   h+='<table><tr><th>File</th><th>Role / shot</th><th class="num">Size</th><th>Protection</th><th>Event</th><th>Copies / volumes</th></tr>';
-  for(const r of rs||[]) h+=`<tr><td class="mono"><a href="#" onclick="showFileVersions(${r.file_id});return false" style="color:var(--act)">${esc(r.rel_path)}</a>${r.version_count>1?` <span class="chip" style="font-size:10px" title="retained content versions">${r.version_count} versions</span>`:''}</td>
+  rs=(rs||[]).slice().sort((x,y)=>String(x.rel_path).toLowerCase()<String(y.rel_path).toLowerCase()?-1:String(x.rel_path).toLowerCase()>String(y.rel_path).toLowerCase()?1:0);
+  for(const r of rs) h+=`<tr><td class="mono"><a href="#" onclick="showFileVersions(${r.file_id});return false" style="color:var(--act)">${esc(r.rel_path)}</a>${r.version_count>1?` <span class="chip" style="font-size:10px" title="retained content versions">${r.version_count} versions</span>`:''}</td>
     <td class="dim" style="font-size:11px">${r.role?esc(r.role):''}${r.shot_at?`<div>${esc((r.shot_at||'').slice(0,10))}</div>`:''}</td><td class="num">${GB(r.size_bytes)} GB</td>
     <td>${protBadge(r.protection_status,r.protection_detail)}${r.profile_name?`<div class="dim" style="font-size:10px">${esc(r.profile_name)}</div>`:''}</td>
     <td>${r.event?`<a href="#" onclick="vEventDetail(${r.event_id});return false" style="color:var(--act)">${esc(r.event)}</a>`:'<span class="dim">—</span>'}</td>
@@ -2300,14 +2443,14 @@ function bagExportDlg(id,name){dlg(`<h1>Export a BagIt bag — “${esc(name)}�
   <input id="d1" class="full" placeholder="D:\\exports or /mnt/handoff" data-input-call="prevExports" data-args="${callArgs('bag','d1')}">${browseBtn('d1')}
   <div id="dprevexp"></div>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Export bag</button></div>`,
-  async()=>{const p=$('#d1').value.trim();if(!p)return;
-    if(!(await destGate(p)))throw new Error('Nothing exported: choose what to do about '+p+' first');
+  async()=>{const p=need('d1','Choose a folder to export into.');
+    if(!(await destGate(p,true)))throw destNo('Nothing exported',p);
     await api('POST',`/api/collections/${id}/bagit-export`,{output_dir:p});toast('BagIt export started — see Jobs');loc('jobs')});}
 function scanDlg(id,name){dlg(`<h1>Scan into “${esc(name)}”</h1>
   <label>Folder to catalog (walked recursively; every file SHA-256 hashed)</label>
   <input id="d1" class="full" placeholder="C:\\Users\\you\\Media or /mnt/pool/media">${browseBtn('d1')}
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Start scan</button></div>`,
-  async()=>{const p=$('#d1').value.trim();if(!p)return;
+  async()=>{const p=need('d1','Choose a folder to scan.');
     await api('POST',`/api/collections/${id}/scan`,{path:p});toast('Scan started — see Jobs');loc('jobs')});}
 // Free space for the Plan dialog's drive list: whole GB, or TB with one decimal.
 function planFree(b){return b>=1e12?(b/1e12).toFixed(1)+' TB':Math.round(b/1e9)+' GB'}
@@ -2374,7 +2517,7 @@ async function planDlg(id,name,scope){
     <option value="DVD-R">DVD-R 4.7 GB</option><option value="DVD-DL">DVD-DL 8.5 GB</option></optgroup>
     <optgroup label="Other"><option value="CUSTOM">Custom size…</option></optgroup></select>
   <div id="d1hint" class="dim" style="font-size:12px;margin-top:4px" data-base="Looking for drives…">Looking for drives…</div>
-  <label>Custom size (GB, only for Custom)</label><input id="d2" class="full" type="number" step="0.001" placeholder="e.g. 3500">
+  <div id="d2row" style="display:none"><label>Custom size (GB)</label><input id="d2" class="full" type="number" step="0.001" min="0" placeholder="e.g. 3500"></div>
   <label>par2 redundancy %</label><input id="d3" class="full" type="number" value="10" oninput="planPar2Changed(${id})">
   <label class="row" style="gap:8px;align-items:center;margin-top:10px"><input id="d4" type="checkbox" checked onchange="planEncChanged()"> <span>Encrypt packages (AES-256)</span></label>
   <div class="dim" id="d4why" style="font-size:12px;margin-top:2px"></div>
@@ -2385,7 +2528,8 @@ async function planDlg(id,name,scope){
     if(!_planKeysDone){const b=$('#d_go');b.disabled=true;b.textContent='Checking keys…';await mine;b.disabled=false;b.textContent='Plan'}
     // Cancelled or replaced while waiting: do nothing, and never close whatever is there now.
     const dd=$('#dlg');if(mine!==_planKeysP||dd.open===false||!dd.querySelector('#d_go'))return new Promise(()=>{});
-    const v=$('#d1').value;if(!v)throw new Error('Choose a target medium first.');
+    const v=$('#d1').value;if(!v)fail('d1','Choose a target medium first.');
+    if(v==='CUSTOM'&&!(parseFloat($('#d2').value)>0))fail('d2','Enter a custom size in GB.');
     const drive=v.startsWith('drive:')?v.slice(6):'';
     const r=await api('POST','/api/plan',{collection_id:id,media_kind:drive?'':v,drive_path:drive,
       target_gb:drive?0:(parseFloat($('#d2').value)||0),par2_redundancy:parseInt($('#d3').value)||0,encrypted:$('#d4').checked&&!$('#d4').disabled,scope_prefix:scope||''});
@@ -2399,7 +2543,9 @@ let _planP2T;
 function planPar2Changed(id){clearTimeout(_planP2T);_planP2T=setTimeout(()=>planLoadDrives(id),400)}
 // A chosen drive plans packages up to what its free space allows, less a margin. Each
 // package is sized for the whole drive, so usually only one fits.
-function planDriveHint(){const h=$('#d1hint');if(!h)return;
+function planDriveHint(){const row=$('#d2row'),sel=$('#d1');
+  if(row&&sel)row.style.display=sel.value==='CUSTOM'?'':'none';
+  const h=$('#d1hint');if(!h)return;
   const d=_planDrives[$('#d1').value];
   if(!d){h.textContent=h.dataset.base||'';return}
   h.textContent=`Each package is up to ${GB(d.target_bytes)} GB, sized for the whole drive, so usually only one fits. Plan more only to write them to other drives. Nothing is written by planning.`}
@@ -2420,12 +2566,18 @@ function renderPlanResult(r,adv){
 }
 
 /* ---------------- Packages ---------------- */
-async function vChunks(){
+// Restore: the Packages table, titled Restore, with a line saying what to press. The line is
+// built here, so a redraw of the page keeps it.
+function restoreLine(chunks){
+  const n=(chunks||[]).filter(c=>c.written_dest).length;
+  return `<div class="panel">${n?'<b>To restore a package</b>, click <b>Restore package…</b> on its row.':'Nothing to restore yet: no package has been written.'}</div>`;
+}
+async function vChunks(_arg,restore){
   const [cs,cfgr,vs]=await Promise.all([api('GET','/api/chunks'),api('GET','/api/config'),api('GET','/api/volumes')]);
   const chunks=cs||[]; const cfg=cfgr.config||{}; const months=cfg.verify_due_months||12; const required=cfg.required_copies||2; const due=dueCount(chunks,months);
   const volmap={}; for(const r of (vs||[])){const v=r.volume;volmap[v.id]=v}
   const under=chunks.filter(c=>currentCopies(c).length>0&&verifiedCopies(c)<required).length;
-  let h=`${hdr('Packages','tar → AES-256 → par2 · one package per medium (large packages span several)','packages')}
+  let h=`${restore?hdr('Restore','get a package back from the drive, tape or disc it was written to','packages')+restoreLine(chunks):hdr('Packages','tar → AES-256 → par2 · one package per medium (large packages span several)','packages')}
   <div class="panel"><div class="row"><button class="btn ghost" onclick="verifyCampaignDlg()">Verify a medium…</button>
     ${due?`<span class="etag due">${due} verify due</span>`:''}
     ${under?`<span class="etag due">${under} under-protected</span>`:''}
@@ -2479,8 +2631,8 @@ function bagPackageDlg(id,name){dlg(`<h1>Export “${esc(name)}” as a BagIt ba
   <input id="d1" class="full" placeholder="D:\\exports or /mnt/handoff" data-input-call="prevExports" data-args="${callArgs('bag','d1')}">${browseBtn('d1')}
   <div id="dprevexp"></div>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Export bag</button></div>`,
-  async()=>{const p=$('#d1').value.trim();if(!p)return;
-    if(!(await destGate(p)))throw new Error('Nothing exported: choose what to do about '+p+' first');
+  async()=>{const p=need('d1','Choose a folder to export into.');
+    if(!(await destGate(p,true)))throw destNo('Nothing exported',p);
     await api('POST',`/api/chunks/${id}/bagit-export`,{output_dir:p});toast('BagIt export started — see Jobs');loc('jobs')});}
 async function spanWriteDlg(id,name){
   const [c,vols]=await Promise.all([api('GET','/api/chunks/'+id),api('GET','/api/volumes')]);
@@ -2491,13 +2643,13 @@ async function spanWriteDlg(id,name){
   dlg(`<h1>Write segment ${next.index}/${N} of ${esc(name)}</h1>
     <div class="dim" style="margin-bottom:8px">Insert/mount tape <b>${next.index} of ${N}</b>. ${next.par2?'This tape holds the <b>par2 recovery set</b>.':'This tape holds <b>payload segment '+next.index+'</b>.'} Nothing else on the tape is touched.</div>
     <label>Mounted medium for THIS tape (same drive letter each time is fine)</label>
-    <input id="d1" class="full" value="${esc(remembered)}" placeholder="T:\\ or /mnt/ltfs or E:\\span" oninput="kindDetectSoon('d1')">
+    <input id="d1" class="full" value="${esc(remembered)}" placeholder="T:\\ or /mnt/ltfs or E:\\span" oninput="kindDetectSoon('d1')">${browseBtn('d1')}
     ${volPicker(vols)}
     <label>Throttle MB/s (blank/0 = setting)</label><input id="d5" class="full" type="number" step="1" placeholder="0 = unthrottled">
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Write + verify this segment</button></div>`,
-  async()=>{const d=$('#d1').value.trim();if(!d)return;
+  async()=>{const d=need('d1','Choose the folder to write this segment into.');
     const body={dest_dir:d,throttle_mbps:parseFloat($('#d5').value)||0};Object.assign(body,volChoice());
-    if(!(await destGate(d)))throw new Error('Nothing written: choose what to do about '+d+' first');
+    if(!(await destGate(d,true)))throw destNo('Nothing written',d);
     try{if(!(await keyDriveRetry(body,()=>api('POST',`/api/chunks/${id}/span-write`,body))))return}
     catch(e){if(e.body&&e.body.write_over){writeOverOffer(e.body.write_over,id,'span-write-over',body);return}throw e}
     toast('Segment write started — see Jobs. When it verifies, eject & label the tape, mount the next, then click again.',1);loc('jobs')})}
@@ -2544,10 +2696,10 @@ async function writeDlg(id,name,payload){
   <input id="d5" class="full" type="number" step="1" placeholder="0 = unthrottled">
   </details>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Write + read-back verify</button></div>`,
-  async()=>{const d=$('#d1').value.trim();if(!d)return;
+  async()=>{const d=need('d1','Choose the drive or folder to write to.');
     const body={dest_dir:d,buffer_gb:parseFloat($('#d2').value)||0,block_mb:parseInt($('#d4').value)||0,throttle_mbps:parseFloat($('#d5').value)||0};
     Object.assign(body,volChoice());
-    if(!(await destGate(d)))throw new Error('Nothing written: choose what to do about '+d+' first');
+    if(!(await destGate(d,true)))throw destNo('Nothing written',d);
     try{if(!(await keyDriveRetry(body,()=>api('POST',`/api/chunks/${id}/write`,body))))return}
     catch(e){if(e.body&&e.body.write_over){writeOverOffer(e.body.write_over,id,'write-over',body);return}throw e}
     toast('Write started — see Jobs');loc('jobs')});}
@@ -2564,8 +2716,12 @@ function keyDriveOffer(msg){return new Promise(res=>{
   let d=$('#dkeydrive');if(!d){d=document.createElement('dialog');d.id='dkeydrive';document.body.append(d)}
   dlgShell(d,`<h1>The key would sit beside this package</h1><div style="margin:6px 0">${esc(msg)}</div>
     <div class="dim" style="margin:6px 0">Anyone who has that drive would have the key, and losing it would lose both. If you go ahead, the job reports what to move afterwards.</div>`,`<button class="btn" id="dkdno">Cancel</button> <button class="btn ghost" id="dkdgo" style="color:var(--bad)">Write here anyway</button>`);
-  d.querySelector('#dkdno').onclick=()=>{d.close();res(false)};
-  d.querySelector('#dkdgo').onclick=()=>{d.close();res(true)};
+  // Every way out ends the promise, Esc included: a window left pending keeps the Build and
+  // Write buttons busy for good. The buttons answer first, then close.
+  let settled=false;const done=v=>{if(settled)return;settled=true;res(v);d.close()};
+  d.onclose=()=>done(false);
+  d.querySelector('#dkdno').onclick=()=>done(false);
+  d.querySelector('#dkdgo').onclick=()=>done(true);
   d.showModal()})}
 /* writeOverOffer: a write found files at its target. Say what is there (this
    build intact, a partial earlier write, or something else); offer Verify for
@@ -2577,7 +2733,7 @@ function writeOverOffer(wo,id,op,body){
     <div class="mono" style="max-height:200px;overflow:auto;border:1px solid var(--line);padding:6px;font-size:11.5px">${(wo.files||[]).map(esc).join('<br>')}</div>`,`${wo.state==='intact'?'<button class="btn" id="dwoverify">Verify it</button> ':''}<button class="btn ghost" id="dwoover" style="color:var(--bad)">Overwrite…</button> <button class="btn ghost" id="dwono">Cancel</button>`);
   d.querySelector('#dwono').onclick=()=>d.close();
   const v=d.querySelector('#dwoverify');
-  if(v)v.onclick=async()=>{d.close();try{const r=await api('POST',`/api/chunks/${id}/verify`,{dest_dir:body.dest_dir});verifyToast(r);vChunks()}catch(e){toast(e.message,1)}};
+  if(v)v.onclick=async()=>{d.close();try{const r=await api('POST',`/api/chunks/${id}/verify`,{dest_dir:body.dest_dir});verifyToast(r);route()}catch(e){toast(e.message,1)}};
   d.querySelector('#dwoover').onclick=async()=>{d.close();
     try{let r;if(!(await keyDriveRetry(Object.assign({id},body),async b=>{r=await confirmDestructive(op,b)})))return;if(r){toast('Write started — see Jobs');loc('jobs')}}catch(e){toast(e.message,1)}};
   d.showModal();
@@ -2598,16 +2754,16 @@ function verifyToast(r){
   else if(r.verify_ok&&r.credited===0)toast('Read without errors, but not counted as verified: '+(r.not_credited||''),1);
   else toast(r.verify_ok?'Medium verified ✓':'VERIFY FAILED — '+(r.reason||'medium does not match catalog'),!r.verify_ok)}
 async function doVerify(id){try{const r=await api('POST',`/api/chunks/${id}/verify`,{});
-  verifyToast(r);vChunks()}catch(e){toast(e.message,1)}}
+  verifyToast(r);route()}catch(e){toast(e.message,1)}}
 function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
-  <label>Source (package folder on the medium; blank = recorded location)</label><input id="d1" class="full">
+  <label>Package folder (leave empty to use the place it was written to)</label><input id="d1" class="full">${browseBtn('d1')}
   <label>Restore into</label><input id="d2" class="full" placeholder="D:\\restore">${browseBtn('d2')}
   <label>Only these paths (optional, one per line)</label><textarea id="d3" class="full" rows="3" style="font:12px var(--mono)"></textarea>
   <div class="help">Repairs with par2 if needed, decrypts if encrypted, then unpacks.</div>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Restore</button></div>`,
-  async()=>{const out=$('#d2').value.trim();if(!out)return;
+  async()=>{const out=need('d2','Choose a folder to restore into.');
     const mem=$('#d3').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-    if(!(await restoreGate(out)))throw new Error('Nothing restored: choose what to do about '+out+' first');
+    if(!(await restoreGate(out,true)))throw destNo('Nothing restored',out);
     await api('POST',`/api/chunks/${id}/restore`,{source_dir:$('#d1').value.trim(),output_dir:out,members:mem.length?mem:undefined});
     toast('Restore started — see Jobs');loc('jobs')});}
 
@@ -2822,12 +2978,12 @@ async function vVolumes(){
   <div class="panel"><div class="row">
     <input id="bclookup" placeholder="Scan a barcode → jump to its contents" style="flex:1;min-width:240px" onkeydown="if(event.key==='Enter')volLookup()">
     <button class="btn ghost" onclick="volLookup()">Look up</button>
-    <button class="btn ghost" onclick="adoptDlg()">Adopt media…</button>
+    <button class="btn ghost" onclick="adoptOrCreate()">Adopt media…</button>
     <button class="btn" onclick="newVolumeDlg()">Register volume…</button></div>
-    <div class="dim" style="font-size:11.5px;margin-top:6px">Have archives written before Obelisk (or by hand with tar+par2)? <b>Adopt media…</b> catalogs them in place — no rewriting.</div></div>
+    <div class="dim" style="font-size:11.5px;margin-top:6px">Have a drive written by Obelisk on another computer, or by hand with tar and par2? <b>Adopt media…</b> reads the <span class="mono">.tar</span> and <span class="mono">.tar.gpg</span> packages on it and adds them to an archive in this catalog. Nothing on it is changed. A drive of plain files is not read this way: use <a href="#dock" style="color:var(--act)">Inventory drives</a>, or an archive of scattered drives and its <b>Adopt a drive…</b>.</div></div>
   ${tapePanel(tape)}
   <div class="panel"><h2>Registered media (${vols.length})</h2>`;
-  if(!vols.length)h+='<div class="empty">No volumes yet — a volume is a physical tape/drive/disc with a barcode and location.<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="newVolumeDlg()">Register volume…</button></div></div>';
+  if(!vols.length)h+='<div class="empty">No volumes yet — a volume is a physical tape/drive/disc with a barcode and location.<div class="row" style="justify-content:center;margin-top:12px;gap:18px;align-items:flex-start"><div style="max-width:250px"><button class="btn" onclick="newVolumeDlg()">Register volume…</button><div class="dim" style="font-size:11.5px;margin-top:4px">For a new, empty drive, tape or disc you are about to write to.</div></div><div style="max-width:250px"><button class="btn ghost" onclick="adoptOrCreate()">Adopt media…</button><div class="dim" style="font-size:11.5px;margin-top:4px">For a drive that already holds .tar or .tar.gpg packages.</div></div></div></div>';
   else{h+='<table><tr><th>Label</th><th>Barcode</th><th>Kind</th><th>Location</th><th class="num">Packages</th><th class="num">Bytes</th><th>Last verified</th></tr>';
     for(const r of vols){const v=r.volume;
       h+=`<tr style="cursor:pointer" tabindex="0" role="button" aria-label="Open volume ${esc(v.label)}" onclick="volDetail(${v.id})" onkeydown="if(event.key==='Enter')volDetail(${v.id})"><td><b>${esc(v.label)}</b>${v.sealed?' <span class="etag" style="border-color:var(--blue);color:var(--blue)" title="finalized &amp; ready to store away">SEALED</span>':''}${r.has_snapshot?` <span class="etag due" title="Full offline snapshot on file — browsable unplugged (last seen ${esc((r.snapshot_at||'').slice(0,10))})">snapshot</span>`:''}${(v.model||v.serial)?`<div class="dim" style="font-size:10.5px">${esc([v.model,v.serial].filter(Boolean).join(' · '))}</div>`:''}</td><td class="mono">${esc(v.barcode||'—')}</td>
@@ -2910,18 +3066,18 @@ function driveKeyDlg(){dlg(`<h1>Warning: Drive-level encryption key (advanced)</
   </select>
   <div id="dksetrow" style="margin-top:10px">
     <label>Key file (a file containing the raw drive key — kept OUTSIDE Obelisk)</label>
-    <input id="dkfile" class="full" style="font:12px var(--mono)" placeholder="/secure/offline/drive.key">
+    <input id="dkfile" class="full" style="font:12px var(--mono)" placeholder="/secure/offline/drive.key">${pickFileBtn('dkfile','','Choose the key file')}
     <label style="margin-top:8px">Algorithm index (stenc <span class="mono">-a</span>; blank = 1 / AES-256-GCM)</label>
     <input id="dkalg" class="full" type="number" min="1" step="1" placeholder="1">
   </div>
   <label class="row" style="gap:8px;align-items:center;margin-top:12px"><input id="dkconfirm" type="checkbox"> <span>I understand the drive key is <b>required to ever read these tapes</b> and is <b>not</b> part of the gpg/Recovery-Kit restore story.</span></label>
   <div class="row" style="margin-top:16px"><button class="btn danger" onclick="go()">Apply to drive</button></div>`,
   async()=>{
-    if(!$('#dkconfirm').checked)throw new Error('Tick the confirmation to proceed');
+    if(!$('#dkconfirm').checked)fail('dkconfirm','Tick the box to confirm you understand.');
     const action=$('#dkact').value;
     const b={action,confirm:true};
     if(action==='set'){b.key_file=$('#dkfile').value.trim();b.algorithm=parseInt($('#dkalg').value)||1;
-      if(!b.key_file)throw new Error('A key file is required to set the drive key');}
+      if(!b.key_file)fail('dkfile','Choose or enter the key file.');}
     const r=await api('POST','/api/tape/drive-key',b);
     toast(action==='set'?'Drive AES ON — preserve the drive key separately!':'Drive AES cleared for future writes',action==='set');
     if($('#stencstatus'))$('#stencstatus').innerHTML=driveEncStatusHtml(r.status);
@@ -2966,7 +3122,7 @@ async function volDetail(id){const d=await api('GET','/api/volumes/'+id);const v
     <button class="btn ghost" onclick="setVolLocationDlg(${v.id},${v.location_id||0})">Location…</button>
     <button class="btn ghost" data-call="setVolKindDlg" data-args="${callArgs(v.id,v.kind||'')}" title="What kind of media this is. It decides whether two copies count as two kinds.">Kind: ${esc(kindName(v.kind)||'not set')}…</button>
     <button class="btn ghost" data-call="driveEncDlg" data-args="${callArgs(v.id,v.drive_encrypted?true:false,v.drive_enc_note||'')}">${v.drive_encrypted?'Drive encryption ':'Drive encryption…'}</button>
-    ${v.sealed?`<button class="btn danger" data-call="unsealDlg" data-args="${callArgs(v.id,v.label)}">Unseal…</button>`:`<button class="btn" data-call="finalizeDlg" data-args="${callArgs(v.id,v.label)}">Finalize (seal)…</button>`}
+    ${v.sealed?`<button class="btn danger" data-call="unsealDlg" data-args="${callArgs(v.id,v.label)}">Unseal…</button>`:`<button class="btn ghost" data-call="finalizeDlg" data-args="${callArgs(v.id,v.label)}">Finalize (seal)…</button>`}
     ${v.barcode?'':`<button class="btn ghost" onclick="assignBarcode(${v.id})">Assign barcode</button>`}</div>
   ${v.drive_encrypted?`<div class="err" style="margin-bottom:10px"><b>DRIVE-ENCRYPTED (stenc/LTO hardware AES).</b> Outside the par2→gpg→tar restore story: without the <b>drive key</b>, this medium is unreadable by <i>any</i> tool — gpg included. ${v.drive_enc_note?'Drive key: '+esc(v.drive_enc_note):'<b>Drive key location NOT recorded.</b>'}</div>`:''}
   ${mediaHealthCard(d)}
@@ -3084,7 +3240,7 @@ async function setVolLocationDlg(vid,cur){
     recomputeToast(r);volDetail(vid)});}
 function verifyMirrorDlg(id,label){dlg(`<h1>Re-verify mirror — ${esc(label)}</h1>
   <div class="dim" style="margin-bottom:8px">Re-checks this volume's mirror file(s) against the catalog at the chosen level. Read-only toward the medium.</div>
-  <label>Mounted path (blank = the recorded copy location)</label><input id="d1" class="full" placeholder="E:\\ or /mnt/disk">
+  <label>Mounted path (blank = the recorded copy location)</label><input id="d1" class="full" placeholder="E:\\ or /mnt/disk">${browseBtn('d1')}
   ${levelSelectorHTML('mvl')}
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Re-verify at this level</button></div>`,
   async()=>{await api('POST',`/api/volumes/${id}/verify-mirror`,{mount:$('#d1').value.trim(),level:$('#mvl').value});
@@ -3105,7 +3261,7 @@ function finalizeDlg(id,label){_fzLabel=label;
   dlg(`<h1>Finalize “${esc(label)}” — seal &amp; label</h1>
     <div class="dim" style="margin-bottom:8px">Finalizing declares this volume <b>DONE</b> and ready to store away: it writes a seal record + inventory + catalog snapshot onto the medium, marks it <b>SEALED</b> (further writes need an explicit, audit-logged unseal), and opens the printable label as the last step. Preconditions are enforced.</div>
     <label>Mounted path (where this volume is now — the seal sidecar is written here)</label>
-    <input id="fz_mount" class="full" placeholder="E:\\ or /mnt/disk" oninput="fzPreview(${id})">
+    <input id="fz_mount" class="full" placeholder="E:\\ or /mnt/disk" oninput="fzPreview(${id})">${browseBtn('fz_mount')}
     <label>Sealed by (your name/initials — recorded in the seal record)</label><input id="fz_by" class="full" placeholder="e.g. NS">
     <div id="fz_checks" class="dim" style="margin-top:10px">Enter the mounted path to check readiness…</div>
     <div id="fz_force"></div>
@@ -3134,22 +3290,28 @@ let fzT;function fzPreview(id){clearTimeout(fzT);fzT=setTimeout(async()=>{
 function fzForceToggle(){const c=($('#fz_confirm')||{}).value||'';const rs=(($('#fz_reason')||{}).value||'').trim();
   const b=$('#fz_force_go');if(b)b.disabled=!(c===_fzLabel&&rs)}
 async function doFinalize(id,force){
-  const mp=$('#fz_mount').value.trim();if(!mp){toast('Mounted path required',1);return}
+  const mine=_dlgSeq,here=()=>_dlgSeq===mine&&(($('#dlg')||{}).open!==false);
+  const say=(m,f)=>{if(here())dlgErr(m,f);else toast(m,1)};
+  if(_finBusy){say('Another volume is being finalized. Wait for it to finish, then try again.');return}
+  dlgErr('');
+  const mp=$('#fz_mount').value.trim();if(!mp){say('Enter the path the volume is mounted at.','fz_mount');return}
   const body={mount_path:mp,by:$('#fz_by').value.trim()};
   if(force){body.force=true;body.force_reason=$('#fz_reason').value.trim()}
-  try{if(!(await destGate(mp)))return;
+  _finBusy=true;
+  try{if(!(await destGate(mp,true))){say(_destWhy||'Not sealed. You did not choose what to do about '+mp+'.');return}
     const r=await api('POST',`/api/volumes/${id}/finalize`,body);
-    if(r.blocked){toast('Preconditions not met — see the checks',1);return}
-    const d=$('#dlg');if(d)d.close();
+    if(r.blocked){say('Not ready to seal. Fix the checks above, then try again.');return}
+    const d=$('#dlg');if(d&&here())d.close();
     toast(force?'Volume force-sealed (audit-logged) — opening label':'Volume sealed ✓ — opening label');
     if(r.label_url)openMedia(r.label_url);
     volDetail(id);
-  }catch(e){toast(e.message,1)}}
+  }catch(e){say(e.message)}finally{_finBusy=false}}
+let _finBusy=false;
 function unsealDlg(id,label){dlg(`<h1>Unseal “${esc(label)}”</h1>
   <div class="dim" style="margin-bottom:8px">Unsealing re-enables writes to this SEALED volume. It is <b>audit-logged</b>. Finalize again when you are done.</div>
   <label>Reason (recorded)</label><input id="d1" class="full" placeholder="e.g. adding a third copy after a profile change">
   <div class="row" style="margin-top:16px"><button class="btn danger" onclick="go()">Unseal (audit-logged)</button></div>`,
-  async()=>{const reason=$('#d1').value.trim();if(!reason){toast('A reason is required',1);return}
+  async()=>{const reason=need('d1','Enter the reason for unsealing.');
     await api('POST',`/api/volumes/${id}/unseal`,{reason});toast('Volume unsealed — writes re-enabled');volDetail(id)})}
 async function assignBarcode(id){try{const r=await api('POST',`/api/volumes/${id}/assign-barcode`,{});
   toast(r.assigned?('Assigned '+r.barcode):('Already has '+r.barcode));volDetail(id)}catch(e){toast(e.message,1)}}
@@ -3188,9 +3350,9 @@ function mediaHealthCard(d){
 }
 function healthDlg(id){dlg(`<h1>Check media health (SMART)</h1>
   <div class="dim" style="margin-bottom:8px">Reads the drive's SMART self-report (<span class="mono">smartctl</span>) from a mounted path and records a snapshot. Read-only. A <b>complement</b> to hash verification — it flags mortality risk, it never proves data intact. On Windows this may need Administrator; failures are silent and logged.</div>
-  <label>Mounted path (drive letter or folder on the drive)</label><input id="d1" class="full" placeholder="E:\\  or  /mnt/disk">
+  <label>Mounted path (drive letter or folder on the drive)</label><input id="d1" class="full" placeholder="E:\\  or  /mnt/disk">${browseBtn('d1')}
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Read SMART</button></div>`,
-  async()=>{const mp=$('#d1').value.trim();if(!mp)return;
+  async()=>{const mp=need('d1','Enter the drive letter or folder the drive is mounted at.');
     const r=await api('POST',`/api/volumes/${id}/health`,{mount_path:mp});
     if(r.available===false)toast('smartctl not installed — see the card for install steps',1);
     else if(r.error)toast('SMART read failed: '+r.error,1);
@@ -3198,16 +3360,16 @@ function healthDlg(id){dlg(`<h1>Check media health (SMART)</h1>
     volDetail(id)})}
 function identifyDlg(id){dlg(`<h1>Detect drive identity</h1>
   <div class="dim" style="margin-bottom:8px">Point at where this drive is mounted; Obelisk reads the physical serial, model, and capacity from the OS (Get-Disk on Windows, lsblk/diskutil on Unix). External docks and USB bridges sometimes mask the true serial — that's recorded as a caveat, not an error.</div>
-  <label>Mounted path (drive letter or folder on the drive)</label><input id="d1" class="full" placeholder="E:\\  or  /mnt/disk">
+  <label>Mounted path (drive letter or folder on the drive)</label><input id="d1" class="full" placeholder="E:\\  or  /mnt/disk">${browseBtn('d1')}
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Detect</button></div>`,
-  async()=>{const mp=$('#d1').value.trim();if(!mp)return;
+  async()=>{const mp=need('d1','Enter the drive letter or folder the drive is mounted at.');
     const r=await api('POST',`/api/volumes/${id}/identify`,{mount_path:mp});
     toast(r.detected&&r.detected.model?('Detected '+r.detected.model):'Detected device identity');volDetail(id)})}
 function readMediumDlg(id,name){dlg(`<h1>Read manifest from medium — ${esc(name)}</h1>
   <div class="dim" style="margin-bottom:8px">For a found tape/disc when the catalog is gone. Points at the mount, finds <span class="mono">${esc(name)}.manifest.json(.gpg)</span>, and (if private) decrypts it with the keystore passphrase.</div>
-  <label>Mounted medium path</label><input id="d1" class="full" placeholder="T:\\ or E:\\ or /mnt/tape">
+  <label>Mounted medium path</label><input id="d1" class="full" placeholder="T:\\ or E:\\ or /mnt/tape">${browseBtn('d1')}
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Read listing</button></div>`,
-  async()=>{const m=$('#d1').value.trim();if(!m)return;
+  async()=>{const m=need('d1','Enter the path the medium is mounted at.');
     const res=await api('POST',`/api/chunks/${id}/read-medium-manifest`,{mount:m});showManifest(name,res)});}
 function showManifest(name,m){const files=m.files||[];
   let h=`<h1>Manifest — ${esc(name)}</h1><div class="crumb">read from ${esc(m._source||'medium')} · ${m._encrypted?'decrypted with keystore key '+esc(m.key_ref||''):'plaintext on medium'}</div>
@@ -3216,10 +3378,16 @@ function showManifest(name,m){const files=m.files||[];
     <div class="mono" style="font-size:11.5px;max-height:60vh;overflow:auto">${files.map(f=>esc(f.rel_path||f)).join('<br>')||'—'}</div></div>`;
   $('#view').innerHTML=h;
 }
-async function adoptDlg(){
+// The Volumes page button: adopting needs an archive to adopt into, so with none it goes to create one.
+var _adoptAfterCreate=false;
+async function adoptOrCreate(){
+  let cs=[];try{cs=(await api('GET','/api/collections'))||[]}catch(e){toast(e.message,1);return}
+  if(!cs.some(c=>!c.retired)){_adoptAfterCreate=true;loc('vault');toast('Adopt media adds to an archive. Create one here; the Adopt window opens when it exists.');return}
+  await adoptDlg()}
+async function adoptDlg(preId){
   const [colls,vols]=await Promise.all([api('GET','/api/collections'),api('GET','/api/volumes')]);
   if(!(colls||[]).length){toast('Create an archive first (Archives → Create archive) to adopt into',1);return}
-  const collOpts=(colls||[]).filter(c=>!c.retired).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  const collOpts=(colls||[]).filter(c=>!c.retired).map(c=>`<option value="${c.id}"${c.id===preId?' selected':''}>${esc(c.name)}</option>`).join('');
   dlg(`<h1>Adopt existing media</h1>
     <div class="dim" style="margin-bottom:8px">Point at a mounted medium (or folder). Every payload found — <span class="mono">*.tar</span> / <span class="mono">*.tar.gpg</span>, flat or one folder deep — is read in full and cataloged with a copy on the chosen volume. It is marked <b>ADOPTED-VERIFIED</b> only if it matches the records made with it: its manifest, its RESTORE.txt and its par2 set (its repair data). One with none is listed as not verified. Damage is reported, and never counts as a copy. Nothing is rewritten; already-cataloged payloads are skipped by hash.</div>
     <label>Archive to adopt into</label><select id="d0" class="full">${collOpts}</select>
@@ -3228,7 +3396,7 @@ async function adoptDlg(){
     <label class="row" style="gap:8px;align-items:flex-start;margin-top:10px"><input type="checkbox" id="ddeep" style="width:auto"><span>Deep adopt — list contents via <span class="mono">tar -tvf</span> (plaintext tars, or encrypted with a known key). Slower; reads each payload once.</span></label>
     <div class="dim" style="font-size:11px">Without a manifest and without deep adopt, contents stay "listing unknown" until a restore.</div>
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Scan &amp; adopt</button></div>`,
-  async()=>{const mount=$('#d1').value.trim();if(!mount)return;
+  async()=>{const mount=need('d1','Choose the drive or folder to scan.');
     const body={mount_path:mount,collection_id:parseInt($('#d0').value)||0,deep:$('#ddeep').checked};
     Object.assign(body,volChoice());
     await api('POST','/api/adopt',body);
@@ -3243,9 +3411,9 @@ function newVolumeDlg(){dlg(`<h1>Register volume</h1>
   <div class="row" style="gap:14px"><label class="row" style="gap:6px;margin:0"><input type="radio" name="d6" value="onsite" checked style="width:auto"> Onsite</label>
     <label class="row" style="gap:6px;margin:0"><input type="radio" name="d6" value="offsite" style="width:auto"> Offsite</label></div>
   <label>Notes</label><input id="d4" class="full">
-  <label>Mounted path (optional) — capture the drive's serial/model/capacity now</label><input id="d5" class="full" placeholder="E:\\  or  /mnt/disk" oninput="kindDetectSoon('d5','d2','d2note')">
+  <label>Mounted path (optional) — capture the drive's serial/model/capacity now</label><input id="d5" class="full" placeholder="E:\\  or  /mnt/disk" oninput="kindDetectSoon('d5','d2','d2note')">${browseBtn('d5')}
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Register</button></div>`,
-  async()=>{const bc=$('#d0').value.trim();const label=$('#d1').value.trim()||bc;if(!label){toast('Scan a barcode or enter a label',1);return}
+  async()=>{const bc=$('#d0').value.trim();const label=$('#d1').value.trim()||bc;if(!label)fail('d1','Scan a barcode or enter a label for the volume.');
     const off=(document.querySelector('input[name="d6"]:checked')||{}).value==='offsite';
     const r=await api('POST','/api/volumes',{barcode:bc,label:label,kind:needKind($('#d2').value),location:$('#d3').value.trim(),offsite:off,notes:$('#d4').value.trim(),mount_path:$('#d5').value.trim()});
     toast(r.detected&&r.detected.model?('Volume registered · detected '+r.detected.model):'Volume registered');vVolumes()});
@@ -3308,8 +3476,8 @@ function recoveryKitDlg(){dlg(`<h1>Export Recovery Kit</h1>
   <input id="d1" class="full" placeholder="E:\\safe or /mnt/vault/recovery" data-input-call="prevExports" data-args="${callArgs('kit','d1')}">${browseBtn('d1')}
   <div id="dprevexp"></div>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Generate</button></div>`,
-  async()=>{const d=$('#d1').value.trim();if(!d)return;
-    if(!(await destGate(d)))throw new Error('No kit written: choose what to do about '+d+' first');
+  async()=>{const d=need('d1','Choose a folder to save the Recovery Kit in.');
+    if(!(await destGate(d,true)))throw destNo('No kit written',d);
     const r=await api('POST','/api/recoverykit',{output_dir:d});
     toast('Recovery Kit generating — see Jobs. '+(r.warning||''),1);loc('jobs');
     // Show-the-artifact rule: when the job finishes, surface the kit itself.
@@ -3475,10 +3643,14 @@ function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j
   if(j.kind==='incremental')return (r.message?`<div style="font-size:11px;margin-top:3px">${esc(r.message).replace(/Warning:/g,'<b style="color:var(--warn)">Warning:</b>')}</div>`:'')+keptNote(r);
   if(j.kind==='reconcile'&&r.collection_id)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick="vDrift(${r.collection_id},'')">View drift (${r.changes||0}${r.unknown?' · '+r.unknown+' unknown':''})</button>`;
   if(j.kind==='adopt'&&r.verified!=null)return adoptResult(r);
-  if(j.kind==='restore')return lostCredit(r);
+  if(j.kind==='restore')return restoredLine(r)+repairedLine(r)+lostCredit(r);
   if((j.kind==='write'||j.kind==='burn')&&r.repair_set)return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.repair_set)}</div>`;
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
+// A finished restore says how many files it placed, and where.
+function restoredLine(r){return r&&r.output&&typeof r.files==='number'?`<div style="font-size:11.5px;margin-top:3px">Restored ${r.files} file${r.files===1?'':'s'} to <span class="mono">${esc(r.output)}</span>.</div>`:''}
+// A restore that repaired a damaged copy says so, and that the copy itself was not changed.
+function repairedLine(r){return r&&r.repair_note?`<div style="font-size:11.5px;margin-top:3px;color:var(--warn)"><b>Repaired.</b> ${esc(r.repair_note)}</div>`:''}
 // Each adopted package a check left without credit, why, and what to do; and what a
 // restore has to warn about.
 function lostCredit(r){
@@ -3698,6 +3870,8 @@ async function vJobDetail(id){
     h+=`<table style="width:100%;margin-top:8px">${j.artifacts.map(artifactRow).join('')}</table>`;
   }else if(running){
     h+=`<div class="dim" style="margin-top:8px">Artifacts appear here as the job produces them…</div>`;
+  }else if(j.kind==='restore'&&r.output){
+    h+=`<div class="dim" style="margin-top:8px">The restored files are in the folder named above; they are not listed here.</div>`;
   }else{
     h+=`<div class="dim" style="margin-top:8px">This job recorded no artifacts.</div>`;
   }
@@ -3850,7 +4024,7 @@ async function refreshCandidates(sid){
 // shared folder) before any plan work is started there.
 async function planDestGate(planId){
   const p=await api('GET','/api/plans/'+planId);const root=(p.plan||{}).destination_root;
-  if(root&&!(await destGate(root)))throw new Error('Nothing executed: choose what to do about '+root+' first');
+  if(root&&!(await destGate(root,true)))throw destNo('Nothing executed',root);
 }
 async function planExecFromDock(planId,path,serial){
   try{await planDestGate(planId);const r=await api('POST','/api/plans/'+planId+'/execute',{mount_path:path,serial});
@@ -4113,6 +4287,7 @@ async function vSettings(){
   const curLsz=cfg.label_size||'2.25in 1.25in';
   let h=hdr('Settings','how the app behaves — the tools, folders, and options it uses (saved to config.json in the data folder)','settings');
 
+  h+=`<div class="row" role="navigation" aria-label="Settings sections" style="gap:6px;margin:-4px 0 12px;align-items:center"><span class="dim" style="font-size:11.5px">Jump to:</span><a href="#settings" class="btn ghost" style="font-size:11.5px;padding:2px 9px" onclick="settingsJump('set-general');return false">General</a><a href="#settings" class="btn ghost" style="font-size:11.5px;padding:2px 9px" onclick="settingsJump('set-storage');return false">Storage &amp; staging</a><a href="#settings" class="btn ghost" style="font-size:11.5px;padding:2px 9px" onclick="settingsJump('set-kept');return false">Kept &amp; left behind</a><a href="#settings" class="btn ghost" style="font-size:11.5px;padding:2px 9px" onclick="settingsJump('set-records');return false">App records backup</a><a href="#settings" class="btn ghost" style="font-size:11.5px;padding:2px 9px" onclick="settingsJump('set-protection');return false">Protection defaults</a><a href="#settings" class="btn ghost" style="font-size:11.5px;padding:2px 9px" onclick="settingsJump('set-integrity');return false">Checking level</a><a href="#settings" class="btn ghost" style="font-size:11.5px;padding:2px 9px" onclick="settingsJump('set-performance');return false">Performance</a><a href="#settings" class="btn ghost" style="font-size:11.5px;padding:2px 9px" onclick="settingsJump('set-tools');return false">External tools</a><a href="#settings" class="btn ghost" style="font-size:11.5px;padding:2px 9px" onclick="settingsJump('set-labels');return false">Media &amp; labels</a><a href="#settings" class="btn ghost" style="font-size:11.5px;padding:2px 9px" onclick="settingsJump('set-advanced');return false">Advanced</a></div>`;
   // ---- 0. About ----
   h+=`<div class="panel">
     <div style="font:700 16px/1 var(--mono);letter-spacing:.42em">OBELISK</div>
@@ -4121,26 +4296,26 @@ async function vSettings(){
   </div>`;
 
   // ---- 1. General ----
-  h+=`<div class="panel"><h2>General</h2>
-    <label>How much do you want to see?</label>
+  h+=`<div class="panel" id="set-general"><h2>General</h2>
+    <label>${esc(MODE_HEADING)}</label>
     ${modeControl()}
     <label style="margin-top:14px">Language</label>
     <div class="setinfo">English</div>
     <div class="help">Obelisk currently ships in English only. This row is here so it's obvious there's nothing hidden to set.</div>
     <label style="margin-top:14px">First-run setup</label>
     <div class="row" style="align-items:center;gap:12px">
-      <div class="help" style="flex:1;margin:0">${cfg.setup_complete?`Configured for <b>${esc(cfg.data_kind||'mixed')}</b> · backing up to <b>${esc((cfg.backup_targets||['drives']).join(', '))}</b>.`:'Not run yet.'} Re-run to change your template, locations, targets, guidance, or checking level — nothing you've made is touched.</div>
+      <div class="help" style="flex:1;margin:0">${cfg.setup_complete?`Configured for <b>${esc(cfg.data_kind||'mixed')}</b> · backing up to <b>${esc((cfg.backup_targets||['drives']).join(', '))}</b>.`:'Not run yet.'} Re-run to change your template, locations, targets, how much to show, or checking level — nothing you've made is touched.</div>
       <button class="btn ghost" onclick="startSetup(true)">Run setup again</button></div>
   </div>`;
 
   // ---- 2. Storage & Staging ----
-  h+=`<div class="panel"><h2>Storage &amp; staging</h2>
+  h+=`<div class="panel" id="set-storage"><h2>Storage &amp; staging</h2>
     <div style="margin:-2px 0 12px"><a href="#where" class="wherelink">Where your data lives → the full map of everything this tool writes, and what it never touches</a></div>
     <label>Data folder</label>
     <div class="setinfo" id="datadir">…</div>
-    <div class="help">Where Obelisk keeps its catalog and settings (catalog.json, config.json). Shown read-only — it's chosen with the <span class="mono">-data</span> flag at startup. <b>Everything the app knows lives here; include it in your own backups.</b></div>
+    <div class="help">Where Obelisk keeps its catalog and its settings (config.json). Shown read-only — it's chosen with the <span class="mono">-data</span> flag at startup. <b>Everything the app knows lives here; include it in your own backups.</b></div>
     <label style="margin-top:14px">Work folder for building backups (staging)</label>
-    <input id="st" class="full" value="${esc(cfg.staging_dir||'')}" placeholder="D:\\mnemo-staging or /mnt/pool/staging" onchange="stagingSpace()">${browseBtn('st')}
+    <input id="st" class="full" value="${esc(cfg.staging_dir||'')}" placeholder="D:\\obelisk-staging or /mnt/pool/staging" onchange="stagingSpace()" data-after-browse="stagingSpace">${browseBtn('st')}
     <div id="stginfo" class="memline dim">Checking free space…</div>
     <div class="help">A big, fast, empty scratch folder where each backup is assembled before it's written to tape, disc, or drive. The NAS itself is ideal. It can't be inside a folder you back up.</div>
     <label style="margin-top:14px">Where your encryption passphrases live (keystores)</label>
@@ -4151,14 +4326,14 @@ async function vSettings(){
 
   // ---- 2b. Back up this app (migration to a new computer) ----
   const aec=cfg.auto_export_cadence||'off';
-  h+=`<div class="panel"><h2>Kept automatically, and left behind</h2>
+  h+=`<div class="panel" id="set-kept"><h2>Kept automatically, and left behind</h2>
     <label>What Obelisk rotates on its own</label>
     <div class="help" id="retentionrule">Obelisk keeps a count of daily catalog backups, of each drive's scan lists, and of saved comparisons, and removes the oldest beyond it. Two rules hold over every count: <b>the newest good copy is never removed</b> (for scans, a drive's newest complete scan), and <b>nothing made in the last day is removed</b>, however many there are. Nothing else is ever removed without you typing <b>Delete</b>.</div>
     <label style="margin-top:14px">Left behind by an earlier run</label>
     <div class="help">Files an earlier or interrupted run left in Obelisk's folders (data, staging, scans, comparisons, tool cache). They are never removed on their own; review each and remove it here if you no longer need it.</div>
     <div id="leftovers" class="memline dim">Checking…</div>
   </div>`;
-  h+=`<div class="panel"><h2>Back up this app's records</h2>
+  h+=`<div class="panel" id="set-records"><h2>Back up this app's records</h2>
     <div class="help">One file that carries everything this tool knows — the catalog, settings, and job history — so it can move to a new computer or OS. It is <b>not</b> your file content; it's the brain. <a href="${HANDBOOK}12-moving-to-a-new-computer.md" target="_blank" rel="noopener" style="color:var(--act)">Moving to a new computer →</a></div>
     <div class="row" style="margin-top:12px;gap:8px">
       <button class="btn" onclick="appBackupDlg()">Back up this app's records…</button>
@@ -4182,13 +4357,13 @@ async function vSettings(){
   h+=settingsIntegrity(ivdata);
 
   // ---- 4. Protection defaults ----
-  h+=`<div class="panel"><h2>Protection defaults</h2>
+  h+=`<div class="panel" id="set-protection"><h2>Protection defaults</h2>
     <label>Default safety profile for new archives</label>
     <select id="defprof" class="full">${profiles.map(pr=>`<option value="${esc(pr.id)}"${pr.id===curProf?' selected':''}>${esc(pr.name)} — ${esc(pr.description||'')}</option>`).join('')||`<option value="3-2-1-standard">3-2-1 Standard</option>`}</select>
     <div class="help">The 3-2-1 goal each new archive starts with (how many copies, how many kinds of media, how many offsite). You can change it per archive later on the <a href="#protection" style="color:var(--act)">Profiles</a> page.</div>
     <label style="margin-top:14px">How many copies count as "safe"</label>
     <input id="rc" class="full" type="number" min="1" value="${cfg.required_copies||2}">
-    <div class="help">Your goal for how many <b>checked</b> copies each file should have — this is the "3" in 3-2-1. Anything with fewer shows as under-protected on the dashboard.</div>
+    <div class="help">Your goal for how many <b>checked</b> copies each file should have — the default is 2. Anything with fewer shows as under-protected on the dashboard.</div>
     <label style="margin-top:14px">File types to not worry about (drift ignore list)</label>
     <input id="di" class="full" style="font:12px var(--mono)" value="${esc((cfg.drift_informational_extensions||[]).join(', '))}" placeholder=".xmp, .thm">
     <div class="help">Changes to these file types (like <span class="mono dim">.xmp</span> edit notes) are still shown, but never counted as problems or alarms. Separate with commas.</div>
@@ -4199,7 +4374,7 @@ async function vSettings(){
   </div>`;
 
   // ---- 5. Performance ----
-  h+=`<div class="panel"><h2>Performance</h2>
+  h+=`<div class="panel" id="set-performance"><h2>Performance</h2>
     <label>Memory (RAM) buffer (GB)</label>
     <div id="meminfo" class="memline dim">Detecting this machine's memory…</div>
     <input id="bg" class="full" type="number" step="0.5" min="0.5" value="${cfg.buffer_gb||8}" oninput="bufCheck()">
@@ -4217,13 +4392,13 @@ async function vSettings(){
   </div>`;
 
   // ---- 6. External Tools ----
-  h+=`<div class="panel"><h2>External tools</h2>
+  h+=`<div class="panel" id="set-tools"><h2>External tools</h2>
     <div class="help">The free command-line programs Obelisk can use. <b>tar</b> and <b>par2</b> are <b>required</b> for the core backup/restore story, and <b>gpg</b> only for encrypted backups; the rest are optional and each adds exactly one capability. If a tool is installed somewhere unusual, use <b>Browse…</b> to point the app straight at its binary.</div>
     <div id="toolsbox"><div class="dim" style="margin-top:8px">Detecting tools…</div></div>
   </div>`;
 
   // ---- 7. Media & Labels ----
-  h+=`<div class="panel"><h2>Media &amp; labels</h2>
+  h+=`<div class="panel" id="set-labels"><h2>Media &amp; labels</h2>
     <label>Label prefix for new media</label>
     <input id="bs" class="full" style="font:12px var(--mono)" value="${esc(cfg.barcode_scheme||'NSP')}" placeholder="NSP">
     <div class="help">New tapes, discs, and drives that have no barcode get an automatic label like <span class="mono dim">NSP-0001</span>, NSP-0002…</div>
@@ -4234,7 +4409,7 @@ async function vSettings(){
   </div>`;
 
   // ---- 8. Advanced (disclosure in Guided/Standard) ----
-  h+=`<div class="panel"><h2>Advanced</h2>
+  h+=`<div class="panel" id="set-advanced"><h2>Advanced</h2>
     ${advOpen('Advanced settings — network, privacy, sealing, escrow, discs')}
     <label>Access token (for reaching the app from another machine)</label>
     <input id="atok" class="full" style="font:12px var(--mono)" value="" autocomplete="off" placeholder="${tokSet?'a token is set — leave blank to keep it, or type a new one':'a long random secret'}">
@@ -4282,7 +4457,7 @@ async function vSettings(){
       <input id="bc" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_command||'')}" placeholder='xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit -eject'>
       <div class="help">The command Obelisk runs to burn a disc. <span class="mono dim">{SRC}</span> is the folder to burn and <span class="mono dim">{LABEL}</span> is the disc name. <b>xorriso</b> is the recommended free burner (point at it in External Tools). <button class="btn ghost" style="font-size:10px;padding:1px 7px" onclick="document.getElementById('bc').value='xorriso -outdev /dev/sr0 -volid \\'{LABEL}\\' -blank as_needed -map \\'{SRC}\\' / -commit -eject'">Use xorriso default</button></div>
       <label style="margin-top:8px">Folder to re-read a burned disc from (optional)</label>
-      <input id="bv" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_verify_mount||'')}" placeholder="E:\\ or /mnt/optical">
+      <input id="bv" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_verify_mount||'')}" placeholder="E:\\ or /mnt/optical">${browseBtn('bv')}
       <div class="help">After burning, Obelisk re-reads the disc here and confirms it matches what it wrote. Leave blank to skip.</div>
       <label style="margin-top:8px">Extra scratch-repair for discs (optional)</label>
       <select id="becc" class="full">
@@ -4310,7 +4485,7 @@ async function vSettings(){
 
 // Just the experience-mode buttons + note (no panel wrapper) — for the General section.
 function modeControl(){
-  return `<div class="modepick" role="group" aria-label="How much do you want to see?">${modeBtns()}</div>
+  return `<div class="modepick" role="group" aria-label="${esc(MODE_HEADING)}">${modeBtns()}</div>
     <div class="help">${UI_MODES.map(m=>`<b>${esc(m[1])}</b>: ${esc(m[2])}`).join(' ')}</div>
     <div class="help">Changes only what's shown and how much is explained — <b>never your data, and never how the app works</b>. Switch anytime; hidden tools still open from a link or search.</div>`;
 }
@@ -4329,18 +4504,18 @@ function settingsIntegrity(data){
   const presets=['ARCHIVAL','BALANCED','FAST'];
   const cell=(k,fmt)=>presets.map(n=>{const p=_ivPresets[n]||{};const v=k==='readback'?'always':fmt(p[k]);const amber=k==='build_verify'&&p.build_verify==='none';return `<td data-col="${n}" style="${amber?'color:var(--warn)':''}">${esc(String(v))}</td>`;}).join('');
   const row=(label,k,fmt,cid)=>`<tr><td>${label}</td>${cell(k,fmt)}<td class="custom" data-col="CUSTOM" id="${cid}"></td></tr>`;
-  let h=`<div class="panel"><div class="row" style="justify-content:space-between;align-items:center">
+  let h=`<div class="panel" id="set-integrity"><div class="row" style="justify-content:space-between;align-items:center">
     <h2 style="margin:0">Integrity — how hard each copy is proven</h2>
     <span class="ivbadge" id="iv_hdr_badge"></span></div>
     <div class="help">Pick a preset column, or edit any knob below to build a <b>Custom</b> mix — the Custom column and the badge update live. Read-back after every write is always on and can't be turned off.</div>
-    <div id="ivgrid"><table class="ivgrid"><tr><th>Setting</th><th data-col="ARCHIVAL">Archival</th><th data-col="BALANCED">Balanced</th><th data-col="FAST">Fast</th><th class="custom" data-col="CUSTOM">Custom</th></tr>
+    <div id="ivgrid"><table class="ivgrid"><tr><th>Setting</th><th data-col="ARCHIVAL">${ivName('ARCHIVAL')}</th><th data-col="BALANCED">${ivName('BALANCED')}</th><th data-col="FAST">${ivName('FAST')}</th><th class="custom" data-col="CUSTOM">Custom</th></tr>
       ${row('Prove each build','build_verify',v=>IV_BV[v]||v,'ivc_build_verify')}
       ${row('Repair data (par2)','par2_redundancy',v=>v+'%','ivc_par2_redundancy')}
       ${row('Routine re-check','routine_verify_level',v=>v==='B'?'B (full)':'C (sample)','ivc_routine_verify_level')}
       ${row('Re-verify due','verify_due_months',v=>v+' months','ivc_verify_due_months')}
       <tr><td>Read-back after write</td><td data-col="ARCHIVAL">always</td><td data-col="BALANCED">always</td><td data-col="FAST">always</td><td class="custom" data-col="CUSTOM">always</td></tr>
     </table></div>
-    <div class="row" style="margin-top:12px;gap:8px">${presets.map(n=>`<button class="btn ghost" onclick="ivApplyPreset('${n}')">Return to ${n}</button>`).join('')}</div>
+    <div class="row" style="margin-top:12px;gap:8px">${presets.map(n=>`<button class="btn ghost" onclick="ivApplyPreset('${n}')">Return to ${esc(ivName(n))}</button>`).join('')}</div>
     <div id="iv_custom_note" class="advnote" style="display:none;margin-top:12px">You've changed a value away from a named preset — these are <b>Custom</b> settings. Use a "Return to …" button to snap back to a preset.</div>
     <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)">
       <div class="help" style="margin-top:0">Edit any knob, then Apply. Each shows which preset its current value matches.</div>
@@ -4379,11 +4554,11 @@ function ivSync(){
   set('ivc_routine_verify_level',rl==='B'?'B (full)':'C (sample)');
   set('ivc_verify_due_months',(due||0)+' months');
   const name=ivPresetOf(bv,par2,rl,due);
-  const b=$('#iv_hdr_badge');if(b){b.textContent=name;const col=ivColor(name);b.style.borderColor=col;b.style.color=col;}
+  const b=$('#iv_hdr_badge');if(b){b.textContent=ivName(name);const col=ivColor(name);b.style.borderColor=col;b.style.color=col;}
   document.querySelectorAll('#ivgrid [data-col]').forEach(c=>c.classList.toggle('ivactive',c.dataset.col===name.toUpperCase()));
   const cn=$('#iv_custom_note');if(cn)cn.style.display=name==='Custom'?'block':'none';
   const note=(id,key,val)=>{const e=$('#'+id);if(!e)return;const m=ivKnobMatches(key,val);
-    if(m.length){e.textContent='matches '+m.join(' / ');e.classList.remove('custom');}else{e.textContent='custom value';e.classList.add('custom');}};
+    if(m.length){e.textContent='matches '+m.map(ivName).join(' / ');e.classList.remove('custom');}else{e.textContent='custom value';e.classList.add('custom');}};
   note('iv_note_bv','build_verify',bv);note('iv_note_par2','par2_redundancy',par2);
   note('iv_note_rl','routine_verify_level',rl);note('iv_note_due','verify_due_months',due);
 }
@@ -4398,7 +4573,7 @@ async function ivApplyPreset(name){
   const tgt=_ivPresets[name]||{};
   if(!ivConfirmLower(tgt.build_verify,(_ivEff||{}).build_verify,''))return;
   const sv=beginSave();
-  try{await api('PUT','/api/integrity',{preset:name});toast('Integrity → '+name);lamp();if(location.hash==='#settings')await vSettings();savedNext(sv);}catch(e){toast(e.message,1)}
+  try{await api('PUT','/api/integrity',{preset:name});toast('Checking level: '+ivName(name));lamp();if(location.hash==='#settings')await vSettings();savedNext(sv);}catch(e){toast(e.message,1)}
 }
 
 /* ---- External Tools panel: live detection, browse-to-binary, download links ---- */
@@ -4454,14 +4629,14 @@ async function pickfRender(path){let data;
 function pickfUse(p){const d=$('#pickf');if(d)d.close();if(_pickfCb&&p)_pickfCb(p);}
 
 /* ---- Performance: real machine memory + staging free space ---- */
-var _memTotalGB=0;
+var _memTotalGB=0,_memFreeGB=0,_memCap=0,_memCapKnown=false;
 async function loadSysinfo(){
   try{const s=await api('GET','/api/sysinfo');
     const dd=$('#datadir');if(dd)dd.textContent=s.data_dir||'(unknown)';
-    const m=s.memory||{};const tot=(m.total_bytes||0)/1e9,av=(m.available_bytes||0)/1e9;_memTotalGB=tot;
+    const m=s.memory||{};const tot=(m.total_bytes||0)/1e9,av=(m.available_bytes||0)/1e9;_memTotalGB=tot;_memFreeGB=av;_memCap=s.buffer_cap_gb||0;_memCapKnown=!!s.buffer_cap_known;
     const el=$('#meminfo');if(el){
-      if(tot>0){const cap=Math.max(1,Math.round(tot*0.25));
-        el.innerHTML=`Your machine: <b>${tot.toFixed(0)} GB</b> total${av>0?`, <b>${av.toFixed(0)} GB</b> free right now`:''} · ${s.cpus} CPU threads. Suggested cap: <b>${cap} GB</b> (25% of total).
+      if(tot>0){const cap=Math.round(_memCap*10)/10;
+        el.innerHTML=`Your machine: <b>${tot.toFixed(0)} GB</b> total${av>0?`, <b>${av.toFixed(0)} GB</b> free right now`:''} · ${s.cpus} CPU threads. ${_memCap>0?(_memCapKnown?`At most <b>${cap} GB</b> is used now: half of the free memory.`:`Free memory could not be read, so at most <b>${cap} GB</b> is used.`):''}
           ${av>0?`<div class="membar" title="free vs total"><i style="width:${Math.min(100,av/tot*100).toFixed(0)}%"></i></div>`:''}`;
       }else{el.textContent="Couldn't read this machine's memory — set the buffer conservatively.";}
     }
@@ -4470,8 +4645,8 @@ async function loadSysinfo(){
 }
 function bufCheck(){
   const el=$('#bgwarn');if(!el)return;const v=parseFloat(($('#bg')||{}).value)||0;
-  if(_memTotalGB>0&&v>_memTotalGB*0.25){el.style.display='block';
-    el.innerHTML=`Warning: ${v} GB is over 25% of your ${_memTotalGB.toFixed(0)} GB RAM — leave headroom for the OS and other apps. Consider <b>${Math.round(_memTotalGB*0.25)} GB</b> or less.`;}
+  if(_memCap>0&&v>_memCap){el.style.display='block';
+    el.innerHTML=`Warning: ${v} GB is more than Obelisk will use now. It will use at most <b>${Math.round(_memCap*10)/10} GB</b>${_memCapKnown?' (half of the free memory)':''}, to leave room for the system and other apps.`;}
   else el.style.display='none';
 }
 /* prevExports lists the exports of a kind already in the chosen folder: how
@@ -4503,13 +4678,51 @@ async function removeLeftover(path){
   catch(e){toast(e.message,1)}
   loadLeftovers();
 }
+// What the server says about a staging folder path (it only reads). Statuses: exists, missing,
+// file, refused, away, error. A request that itself fails is shown as that failure.
+async function stagingState(path){return api('POST','/api/staging/check',{path})}
+function stagingWhy(c){return c.status==='missing'?'The staging folder '+c.path+' does not exist yet. Use "Create this folder" under the box, then save.':(c.reason||'It cannot be used.')}
+// Said once, with the button: how many empty folders the click makes.
+let _stagingShown=null; // the folder the page is offering to make, as the server described it
+function stagingMissingHTML(c){const n=(c.parents||0)+1;_stagingShown={path:c.path,folder:c.folder};
+  return `<span style="color:var(--warn)">This folder does not exist yet:</span> <span class="mono">${esc(c.folder)}</span><br>Creating it makes ${n===1?'1 empty folder':n+' empty folders ('+(n-1)+' above it too)'}; nothing that exists is changed. ${c.hint?esc(c.hint)+' ':''}<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px" data-call="stagingCreate">Create this folder</button>`}
+// The only place a staging folder is made: the user's click on "Create this folder". It makes
+// the empty folder(s), then saves the settings. A refusal or failure shows the real reason and
+// saves nothing.
+let _stagingBusy=false;
+async function stagingCreate(){
+  if(_stagingBusy)return;_stagingBusy=true;
+  const el=$('#stginfo'),path=(($('#st')||{}).value||'').trim(),shown=_stagingShown;
+  try{
+    // Only the folder that is on screen is made. If the box changed since, show the new state.
+    if(!shown||shown.path!==path){await stagingSpace();return}
+    await api('POST','/api/staging/create',{path,folder:shown.folder,confirm:true});
+    toast('Staging folder created');
+    await stagingSpace(); // the line shows the folder as it is now, whatever the save does
+    if(!_saveBusy){_saveBusy=true;try{await saveCfgRun(beginSave('stginfo'))}finally{_saveBusy=false}}
+  }catch(e){if(el)el.innerHTML=`<span style="color:var(--bad)">Nothing was saved. ${esc(e.message)}</span>`;toast(e.message,1)}
+  finally{_stagingBusy=false}
+}
+// Answers can come back out of order (Browse…, then a quick edit). Only the latest question
+// may draw the line, and only while the box still holds the path it was asked about.
+let _stagingSeq=0;
 async function stagingSpace(){
   const el=$('#stginfo');if(!el)return;const path=(($('#st')||{}).value||'').trim();
+  const my=++_stagingSeq,stale=()=>my!==_stagingSeq||((($('#st')||{}).value||'').trim()!==path);
   if(!path){el.textContent='No staging folder set yet — pick one above.';return;}
-  try{const r=await api('GET','/api/pathinfo?path='+encodeURIComponent(path));
-    if(r.exists)el.innerHTML=`Free space here: <b>${GB(r.free_bytes)} GB</b>.`;
-    else el.innerHTML=`<span style="color:var(--warn)">This folder doesn't exist yet — the app creates it on first use.</span>`;
-  }catch(e){el.textContent='';}
+  try{const c=await stagingState(path);
+    if(stale())return;
+    // A folder that is there now is no longer "missing" for the next-step line either.
+    if(c.status==='exists'&&_stagingMissing===path)_stagingMissing='';
+    if(c.status==='exists'){const r=await api('GET','/api/pathinfo?path='+encodeURIComponent(path));
+      if(stale())return;
+      el.innerHTML=`Free space here: <b>${GB(r.free_bytes)} GB</b>.`}
+    else if(c.status==='missing')el.innerHTML=stagingMissingHTML(c);
+    else{let t=stagingWhy(c);
+      // A relative setting saved before: it still works, from where Obelisk was started.
+      if(c.relative&&path===(($('#st')||{}).defaultValue||'').trim())t+=' Builds now use this folder relative to where Obelisk was started.';
+      el.innerHTML=`<span style="color:var(--warn)">${esc(t)}</span>`}
+  }catch(e){if(stale())return;el.innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`}
 }
 async function escrowStatus(){
   const el=$('#escrowStat');if(!el)return;
@@ -4569,8 +4782,14 @@ async function saveCfgRun(sv){
   put('burn_ecc_device',gt('beccd'));put('burn_ecc_carry',gc('becccarry'));put('optical_ecc',gc('oecc'));
   // The automatic app backup runs unattended, so anything to decide about a new
   // folder for it (create it, or a choice about who can change it) is asked now.
-  const aedEl=$('#aed');
-  try{if(body.auto_export_dir&&aedEl&&aedEl.value.trim()!==aedEl.defaultValue.trim()&&!(await destGate(body.auto_export_dir))){toast('Settings not saved: choose what to do about '+body.auto_export_dir+' first',1);return}
+  const aedEl=$('#aed'),stEl=$('#st');
+  try{
+    // A staging folder that is not there is not saved: the checklist step must not tick for a
+    // folder a build would fail to find. This only reads; it never creates a folder.
+    if(body.staging_dir&&stEl&&stEl.value.trim()!==stEl.defaultValue.trim()){
+      let chk;try{chk=await stagingState(body.staging_dir)}catch(e){toast('Settings not saved. '+e.message,1);return}
+      if(chk.status!=='exists'){toast('Settings not saved. '+stagingWhy(chk),1);stagingSpace();return}}
+    if(body.auto_export_dir&&aedEl&&aedEl.value.trim()!==aedEl.defaultValue.trim()&&!(await destGate(body.auto_export_dir,true))){toast('Settings not saved. '+(_destWhy||'You did not choose what to do about '+body.auto_export_dir+'.'),1);return}
     await api('PUT','/api/config',body);toast('Settings saved');lamp();if(location.hash==='#settings')await vSettings();savedNext(sv);}catch(e){toast(e.message,1)}
 }
 // After a save on the Settings page, say what comes next, beside the button that was pressed.
@@ -4656,7 +4875,7 @@ async function sysPick(kind,start,cb){
     cb(r.path)}
   return true
   }finally{_spBusy=false}}
-function browseBtn(id){return `<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFolder((($('#${id}')||{}).value||'').trim(),p=>{const el=$('#${id}');if(el){el.value=p;el.dispatchEvent(new Event('input',{bubbles:true}))}})">Browse…</button>`}
+function browseBtn(id){return `<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFolder((($('#${id}')||{}).value||'').trim(),p=>{const el=$('#${id}');if(el){el.value=p;el.dispatchEvent(new Event('input',{bubbles:true}));const f=el.dataset&&el.dataset.afterBrowse;if(f&&typeof window[f]==='function')window[f]()}})">Browse…</button>`}
 async function pickFolder(start,cb){if(await sysPick('folder',start,cb))return;_pickCb=cb;let d=$('#pick');if(!d){d=document.createElement('dialog');d.id='pick';document.body.append(d)}
   await pickRender(start||'');d.showModal()}
 async function pickRender(path){let data;
@@ -4679,17 +4898,17 @@ function pickUse(){const p=(($('#pickpath')||{}).value||'').trim()||_pickPath;co
 
 /* ---- file picker: like the folder picker but lists FILES too, for pointing at a
    specific file (e.g. an app-backup .tar). Optional accept suffix filters the list. */
-let _pfCb=null,_pfAccept='';
-function pickFileBtn(id,accept){return `<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFile((($('#${id}')||{}).value||'').trim(),p=>{const el=$('#${id}');if(el)el.value=p},'${accept||''}')">Browse…</button>`}
-async function pickFile(start,cb,accept){_pfCb=cb;_pfAccept=(accept||'').toLowerCase();let d=$('#pickf');if(!d){d=document.createElement('dialog');d.id='pickf';document.body.append(d)}await pickFileRender(start||'');d.showModal()}
+let _pfCb=null,_pfAccept='',_pfTitle='';
+function pickFileBtn(id,accept,title){return `<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFile((($('#${id}')||{}).value||'').trim(),p=>{const el=$('#${id}');if(el)el.value=p},'${accept||''}','${title||''}')">Browse…</button>`}
+async function pickFile(start,cb,accept,title){if(await sysPick('file',start,cb))return;_pfCb=cb;_pfTitle=title||'Choose a file';_pfAccept=(accept||'').toLowerCase();let d=$('#pickf');if(!d){d=document.createElement('dialog');d.id='pickf';document.body.append(d)}await pickFileRender(start||'');d.showModal()}
 async function pickFileRender(path){let data;
   try{data=await api('GET','/api/browse?files=1'+(path?('&path='+encodeURIComponent(path)):''))}catch(e){toast(e.message,1);return}
   const cur=data.path||'';window._pfDirs=data.dirs||[];window._pfParent=data.roots?'':(data.parent||'');
   window._pfFiles=(data.files||[]).filter(f=>!_pfAccept||f.name.toLowerCase().endsWith(_pfAccept));
-  let h=`<h1>Choose a backup file</h1>
+  let h=`<h1>${esc(_pfTitle||'Choose a file')}</h1>
     <div class="row" style="gap:6px;margin-bottom:8px">
       ${data.roots?'<span class="dim mono" style="font-size:11px">drives &amp; common roots</span>':`<button class="btn ghost" style="padding:6px 10px" onclick="pickFileRender(window._pfParent)">Up</button>`}
-      <input id="pffpath" class="full" style="flex:1;font:12px var(--mono)" value="${esc(cur)}" placeholder="type a path to a .tar backup"></div>
+      <input id="pffpath" class="full" style="flex:1;font:12px var(--mono)" value="${esc(cur)}" placeholder="type a path to a file"></div>
     <div style="max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:6px">`;
   const dirs=window._pfDirs,files=window._pfFiles;
   if(!dirs.length&&!files.length)h+='<div class="dim" style="padding:12px">Nothing to choose here.</div>';
@@ -4711,10 +4930,10 @@ function appBackupDlg(){
     <label class="row" style="gap:8px;align-items:flex-start;margin-top:14px"><input id="abkeys" type="checkbox" style="width:auto;margin-top:3px"><span><b>Your encryption keys are NOT in this backup.</b> Copy your keystore files separately, or check this box to include them (they are secrets — only for a backup you keep private).</span></label>
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Create backup</button></div>`,
   async()=>{
-    const dest=(($('#abdest')||{}).value||'').trim();if(!dest){toast('Destination folder required',1);throw new Error('dest')}
+    const dest=need('abdest','Choose a folder to save the backup in.');
     const keys=!!($('#abkeys')&&$('#abkeys').checked);
     if(keys&&!confirm('Include your encryption keystores (secrets) in this backup? Anyone with the file could decrypt your archives. Only continue for a backup you will keep private.'))throw new Error('cancelled');
-    if(!(await destGate(dest)))throw new Error('No backup written: choose what to do about '+dest+' first');
+    if(!(await destGate(dest,true)))throw destNo('No backup written',dest);
     await api('POST','/api/appbackup/export',{dest_dir:dest,include_keys:keys});
     toast('Backup started — see Jobs for the file it writes',1);loc('jobs');
   });
@@ -4726,8 +4945,8 @@ function portableCatalogDlg(){
     <input id="pcdest" class="full" placeholder="e.g. a USB drive or NAS folder">${browseBtn('pcdest')}
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Export</button></div>`,
   async()=>{
-    const dest=(($('#pcdest')||{}).value||'').trim();if(!dest){toast('Destination folder required',1);throw new Error('dest')}
-    if(!(await destGate(dest)))throw new Error('Nothing written: choose what to do about '+dest+' first');
+    const dest=need('pcdest','Choose a folder to save the export in.');
+    if(!(await destGate(dest,true)))throw destNo('Nothing written',dest);
     await api('POST','/api/catalog/export',{dest_dir:dest});
     toast('Export started — see Jobs for the file it writes',1);loc('jobs');
   });
@@ -4736,12 +4955,12 @@ function appRestoreDlg(){
   dlg(`<h1>Restore from an app backup</h1>
     <div class="err" style="margin-bottom:10px">This <b>replaces</b> the app's current records with the backup's. Your current catalog, settings, and job history are automatically backed up first (to a <span class="mono">pre-restore-…</span> folder), so it's reversible.</div>
     <label>Backup file (.tar)</label>
-    <input id="arpath" class="full" placeholder="path to obelisk-appbackup-….tar">${pickFileBtn('arpath','.tar')}
+    <input id="arpath" class="full" placeholder="path to obelisk-appbackup-….tar">${pickFileBtn('arpath','.tar','Choose a backup file')}
     <div class="row" style="margin-top:10px"><button class="btn ghost" onclick="appRestoreInspect()">Check this backup</button></div>
     <div id="arinfo" class="dim" style="font-size:12px;margin-top:8px"></div>
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Restore (replace current records)</button></div>`,
   async()=>{
-    const p=(($('#arpath')||{}).value||'').trim();if(!p){toast('Backup file required',1);throw new Error('path')}
+    const p=need('arpath','Choose the backup file to restore from.');
     const r=await confirmDestructive('appbackup-restore',{tar_path:p}).finally(restoreNotice);
     if(!r)throw new Error('Nothing restored');
     appRestoreSummary(r);
@@ -4757,8 +4976,9 @@ async function dismissRestoreNotice(){
   try{await api('POST','/api/restore-notice/dismiss',{})}catch(e){toast(e.message,1)}
   await restoreNotice()}
 async function appRestoreInspect(){
-  const p=(($('#arpath')||{}).value||'').trim();if(!p){toast('Enter a backup file path first',1);return}
-  const el=$('#arinfo');if(el)el.textContent='Checking…';
+  const p=(($('#arpath')||{}).value||'').trim();
+  if(!p){dlgErr('Choose the backup file to check.','arpath');return}
+  dlgErr('');const el=$('#arinfo');if(el)el.textContent='Checking…';
   try{const m=await api('POST','/api/appbackup/inspect',{tar_path:p});
     if(el)el.innerHTML=`<span style="color:var(--ok)">✓ Valid backup</span> — schema v${m.schema_version}, made ${esc((m.created||'').slice(0,10))} by ${esc(m.app_version||'?')}, ${(m.members||[]).length} item(s)${m.includes_keys?' · <b>includes keystores</b>':''}.`;
   }catch(e){if(el)el.innerHTML=`<span class="err">${esc(e.message)}</span>`;}
@@ -4846,7 +5066,7 @@ function newEventDlg(){dlg(`<h1>New event</h1>
   <div class="row"><div style="flex:1"><label>Capture from</label><input id="ne_from" type="date" class="full"></div><div style="flex:1"><label>to</label><input id="ne_to" type="date" class="full"></div></div>
   <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Create</button></div>`,
   async()=>{const b={name:$('#ne_name').value.trim(),event_type:$('#ne_type').value.trim(),capture_start:$('#ne_from').value,capture_end:$('#ne_to').value};
-    if(!b.name)throw new Error('name required');await api('POST','/api/events',b);toast('Event created');vEvents()})}
+    if(!b.name)fail('ne_name','Enter a name for the event.');await api('POST','/api/events',b);toast('Event created');vEvents()})}
 function editEventDlg(id){api('GET','/api/events/'+id).then(d=>{const e=d.event;
   dlg(`<h1>Edit event</h1>
     <label>Name</label><input id="ee_name" class="full" value="${esc(e.name)}">
@@ -4854,7 +5074,7 @@ function editEventDlg(id){api('GET','/api/events/'+id).then(d=>{const e=d.event;
     <label>Year</label><input id="ee_year" class="full" value="${e.year||''}">
     <label>Notes</label><input id="ee_notes" class="full" value="${esc(e.notes||'')}">
     <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Save</button></div>`,
-    async()=>{await api('POST','/api/events/'+id+'/update',{name:$('#ee_name').value.trim(),event_type:$('#ee_type').value.trim(),year:parseInt($('#ee_year').value)||0,notes:$('#ee_notes').value});toast('Saved');vEventDetail(id)})})}
+    async()=>{const nm=need('ee_name','Enter a name for the event.');await api('POST','/api/events/'+id+'/update',{name:nm,event_type:$('#ee_type').value.trim(),year:parseInt($('#ee_year').value)||0,notes:$('#ee_notes').value});toast('Saved');vEventDetail(id)})})}
 
 /* ---- clustering & inference review ---- */
 let _proposed=[],_propMeta={};
@@ -4872,7 +5092,7 @@ function inferDlg(){dlg(`<h1>Learn structure from a folder</h1>
   <label>Folder</label><input id="if_root" class="full" placeholder="Y:\\Media or /mnt/nas/media">${browseBtn('if_root')}
   <label>Template name</label><input id="if_name" class="full" placeholder="NAS Media">
   <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Learn →</button></div>`,
-  async()=>{const root=$('#if_root').value.trim();if(!root)throw new Error('folder required');
+  async()=>{const root=need('if_root','Choose the folder to learn from.');
     const r=await api('POST','/api/infer-structure',{root,template_name:$('#if_name').value.trim()});
     showInference(r)})}
 function showInference(r){const s=r.structure||{},tp=r.template_proposal||{};
@@ -5040,7 +5260,7 @@ function quarantineDlg(){dlg(`<h1>Quarantine a path</h1>
   <div id="q_preview" style="margin-top:10px"></div>
   <div class="row" style="margin-top:14px"><button class="btn ghost" type="button" onclick="quarantinePreview()">Preview consequence</button>
     <button class="btn danger" id="q_go" disabled onclick="go()">Quarantine</button></div>`,
-  async()=>{const path=$('#q_path').value.trim();if(!path)throw new Error('choose a path');
+  async()=>{const path=need('q_path','Enter the file or folder to quarantine.');
     const r=await confirmDestructive('quarantine',{path,reason:$('#q_reason').value.trim()});
     if(!r)throw new Error('Nothing quarantined');
     toast('Quarantined — reversible from this screen');vQuarantine()})}
@@ -5082,8 +5302,8 @@ function newPlanDlg(){Promise.all([api('GET','/api/templates'),api('GET','/api/c
     <div style="max-height:120px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px">${(cs||[]).map(c=>`<label class="row" style="gap:6px"><input type="checkbox" class="np_arch" value="${c.id}" style="width:auto">${esc(c.name)}</label>`).join('')||'<span class="dim">no archives</span>'}</div>
     <label>Destination root (may not exist yet — validated at execution)</label><input id="np_dest" class="full" placeholder="Y:\\NAS\\Media or /mnt/nas/media">${browseBtn('np_dest')}
     <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Create plan</button></div>`,
-  async()=>{const arch=[...document.querySelectorAll('.np_arch:checked')].map(e=>parseInt(e.value));
-    const p=await api('POST','/api/plans',{name:$('#np_name').value.trim(),template_id:parseInt($('#np_tmpl').value),archive_ids:arch,destination_root:$('#np_dest').value.trim()});
+  async()=>{const nm=need('np_name','Enter a name for the plan.');const arch=[...document.querySelectorAll('.np_arch:checked')].map(e=>parseInt(e.value));
+    const p=await api('POST','/api/plans',{name:nm,template_id:parseInt($('#np_tmpl').value),archive_ids:arch,destination_root:$('#np_dest').value.trim()});
     toast('Plan created');vPlanDetail(p.id)})})}
 async function vPlanDetail(id){if(location.hash!=='#plans')location.hash='#plans';
   const d=await api('GET','/api/plans/'+id);const p=d.plan,rep=d.report||{},unrouted=d.unrouted||[],cov=d.coverage;
@@ -5142,7 +5362,7 @@ function editPlanDlg(id){api('GET','/api/plans/'+id).then(d=>{const p=d.plan;
   dlg(`<h1>Edit plan</h1><label>Name</label><input id="ep_name" class="full" value="${esc(p.name)}">
     <label>Destination root</label><input id="ep_dest" class="full" value="${esc(p.destination_root||'')}">${browseBtn('ep_dest')}
     <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Save</button></div>`,
-  async()=>{await api('POST','/api/plans/'+id+'/update',{name:$('#ep_name').value.trim(),destination_root:$('#ep_dest').value.trim()});toast('Saved');vPlanDetail(id)})})}
+  async()=>{const nm=need('ep_name','Enter a name for the plan.');await api('POST','/api/plans/'+id+'/update',{name:nm,destination_root:$('#ep_dest').value.trim()});toast('Saved');vPlanDetail(id)})})}
 async function delPlan(id){
   try{if(!(await confirmDestructive('record-delete',{kind:'plan',id:Number(id)})))return;toast('Deleted');loc('plans')}catch(e){toast(e.message,1)}}
 function adoptDest(id){if(!confirm('Check the destination drive and mark the files it already has (matched by content) as done?'))return;
@@ -5156,22 +5376,22 @@ function execPlanDlg(id){dlg(`<h1>Execute plan work from a drive</h1>
   <label>Mounted path of the source drive</label><input id="ex_mount" class="full" placeholder="E:\\ or /mnt/drive">${browseBtn('ex_mount')}
   <label>Serial (blank = detect)</label><input id="ex_serial" class="full" placeholder="optional">
   <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Execute from this drive</button></div>`,
-  async()=>{await planDestGate(id);const r=await api('POST','/api/plans/'+id+'/execute',{mount_path:$('#ex_mount').value.trim(),serial:$('#ex_serial').value.trim()});
+  async()=>{const mp=need('ex_mount','Choose the folder or drive to copy from.');await planDestGate(id);const r=await api('POST','/api/plans/'+id+'/execute',{mount_path:mp,serial:$('#ex_serial').value.trim()});
     toast('Execution started — see Jobs');loc('jobs')})}
 
 /* ---- portable export / import ---- */
 function importDlg(){dlg(`<h1>Import a portable export</h1>
-  <div class="dim" style="font-size:11.5px;margin-bottom:8px">Load a <b>Structure Export</b> (rebuilds an archive's knowledge in this catalog) or a <b>Plan Export</b> (lets this machine execute a move — serial binding keeps it safe). These files contain paths &amp; hashes only, never file content.</div>
+  <div class="dim" style="font-size:11.5px;margin-bottom:8px">Load a <b>Structure Export</b> (rebuilds an archive's knowledge in this catalog) or a <b>Plan Export</b> (lets this machine execute a move — serial binding keeps it safe). These files list file and folder names, hashes and where copies are, never file content, so keep them private.</div>
   <input id="imp_file" type="file" accept=".json,application/json" class="full">
   <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Import</button></div>`,
-  async()=>{const fi=$('#imp_file');if(!fi||!fi.files||!fi.files[0])throw new Error('choose a .json export');
+  async()=>{const fi=$('#imp_file');if(!fi||!fi.files||!fi.files[0])fail('imp_file','Choose the .json export file to import.')
     const txt=await fi.files[0].text();let obj;try{obj=JSON.parse(txt)}catch(e){throw new Error('not valid JSON')}
     if(obj.format==='obelisk-structure'||obj.format==='mnemosyne-structure'){const r=await api('POST','/api/import/structure',obj);toast('Imported archive “'+r.archive+'” — '+r.files+' file(s)');loc('vault')}
     else if(obj.format==='obelisk-plan'||obj.format==='mnemosyne-plan'){const r=await api('POST','/api/import/plan',obj);toast('Imported plan “'+r.name+'” — '+r.files+' file(s)');loc('plans')}
     else throw new Error('unrecognized export (expected an Obelisk structure or plan export)')})}
 
 /* ---------------- shell ---------------- */
-let dlgGo=null;
+let dlgGo=null,_dlgSeq=0;
 // A dialog whose body scrolls while its row of buttons stays in view.
 function dlgShell(d,body,foot){d.classList.add('dsh');d.innerHTML='<div class="dlgbody">'+body+'</div><div class="row dlgfoot">'+foot+'</div>'}
 // On open, the first field you can type in (not a checkbox or radio button, which Enter or Space
@@ -5183,10 +5403,27 @@ function dlg(html,onGo){let d=$('#dlg');if(!d){d=document.createElement('dialog'
   // The main button joins Cancel in the footer, so both stay in view while the body scrolls.
   const last=d.querySelector('.dlgbody>.row:last-child'),kids=last?[...(last.children||[])]:[];
   if(kids.length&&kids.every(k=>k.tagName==='BUTTON')&&kids.some(k=>k.getAttribute('onclick')==='go()')){d.querySelector('.dlgfoot').prepend(...kids);last.remove()}
-  dlgGo=async()=>{try{await onGo();d.close()}catch(e){toast(e.message,1)}};
+  // Errors show inside the window, where a screen reader reads them out. A new try clears the
+  // last one, and so does closing the window.
+  d.querySelector('.dlgfoot').insertAdjacentHTML('beforebegin','<div class="dlgerr" id="dlgerr" role="alert"></div>');
+  d.onclose=()=>dlgErr('');
+  // Each call is its own window. A slow answer from an earlier one must not close, or put its
+  // error in, a window opened since (the "Records restored" window is opened by onGo itself).
+  // One click sends one request: a second click waits for the first.
+  const mine=++_dlgSeq;let busy=false;
+  const still=()=>_dlgSeq===mine&&d.open!==false;
+  dlgGo=async()=>{if(busy)return;busy=true;dlgErr('');
+    try{await onGo();if(still())d.close()}
+    catch(e){if(still())dlgErr(e.message,e.focusId);else toast(e.message,1)}
+    finally{busy=false}};
   d.showModal();dlgFocus(d)}
+function dlgErr(msg,focusId){const e=$('#dlgerr');if(e)e.textContent=msg||'';
+  if(msg&&focusId){const f=$('#'+focusId);if(f&&f.focus)f.focus()}}
+// A box the window cannot go on without: its trimmed text, or an error that names what to fill in.
+function fail(id,msg){const e=new Error(msg);e.focusId=id;throw e}
+function need(id,msg){const f=$('#'+id),v=((f&&f.value)||'').trim();if(!v)fail(id,msg);return v}
 function go(){if(dlgGo)dlgGo()}
-const views={home:vHome,vault:vVault,protection:vProtection,integrity:vIntegrity,packages:vChunks,burn:vBurn,volumes:vVolumes,locations:vLocations,dock:vDock,cardcheck:vCardCheck,events:vEvents,templates:vTemplates,plans:vPlans,conflicts:vConflicts,compare:vCompare,quarantine:vQuarantine,keys:vKeys,jobs:vJobs,job:vJobDetail,explore:vExplore,settings:vSettings,where:vWhere};
+const views={home:vHome,vault:vVault,protection:vProtection,integrity:vIntegrity,packages:vChunks,restore:()=>vChunks(undefined,true),burn:vBurn,volumes:vVolumes,locations:vLocations,dock:vDock,cardcheck:vCardCheck,events:vEvents,templates:vTemplates,plans:vPlans,conflicts:vConflicts,compare:vCompare,quarantine:vQuarantine,keys:vKeys,jobs:vJobs,job:vJobDetail,explore:vExplore,settings:vSettings,where:vWhere};
 /* ================= Compare drives =================
    A drive's scan against a reference (a drive's latest complete scan, a chosen
    scan, or an archive's current files), saved as a run with its counts. Also the
@@ -5264,10 +5501,11 @@ function loc(v){location.hash='#'+v}
 // Each item: [view, label, one-line plain job description (hover title + tap-hold)].
 // Groups are ordered by workflow; SITUATIONAL groups (things you only touch for a
 // specific setup or problem) default collapsed — "nothing relevant → collapsed" —
-// while the two everyday groups start open. The user's manual expand/collapse is
+// while the everyday groups start open. CHECK, RECOVER and SYSTEM hold Verify, Restore,
+// Jobs, Volumes and Settings, so they start open too: Standard promises every tool. The user's manual expand/collapse is
 // remembered, and the group holding the current page is always shown open.
 // Each item: [view, label, one-line plain job description, min-mode].
-// min-mode is the LEAST verbose "How much do you want to see?" mode at which the item
+// min-mode is the LEAST verbose "How much to show" mode at which the item
 // shows in the nav by default. Core-journey items are 'guided' (always shown);
 // everything else is 'standard' — in Guided mode those sit behind a per-group "Show
 // more tools" reveal, but remain reachable by direct link and search.
@@ -5288,17 +5526,18 @@ const NAV_GROUPS=[
     ['plans','Plans','Reorganize cold drives into a clean structure, drive by drive','standard'],
     ['protection','Profiles',"Your safety goal — how many copies, media types, and offsite — and who's meeting it",'standard'],
   ]},
-  {id:'CHECK',situational:true,items:[
-    ['integrity','Verify','How thoroughly to check your backups — and run those checks','guided'],
+  {id:'CHECK',situational:false,items:[
+    ['integrity','Verify','How thoroughly your backups are checked, and a window to check a drive','guided'],
     ['explore','Explore data','Browse any archive or drive — structure, sizes, and what’s verified','standard'],
     ['conflicts','Conflicts','Two versions of one file disagree — pick which to keep','standard'],
     ['compare','Compare drives','Compare a drive’s scans against a reference, and see what is on one drive only','standard'],
   ]},
-  {id:'RECOVER',situational:true,items:[
+  {id:'RECOVER',situational:false,items:[
+    ['restore','Restore','Get a package back from a drive, tape or disc','guided'],
     ['keys','Keys','The passphrases that unlock your encrypted backups — needed to restore','standard'],
     ['quarantine','Quarantine','Safely set files aside without ever deleting them','standard'],
   ]},
-  {id:'SYSTEM',situational:true,items:[
+  {id:'SYSTEM',situational:false,items:[
     ['volumes','Volumes','Every tape, disc, and drive you have registered, and its health','standard'],
     ['locations','Locations','The physical places your media live — home, office, offsite','standard'],
     ['jobs','Jobs','Long-running tasks and their progress','standard'],
@@ -5308,7 +5547,7 @@ const NAV_GROUPS=[
 // view -> job description + min-mode, derived from the nav table.
 const viewDesc={},viewMin={};
 for(const g of NAV_GROUPS)for(const it of g.items){viewDesc[it[0]]=it[2];viewMin[it[0]]=it[3]||'guided';}
-// "How much do you want to see?" — purely presentational; changes visibility/verbosity, never data or behavior.
+// "How much to show" — purely presentational; changes visibility/verbosity, never data or behavior.
 let _uiMode='guided';
 const MODE_RANK={guided:0,standard:1,complete:2};
 function modeRank(m){return MODE_RANK[m]!=null?MODE_RANK[m]:0}
@@ -5318,7 +5557,9 @@ function modeBtns(){return UI_MODES.map(([m,l,d])=>`<button type="button" class=
 function modeAtLeast(need){return modeRank(_uiMode)>=modeRank(need)}
 function navCollapsedState(){try{return JSON.parse(localStorage.getItem('navCollapsed')||'{}')||{}}catch(e){return {}}}
 function navSetCollapsed(id,collapsed){const s=navCollapsedState();s[id]=collapsed;try{localStorage.setItem('navCollapsed',JSON.stringify(s))}catch(e){}}
-function navGroupCollapsed(g){const s=navCollapsedState();return (id=>id in s?s[id]:g.situational)(g.id);}
+// On a narrow window the menu sits above the page, so the long groups start folded.
+const NARROW_FOLDED=['CHECK','RECOVER','SYSTEM'];
+function navGroupCollapsed(g){const s=navCollapsedState();return (id=>id in s?s[id]:(g.situational||(window.innerWidth<=760&&NARROW_FOLDED.includes(id))))(g.id);}
 // ONE roll-up mechanism: collapsible groups. How MANY tools show is the mode
 // (Guided / Standard / Everything), chosen once at the foot of the nav — no
 // per-group "show more" reveal, so there is no second layer of nesting.
@@ -5339,14 +5580,21 @@ function renderNav(){
     return `<div class="grp${collapsed?' collapsed':''}" data-grp="${g.id}">
       <button class="grphdr" type="button" aria-expanded="${collapsed?'false':'true'}" onclick="navToggle('${g.id}')"><span class="caret"></span>${g.id}</button>
       <div class="grpitems">${items.map(link).join('')}</div></div>`;
-  }).join('')+navModeControl();
+  }).join('');
+  const mode=$('#navmode');if(mode)mode.innerHTML=navModeControl();
+  // keep the current item in view inside the list, and nothing else
+  const on=box.querySelector&&box.querySelector('a.on');
+  if(on&&on.getBoundingClientRect){const b=box.getBoundingClientRect(),r=on.getBoundingClientRect();
+    if(r.top<b.top)box.scrollTop-=b.top-r.top;else if(r.bottom>b.bottom)box.scrollTop+=r.bottom-b.bottom;}
+  // a page opened from the menu starts at its top (the menu itself stays put)
+  box.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>{if(innerWidth>760)scrollTo(0,0)}));
   navBindLongPress();
 }
 // The single verbosity control — how much of the app to show. Replaces the old
 // per-group "Show more tools" reveals so the sidebar has one roll-up, not two.
 function navModeControl(){
-  return `<div class="navmode-lbl">HOW MUCH TO SHOW</div>
-    <div class="navmode" role="group" aria-label="How much to show">${modeBtns()}</div>`;
+  return `<div class="navmode-lbl">${esc(MODE_HEADING.toUpperCase())}</div>
+    <div class="navmode" role="group" aria-label="${esc(MODE_HEADING)}">${modeBtns()}</div>`;
 }
 // Track the empty-catalog state so Home can wear a "start here" cue. Cheap; called
 // at startup and whenever the overview is (re)computed.
@@ -5369,16 +5617,16 @@ function navBindLongPress(){
     a.addEventListener('touchend',cancel);a.addEventListener('touchmove',cancel);a.addEventListener('touchcancel',cancel);
   });
 }
-// The "How much do you want to see?" picker (Settings top + first-run). Saving it
+// The "How much to show" picker (Settings top + first-run). Saving it
 // changes ONLY visibility/verbosity — never data or behavior.
 function modePicker(){
-  return `<div class="panel"><h2>How much do you want to see?</h2>
-    <div class="modepick" role="group" aria-label="How much do you want to see?">${modeBtns()}</div>
+  return `<div class="panel"><h2>${esc(MODE_HEADING)}</h2>
+    <div class="modepick" role="group" aria-label="${esc(MODE_HEADING)}">${modeBtns()}</div>
     <div class="help" style="margin-top:8px">${UI_MODES.map(m=>`<b>${esc(m[1])}</b>: ${esc(m[2])}`).join(' ')}</div>
     <div class="help" style="margin-top:8px">This changes only what's shown and how much is explained — <b>never your data, and never how the app works</b>. Switch anytime. Hidden tools still open from a link or search.</div>
   </div>`;
 }
-async function setUIMode(m){if(!MODE_RANK[m])return;_uiMode=m;
+async function setUIMode(m){if(!(m in MODE_RANK))return;_uiMode=m;
   try{await api('PUT','/api/config',{ui_mode:m})}catch(e){toast(e.message,1)}
   route(); // re-renders nav + the current view at the new verbosity
 }
@@ -5386,6 +5634,7 @@ async function setUIMode(m){if(!MODE_RANK[m])return;_uiMode=m;
 // view above your current mode (via link/search), a small "advanced tool" note.
 function injectModeChrome(v){
   const view=$('#view');if(!view)return;
+  view.dataset.v=v; // lets the stylesheet treat a page of wide tables on its own
   let pre='';
   if(!modeAtLeast(viewMin[v]||'guided'))
     pre+=`<div class="advnote">This is an advanced tool — outside your “${esc(modeLabel(_uiMode))}” view, shown because you opened it directly. It works exactly as normal.</div>`;
@@ -5399,6 +5648,7 @@ function route(){const raw=(location.hash||'#home').slice(1);
   const sl=raw.indexOf('/');
   const v=sl>=0?raw.slice(0,sl):raw;
   const arg=sl>=0?decodeURIComponent(raw.slice(sl+1)):undefined;
+  if(v!=='vault')_adoptAfterCreate=false; // the Adopt-after-create route ends when the user goes elsewhere
   renderNav(); // active item's group auto-expands + highlights
   Promise.resolve((views[v]||vHome)(arg)).then(()=>injectModeChrome(v)).catch(e=>toast(e.message,1));
 }

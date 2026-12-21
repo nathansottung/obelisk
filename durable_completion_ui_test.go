@@ -65,7 +65,8 @@ globalThis.document={
   // keeps the perf strip's 2s poller from starting inside the job-detail view.
   getElementById:()=>null,
   createElement:()=>makeEl(),createTextNode:()=>makeEl(),
-  addEventListener:noop,removeEventListener:noop,
+  // The page's own document listeners are kept so a test can call them.
+  addEventListener:(t,f,c)=>{(globalThis.__listeners=globalThis.__listeners||[]).push({t,f,c})},removeEventListener:noop,
   body:makeEl(),documentElement:makeEl(),activeElement:makeEl(),head:makeEl()};
 function storage(){const m=new Map();return{getItem:k=>m.has(k)?m.get(k):null,setItem:(k,v)=>m.set(k,String(v)),removeItem:k=>m.delete(k),clear:()=>m.clear()};}
 globalThis.localStorage=storage();
