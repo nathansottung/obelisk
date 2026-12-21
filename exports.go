@@ -38,9 +38,11 @@ type ExportLocation struct {
 	Path         string     `json:"path,omitempty"`
 	Location     string     `json:"location,omitempty"`
 	LastVerified *time.Time `json:"last_verified,omitempty"`
-	// CheckFailed is when the last check of this copy failed. A copy that failed has no
-	// LastVerified: the date of a failed check is not a date it was verified.
-	CheckFailed *time.Time `json:"check_failed,omitempty"`
+	// CheckFailed says the last check of this copy failed, and CheckFailedAt when (left
+	// out when not known). A copy that failed has no LastVerified: the date of a failed
+	// check is not a date it was verified.
+	CheckFailed   bool       `json:"check_failed,omitempty"`
+	CheckFailedAt *time.Time `json:"check_failed_at,omitempty"`
 }
 
 type ExportFile struct {
@@ -202,7 +204,10 @@ func (a *App) fileExportLocations() (map[int][]ExportLocation, error) {
 			v := vols[cp.VolumeID]
 			base := ExportLocation{LastVerified: copyPassedAt(&cp)}
 			if at, failed := copyFailedAt(&cp); failed {
-				base.CheckFailed = &at
+				base.CheckFailed = true
+				if !at.IsZero() {
+					base.CheckFailedAt = &at
+				}
 			}
 			if v != nil {
 				base.VolumeSerial, base.VolumeLabel = v.Serial, v.Label
@@ -287,12 +292,24 @@ func StructureCSV(exp StructureExport) []byte {
 			if l.Location != "" {
 				s += " (" + l.Location + ")"
 			}
+			if l.CheckFailed {
+				s += " [last check failed" + failedOn(l) + "]"
+			}
 			locs = append(locs, s)
 		}
 		_ = w.Write([]string{f.Hash, fmt.Sprint(f.Size), f.RelPath, f.Role, f.Event, f.EventType, cap, f.PlannedPath, strings.Join(locs, " ; ")})
 	}
 	w.Flush()
 	return buf.Bytes()
+}
+
+// failedOn is " on DATE" for a location whose last check failed, or "" when the date
+// is not known.
+func failedOn(l ExportLocation) string {
+	if l.CheckFailedAt == nil {
+		return ""
+	}
+	return " on " + l.CheckFailedAt.UTC().Format("2006-01-02")
 }
 
 // StructureMarkdown renders the printable "what should exist and where" companion,
@@ -336,6 +353,9 @@ func StructureMarkdown(exp StructureExport) string {
 				w := l.VolumeLabel
 				if l.Location != "" {
 					w += " (" + l.Location + ")"
+				}
+				if l.CheckFailed {
+					w += " — last check failed" + failedOn(l)
 				}
 				where = append(where, w)
 			}
@@ -430,7 +450,9 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 			if v == nil {
 				v = volByLabel[l.VolumeLabel]
 			}
-			if v == nil {
+			if v == nil || l.CheckFailed {
+				// A location whose last check failed is not a verified home: importing
+				// it must not credit that volume with a copy of the file.
 				continue
 			}
 			key := fmt.Sprint(v.ID)
