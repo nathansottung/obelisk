@@ -243,6 +243,11 @@ const row=jobArtifact(job('verify',{checked:4,skipped:1,results:[{chunk:'BUSY',o
 for(const w of ['BUSY','OLD matches','LOST lacks','it does not match'])ck(count(row,w)===1,w+' is said once: '+row);
 ck(count(row,'Warning:')===2,'each warning is marked once: '+row);
 ck(count(jobArtifact(job('restore',{warnings:['Check the files']})),'Check the files')===1,'a restore says its warning once');
+{const rep=jobArtifact(job('restore',{repaired:true,output:'C:/out <b>',files:3,repair_note:'It was <i>damaged</i> and NOT changed.'}));
+ck(rep.includes('Repaired.')&&rep.includes('NOT changed')&&rep.includes('&lt;i&gt;damaged&lt;/i&gt;')&&!rep.includes('<i>'),'the repair note is shown and escaped: '+rep);
+ck(rep.includes('Restored 3 files to')&&rep.includes('C:/out &lt;b&gt;'),'a restore says how many files and where: '+rep);
+const plain=jobArtifact(job('restore',{repaired:false,output:'C:/out',files:1}));
+ck(!plain.includes('Repaired')&&plain.includes('Restored 1 file to'),'no note, no Repaired: '+plain)}
 ck(jobLabel({kind:'incremental',status:'COMPLETED',label:'Back up — done',result:{message:'done'}})==='Back up','the label of a backup does not repeat its message');
 const say=r=>{__toasts.length=0;verifyToast(r);return __toasts.map(t=>t.text).join('|')};
 ck(say({verify_ok:false,message:'Data matches.',reason:''})==='Data matches.','repair files: '+JSON.stringify(__toasts));

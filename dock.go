@@ -212,7 +212,7 @@ func (a *App) IngestDrive(sessionID int, mountPath, serial, label, mode, level s
 	}
 	reinserted := vol != nil
 	if vol == nil {
-		vol = a.Store.AddVolume(Volume{Label: nonEmpty(label, mountLabel(mountPath)), Kind: "HDD",
+		vol = a.Store.AddVolume(Volume{Label: nonEmpty(label, mountLabel(mountPath)), Kind: kindOrUnknown(mountPath),
 			Serial: serial, PartitionID: part, Notes: "ingested via dock"})
 	} else if vol.PartitionID == "" && part != "" && a.volumeCopiesAt(vol, mountPath) {
 		vol.PartitionID = part // recorded before partitions were kept, and its copies are here

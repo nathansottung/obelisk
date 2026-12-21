@@ -935,7 +935,7 @@ func (a *App) ensurePlanDestVolume(plan *Plan) {
 	if plan.DestVolumeID != 0 && a.Store.Volume(plan.DestVolumeID) != nil {
 		return
 	}
-	v := a.Store.AddVolume(Volume{Label: plan.Name + " — destination", Kind: "HDD",
+	v := a.Store.AddVolume(Volume{Label: plan.Name + " — destination", Kind: kindOrUnknown(plan.DestinationRoot),
 		Notes: "reorganized destination for plan #" + fmt.Sprint(plan.ID)})
 	plan.DestVolumeID = v.ID
 }

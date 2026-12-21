@@ -123,6 +123,7 @@ type SetupFacts struct {
 	Archives     int  `json:"archives"`      // archives that are not retired
 	Scanned      bool `json:"scanned"`       // an archive holds at least one scanned file
 	Packages     int  `json:"packages"`      // packages and mirrors on record
+	Planned      int  `json:"planned"`       // packages planned here for an active archive: not mirrors, adopted ones or those of a removed archive
 	Built        bool `json:"built"`         // a package was built (staged or written)
 	VerifiedCopy bool `json:"verified_copy"` // at least one copy on a medium passed its check
 }
@@ -130,10 +131,12 @@ type SetupFacts struct {
 func (a *App) setupFacts() SetupFacts {
 	var f SetupFacts
 	colls := a.Store.Collections()
+	active := map[int]bool{}
 	for _, c := range colls {
 		if c.Retired {
 			continue
 		}
+		active[c.ID] = true
 		f.Archives++
 		if !f.Scanned {
 			if files, _, err := a.Store.FileStats(c.ID); err == nil && files > 0 {
@@ -143,6 +146,9 @@ func (a *App) setupFacts() SetupFacts {
 	}
 	for _, c := range a.Store.Chunks(0) {
 		f.Packages++
+		if !c.Mirror && !c.Adopted && active[c.CollectionID] {
+			f.Planned++
+		}
 		switch c.Status {
 		case "STAGED", "WRITING", "WRITTEN", "VERIFIED":
 			f.Built = true

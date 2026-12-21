@@ -72,8 +72,8 @@ func TestCopyID_EachWriteHasItsOwnID(t *testing.T) {
 		t.Fatal("a second write of the same folder kept the old ID")
 	}
 	got = app.Store.Chunk(c.ID)
-	if got.CurrentCopyCount() != 2 || got.VerifiedCopyCount() != 2 {
-		t.Fatalf("current=%d verified=%d: %+v", got.CurrentCopyCount(), got.VerifiedCopyCount(), got.Copies)
+	if got.CurrentCopyCount() != 2 || verifiedRows(got) != 2 {
+		t.Fatalf("current=%d verified=%d: %+v", got.CurrentCopyCount(), verifiedRows(got), got.Copies)
 	}
 	if cp := currentCopyAt(t, got, filepath.Join(a, c.Name)); cp.CopyID != again {
 		t.Fatalf("the rewritten copy records %q, medium holds %q", cp.CopyID, again)
@@ -179,8 +179,8 @@ func TestCopyID_OverwriteRetiresOnlyTheCopyInThatFolder(t *testing.T) {
 			}
 		}
 	}
-	if got.VerifiedCopyCount() != 2 {
-		t.Fatalf("want the intact old copy and the new one, got %d: %+v", got.VerifiedCopyCount(), got.Copies)
+	if verifiedRows(got) != 2 {
+		t.Fatalf("want the intact old copy and the new one, got %d: %+v", verifiedRows(got), got.Copies)
 	}
 }
 
@@ -211,8 +211,8 @@ func TestCopyID_RewriteKeepsAnOlderBuildsCredit(t *testing.T) {
 			t.Fatalf("the older build's intact copy lost its credit: %+v", cp)
 		}
 	}
-	if got.CurrentCopyCount() != 2 || got.VerifiedCopyCount() != 2 {
-		t.Fatalf("current=%d verified=%d: %+v", got.CurrentCopyCount(), got.VerifiedCopyCount(), got.Copies)
+	if got.CurrentCopyCount() != 2 || verifiedRows(got) != 2 {
+		t.Fatalf("current=%d verified=%d: %+v", got.CurrentCopyCount(), verifiedRows(got), got.Copies)
 	}
 }
 
@@ -244,8 +244,8 @@ func TestCopyID_SameSetRewrittenAfterARemountIsOneCopy(t *testing.T) {
 	}
 	writeSpanSetOver(t, app, c.ID, second, "t", vol.ID)
 	got := app.Store.Chunk(c.ID)
-	if got.CurrentCopyCount() != 1 || got.VerifiedCopyCount() != 1 {
-		t.Fatalf("one physical set, but current=%d verified=%d: %+v", got.CurrentCopyCount(), got.VerifiedCopyCount(), got.Copies)
+	if got.CurrentCopyCount() != 1 || verifiedRows(got) != 1 {
+		t.Fatalf("one physical set, but current=%d verified=%d: %+v", got.CurrentCopyCount(), verifiedRows(got), got.Copies)
 	}
 	if id := copyIDIn(t, filepath.Join(second, "t00", c.Name)); id == setID {
 		t.Fatal("the second write of the set kept the first write's ID")
@@ -326,7 +326,7 @@ func TestCopyID_SpanOverwriteShowsNoVerifiedPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := app.Store.Chunk(c.ID)
-	if got.VerifiedCopyCount() != 0 {
+	if verifiedRows(got) != 0 {
 		t.Fatalf("the overwritten set still counts: %+v", got.Copies)
 	}
 	if got.Status == "VERIFIED" {
@@ -372,7 +372,7 @@ func TestCopyID_MissingOrUnreadableIDEarnsNoCredit(t *testing.T) {
 			if verified(cp) || cp.Unidentified != tc.want {
 				t.Fatalf("want no credit and %q, got %+v", tc.want, cp)
 			}
-			if got := app.Store.Chunk(c.ID); got.VerifiedCopyCount() != 0 {
+			if got := app.Store.Chunk(c.ID); verifiedRows(got) != 0 {
 				t.Fatal("the package still counts the copy")
 			}
 			if _, err := os.Stat(filepath.Join(medium, c.Name, copyIDFile)); tc.name == "missing" && err == nil {
@@ -398,8 +398,8 @@ func TestCopyID_MovedCopyIsFoundByItsID(t *testing.T) {
 	}
 	wantVerifies(t, app, c.ID, second)
 	got := app.Store.Chunk(c.ID)
-	if got.CurrentCopyCount() != 1 || got.VerifiedCopyCount() != 1 {
-		t.Fatalf("current=%d verified=%d", got.CurrentCopyCount(), got.VerifiedCopyCount())
+	if got.CurrentCopyCount() != 1 || verifiedRows(got) != 1 {
+		t.Fatalf("current=%d verified=%d", got.CurrentCopyCount(), verifiedRows(got))
 	}
 	if cp := currentCopyAt(t, got, filepath.Join(second, c.Name)); cp.Unidentified != "" {
 		t.Fatalf("the moved copy is marked %q", cp.Unidentified)
@@ -432,8 +432,8 @@ func TestCopyID_DuplicatedIDIsAConflictTheUserSettles(t *testing.T) {
 	if r, err := app.VerifyChunk(c.ID, medium); err != nil || r["credited"] != 0 {
 		t.Fatalf("credit while the conflict is open: %v %v", r, err)
 	}
-	if got.CurrentCopyCount() != 1 || got.VerifiedCopyCount() != 0 {
-		t.Fatalf("current=%d verified=%d", got.CurrentCopyCount(), got.VerifiedCopyCount())
+	if got.CurrentCopyCount() != 1 || verifiedRows(got) != 0 {
+		t.Fatalf("current=%d verified=%d", got.CurrentCopyCount(), verifiedRows(got))
 	}
 
 	// The user keeps the recorded medium. It must still be checked to earn credit.
@@ -476,8 +476,8 @@ func TestCopyID_SettlingCanKeepTheFoundMedium(t *testing.T) {
 		t.Fatalf("the set-aside original: %v %v", r, err)
 	}
 	got := app.Store.Chunk(c.ID)
-	if got.CurrentCopyCount() != 1 || got.VerifiedCopyCount() != 1 {
-		t.Fatalf("current=%d verified=%d: %+v", got.CurrentCopyCount(), got.VerifiedCopyCount(), got.Copies)
+	if got.CurrentCopyCount() != 1 || verifiedRows(got) != 1 {
+		t.Fatalf("current=%d verified=%d: %+v", got.CurrentCopyCount(), verifiedRows(got), got.Copies)
 	}
 }
 
