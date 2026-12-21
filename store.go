@@ -3911,17 +3911,38 @@ func (s *Store) SupersedeCopy(c *Chunk, volumeID int) string {
 	return ""
 }
 
-// VerifiedCopyCount returns how many current copies last verified OK (spanned
-// chunks count as one copy once fully written+verified). Superseded copies —
-// history of failed-then-rewritten media — are excluded.
+// VerifiedCopyCount returns how many separate places hold a current copy that last
+// verified OK. Protection means surviving the loss of a drive, so two copies on
+// one volume count once; a spanned set counts once however many tapes it spans,
+// and two sets on the very same tapes count once. Superseded copies — history of
+// failed-then-rewritten media — are excluded. Use CurrentCopyCount for "how many
+// copies are listed".
 func (c *Chunk) VerifiedCopyCount() int {
-	n := 0
+	seen := map[string]bool{}
 	for _, cp := range c.Copies {
 		if !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK && cp.Unidentified == "" {
-			n++
+			seen[copyPlaceKey(cp)] = true
 		}
 	}
-	return n
+	return len(seen)
+}
+
+// copyPlaceKey names the place a copy lives: its volume, or for a spanned set the
+// sorted volumes of its tapes.
+func copyPlaceKey(cp Copy) string {
+	if len(cp.Segments) == 0 {
+		return "v" + strconv.Itoa(cp.VolumeID)
+	}
+	ids := make([]int, 0, len(cp.Segments))
+	for _, sg := range cp.Segments {
+		ids = append(ids, sg.VolumeID)
+	}
+	sort.Ints(ids)
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.Itoa(id)
+	}
+	return "span:" + strings.Join(parts, "-")
 }
 
 // CurrentCopyCount returns how many non-superseded copies exist (verified or

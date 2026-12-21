@@ -114,6 +114,10 @@ func (a *App) SpaceAdvice(collectionID, chunkID int, dest string) (map[string]an
 			} else {
 				d["free_bytes"], d["verdict"], d["error"] = int64(-1), "unknown", err.Error()
 			}
+			// Said only when it is known: a drive that cannot be placed is not "the same".
+			if same, known := sameDiskAsSource(dest, a.sourceFolders(c.CollectionID), targetDriveRoots()); known && same {
+				d["same_disk_as_source"] = true
+			}
 			out["dest"] = d
 		}
 		return out, nil
@@ -153,4 +157,36 @@ func (a *App) SpaceAdvice(collectionID, chunkID int, dest string) (map[string]an
 		"fits":    stagingExists && stagingFree >= largestPeak,
 	}
 	return out, nil
+}
+
+// sameDiskAsSource reports whether dest is on the same drive as any of the
+// archive's source folders. A path belongs to the longest drive root that
+// contains it, as in finishDrive. known is false when dest, or a source that
+// does not settle the matter, cannot be placed on a listed drive; then same is
+// false and nothing should be claimed.
+func sameDiskAsSource(dest string, sources, roots []string) (same, known bool) {
+	owner := func(p string) string {
+		best := ""
+		for _, r := range roots {
+			if underPath(p, r) && len(normPath(r)) > len(normPath(best)) {
+				best = r
+			}
+		}
+		return best
+	}
+	d := owner(dest)
+	if d == "" || len(sources) == 0 {
+		return false, false
+	}
+	unplaced := false
+	for _, s := range sources {
+		o := owner(s)
+		switch {
+		case o == "":
+			unplaced = true
+		case normPath(o) == normPath(d):
+			return true, true
+		}
+	}
+	return false, !unplaced
 }

@@ -687,7 +687,7 @@ function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEV
   const laterAdvisory=lvl!=='B'&&cp.last_check_at&&(!cp.last_verified_at||cp.last_check_at>cp.last_verified_at);
   if(cp.verify_ok===true){let s=`<span style="color:var(--ok)">✓ verified (B, full)${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
     if(laterAdvisory)s+=` <span style="color:var(--warn)">· checked (${lvl}, ${esc(ln.toLowerCase())}) ${cp.last_check_at.slice(0,10)}</span>`;
-    if(repairUnrecorded(cp,c))s+=` <span style="color:var(--warn)" title="Written before Obelisk recorded repair files (par2), or adopted. It counts as a copy. They are not checked, so damage to it may not be repairable. A new copy has them on record.">Warning: repair files not recorded</span>`;
+    if(repairUnrecorded(cp,c))s+=` <span style="color:var(--warn)" title="Written before Obelisk recorded repair files (par2), or adopted. It counts as a copy. They are not checked, so damage to it may not be repairable.${c&&c.par2_redundancy>0?' To make a copy that has them on record: if the package is no longer in staging, use Refill staging on this copy first, then use Write to volume…':' This package has no repair files to record (par2 is 0%), so a new copy would not have them either.'}">Warning: repair files not recorded</span>`;
     return s}
   if(repairLost(cp))return `<span style="color:var(--warn)" title="The data can be restored today. Damage to this copy could not be repaired later, so it does not count.">Warning: data matches, but its repair files (par2) are missing or damaged; not counted${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
   if(cp.verify_ok===false&&cp.repairable)return `<span style="color:var(--warn)">repairable with par2${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
@@ -2503,23 +2503,32 @@ async function doBuild(id){
     if(!(await keyDriveRetry({},b=>api('POST',`/api/chunks/${id}/build`,b))))return;
     toast('Build started — see Jobs');loc('jobs')});
 }
+// The write window's speed and buffer boxes are for tape. They sit under "Advanced", which opens
+// itself when the volume is a tape. A value the person typed is never cleared or hidden away.
+function wadvSync(){const adv=document.querySelector('#wadv'),sel=document.querySelector('#vol');if(!adv||!sel)return;
+  const kind=sel.value==='new'?String((document.querySelector('#nvkind')||{}).value||''):String(((window._wkinds||{})[sel.value])||'');
+  const typed=['#d2','#d4','#d5'].some(q=>{const e=document.querySelector(q);return e&&String(e.value||'').trim()!==''});
+  if(kind.toUpperCase()==='TAPE'||typed)adv.open=true}
 async function writeDlg(id,name,payload){
-  const [vols,tape,sys,cfgr]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/tape/status').catch(()=>({})),api('GET','/api/sysinfo').catch(()=>({})),api('GET','/api/config').catch(()=>({}))]);
+  const [vols,tape,sys,cfgr,chk]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/tape/status').catch(()=>({})),api('GET','/api/sysinfo').catch(()=>({})),api('GET','/api/config').catch(()=>({})),api('GET','/api/chunks/'+id).catch(()=>null)]);
+  window._wkinds={};for(const r of vols||[]){const v=r.volume||r;window._wkinds[v.id]=v.kind}
   // The server never uses more RAM buffer than a safe share of free memory; say what that is now.
   const bufCap=(sys&&sys.buffer_cap_gb)||0,bufSet=((cfgr&&cfgr.config)||{}).buffer_gb||0;
   const bufShown=bufCap?Math.min(bufCap,bufSet||bufCap):bufSet;
   const bufFmt=n=>(Math.round(n*10)/10)+'';
   dlg(`<h1>Write ${esc(name)}</h1>
-  <label>Destination (LTFS tape mount, archive drive, burn folder)</label>
-  <input id="d1" class="full" placeholder="T:\\  or  /mnt/ltfs  or  E:\\archive" oninput="checkDest(${id});kindDetectSoon('d1')">${browseBtn('d1')}
+  <label>Drive or folder to write to</label>
+  <input id="d1" class="full" placeholder="E:\\backups  or  /mnt/backup" oninput="checkDest(${id});kindDetectSoon('d1')">${browseBtn('d1')}
   <div id="dwarn"></div>
   <div id="tapenudge">${tapeNudge(tape)}</div>
-  ${volPicker(vols)}
+  ${volPicker(vols,chk?heldVolumes(chk):[])}
+  <details id="wadv" style="margin-top:8px"><summary class="dim" style="cursor:pointer">Advanced: speed and buffer (mostly for tape)</summary>
   <div class="row"><div style="flex:1"><label>RAM buffer GB (blank = the setting)</label><input id="d2" class="full" type="number" step="0.5" ${bufCap?`max="${bufFmt(bufCap)}"`:''} placeholder="${bufShown?bufFmt(bufShown):''}">
       <div class="dim" style="font-size:11.5px;margin-top:3px">${bufCap?(sys.buffer_cap_known?`At most ${bufFmt(bufCap)} GB now: half of the free memory.`:`Free memory could not be read, so at most ${bufFmt(bufCap)} GB is used.`):''}</div></div>
     <div style="flex:1"><label>Block size MB (blank = setting)</label><input id="d4" class="full" type="number" step="1" placeholder="64"></div></div>
   <label>Throttle MB/s (blank/0 = setting; caps write speed to keep destination drives cool)</label>
   <input id="d5" class="full" type="number" step="1" placeholder="0 = unthrottled">
+  </details>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Write + read-back verify</button></div>`,
   async()=>{const d=$('#d1').value.trim();if(!d)return;
     const body={dest_dir:d,buffer_gb:parseFloat($('#d2').value)||0,block_mb:parseInt($('#d4').value)||0,throttle_mbps:parseFloat($('#d5').value)||0};
@@ -2563,7 +2572,8 @@ let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
   const p=$('#d1')&&$('#d1').value.trim();const el=$('#dwarn');if(!el)return;
   if(!p){el.innerHTML='';return}
   try{const adv=await api('GET',`/api/space-advice?chunk_id=${id}&dest=${encodeURIComponent(p)}`);const d=adv.dest||{};
-    el.innerHTML=`<div class="dim" style="font:12px var(--mono);margin:4px 0">destination · needs ≥ <b>${GBn(d.package_bytes)} GB</b> · has ${GBn(d.free_bytes)} GB ${spaceChip(d.verdict)}</div>`
+    el.innerHTML=(d.same_disk_as_source?`<div style="color:var(--warn);font-size:12px;margin:4px 0">This is the same disk as your original files. If it fails, you lose both. Pick another drive.</div>`:'')
+      +`<div class="dim" style="font:12px var(--mono);margin:4px 0">destination · needs ≥ <b>${GBn(d.package_bytes)} GB</b> · has ${GBn(d.free_bytes)} GB ${spaceChip(d.verdict)}</div>`
       +(d.verdict==='red'?`<div style="color:var(--bad);font-size:12px">Not enough room on the destination — free space, or pick another drive.</div>`:'');
   }catch(e){el.innerHTML=''}
 },300)}
@@ -2661,7 +2671,12 @@ function ageStr(iso){if(!iso)return 'never';const d=new Date(iso);const days=Mat
 // Superseded copies are history of a failed-then-rewritten medium; they never
 // count toward redundancy, only appear in the per-package history line.
 function currentCopies(c){return (c.copies||[]).filter(x=>!x.superseded)}
-function verifiedCopies(c){return currentCopies(c).filter(x=>x.verify_ok===true).length}
+// Protection means surviving a drive failing, so two copies on one volume count once, and a
+// spanned set counts once whatever its tapes. This agrees with the server (VerifiedCopyCount).
+function copyPlace(x){return (x.segments||[]).length?'s'+x.segments.map(g=>g.volume_id||0).sort((a,b)=>a-b).join('-'):'v'+x.volume_id}
+function verifiedCopies(c){return new Set(currentCopies(c).filter(x=>x.verify_ok===true).map(copyPlace)).size}
+// Volumes (not spanned sets) that already hold a verified copy of c.
+function heldVolumes(c){return [...new Set(currentCopies(c).filter(x=>x.verify_ok===true&&!(x.segments||[]).length).map(x=>x.volume_id))]}
 function copyMark(v){return v===true?'✓':v===false?'✗':'?'}
 function copyIDReason(why){return ({no_id:'Written before copy IDs.',
   missing:'Its folder holds no copy ID file.',unreadable:'Its copy ID file cannot be read.',
@@ -2716,22 +2731,31 @@ function kindDetectSoon(pathId,kindId,noteId){clearTimeout(_kindT);_kindT=setTim
   if(sel.dataset.touched||((($('#'+pathId)||{}).value)||'').trim()!==p)return;
   if(r&&r.kind){sel.value=r.kind;if(note)note.textContent='Looks like: '+kindName(r.kind).toLowerCase()+' ('+r.why+'). Change it if that is wrong.'}
   else{sel.value='';if(note)note.textContent='Obelisk cannot tell what kind of drive this is. Choose one.'}
+  if(typeof wadvSync==='function')wadvSync();
   if((kindId||'nvkind')==='bcnewkind')bcPreview(); // Back up changes shows a different preview for a mirror and a package
 },350)}
 function needKind(v){if(!v)throw new Error('Choose what kind of volume this is: hard drive, SSD, flash drive, tape, disc or other.');return v}
-function volPicker(vols){
+function volPicker(vols,held){
   const opts=(vols||[]).map(r=>{const v=r.volume||r;return `<option value="${v.id}">${esc(v.label)}${v.barcode?' · '+esc(v.barcode):''}${v.location?' · '+esc(v.location):''}</option>`}).join('');
   return `<label>Volume this copy lands on</label>
-    <select id="vol" class="full" onchange="document.querySelector('#newvol').style.display=this.value==='new'?'block':'none'">
-      ${opts||''}<option value="new">+ register new volume…</option></select>
+    <select id="vol" class="full" data-held="${(held||[]).join(',')}" onchange="volChanged(this)">
+      ${opts?'<option value="" selected disabled>Choose…</option>':''}${opts||''}<option value="new">+ register new volume…</option></select>
+    <div id="volnote" class="dim" style="font-size:11.5px;margin-top:3px"></div>
     <div id="newvol" style="display:${opts?'none':'block'};border-left:2px solid var(--line);padding-left:10px;margin-top:6px">
-      <label>Label</label><input id="nvlabel" class="full" placeholder="e.g. NSP-0007">
+      <label>Label</label><input id="nvlabel" class="full" placeholder="e.g. BACKUP-01">
       <label>Barcode (scan or type)</label><input id="nvbc" class="full" placeholder="scan…">
-      <div class="row"><div style="flex:1"><label>Kind</label><select id="nvkind" class="full" onchange="this.dataset.touched=1">${kindOpts('')}</select><div id="nvkindnote" class="dim" style="font-size:11.5px;margin-top:3px"></div></div>
+      <div class="row"><div style="flex:1"><label>Kind</label><select id="nvkind" class="full" onchange="this.dataset.touched=1;if(typeof wadvSync==='function')wadvSync()">${kindOpts('')}</select><div id="nvkindnote" class="dim" style="font-size:11.5px;margin-top:3px"></div></div>
       <div style="flex:1"><label>Location</label><input id="nvloc" class="full" placeholder="office safe"></div></div>
       <label class="row" style="gap:6px;margin-top:8px"><input id="nvoff" type="checkbox" style="width:auto"> Offsite (the “1” in 3-2-1 — a different physical location)</label>
     </div>`}
+// A second copy on a volume that already holds a verified one adds no protection: one failed drive loses both.
+function volChanged(sel){const nv=document.querySelector('#newvol');if(nv)nv.style.display=sel.value==='new'?'block':'none';
+  const note=document.querySelector('#volnote');
+  if(note)note.textContent=(sel.dataset&&sel.dataset.held||'').split(',').includes(String(sel.value))
+    ?'This volume already holds a verified copy of this package. A second copy here adds no protection: if the drive fails, both are lost. You can still write it.':'';
+  if(typeof wadvSync==='function')wadvSync()}
 function volChoice(){const sel=$('#vol');if(!sel)return {};
+  if(sel.value==='')throw new Error('Choose the volume this copy lands on, or register a new one.');
   if(sel.value==='new'){const label=($('#nvlabel').value.trim())||($('#nvbc').value.trim());if(!label)throw new Error('New volume needs a label or barcode');
     return {new_volume:{label,barcode:$('#nvbc').value.trim(),kind:needKind($('#nvkind').value),location:$('#nvloc').value.trim(),offsite:!!($('#nvoff')&&$('#nvoff').checked)}}}
   return {volume_id:parseInt(sel.value)||0}}
