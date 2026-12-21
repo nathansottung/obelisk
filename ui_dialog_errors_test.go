@@ -164,7 +164,9 @@ const cases=[
   ck(/This page cannot reach Obelisk\. If it has stopped, start it the way you did before\./.test(msg)&&!/network/.test(msg)&&!/Failed to fetch/.test(msg),'loopback message: '+msg);
   ck(lampEl.className==='lamp bad'&&!/ready/.test(lampSpan.textContent),'the lamp still says ready: '+lampEl.className+' '+lampSpan.textContent);
   msg='';try{await api('POST','/api/x',{})}catch(e){msg=e.message}
-  ck(/heck Jobs before you try again/.test(msg),'a change with no answer does not point at Jobs: '+msg);
+  ck(/heck whether it went through before you try again/.test(msg)&&!/Jobs/.test(msg),'a change that starts no job names Jobs: '+msg);
+  msg='';try{await api('POST','/api/chunks/1/build',{})}catch(e){msg=e.message}
+  ck(/heck Jobs before you try again/.test(msg),'a request that starts a job does not point at Jobs: '+msg);
   globalThis.location.hostname='nas.local';
   msg='';try{await api('GET','/api/x')}catch(e){msg=e.message}
   ck(/network/.test(msg)&&!/\.\\|\.exe|\.\//.test(msg),'remote message: '+msg);
@@ -176,7 +178,7 @@ const cases=[
   ck(msg==='That request did not get through. Try again.','one failed request: '+msg);
   ck(lampEl.className==='lamp ok','the lamp changed although the server answers');
   msg='';try{await api('PUT','/api/x',{})}catch(e){msg=e.message}
-  ck(/Check Jobs/.test(msg)&&!/Try again\./.test(msg),'a change that got no answer: '+msg);
+  ck(/No answer came back/.test(msg)&&!/Try again\./.test(msg),'a change that got no answer: '+msg);
   globalThis.__fetch=async(u)=>{if(u==='/')return {status:502,ok:false};throw new TypeError('Failed to fetch')};
   msg='';try{await api('GET','/api/x')}catch(e){msg=e.message}
   ck(/cannot reach Obelisk/.test(msg),'a proxy 502 was taken as an answer: '+msg);
@@ -194,6 +196,10 @@ const cases=[
   ck(sd.innerHTML.includes('.\\obelisk-windows-amd64.exe -signin'),'Windows command: '+sd.innerHTML);
   showOwnerSignIn({program:'obelisk-linux-amd64',windows:false});
   ck(sd.innerHTML.includes('./obelisk-linux-amd64 -signin')&&!sd.innerHTML.includes('.exe'),'Unix command: '+sd.innerHTML);
+  showOwnerSignIn({program:"a'; calc; '.exe",windows:true});
+  ck(sd.innerHTML.includes("&amp; '.\\a''; calc; ''.exe'")&&sd.innerHTML.includes('PowerShell'),'PowerShell quoting: '+sd.innerHTML);
+  showOwnerSignIn({program:"a'; calc; '.exe",windows:false});
+  ck(sd.innerHTML.includes("'./a'\\''; calc; '\\''.exe'"),'shell quoting: '+sd.innerHTML);
   showOwnerSignIn({program:'C:\\evil\\x.exe',windows:true});
   ck(!sd.innerHTML.includes('evil'),'a folder path reached the command: '+sd.innerHTML);
 
@@ -323,6 +329,44 @@ const cases=[
   __calls=[];stage({status:'exists',path:'C:\\data\\a\\stage'});
   await stagingCreate();
   ck(!__calls.some(c=>c.includes('/api/staging/create')),'the click made a folder that already exists');
+
+  // Esc on the "key would sit beside this package" window ends its promise
+  {const p=keyDriveOffer('msg');__el('#dkeydrive').onclose();
+   const r=await Promise.race([p,tick(200).then(()=>'pending')]);
+   ck(r===false,'Esc left the key-drive offer pending: '+r)}
+
+  // a failing Finalize shows its error in the window and can be tried again; a second
+  // finalize while one runs is told so
+  __over={};volDetail=async()=>{};
+  finalizeDlg(1,'V');__el('#fz_mount').value='C:/v';__el('#fz_by').value='me';errEl.textContent='';
+  let fin=0;
+  __over['POST /api/destinations/check']=()=>J({status:'ok'});
+  __over['POST /api/volumes/1/finalize']=()=>{fin++;return fin===1?{status:500,ok:false,statusText:'x',json:async()=>({error:'the seal could not be written'})}:J({})};
+  await doFinalize(1,false);
+  ck(errEl.textContent==='the seal could not be written','a failing Finalize: "'+errEl.textContent+'"');
+  let relF;const slowF=new Promise(r=>{relF=r});
+  __over['POST /api/volumes/1/finalize']=async()=>{await slowF;return J({})};
+  const first=doFinalize(1,false);await tick();
+  await doFinalize(1,false);
+  ck(/Another volume is being finalized/.test(errEl.textContent),'a second finalize was ignored silently: "'+errEl.textContent+'"');
+  relF();await first;
+
+  // Adopt a drive: a failed location step is tried again; label and kind are locked once the volume exists
+  __over={};__calls=[];let locTries=0;
+  __over['GET /api/volumes']=()=>J([]);
+  __over['GET /api/locations']=()=>J([{id:3,name:'Shelf',offsite:true}]);
+  __over['POST /api/volumes']=()=>J({volume:{id:9}});
+  __over['POST /api/volumes/9/location']=()=>{locTries++;return locTries===1?{status:500,ok:false,statusText:'x',json:async()=>({error:'location failed'})}:J({})};
+  await adoptFolderDlg(1,'A');
+  __el('#afpath').value='C:/old';__el('#afvol').value='new';__el('#afkind').value='HDD';__el('#afvloc').value='3';__el('#afvlabel').value='One';
+  go();await tick();
+  ck(errEl.textContent==='location failed','first adopt attempt: '+errEl.textContent);
+  ck(__el('#afvlabel').disabled===true&&__el('#afkind').disabled===true,'label and kind were not locked once the volume existed');
+  __el('#afvlabel').value='Two';
+  go();await tick();
+  ck(locTries===2,'the failed location step was not tried again: '+locTries);
+  ck(__calls.filter(c=>c==='POST /api/volumes').length===1,'a second volume was made');
+  ck(__calls.includes('POST /api/collections/1/adopt-folder'),'the adopt did not go on after the location was set');
 
   console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
   process.exit(__fail.length?1:0);

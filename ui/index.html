@@ -433,10 +433,11 @@ function showOwnerSignIn(info){
   const win=typeof info.windows==='boolean'?info.windows:/Windows/i.test((globalThis.navigator||{}).userAgent||'');
   const name=(info.program&&/^[^\\/]+$/.test(info.program))?info.program:(win?'obelisk.exe':'obelisk');
   const plain=/^[\w.\-]+$/.test(name);
-  const prog=win?(plain?'.\\'+name:"& '.\\"+name+"'"):(plain?'./'+name:"'./"+name+"'");
+  // A name with other characters is quoted: '' inside quotes in PowerShell, '\'' in a shell.
+  const prog=win?(plain?'.\\'+name:"& '.\\"+name.replace(/'/g,"''")+"'"):(plain?'./'+name:"'./"+name.replace(/'/g,"'\\''")+"'");
   d.innerHTML=`<h1>Sign in to Obelisk</h1>
     <div style="margin:6px 0">This browser has no session. From the computer account that started Obelisk, open a terminal in the folder that holds Obelisk and run:</div>
-    <div class="mono" style="margin:8px 0">${esc(prog+' -signin'+where)}</div>
+    <div class="mono" style="margin:8px 0">${esc(prog+' -signin'+where)}</div>${win&&!plain?'<div class="dim">This form is for PowerShell.</div>':''}
     <div class="dim">A new sign-in link opens in your browser. It works once and expires in a minute.</div>`;
   d.showModal();
 }
@@ -517,7 +518,7 @@ const api=async(m,u,b,sig)=>{
   const h={'Content-Type':'application/json','X-Requested-By':'obelisk-ui','X-Obelisk-Session':_sid,'X-Obelisk-Page-Key':key};
   let r;
   try{r=await fetch(u,{method:m,headers:h,body:b?JSON.stringify(b):undefined,signal:sig})}
-  catch(e){throw await connectionError(e,m)}
+  catch(e){throw await connectionError(e,m,u)}
   const j=await r.json().catch(()=>({}));
   if(r.status===401){
     // Another tab signed in while this call was out. The call was refused before it
@@ -533,17 +534,21 @@ const GB=n=>((n||0)/1e9).toFixed(2);
 // A request that never got an answer. Say only what was checked: ask the page's own address
 // once. A proxy's 502/503/504 is not an answer from Obelisk. A change that got no answer may
 // still have gone through, so it points at Jobs.
-async function connectionError(e,method){
+const JOB_URL=/\/(scan|build|write|span-write|restore|verify|verify-mirror|verify-campaign|mirror|backup-changes|adopt|adopt-folder|refill|bagit-export|recoverykit|execute|reconcile|rewrite|next)(\?|$)|\/api\/(adopt|mirror|verify-campaign|recoverykit|appbackup\/export|catalog\/export)(\?|$)/;
+async function connectionError(e,method,url){
   if(e&&e.name==='AbortError')return e;
   let up=false;
   try{const r=await fetch('/',{method:'HEAD',cache:'no-store'});up=![502,503,504].includes(r&&r.status)}catch(x){}
   const loop=['127.0.0.1','localhost','[::1]','::1'].includes(location.hostname);
+  // Jobs is named only for a request that starts a job; any other change is just checked.
+  const change=method&&method!=='GET';
+  const after=JOB_URL.test(url||'')?'Check Jobs before you try again.':'Check whether it went through before you try again.';
   let m;
-  if(up)m=(method&&method!=='GET')?'No answer came back. Check Jobs before you try again.':'That request did not get through. Try again.';
+  if(up)m=change?'No answer came back. '+after:'That request did not get through. Try again.';
   else{
     lampStopped();
     m='This page cannot reach Obelisk. If it has stopped, start it the way you did before.'+(loop?'':' Otherwise check the network between this computer and it.');
-    if(method&&method!=='GET')m+=' No answer came back, so check Jobs before you try again.'}
+    if(change)m+=' No answer came back, so '+after.charAt(0).toLowerCase()+after.slice(1)}
   const err=new Error(m);err.unreachable=!up;return err}
 function lampStopped(){const l=$('#lamp');if(!l)return;l.className='lamp bad';const s=l.querySelector('span');if(s)s.textContent='Cannot reach Obelisk'}
 
@@ -2233,7 +2238,7 @@ function locationDlg(l){const e=l||{};dlg(`<h1>${e.id?'Edit location':'Add locat
 async function adoptFolderDlg(id,name){
   const [volsRaw,locs]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/locations')]);
   const V=(volsRaw||[]).map(r=>r.volume||r).filter(v=>v.label!=='(unregistered)');
-  let madeVol=0;
+  let madeVol=0,locSet=0;
   dlg(`<h1>Adopt a drive into “${esc(name)}”</h1>
     <div class="dim" style="font-size:11.5px;margin-bottom:8px">Point Obelisk at a folder of loose files (a drive). It hashes every file, folds them into this archive’s <b>union</b> (identical content across drives counts once), and records a verified copy on the drive you choose — so a file on two drives shows two copies across two locations. <b>Read-only:</b> your files are only hashed, never changed.</div>
     <label>Folder to adopt (the drive)</label>
@@ -2257,7 +2262,11 @@ async function adoptFolderDlg(id,name){
       // The new drive is made once; a retry after a later failure reuses it.
       if(!madeVol){const label=(($('#afvlabel')||{}).value||'').trim()||'Adopted drive';
         const nv=(await api('POST','/api/volumes',{label,kind:needKind($('#afkind').value)})).volume;madeVol=nv.id;
-        const lid=$('#afvloc')?parseInt($('#afvloc').value):0;if(lid)await api('POST','/api/volumes/'+nv.id+'/location',{location_id:lid});}
+        // From here the volume exists with this label and kind: they cannot be changed in this window.
+        for(const i of ['afvlabel','afkind','afvol']){const e=$('#'+i);if(e)e.disabled=true}}
+      // Its place is a separate step, so a failure there is tried again, not skipped.
+      const lid=$('#afvloc')?parseInt($('#afvloc').value):0;
+      if(lid&&lid!==locSet){await api('POST','/api/volumes/'+madeVol+'/location',{location_id:lid});locSet=lid;const e=$('#afvloc');if(e)e.disabled=true}
       volId=madeVol;}
     await api('POST','/api/collections/'+id+'/adopt-folder',{path,volume_id:parseInt(volId)});
     toast('Adopting drive — see Jobs');loc('jobs')});}
@@ -2585,8 +2594,12 @@ function keyDriveOffer(msg){return new Promise(res=>{
   let d=$('#dkeydrive');if(!d){d=document.createElement('dialog');d.id='dkeydrive';document.body.append(d)}
   dlgShell(d,`<h1>The key would sit beside this package</h1><div style="margin:6px 0">${esc(msg)}</div>
     <div class="dim" style="margin:6px 0">Anyone who has that drive would have the key, and losing it would lose both. If you go ahead, the job reports what to move afterwards.</div>`,`<button class="btn" id="dkdno">Cancel</button> <button class="btn ghost" id="dkdgo" style="color:var(--bad)">Write here anyway</button>`);
-  d.querySelector('#dkdno').onclick=()=>{d.close();res(false)};
-  d.querySelector('#dkdgo').onclick=()=>{d.close();res(true)};
+  // Every way out ends the promise, Esc included: a window left pending keeps the Build and
+  // Write buttons busy for good. The buttons answer first, then close.
+  let settled=false;const done=v=>{if(settled)return;settled=true;res(v);d.close()};
+  d.onclose=()=>done(false);
+  d.querySelector('#dkdno').onclick=()=>done(false);
+  d.querySelector('#dkdgo').onclick=()=>done(true);
   d.showModal()})}
 /* writeOverOffer: a write found files at its target. Say what is there (this
    build intact, a partial earlier write, or something else); offer Verify for
@@ -3089,7 +3102,7 @@ function fzForceToggle(){const c=($('#fz_confirm')||{}).value||'';const rs=(($('
 async function doFinalize(id,force){
   const mine=_dlgSeq,here=()=>_dlgSeq===mine&&(($('#dlg')||{}).open!==false);
   const say=(m,f)=>{if(here())dlgErr(m,f);else toast(m,1)};
-  if(_finBusy)return;
+  if(_finBusy){say('Another volume is being finalized. Wait for it to finish, then try again.');return}
   dlgErr('');
   const mp=$('#fz_mount').value.trim();if(!mp){say('Enter the path the volume is mounted at.','fz_mount');return}
   const body={mount_path:mp,by:$('#fz_by').value.trim()};
@@ -4679,7 +4692,7 @@ async function pickFileRender(path){let data;
   let h=`<h1>${esc(_pfTitle||'Choose a file')}</h1>
     <div class="row" style="gap:6px;margin-bottom:8px">
       ${data.roots?'<span class="dim mono" style="font-size:11px">drives &amp; common roots</span>':`<button class="btn ghost" style="padding:6px 10px" onclick="pickFileRender(window._pfParent)">Up</button>`}
-      <input id="pffpath" class="full" style="flex:1;font:12px var(--mono)" value="${esc(cur)}" placeholder="type a path to a .tar backup"></div>
+      <input id="pffpath" class="full" style="flex:1;font:12px var(--mono)" value="${esc(cur)}" placeholder="type a path to a file"></div>
     <div style="max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:6px">`;
   const dirs=window._pfDirs,files=window._pfFiles;
   if(!dirs.length&&!files.length)h+='<div class="dim" style="padding:12px">Nothing to choose here.</div>';
