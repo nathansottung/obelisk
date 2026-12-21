@@ -2967,8 +2967,8 @@ function volChanged(sel){const nv=document.querySelector('#newvol');if(nv)nv.sty
   if(typeof burnLabelSync==='function')burnLabelSync()}
 function volChoice(){const sel=$('#vol');if(!sel)return {};
   if(sel.value==='none')return {};
-  if(sel.value==='')throw new Error('Choose the volume this copy lands on, or register a new one.');
-  if(sel.value==='new'){const label=($('#nvlabel').value.trim())||($('#nvbc').value.trim());if(!label)throw new Error('New volume needs a label or barcode');
+  if(sel.value==='')fail('vol','Choose the volume this copy lands on, or register a new one.');
+  if(sel.value==='new'){const label=($('#nvlabel').value.trim())||($('#nvbc').value.trim());if(!label)fail('nvlabel','New volume needs a label or barcode');
     return {new_volume:{label,barcode:$('#nvbc').value.trim(),kind:needKind($('#nvkind').value),location:$('#nvloc').value.trim(),offsite:!!($('#nvoff')&&$('#nvoff').checked)}}}
   return {volume_id:parseInt(sel.value)||0}}
 
