@@ -228,3 +228,162 @@ func TestPackages_BurnWithoutVerifyFolderEarnsNoCredit(t *testing.T) {
 		t.Errorf("one disc checked later counts %d: %+v", n, r.app.Store.Chunk(r.c.ID).Copies)
 	}
 }
+
+func (r *rewritable) wipe() {
+	es, _ := os.ReadDir(r.disc)
+	for _, e := range es {
+		os.RemoveAll(filepath.Join(r.disc, e.Name()))
+	}
+}
+
+func (r *rewritable) lastDetail() string {
+	q := r.app.Store.BurnQueues()
+	return q[len(q)-1].Discs[0].Detail
+}
+
+// The person picks the volume that holds the copy, but the disc is not in the verify
+// folder when the burn starts: the copies on that volume are held back all the same.
+func TestPackages_PickedVolumeHoldsItsCopyWhenNothingCanBeRead(t *testing.T) {
+	cases := []struct {
+		name      string
+		program   func() error
+		wantCount int
+		wantNote  bool
+	}{
+		{"ran and failed", func() error { return errors.New("exit 1") }, 0, true},
+		{"never started", func() error { return &burnNotStarted{errors.New("burn_command: not found")} }, 1, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRewritable(t, true)
+			v := r.app.Store.AddVolume(Volume{Label: "RW", Kind: "OPTICAL"})
+			if _, err := r.burn(t, BurnVolume{ID: v.ID}); err != nil {
+				t.Fatal(err)
+			}
+			r.wipe() // the disc is not mounted yet
+			r.blank, r.program = false, tc.program
+			if _, err := r.burn(t, BurnVolume{ID: v.ID}); err == nil {
+				t.Fatal("the burn should have failed")
+			}
+			if n := r.count(); n != tc.wantCount {
+				t.Errorf("count %d, want %d", n, tc.wantCount)
+			}
+			if has := strings.Contains(r.lastDetail(), "not known to be good"); has != tc.wantNote {
+				t.Errorf("detail %q", r.lastDetail())
+			}
+		})
+	}
+}
+
+// A burn onto a picked volume that works but is not read back (no verify folder) does not
+// leave the copy it replaced verified, and a failed one with no verify folder does not either.
+func TestPackages_NoVerifyFolderDoesNotLeaveTheReplacedCopyVerified(t *testing.T) {
+	for _, fails := range []bool{false, true} {
+		r := newRewritable(t, true)
+		v := r.app.Store.AddVolume(Volume{Label: "RW", Kind: "OPTICAL"})
+		if _, err := r.burn(t, BurnVolume{ID: v.ID}); err != nil {
+			t.Fatal(err)
+		}
+		cfg := mustConfig(t, r.app)
+		cfg.BurnVerifyMount = ""
+		if err := writeConfigForTest(r.app, cfg); err != nil {
+			t.Fatal(err)
+		}
+		if fails {
+			r.program = func() error { return errors.New("exit 1") }
+		}
+		_, err := r.burn(t, BurnVolume{ID: v.ID})
+		if (err != nil) != fails {
+			t.Fatalf("fails=%v: %v", fails, err)
+		}
+		if n := r.count(); n != 0 {
+			t.Errorf("fails=%v: the replaced copy is still verified: %d", fails, n)
+		}
+	}
+}
+
+// Another package burned over a disc takes the first package's copy with it: held back
+// while the burn runs, history once it is read back, returned if it never touched the disc.
+func TestPackages_AnotherPackageOnTheDiscLosesItsCredit(t *testing.T) {
+	cases := []struct {
+		name      string
+		program   func(r *rewritable, d *Chunk) error
+		wantCount int
+		note      bool
+	}{
+		{"burned over", nil, 0, false},
+		{"ran and blanked, failed", func(r *rewritable, d *Chunk) error { return errors.New("exit 1") }, 0, true},
+		{"never started", func(r *rewritable, d *Chunk) error { return &burnNotStarted{errors.New("burn_command: not found")} }, 1, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRewritable(t, true)
+			first := r.c
+			if _, err := r.burn(t, named("RW")); err != nil {
+				t.Fatal(err)
+			}
+			d, _ := privateChunk(t, r.app, "OTHER-PKG", false)
+			r.c = d
+			blank := true
+			runBurnProgram = func([]string) error {
+				if tc.program != nil {
+					if tc.name != "never started" {
+						r.wipe()
+					}
+					return tc.program(r, d)
+				}
+				if blank {
+					r.wipe()
+				}
+				copyFolderFiles(t, r.app.Store.Chunk(d.ID).StagedDir, r.disc, all)
+				return nil
+			}
+			vid := 0
+			for _, v := range r.app.Store.Volumes() {
+				if v.Label == "RW" {
+					vid = v.ID
+				}
+			}
+			_, err := r.burn(t, BurnVolume{ID: vid})
+			if (err != nil) != (tc.program != nil) {
+				t.Fatalf("err=%v", err)
+			}
+			if n := r.app.Store.Chunk(first.ID).VerifiedCopyCount(); n != tc.wantCount {
+				t.Errorf("first package: %d verified, want %d", n, tc.wantCount)
+			}
+			if has := strings.Contains(r.lastDetail(), "OTHER-PKG") || strings.Contains(r.lastDetail(), first.Name); tc.note && !has {
+				t.Errorf("the note must name the package held: %q", r.lastDetail())
+			}
+		})
+	}
+}
+
+// The credit of an untouched disc comes back only if its repair files are still there.
+func TestPackages_IntactDiscNeedsItsRepairFiles(t *testing.T) {
+	for _, lose := range []bool{false, true} {
+		r := newRewritable(t, true)
+		if _, err := r.burn(t, BurnVolume{}); err != nil {
+			t.Fatal(err)
+		}
+		if lose {
+			m, _ := filepath.Glob(filepath.Join(r.disc, "*.par2"))
+			if len(m) == 0 {
+				t.Fatal("no repair files on the disc")
+			}
+			for _, f := range m {
+				os.Remove(f)
+			}
+		}
+		r.blank, r.program = false, func() error { return errors.New("exit 1") }
+		if _, err := r.burn(t, BurnVolume{}); err == nil {
+			t.Fatal("should fail")
+		}
+		want := 1
+		if lose {
+			want = 0
+		}
+		if n := r.count(); n != want {
+			t.Errorf("repair files lost=%v: count %d, want %d", lose, n, want)
+		}
+	}
+}

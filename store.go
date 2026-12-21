@@ -2961,7 +2961,7 @@ func (s *Store) AddVolumeNamed(v Volume) (*Volume, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.labelTakenLocked(v.Label) {
-		return nil, fmt.Errorf("a volume named %q already exists: choose it from the list", strings.TrimSpace(v.Label))
+		return nil, fmt.Errorf("a volume named %q already exists: choose it from the list, or use another name", strings.TrimSpace(v.Label))
 	}
 	return s.addVolumeLocked(v), nil
 }

@@ -2701,7 +2701,7 @@ func api(mux routeRegistrar, app *App) {
 		if nv, ok := b["new_volume"].(map[string]any); ok && s(nv, "label") != "" {
 			bv.New = &Volume{Label: s(nv, "label"), Barcode: s(nv, "barcode"), Kind: normalizeKind(s(nv, "kind")), Location: s(nv, "location"), Offsite: bl(nv, "offsite")}
 			if app.Store.VolumeLabelTaken(bv.New.Label) {
-				jsonErr(w, 409, fmt.Errorf("a volume named %q already exists: choose it from the list", strings.TrimSpace(bv.New.Label)))
+				jsonErr(w, 409, fmt.Errorf("a volume named %q already exists: choose it from the list, or use another name", strings.TrimSpace(bv.New.Label)))
 				return
 			}
 		}

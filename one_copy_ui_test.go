@@ -107,6 +107,15 @@ ck(/already holds a verified copy/.test(__el('#volnote').textContent),'burn dial
 ck(burnLabelText()==='DISC-RW','the label to write is the volume name: '+burnLabelText());
 await doBurnNext(3,{},'DISC-RW');
 ck(__toasts.some(t=>/DISC-RW/.test(t.text)&&!/package name once/.test(t.text)),'the toast names the label: '+JSON.stringify(__toasts.slice(-1)));
+// --- an error from starting the burn reaches the dialog, so it stays open with what was typed
+globalThis.__fetch=async(u,o)=>({status:409,ok:false,statusText:'Conflict',json:async()=>({error:'a volume named "X" already exists: choose it from the list, or use another name'}),text:async()=>JSON.stringify({error:'a volume named "X" already exists: choose it from the list, or use another name'})});
+let burnErr='';try{await burnStart(3,{},'X')}catch(e){burnErr=e.message}
+ck(/choose it from the list, or use another name/.test(burnErr),'the 409 must reach the dialog: '+burnErr);
+// --- a finished disc's detail is shown as a line on the burn page
+globalThis.__fetch=async(u)=>{const out=u.startsWith('/api/burnqueues')?[{id:1,name:'Q1',media_kind:'BD-R25',discs:[{chunk_id:7,status:'DONE',detail:'The disc is recorded on (unregistered), because a volume named "X" already exists.'}]}]:u.startsWith('/api/chunks')?[{id:7,name:'PKG-7',data_bytes:1}]:{};
+  return {status:200,ok:true,statusText:'OK',json:async()=>out,text:async()=>JSON.stringify(out)}};
+await vBurn();
+ck(/recorded on \(unregistered\)/.test(__el('#view').innerHTML),'the finished disc detail is shown: '+__el('#view').innerHTML.slice(0,500));
 console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
 process.exit(__fail.length?1:0);
 `

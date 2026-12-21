@@ -116,16 +116,69 @@ func (s *Store) replacedByWriteLocked(c *Chunk, volumeID int, path string, prior
 	return sure, unsure
 }
 
-// copyPayloadHash is the payload hash the copy with this ID was written with, or "".
-func (s *Store) copyPayloadHash(c *Chunk, copyID string) string {
+// copyValuesByID is what the copy with this ID was written with.
+func (s *Store) copyValuesByID(c *Chunk, copyID string) (CopyValues, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range c.Copies {
 		if c.Copies[i].CopyID == copyID {
-			return c.valuesOf(&c.Copies[i]).PayloadHash
+			return c.valuesOf(&c.Copies[i]), true
 		}
 	}
-	return ""
+	return CopyValues{}, false
+}
+
+// currentCopyIDs are the IDs of c's current copies that have one, and of those on
+// volumeID (0 for none), for a burn that is about to replace what a disc holds.
+func (s *Store) currentCopyIDs(c *Chunk, volumeID int) (all map[string]bool, onVolume []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all = map[string]bool{}
+	for i := range c.Copies {
+		cp := &c.Copies[i]
+		if cp.Superseded || len(cp.Segments) > 0 {
+			continue
+		}
+		if cp.CopyID != "" {
+			all[cp.CopyID] = true
+			if volumeID > 0 && cp.VolumeID == volumeID {
+				onVolume = append(onVolume, cp.CopyID)
+			}
+		}
+	}
+	return all, onVolume
+}
+
+// uncreditVolumeCopiesLocked takes the credit of c's current copies (not spanned
+// sets) on a volume. A disc volume holds one copy of a package, so a burn onto it
+// replaces that copy whether or not its ID could be read.
+func (s *Store) uncreditVolumeCopiesLocked(c *Chunk, volumeID int) bool {
+	var idx []int
+	for i := range c.Copies {
+		if cp := &c.Copies[i]; !cp.Superseded && len(cp.Segments) == 0 && cp.VolumeID == volumeID {
+			idx = append(idx, i)
+		}
+	}
+	clearCopyCredit(c, idx)
+	return len(idx) > 0
+}
+
+// retireTaken makes history of the copies whose credit was held back: the burn that
+// held it replaced them and was read back.
+func (r *replacedCredit) retireTaken() {
+	r.s.mu.Lock()
+	defer r.s.mu.Unlock()
+	for i := range r.taken {
+		if i < len(r.c.Copies) {
+			r.c.stampIfBare(&r.c.Copies[i])
+			r.c.Copies[i].Superseded = true
+		}
+	}
+	if len(r.taken) > 0 {
+		r.taken = nil
+		r.refreshStatus()
+		_ = r.s.save()
+	}
 }
 
 // clearCopyCredit takes the verified credit from copies a write may have replaced

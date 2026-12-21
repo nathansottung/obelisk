@@ -2639,6 +2639,7 @@ async function vBurn(){
     for(const d of discs)h+=`<div class="disc ${DISC_CLS[d.status]||'pending'}" role="img" aria-label="disc ${esc(nm(d))} ${esc(d.status)}" title="${esc(nm(d))} — ${esc(d.status)}${d.detail?': '+esc(d.detail):''}"></div>`;
     h+='</div>';
     for(const d of discs.filter(d=>d.status==='FAILED'))h+=`<div class="err">✗ ${esc(nm(d))}: ${esc(d.detail||'failed')}</div>`;
+    for(const d of discs.filter(d=>d.status==='DONE'&&d.detail))h+=`<div class="dim" style="font-size:11.5px;margin-top:4px">${esc(nm(d))}: ${esc(d.detail)}</div>`;
     if(active){
       h+=`<div class="dim">Burning <b>${esc(nm(active))}</b> — ${esc(active.status.toLowerCase())}… watch Jobs for progress.</div>`;
     }else if(next){
@@ -2688,7 +2689,7 @@ async function burnNextDlg(qid,name,chunkID){
     <div class="row"><button class="btn" onclick="go()">Burn this disc</button></div>`,
   async()=>{const body=volChoice();
     if(body.new_volume&&!body.new_volume.kind)throw new Error('Choose a kind for the new volume.');
-    await doBurnNext(qid,body,burnLabelText())});
+    await burnStart(qid,body,burnLabelText())});
   const k=$('#nvkind');if(k)k.value='OPTICAL';
 }
 function burnLabelText(){const sel=document.querySelector('#vol');
@@ -2698,8 +2699,10 @@ function burnLabelText(){const sel=document.querySelector('#vol');
   return l}
 function burnLabelSync(){const el=document.querySelector('#burnlabel');if(!el)return;
   el.innerHTML='Write on the disc: <b>'+esc(burnLabelText())+'</b>'}
-async function doBurnNext(id,body,label){try{await api('POST',`/api/burnqueues/${id}/next`,body||{});
-  toast('Burn started — see Jobs. When it finishes, write “'+(label||'the package name')+'” on the disc.',1);vBurn()}catch(e){toast(e.message,1)}}
+// An error (a name already taken, a sealed volume) is thrown, so the dialog stays open with what was typed.
+async function burnStart(id,body,label){await api('POST',`/api/burnqueues/${id}/next`,body||{});
+  toast('Burn started — see Jobs. When it finishes, write “'+(label||'the package name')+'” on the disc.',1);vBurn()}
+async function doBurnNext(id,body,label){try{await burnStart(id,body,label)}catch(e){toast(e.message,1)}}
 async function doResetQueue(id){if(!confirm('Reset all FAILED discs in this queue back to pending for re-burning?'))return;
   try{const r=await api('POST',`/api/burnqueues/${id}/reset`);
   toast(`Reset ${r.reset} failed disc(s) to pending`);vBurn()}catch(e){toast(e.message,1)}}
