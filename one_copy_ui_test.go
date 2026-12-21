@@ -62,7 +62,7 @@ ck(verifiedCopies({copies:[cp(1,true),cp(1,true,{segments:seg(1,2)})]})===1,'a p
 const lbl=(par,extra,c)=>copyVerifyLabel({verify_ok:true,volume_id:1,last_verified_at:'2026-01-01T00:00:00Z'},c===null?undefined:{adopted:true,par2_redundancy:par,sidecars:{},...(extra||{})});
 ck(/Refill staging[^"]*Write to volume/.test(lbl(10)),'must name Refill staging, then Write to volume: '+lbl(10));
 ck(!/A new copy has them on record/.test(lbl(10)),'the old sentence is gone');
-ck(/does not know whether this package has repair files/.test(lbl(0))&&!/par2 is 0%/.test(lbl(0)),'an adopted package with no known percentage is not called 0%: '+lbl(0));
+ck(/does not know whether this package has repair files/.test(lbl(0))&&!/par2 is 0%/.test(lbl(0))&&/Restore it to a folder and back those files up as a new package/.test(lbl(0))&&!/Refill|Write to volume/.test(lbl(0)),'an adopted package with no known percentage is not called 0%: '+lbl(0));
 ck(!/Refill|Write to volume|0%|does not know/.test(copyVerifyLabel({verify_ok:true,volume_id:1,repair_files:'unrecorded'})),'a Search row, where the package is not known, gets no advice');
 ck(!/Refill|Write to volume/.test(lbl(10,{spanned:true})),'a spanned package has no single step');
 // --- Search says how many volumes, and how many copies are listed
@@ -78,6 +78,20 @@ __el('#bcnewkind').value='HDD';bcDiscSync();
 ck(__el('#bcmedia').style.display==='none','a hard drive does not');
 // --- the volume page can set its kind
 ck(UI_CALLS.has('setVolKindDlg'),'setVolKindDlg must be callable from a button');
+// --- the burn page: a disc may be given a volume, and starts on no choice
+ck(UI_CALLS.has('burnNextDlg'),'the burn button must be callable');
+const bp=volPicker([{volume:{id:5,label:'DISC-RW',kind:'OPTICAL'}}],[],{none:'No volume of its own (counts with other such discs)'});
+ck(/<option value="" selected disabled>Choose…<\/option>\s*<option value="none">No volume of its own/.test(bp),'the burn picker starts on Choose… and offers no volume: '+bp.slice(0,400));
+ck(/style="display:none;border-left/.test(bp),'the new-volume form is hidden until chosen');
+ck(/id="vol"[^>]*>\s*<option value="" selected disabled>Choose…<\/option>\s*<option value="none"/.test(volPicker([],[],{none:'x'})),'with no disc volumes the burn picker still starts on Choose…');
+__el('#vol').value='none';ck(JSON.stringify(volChoice())==='{}','no volume means nothing is sent');
+__el('#vol').value='';let t2='';try{volChoice()}catch(e){t2=e.message}ck(/Choose the volume/.test(t2),'no choice stops the burn');
+window._burnName='PKG-1';__el('#vol').value='none';burnLabelSync();ck(/PKG-1/.test(__el('#burnlabel').innerHTML),'the label to write is the package name');
+__el('#vol').value='new';__el('#nvlabel').value='DISC-7';burnLabelSync();ck(/DISC-7/.test(__el('#burnlabel').innerHTML),'the label to write follows a new volume: '+__el('#burnlabel').innerHTML);
+// --- discs on (unregistered) are said to count as one
+const cl=copiesLine({id:1,copies:[{volume_id:9,verify_ok:true},{volume_id:9,verify_ok:true}]},{9:{label:'(unregistered)'}});
+ck(/Give each disc its own volume to count it/.test(cl),'the note on unlabelled discs: '+cl);
+ck(!/Give each disc/.test(copiesLine({id:1,copies:[{volume_id:9,verify_ok:true}]},{9:{label:'(unregistered)'}})),'one disc needs no note');
 console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
 process.exit(__fail.length?1:0);
 `
@@ -102,10 +116,10 @@ func TestPackages_UnrecordedRepairMessageNamesAWorkingStep(t *testing.T) {
 		t.Errorf("made by Obelisk with par2 0%%: %q", m)
 	}
 	c = &Chunk{Name: "P", Par2: 0, Adopted: true}
-	if m := r.message(c, true, next); strings.Contains(m, "0%") || !strings.Contains(m, "does not know whether this package has repair files") || !strings.Contains(m, next) {
-		t.Errorf("adopted, percentage not recorded: %q", m)
-	}
-	if m := r.message(c, true, ""); strings.Contains(m, "0%") || !strings.Contains(m, "does not know") {
-		t.Errorf("adopted, no step: %q", m)
+	for _, nx := range []string{next, ""} {
+		if m := r.message(c, true, nx); strings.Contains(m, "0%") || strings.Contains(m, "Write to volume") || strings.Contains(m, "Refill") ||
+			!strings.Contains(m, "does not know whether this package has repair files") || !strings.Contains(m, "Restore it to a folder and back those files up as a new package.") {
+			t.Errorf("adopted, percentage not recorded: %q", m)
+		}
 	}
 }

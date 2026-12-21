@@ -4,7 +4,6 @@ package main
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 )
@@ -119,34 +118,105 @@ func TestPackages_SpannedSetsShareNoVolume(t *testing.T) {
 	}
 }
 
-// Two discs burned and read back right are two places, each on a volume of its own.
-func TestPackages_TwoBurnedDiscsAreTwoCopies(t *testing.T) {
+// burnFixture burns one package to "discs", each its own folder, through BurnNextOn.
+func burnFixture(t *testing.T) (*App, *Chunk, func(bv BurnVolume) error) {
+	t.Helper()
 	app, _ := newTestApp(t, nativeTools(t))
 	c, _ := privateChunk(t, app, "TWO-DISCS", false)
-	disc := t.TempDir()
 	cfg := mustConfig(t, app)
 	cfg.BurnCommand = `xorriso -outdev /dev/sr0 -volid "{LABEL}" -map "{SRC}" / -commit`
-	cfg.BurnVerifyMount = disc
-	if err := writeConfigForTest(app, cfg); err != nil {
-		t.Fatal(err)
-	}
+	var disc string
 	prev := runBurnProgram
-	runBurnProgram = func([]string) error { copyFolderFiles(t, c.StagedDir, disc, all); return nil }
+	runBurnProgram = func([]string) error {
+		if disc != "" {
+			copyFolderFiles(t, c.StagedDir, disc, all)
+		}
+		return nil
+	}
 	t.Cleanup(func() { runBurnProgram = prev })
+	n := 0
+	return app, c, func(bv BurnVolume) error {
+		n++
+		disc = t.TempDir() // one folder per disc
+		cfg.BurnVerifyMount = disc
+		if err := writeConfigForTest(app, cfg); err != nil {
+			t.Fatal(err)
+		}
+		q := app.Store.AddBurnQueue(BurnQueue{Name: fmt.Sprint("Q", n), MediaKind: "CUSTOM", Discs: []*BurnDisc{{ChunkID: c.ID, Status: "PENDING"}}})
+		_, err := app.BurnNextOn(q.ID, bv, noProg)
+		return err
+	}
+}
+
+// Discs burned without a volume of their own are recorded on "(unregistered)" and count
+// as one copy, because they cannot be told apart. No volume is made for them.
+func TestPackages_UnlabelledDiscsCountAsOne(t *testing.T) {
+	app, c, burn := burnFixture(t)
+	before := len(app.Store.Volumes())
 	for i := 0; i < 2; i++ {
-		q := app.Store.AddBurnQueue(BurnQueue{Name: fmt.Sprint("Q", i), MediaKind: "CUSTOM", Discs: []*BurnDisc{{ChunkID: c.ID, Status: "PENDING"}}})
-		if _, err := app.BurnNext(q.ID, noProg); err != nil {
-			t.Fatalf("burn %d: %v", i, err)
+		if err := burn(BurnVolume{}); err != nil {
+			t.Fatal(err)
 		}
 	}
 	got := app.Store.Chunk(c.ID)
-	if n := got.VerifiedCopyCount(); n != 2 {
-		t.Errorf("two good discs count as %d: %+v", n, got.Copies)
+	if n := got.VerifiedCopyCount(); n != 1 {
+		t.Errorf("two unlabelled discs count as %d: %+v", n, got.Copies)
 	}
-	for _, cp := range got.Copies {
-		if v := app.Store.Volume(cp.VolumeID); v == nil || v.Kind != "OPTICAL" || strings.Contains(v.Label, "unregistered") {
-			t.Errorf("a burned disc sits on %+v", v)
+	if len(got.Copies) != 2 {
+		t.Errorf("both burns are on record: %d", len(got.Copies))
+	}
+	if after := len(app.Store.Volumes()); after > before+1 { // only "(unregistered)" may appear
+		t.Errorf("volumes grew from %d to %d", before, after)
+	}
+}
+
+// A disc given a new volume of its own is its own place; the volume is made once the
+// burn is done. Two burns onto one volume count once, a rewritable disc burned twice
+// included.
+func TestPackages_DiscsWithTheirOwnVolume(t *testing.T) {
+	app, c, burn := burnFixture(t)
+	for _, l := range []string{"DISC-A", "DISC-B"} {
+		if err := burn(BurnVolume{New: &Volume{Label: l, Kind: "OPTICAL"}}); err != nil {
+			t.Fatal(err)
 		}
+	}
+	if n := app.Store.Chunk(c.ID).VerifiedCopyCount(); n != 2 {
+		t.Errorf("two discs with a volume each count as %d", n)
+	}
+	one := app.Store.AddVolume(Volume{Label: "RW-DISC", Kind: "OPTICAL"})
+	for i := 0; i < 2; i++ {
+		if err := burn(BurnVolume{ID: one.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := app.Store.Chunk(c.ID).VerifiedCopyCount(); n != 3 {
+		t.Errorf("a disc burned twice onto one volume counts once more, not twice: %d", n)
+	}
+}
+
+// A volume the person named is not left behind by a burn that failed, and a volume
+// that does not exist is refused before anything is burned.
+func TestPackages_FailedBurnLeavesNoVolume(t *testing.T) {
+	app, _, burn := burnFixture(t)
+	runBurnProgram = func([]string) error { return fmt.Errorf("the burner is empty") }
+	before := len(app.Store.Volumes())
+	if err := burn(BurnVolume{New: &Volume{Label: "NEVER", Kind: "OPTICAL"}}); err == nil {
+		t.Fatal("the burn should have failed")
+	}
+	runBurnProgram = func([]string) error { return nil } // burns, but nothing is on the disc to read back
+	if err := burn(BurnVolume{New: &Volume{Label: "NEVER", Kind: "OPTICAL"}}); err == nil {
+		t.Fatal("an unreadable disc should have failed")
+	}
+	for _, v := range app.Store.Volumes() {
+		if v.Label == "NEVER" {
+			t.Errorf("a failed burn left volume %+v", v)
+		}
+	}
+	if after := len(app.Store.Volumes()); after > before+1 {
+		t.Errorf("volumes grew from %d to %d", before, after)
+	}
+	if err := burn(BurnVolume{ID: 9999}); err == nil {
+		t.Error("a volume that does not exist must be refused")
 	}
 }
 
@@ -202,4 +272,61 @@ func TestPackages_ImportedVolumeKind(t *testing.T) {
 	if kinds["NOKIND"] != "OTHER" || kinds["TAPEY"] != "TAPE" {
 		t.Errorf("imported kinds: %v", kinds)
 	}
+}
+
+// A file kept by two packages: a mirror on volume 1 and a spanned set on volumes 1 and
+// 2. They share volume 1, so the file has one place, whatever the order, and does not
+// read COMPLETE for 2 copies.
+func TestPackages_FileCopiesShareNoVolumeAcrossPackages(t *testing.T) {
+	now := time.Now()
+	vols := map[int]*Volume{1: vk(1, "HDD"), 2: vk(2, "HDD"), 3: vk(3, "SSD")}
+	mirror := &Chunk{Copies: []Copy{{VolumeID: 1, VerifyOK: okp(), LastVerifiedAt: &now}}}
+	set := &Chunk{Spanned: true, VerifiedAt: &now, Copies: []Copy{{VolumeID: 1, VerifyOK: okp(),
+		Segments: []Segment{{VolumeID: 1, Status: "VERIFIED"}, {VolumeID: 2, Status: "VERIFIED"}}}}}
+	other := &Chunk{Copies: []Copy{{VolumeID: 3, VerifyOK: okp(), LastVerifiedAt: &now}}}
+	merge := func(cs ...*Chunk) map[string]physCopy {
+		m := map[string]physCopy{}
+		for _, c := range cs {
+			for k, pc := range chunkPhysCopies(c, vols, nil) {
+				m[k] = pc
+			}
+		}
+		return m
+	}
+	prof := &Profile{RequiredCopies: 2, RequiredDistinctMediaKinds: 1, VerifyDueMonths: 12}
+	for _, order := range [][]*Chunk{{mirror, set}, {set, mirror}} {
+		d := dimsFromCopies(merge(order...), prof)
+		if d.copies != 1 || statusFor(prof, d) == StatusComplete {
+			t.Errorf("a mirror and a set that share a volume: %d copies, %s", d.copies, statusFor(prof, d))
+		}
+	}
+	if d := dimsFromCopies(merge(mirror, set, other), prof); d.copies != 2 {
+		t.Errorf("a third package on its own volume is a second place: %d", d.copies)
+	}
+}
+
+// A kind that cannot be saved is not left set, and what is returned is a copy.
+func TestPackages_SetVolumeKindUndoneWhenNotSaved(t *testing.T) {
+	app := newSetupApp(t)
+	v := app.Store.AddVolume(Volume{Label: "FOUND", Kind: "OTHER"})
+	got, err := app.Store.SetVolumeKind(v.ID, "HDD")
+	if err != nil || got.Kind != "HDD" {
+		t.Fatal(got, err)
+	}
+	got.Kind = "TAPE" // the caller's copy is its own
+	if app.Store.Volume(v.ID).Kind != "HDD" {
+		t.Error("the returned volume is the stored one")
+	}
+	app.Store.mu.Lock()
+	app.Store.held = "a restore"
+	app.Store.mu.Unlock()
+	if _, err := app.Store.SetVolumeKind(v.ID, "SSD"); err == nil {
+		t.Error("a held catalog cannot save the change")
+	}
+	if k := app.Store.Volume(v.ID).Kind; k != "HDD" {
+		t.Errorf("an unsaved change was kept: %s", k)
+	}
+	app.Store.mu.Lock()
+	app.Store.held = ""
+	app.Store.mu.Unlock()
 }

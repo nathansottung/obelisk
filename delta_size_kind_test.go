@@ -86,3 +86,26 @@ func TestPackages_DriveSizeKnowsFAT32(t *testing.T) {
 		}
 	}
 }
+
+// A chosen media type is refused for a drive or a mirror, or when it does not fit the
+// volume's kind, before any volume is made.
+func TestPackages_MediaKindChoiceIsChecked(t *testing.T) {
+	cases := []struct {
+		chosen, vol, mode string
+		ok                bool
+	}{
+		{"", "HDD", ModeMirror, true},
+		{"BD-R25", "OPTICAL", ModePackage, true},
+		{"LTO9", "TAPE", ModePackage, true},
+		{"BD-R25", "HDD", ModePackage, false},
+		{"BD-R25", "OPTICAL", ModeMirror, false},
+		{"BD-R25", "TAPE", ModePackage, false},
+		{"LTO8", "OPTICAL", ModePackage, false},
+		{"NOPE", "OPTICAL", ModePackage, false},
+	}
+	for _, tc := range cases {
+		if err := checkMediaKind(tc.chosen, tc.vol, tc.mode); (err == nil) != tc.ok {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}

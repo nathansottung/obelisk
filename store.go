@@ -3175,23 +3175,28 @@ func (s *Store) SetVolumeLocation(volumeID, locationID int) error {
 // TAPE, OPTICAL, OTHER). It is the only way to settle a drive whose kind was
 // not known when it was found. It changes no catalog format: the kind is already
 // a field of the volume.
-func (s *Store) SetVolumeKind(volumeID int, kind string) (*Volume, error) {
+func (s *Store) SetVolumeKind(volumeID int, kind string) (Volume, error) {
 	k, ok := validVolumeKind(kind)
 	if !ok {
-		return nil, fmt.Errorf("%q is not a kind of volume: choose hard drive, SSD, flash drive, tape, disc or other", kind)
+		return Volume{}, fmt.Errorf("%q is not a kind of volume: choose hard drive, SSD, flash drive, tape, disc or other", kind)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, v := range s.c.Volumes {
 		if v.ID == volumeID {
 			if v.Label == "(unregistered)" {
-				return nil, fmt.Errorf("the (unregistered) volume stands for media Obelisk could not place; its kind cannot be set")
+				return Volume{}, fmt.Errorf("the (unregistered) volume stands for media Obelisk could not place; its kind cannot be set")
 			}
+			old := v.Kind
 			v.Kind = k
-			return v, s.save()
+			if err := s.save(); err != nil {
+				v.Kind = old // the change was not kept, so it is not shown either
+				return Volume{}, err
+			}
+			return *v, nil
 		}
 	}
-	return nil, fmt.Errorf("volume %d not found", volumeID)
+	return Volume{}, fmt.Errorf("volume %d not found", volumeID)
 }
 
 // LocationStats returns per-location volume counts + total device bytes, for the

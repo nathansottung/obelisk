@@ -817,3 +817,32 @@ func fileSystemAt(path string) string {
 	}
 	return ""
 }
+
+// checkMediaKind refuses a chosen media type that does not belong: it applies only to
+// packages on a disc or tape volume, never to a drive or a mirror, and a disc type
+// is for a disc volume, a tape type for a tape. Empty means none was chosen.
+func checkMediaKind(chosen, volKind, mode string) error {
+	c := strings.ToUpper(strings.TrimSpace(chosen))
+	if c == "" {
+		return nil
+	}
+	if MediaPresets[c] <= 0 {
+		return fmt.Errorf("%q is not a media type", chosen)
+	}
+	k := strings.ToUpper(strings.TrimSpace(volKind))
+	if mode == ModeMirror || (k != "OPTICAL" && k != "TAPE") {
+		return fmt.Errorf("a media type applies only to packages on a disc or tape volume; a drive or a mirror is sized by its free space")
+	}
+	isTape := strings.HasPrefix(c, "LTO")
+	if (k == "TAPE") != isTape {
+		return fmt.Errorf("%s does not fit a %s volume", c, strings.ToLower(mediaVolumeWord(k)))
+	}
+	return nil
+}
+
+func mediaVolumeWord(k string) string {
+	if k == "OPTICAL" {
+		return "disc"
+	}
+	return "tape"
+}

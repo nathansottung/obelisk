@@ -9,7 +9,7 @@ import (
 // wins); a path under none is unknown, as a network share is.
 func stubVolumes(t *testing.T, ids map[string]string) {
 	old := volumeIdentityOf
-	volumeIdentityOf = func(p string) (string, bool) {
+	volumeIdentityOf = func(p string, exact bool) (string, bool) {
 		best, id := "", ""
 		for pre, v := range ids {
 			if strings.HasPrefix(p, pre) && len(pre) > len(best) {
@@ -68,7 +68,22 @@ func TestPackages_SameVolumeReal(t *testing.T) {
 		t.Errorf("two temp folders: same=%v known=%v", s, k)
 	}
 	if s, k := sameVolume(a+"/not/yet/made", b); !s || !k {
-		t.Errorf("a folder not made yet: same=%v known=%v", s, k)
+		t.Errorf("a destination not made yet is placed by its parent: same=%v known=%v", s, k)
+	}
+	// A source that is gone (an unplugged drive's folder) is not placed by its parent.
+	if s, k := sameVolume(a, b+"/gone/photos"); s || k {
+		t.Errorf("a source that does not exist: same=%v known=%v", s, k)
+	}
+}
+
+// A path on a network mount is recognised from the mount table alone.
+func TestPackages_NetworkMountFromTable(t *testing.T) {
+	table := "/dev/sda1 / ext4 rw 0 0\nnas:/vol /mnt/nas nfs4 rw 0 0\n//srv/s /mnt/share cifs rw 0 0\n/dev/sdb1 /mnt/usb exfat rw 0 0\nuser@h:/d /mnt/ssh fuse.sshfs rw 0 0\n/dev/sdc1 /mnt/blk fuse.fuseblk rw 0 0"
+	for p, want := range map[string]bool{"/mnt/nas/b": true, "/mnt/share": true, "/mnt/ssh/x/y": true, "/home/u": false,
+		"/mnt/usb/b": false, "/mnt/blk/b": false, "/mnt/nasty/b": false} {
+		if got := pathOnNetworkMount(table, p); got != want {
+			t.Errorf("%s: %v, want %v", p, got, want)
+		}
 	}
 }
 

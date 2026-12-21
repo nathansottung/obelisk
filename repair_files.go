@@ -235,11 +235,11 @@ func (r repairCheck) message(c *Chunk, credited bool, next string) string {
 		case !c.Adopted:
 			// Obelisk made this package, so it knows it was made without them.
 			return m + " This package was made without repair files (par2 is 0%), so a new copy would not have them either."
-		case next != "":
+		default:
 			// An adopted package does not record its percentage; its set may be beside it.
-			return m + " Obelisk does not know whether this package has repair files. If it does, to make a copy that has them on record, " + next
+			// A write from staging cannot give it repair files, so the step is a new package.
+			return m + " Obelisk does not know whether this package has repair files. Restore it to a folder and back those files up as a new package."
 		}
-		return m + " Obelisk does not know whether this package has repair files."
 	}
 	return ""
 }

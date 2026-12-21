@@ -171,6 +171,7 @@ type physCopy struct {
 	kinds      map[string]bool
 	offsite    bool
 	locations  map[int]bool // distinct Location IDs this copy touches (0 = unassigned)
+	vols       []int        // the volumes this copy sits on, sorted, for the shares-no-volume rule across packages
 	verifiedAt *time.Time
 }
 
@@ -214,7 +215,9 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 		}
 		// A set counts only if it shares no tape's volume with one already counted.
 		for _, ps := range disjointPlaces(found) {
-			out[ps.Key] = byKey[ps.Key]
+			pc := byKey[ps.Key]
+			pc.vols = ps.Vols
+			out[ps.Key] = pc
 		}
 		return out
 	}
@@ -230,6 +233,7 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 			kinds:      map[string]bool{normalizeKind(v.Kind): true},
 			offsite:    volumeOffsite(v, locs),
 			locations:  map[int]bool{v.LocationID: true},
+			vols:       []int{cp.VolumeID},
 			verifiedAt: cp.LastVerifiedAt,
 		}
 	}
@@ -253,6 +257,7 @@ func dimsFromCopies(cps map[string]physCopy, prof *Profile) fileDims {
 	// still matter for display but the profile-relative checks are skipped, and
 	// statusFor(nil, …) short-circuits to UNASSIGNED. Guarding here keeps every
 	// caller (Search, Protection) crash-safe for archives with no assignment.
+	cps = disjointCopies(cps)
 	kindSet := map[string]bool{}
 	unknownKind := false
 	locSet := map[int]bool{}
@@ -286,6 +291,25 @@ func dimsFromCopies(cps map[string]physCopy, prof *Profile) fileDims {
 	}
 	d.locations = len(locSet)
 	return d
+}
+
+// disjointCopies keeps, of the verified copies a file has across all its packages,
+// those that share no volume with one already kept (disjointPlaces), so a mirror on
+// volume 1 and a spanned set on volumes 1 and 2 in another package are one place.
+// The same rule as within one package, and independent of order.
+func disjointCopies(cps map[string]physCopy) map[string]physCopy {
+	if len(cps) < 2 {
+		return cps
+	}
+	in := make([]placeSet, 0, len(cps))
+	for k, pc := range cps {
+		in = append(in, placeSet{Key: k, Vols: pc.vols})
+	}
+	out := make(map[string]physCopy, len(cps))
+	for _, p := range disjointPlaces(in) {
+		out[p.Key] = cps[p.Key]
+	}
+	return out
 }
 
 // statusFor derives the single canonical status for a resolved profile + dims.
