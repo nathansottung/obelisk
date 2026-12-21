@@ -33,7 +33,7 @@ nav a{display:block;padding:10px 22px;color:#cfd6d0;text-decoration:none;font-si
   border-left:3px solid transparent}
 nav a:hover{background:#28352f}
 nav a.on{background:#28352f;color:#fff;border-left-color:#b9c8bf}
-nav .lamp{flex:none;margin:12px 22px 0;padding:10px 12px;border:1px solid #3a4a42;border-radius:4px;
+nav .lamp{flex:none;min-height:50px;margin:12px 22px 0;padding:10px 12px;border:1px solid #3a4a42;border-radius:4px;
   font:11.5px var(--mono);color:#9fb2a7}
 nav .lamp b{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px}
 nav .lamp.ok b{background:#6fbf9a}.lamp.bad b{background:#e08573}nav .lamp.idle b{background:#a9b4ae}
@@ -190,7 +190,7 @@ label.row>*:not(input){min-width:0;overflow-wrap:anywhere}
 .full{width:100%}
 @media (min-width:761px){nav{position:sticky;top:0;height:100vh;overflow:hidden}nav #navgroups{overflow-y:auto;overscroll-behavior:contain}}
 /* Packages and Restore show a wide table. Below 1200px the panel scrolls sideways and the buttons stay pinned at its right edge, so they are always in reach. */
-@media (max-width:1200px){#view[data-v=packages] .panel,#view[data-v=restore] .panel{overflow-x:auto}#view[data-v=packages] td.row,#view[data-v=restore] td.row{display:table-cell;position:sticky;right:0;background:var(--panel);text-align:right}#view[data-v=packages] td.row .btn,#view[data-v=restore] td.row .btn{margin:2px 0}#view[data-v=packages] .rail,#view[data-v=restore] .rail{min-width:110px}}
+@media (max-width:1200px){#view[data-v=packages] .panel,#view[data-v=restore] .panel{overflow-x:auto}#view[data-v=packages] td.row,#view[data-v=restore] td.row{display:table-cell;position:sticky;right:0;background:var(--panel);box-shadow:18px 0 0 var(--panel);text-align:right}#view[data-v=packages] td:first-child,#view[data-v=restore] td:first-child{overflow-wrap:anywhere}#view[data-v=packages] td.row .btn,#view[data-v=restore] td.row .btn{margin:2px 0}#view[data-v=packages] .rail,#view[data-v=restore] .rail{min-width:110px}}
 @media (max-width:760px){body{flex-direction:column}nav{width:100%;min-height:0}nav a{border-left:none}main{padding:18px}
   nav .grphdr{padding:10px 18px}nav a{padding:9px 18px}}
 
@@ -5254,7 +5254,6 @@ function renderNav(){
   const box=$('#navgroups');if(!box)return;
   const active=(location.hash||'#home').slice(1).split('/')[0];
   const guided=_uiMode==='guided';
-  const keep=box.scrollTop||0;
   const link=([v,label,desc])=>`<a href="#${v}" data-v="${v}" title="${esc(desc)}" data-desc="${esc(desc)}"${v===active?' class="on"':''}>${esc(label)}${(v==='home'&&_navStart)?'<span class="navstart">start here</span>':''}</a>`;
   box.innerHTML=NAV_GROUPS.map(g=>{
     // Guided trims each group to its core items; Standard/Everything show all.
@@ -5269,7 +5268,6 @@ function renderNav(){
       <div class="grpitems">${items.map(link).join('')}</div></div>`;
   }).join('');
   const mode=$('#navmode');if(mode)mode.innerHTML=navModeControl();
-  box.scrollTop=keep;
   // keep the current item in view inside the list, and nothing else
   const on=box.querySelector&&box.querySelector('a.on');
   if(on&&on.getBoundingClientRect){const b=box.getBoundingClientRect(),r=on.getBoundingClientRect();

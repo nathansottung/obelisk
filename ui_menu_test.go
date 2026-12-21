@@ -116,7 +116,9 @@ func TestMenu_PackagesFitsSmallWindow(t *testing.T) {
 	s := menuPage(t)
 	for _, want := range []string{
 		"@media (max-width:1200px){#view[data-v=packages] .panel,#view[data-v=restore] .panel{overflow-x:auto}",
-		"td.row{display:table-cell;position:sticky;right:0;background:var(--panel);text-align:right}",
+		"td.row{display:table-cell;position:sticky;right:0;background:var(--panel);box-shadow:18px 0 0 var(--panel);text-align:right}",
+		"#view[data-v=packages] td:first-child,#view[data-v=restore] td:first-child{overflow-wrap:anywhere}",
+		"nav .lamp{flex:none;min-height:50px;",
 		"view.dataset.v=v;",
 	} {
 		if !strings.Contains(s, want) {
