@@ -15,8 +15,8 @@ package main
 //     execute the move; serial binding makes that safe (a drive only advances the
 //     plan when its real serial matches).
 //
-// Exports contain paths and hashes but ZERO file content — safe to email your
-// organization scheme; it contains no images.
+// Exports contain paths and hashes but ZERO file content. They do list file names,
+// folder names, hashes and where copies are, so they are for people who may see those.
 
 import (
 	"bytes"
@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const exportNoContentNote = "This document lists file paths, hashes, and locations — it contains NO file content (no images, no bytes). Safe to email or print; it cannot reconstruct your data, only the knowledge of what should exist and where."
+const exportNoContentNote = "This document holds NO file content (no images, no bytes). It does list your file names, folder names, hashes and where copies are, so share it only with people who may see those. It cannot rebuild your data, only the knowledge of what should exist and where."
 
 // ---- structure export types --------------------------------------------
 

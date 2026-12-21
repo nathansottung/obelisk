@@ -382,7 +382,7 @@ how to get any that are missing.
 
 | # | Do this | What happens |
 |---|---------|--------------|
-| 1 | **Vault → Create archive** (name it "Personal") | an *Archive* is a body of work you keep together |
+| 1 | **Archives → Create archive** (name it "Personal") | an *Archive* is a body of work you keep together |
 | 2 | **Scan folder…** and point at a directory | every file is walked and SHA-256 hashed into the catalog |
 | 3 | **Plan packages…**, pick a media size (e.g. BD-R25), set redundancy | files are grouped into media-sized *packages* |
 | 4 | **Build** a package, then **Write…** to a drive/mount/folder | tar → (encrypt) → par2, streamed to media, then **read back and hashed** |
@@ -655,7 +655,7 @@ on the wrong medium reads as `OUT_OF_POLICY`).
 
 There's a moment in every archival workflow that software usually skips: the
 *ceremony* of declaring a volume **done**. You've written the copies, verified
-them, and now the tape or drive is going into the vault. Finalize is that
+them, and now the tape or drive is going away on a shelf. Finalize is that
 moment made explicit — the digital equivalent of taping the box shut, signing
 the lid, and shelving it.
 
@@ -665,7 +665,7 @@ is there because skipping it is how archives rot:
 - **Every copy on the volume verified within N days** (`finalize_verify_days`,
   default 30) — you don't seal a box you haven't recently confirmed is intact.
 - **Free-space buffer respected** (`buffer_pct`, default 5%) — *full drives die
-  young*, so a nearly-full volume isn't vault-ready.
+  young*, so a nearly-full volume isn't ready to store away.
 - **SMART not failing** — when drive-health data exists and `smart_block_finalize`
   is on, a drive reporting failure/advisory won't seal.
 
@@ -1116,8 +1116,9 @@ where a move would put them — travels as small, hash-keyed documents:
   (a drive only advances the plan when its real serial matches).
 
 > **These exports contain paths and hashes but ZERO file content — no media, no
-> bytes.** It is safe to email your organization scheme or print it; it cannot
-> reconstruct your data, only the map of what should exist and where. The Markdown
+> bytes.** They do list your file names, folder names, hashes and where copies
+> are, so share them only with people who may see those. They cannot rebuild
+> your data, only the map of what should exist and where. The Markdown
 > companion (`STRUCTURE-<archive>.md`) is included in every Recovery Kit.
 
 ---
@@ -1209,8 +1210,8 @@ every disc's `RESTORE.txt` says so in plain words, and the three-tool restore
 |---|---|
 | ![Home dashboard](docs/img/home.png) | ![Getting Started checklist](docs/img/getting-started.png) |
 | *Home: pipeline map + per-archive health board* | *Guided first run when the catalog is empty* |
-| ![Vault & archives](docs/img/vault.png) | ![Packages lifecycle](docs/img/packages.png) |
-| *Vault: archives, search, drift* | *Packages: build → write → verify* |
+| ![Archives](docs/img/vault.png) | ![Packages lifecycle](docs/img/packages.png) |
+| *Archives: list, search, drift* | *Packages: build → write → verify* |
 | ![Volumes & copies](docs/img/volumes.png) | ![Verify & redundancy](docs/img/verify.png) |
 | *Volumes: where the bytes live* | *Redundancy & verify history* |
 

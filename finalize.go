@@ -3,7 +3,7 @@ package main
 // finalize.go — the "close the box and label it" ceremony.
 //
 // Finalizing a volume is an explicit, gated act that declares it DONE and
-// vault-ready. It is deliberately more than a flag: preconditions are enforced
+// ready to store away. It is deliberately more than a flag: preconditions are enforced
 // (a forced override demands a typed confirmation and is audit-logged), the
 // medium is made self-documenting (a seal record + regenerated inventory +
 // catalog snapshot written onto the volume itself), and the volume is SEALED so

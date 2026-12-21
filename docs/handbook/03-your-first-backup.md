@@ -18,13 +18,13 @@ Have your external hard drive plugged in. A "mounted" drive means it shows up wi
 
 ## Step 1: Create an Archive
 
-1. Click the **Vault** tab on the left.
-   You should see the Vault page with a **Create archive** box.
+1. Click the **Archives** tab on the left.
+   You should see the Archives page with a **Create archive** box.
 
 2. In the **Create archive** box, type a clear name, for example `Family Photos`, and confirm it.
    You should now see a new row for `Family Photos` in the list of archives.
 
-![The Vault tab with a new archive named Family Photos](../img/03-create-archive.png)
+![The Archives tab with a new archive named Family Photos](../img/03-create-archive.png)
 
 Each archive row has buttons: **Scan folder…**, **Plan packages…**, **Mirror backup…**, **Protection…**, and **Rescan & compare**. We will use the first three.
 
@@ -50,7 +50,7 @@ Scanning reads your files and records a "hash" for each one. A "hash" is a short
 
 ![The Jobs tab showing a scan job in progress](../img/03-scan-job.png)
 
-5. Go back to the **Vault** tab.
+5. Go back to the **Archives** tab.
    The `Family Photos` row should now show a **file count** (how many files it found). That number means the scan worked.
 
 ---
@@ -156,7 +156,7 @@ That RESTORE.txt is your safety net. Your backup does not depend on this app bei
 
 ## How to know it worked
 
-- The archive in **Vault** shows a **file count** after scanning.
+- The archive in **Archives** shows a **file count** after scanning.
 - On **Packages**, your package's lifecycle rail reached **VERIFIED** (not red/FAILED).
 - On the **Volumes** tab, your drive appears with the **label** and **location** you gave it, holding one **Copy**.
 - Opening the drive shows the package folder with `NAME.tar`, `NAME.par2`, `NAME.manifest.json`, and `RESTORE.txt`.
@@ -171,7 +171,7 @@ That RESTORE.txt is your safety net. Your backup does not depend on this app bei
 
 ## Screenshots to capture
 
-- `../img/03-create-archive.png` — The Vault tab with a new archive named Family Photos.
+- `../img/03-create-archive.png` — The Archives tab with a new archive named Family Photos.
 - `../img/03-scan-job.png` — The Jobs tab showing a scan job in progress.
 - `../img/03-plan-packages.png` — The Plan packages dialog with a target size chosen.
 - `../img/03-build-staged.png` — The Packages tab showing the lifecycle rail reaching STAGED.

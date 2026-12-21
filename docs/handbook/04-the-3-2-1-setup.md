@@ -45,7 +45,7 @@ change anything. Here is how to check or set it.
 
 ![The Protection tab assigning the 3-2-1 Standard profile](../img/04-assign-profile.png)
 
-You can also reach this from the **Vault** tab using the **Protection…** button on the archive's row.
+You can also reach this from the **Archives** tab using the **Protection…** button on the archive's row.
 
 ---
 

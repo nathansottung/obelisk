@@ -12,7 +12,7 @@ copies. The others are listed as not verified or damaged.
 
 ### Archive
 A body of work you keep together and manage as a unit — for example "Family
-Photos" or "Wedding Business." You create archives on the **Vault** tab. An
+Photos" or "Wedding Business." You create archives on the **Archives** tab. An
 archive is just a grouping; your real files stay where they are.
 
 ### Catalog
@@ -33,7 +33,7 @@ reads the drives.
 ### Drift
 What has **changed in your source folders since you backed them up**: files added
 ("unarchived"), changed, missing, or moved. You check for drift with "Rescan &
-compare" on the **Vault** tab.
+compare" on the **Archives** tab.
 
 ### Encryption
 Scrambling a package so only someone with the secret passphrase can read it. It is
@@ -83,7 +83,7 @@ A file (`NAME.manifest.json`) written next to each package on the media, listing
 exactly which files are inside it. Human-readable.
 
 ### Mirror
-Plain files copied straight onto a drive (via "Mirror backup…" on the **Vault**
+Plain files copied straight onto a drive (via "Mirror backup…" on the **Archives**
 tab), so you can open them with any file manager — no unpacking, no key. The
 browsable cousin of a sealed **package**.
 

@@ -45,7 +45,7 @@ You should now see each package on that medium pass its full check. A package th
 
 The second step looks the other way — at your **original source folders** — to see what has changed since you backed up. This is called drift.
 
-1. Open the **Vault** tab.
+1. Open the **Archives** tab.
 2. Find the archive you want to check.
 3. Choose **Rescan & compare** for that archive.
 4. Let it re-fingerprint your source folders. Watch the **Jobs** tab for progress.

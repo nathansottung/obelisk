@@ -538,7 +538,7 @@ func parseSearchDate(v string, endOfDay bool) time.Time {
 	return time.Time{}
 }
 
-// sealGuard refuses a write targeting a SEALED (finalized, vault-ready) volume.
+// sealGuard refuses a write targeting a SEALED (finalized, ready to store away) volume.
 // A newly-registered inline volume (id 0 here, created by resolveVolume) is never
 // sealed, so only an explicit existing volume_id can trip this.
 func sealGuard(app *App, volumeID int) error {
@@ -546,7 +546,7 @@ func sealGuard(app *App, volumeID int) error {
 		return nil
 	}
 	if v := app.Store.Volume(volumeID); v != nil && v.Sealed {
-		return fmt.Errorf("volume %q is SEALED (vault-ready) — unseal it first to write; unseal is audit-logged", v.Label)
+		return fmt.Errorf("volume %q is SEALED (ready to store away) — unseal it first to write; unseal is audit-logged", v.Label)
 	}
 	return nil
 }

@@ -546,7 +546,7 @@ function dockIngestAnyway(sid,path,mode,level){const d=$('#dlg');if(d)d.close();
 /* ---- inline help: one shared panel, content in one object (easy to edit) ---- */
 const HELP={
   home:['Home — archive health at a glance','This board shows the state of everything you keep. The strip across the top (Catalog → Package → Write → Verify) shows live totals for each stage of the pipeline and doubles as navigation — click a stage to go there. The table below breaks every archive down by package status, protection (verified copies vs. your goal), unresolved drift, and packages due for re-verification. Every number links straight to the relevant view.'],
-  vault:['Vault — archives & file search','An Archive is a body of work you keep together (e.g. "Personal", "Client Work"). Scan folders into it — every file is SHA-256 hashed at the source. Plan groups files into media-sized packages; Rescan & compare detects what changed since you backed up. The search box answers the real questions: which package and which physical volume holds a given file — searchable by path, by SHA-256 (exact or prefix, to ask "is THIS file backed up?"), by extension, and by protection status, scoped to one archive (e.g. "show me every unprotected original").'],
+  vault:['Archives — what you keep, and file search','An Archive is a body of work you keep together (e.g. "Personal", "Client Work"). Scan folders into it — every file is SHA-256 hashed at the source. Plan groups files into media-sized packages; Rescan & compare detects what changed since you backed up. The search box answers the real questions: which package and which physical volume holds a given file — searchable by path, by SHA-256 (exact or prefix, to ask "is THIS file backed up?"), by extension, and by protection status, scoped to one archive (e.g. "show me every unprotected original").'],
   protection:['Protection — the 3-2-1 model, made explicit','The real 3-2-1 rule has THREE dimensions: how many copies, across how many distinct kinds of media, and how many offsite. A Profile expresses all three; you assign one to an Archive and, optionally, override it on any folder path (nearest-ancestor-wins). Every file then gets exactly one of six statuses — Unassigned, Not backed up, Partial, Complete, Over-complete, Out-of-policy — always shown as colour + icon + text. Only verified copies count toward requirements. Built-in profiles are immutable; duplicate one to start a custom policy.'],
   integrity:['Integrity — how hard each copy is proven','The app has many independent assurance knobs — build verification depth, par2 redundancy, routine verify level, the re-verify window, read-back. This panel unifies them into three presets: ARCHIVAL (prove everything — for anything irreplaceable), BALANCED, and FAST (skip proving contents — only for re-creatable data, and flagged amber). Pick one globally or override per archive; every individual knob stays editable, at which point the preset reads "Custom". Read-back after every write is always on and cannot be disabled. Each package\'s manifest and each volume inventory record the effective settings used, so the media self-document how much assurance they were built with.'],
   packages:['Packages — the archival units','A Package is one self-contained, media-sized unit: a tar of files + par2 parity + manifest + RESTORE.txt (a self-describing archival bundle — an OAIS AIP, in plain English). The lifecycle rail reads PLANNED → BUILDING → STAGED → WRITING → WRITTEN → VERIFIED; red means FAILED. Build a package, then Write it to a volume with read-back verification. Packages too big for one medium are spanned across several, one tape at a time.'],
@@ -1346,7 +1346,7 @@ function setupSteps(cfg,pre,facts,st){
   const verified=!!facts.verified_copy;
   const hasArchive=facts.archives>0||built; // a package implies the steps before it
   const hasScan=!!facts.scanned||built;
-  const p6=facts.packages?['packages','Go to Packages →']:['vault','Go to Vault →'];
+  const p6=facts.packages?['packages','Go to Packages →']:['vault','Go to Archives →'];
   const reqs=(st&&st.requirements)||[];
   const wants=t=>reqs.some(r=>r.target===t);
   const sourceless=(st&&st.archive_kind)==='SOURCELESS';
@@ -1368,11 +1368,11 @@ function setupSteps(cfg,pre,facts,st){
   items.push(
     ['Set a staging folder','Big, fast scratch space where packages are built before being written to media.',staging,'settings','Go to staging folder',false,'','st'],
     sourceless
-      ? ['Create your first archive','A scattered-drives archive — it has no source folder; its files come from the drives you adopt into it.',hasArchive,'vault','Go to Vault →']
-      : ['Create your first archive','A body of work you keep together — e.g. "Personal" or "Client Work". It has a source folder you scan.',hasArchive,'vault','Go to Vault →'],
+      ? ['Create your first archive','A scattered-drives archive — it has no source folder; its files come from the drives you adopt into it.',hasArchive,'vault','Go to Archives →']
+      : ['Create your first archive','A body of work you keep together — e.g. "Personal" or "Client Work". It has a source folder you scan.',hasArchive,'vault','Go to Archives →'],
     sourceless
       ? ['Adopt a drive into it','Plug in a drive; Obelisk hashes every file and records what it holds — no source folder needed.',hasScan,'dock','Inventory drives →']
-      : ['Scan a folder into it','Reads every file in the folder and records a unique fingerprint of each — the start of the safety trail.',hasScan,'vault','Go to Vault →'],
+      : ['Scan a folder into it','Reads every file in the folder and records a unique fingerprint of each — the start of the safety trail.',hasScan,'vault','Go to Archives →'],
     ['Plan & build a package','Group files into a disc- or tape-sized set, then build it into one sealed, repairable bundle.',built,p6[0],p6[1]]
   );
   // The write step names only the media the user picked.
@@ -1446,11 +1446,14 @@ const SETUP_Q2=[
   ['both','Both','A main place plus extra drives on the side'],
 ];
 const SETUP_Q3=['drives','nas','tape','optical','cloud'];
-const SETUP_Q4=[
-  ['guided','Guided','Core journey only; advanced tools tucked behind a reveal; a one-line purpose on every screen'],
-  ['standard','Standard','Full navigation; advanced settings behind an “Advanced” disclosure'],
-  ['complete','Everything','Everything visible and dense; no hand-holding'],
+// How much to show: the ONE list. The first-run picker, the setup question, Settings,
+// the nav foot and modeLabel all read it. The saved values stay guided/standard/complete.
+const UI_MODES=[
+  ['guided','Guided','The main tools only, with a line on each screen saying what it is for. Advanced settings are folded away.'],
+  ['standard','Standard','All the tools, no explaining lines. Advanced settings are folded away.'],
+  ['complete','Everything','All the tools, with advanced settings open and no explaining lines.'],
 ];
+const SETUP_Q4=UI_MODES;
 const SETUP_Q5=[
   ['ARCHIVAL','Most careful','Prove every backup holds your files and decrypts, re-read clean. Slowest builds — best for anything irreplaceable.'],
   ['BALANCED','Balanced','Prove contents; lighter routine re-checks. A solid middle ground.'],
@@ -1534,7 +1537,7 @@ function renderSetup(){
       const link=r.link_url?` · <a href="${esc(r.link_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(r.link_text)} →</a>`:'';
       const need=on?`<span class="oneed">${esc(r.need)}${link}</span>`:'';
       return card(`onclick="setupToggleTarget('${v}')"`,on,true,esc(r.label),'',need);}).join('');
-  }else if(step===4){title='How much guidance do you want?';q='Changes only what’s shown and how much is explained — never your data or how the app works. Switch anytime.';
+  }else if(step===4){title='How much do you want to see?';q='Changes only what’s shown and how much is explained — never your data or how the app works. Switch anytime.';
     opts=SETUP_Q4.map(([v,t,d])=>card(`onclick="setupPick('ui_mode','${v}')"`,s.ui_mode===v,false,esc(t),esc(d))).join('');
   }else{title='How careful should checking be?';q='How hard each backup is proven before it counts. You can change this anytime, globally or per archive.';
     opts=SETUP_Q5.map(([v,t,d])=>card(`onclick="setupPick('integrity_preset','${v}')"`,s.integrity_preset===v,false,esc(t),esc(d))).join('');
@@ -1559,7 +1562,7 @@ function renderSetupSummary(res){
     <div class="sk">${esc(k)}</div>
     <div class="sv"><div>${v}</div>${why?`<div class="sw">${esc(why)}</div>`:''}</div>
     <a class="sa" href="${anchor}" onclick="_setup=null">${esc(alabel||'Change')} →</a></div>`;
-  const modeName=({guided:'Guided',standard:'Standard',complete:'Everything'})[cfg.ui_mode]||'Guided';
+  const modeName=modeLabel(cfg.ui_mode);
   const kindName=({photos:'Photos',music:'Music / audio',video:'Video / film',documents:'Documents',mixed:'A mix'})[cfg.data_kind]||'A mix';
   const locName=({nas:'One main place',scattered:'Scattered across drives',both:'A main place + extra drives'})[cfg.primary_location]||'—';
   const kindWord=res.archive_kind==='SOURCELESS'?'scattered-drives (no source folder)':'sourced (with a source folder)';
@@ -1595,7 +1598,7 @@ function renderSetupSummary(res){
   $('#view').innerHTML=h;
 }
 
-/* ---------------- Vault (archives) ---------------- */
+/* ---------------- Archives page ---------------- */
 async function vVault(){
   let [cs,chunksAll,cfgr]=await Promise.all([api('GET','/api/collections'),api('GET','/api/chunks'),api('GET','/api/config')]);
   cs=cs||[]; chunksAll=chunksAll||[];
@@ -1639,7 +1642,7 @@ async function vVault(){
   </div></div>
   <div class="panel"><div class="row" style="align-items:baseline"><h2 style="flex:1">Portable exports <span class="dim" style="font-weight:400;font-size:11.5px">· the organization scheme, hash-keyed</span></h2>
       <button class="btn ghost" onclick="importDlg()">Import…</button></div>
-    <div class="dim" style="font-size:11.5px;margin-bottom:8px">A Structure Export lists every file's hash, role, event, capture date, and where it lives — <b>no file content</b>. <b>Safe to email your organization scheme; it contains no file content.</b> Import into a fresh install to reconstruct the knowledge (not the data).</div>
+    <div class="dim" style="font-size:11.5px;margin-bottom:8px">A Structure Export lists every file's hash, role, event, capture date, and where it lives — <b>no file content</b>. <b>It does list your file names, folder names, hashes and where copies are, so share it only with people who may see those.</b> Import into a fresh install to reconstruct the knowledge (not the data).</div>
     ${activeCs.length?`<table><tr><th>Archive</th><th>Structure export</th></tr>${activeCs.map(c=>`<tr><td>${esc(c.name)}</td><td>
       <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=json')}" target="_blank">JSON</a>
       <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=csv')}" target="_blank">CSV</a>
@@ -2097,7 +2100,7 @@ async function vDrift(id,name){
   const changes=(c.new||0)+(c.modified||0)+(c.missing||0)+(c.moved||0);
   const infoTotal=(info.new||0)+(info.modified||0)+(info.missing||0)+(info.moved||0);
   let h=`<h1>Drift — ${esc(name||'')}</h1><div class="crumb">rescanned ${esc((d.at||'').replace('T',' ').slice(0,19))} UTC</div>
-  <div class="row" style="margin-bottom:10px"><button class="btn ghost" onclick="loc('vault')">← Vault</button>
+  <div class="row" style="margin-bottom:10px"><button class="btn ghost" onclick="loc('vault')">← Archives</button>
     <button class="btn" data-call="doReconcile" data-args="${callArgs(id,name||'')}">Rescan again</button></div>
   <div class="panel"><h2>Summary</h2><div class="row" style="gap:14px">
     <span class="stamp ${changes||c.unknown?'FAILED':'VERIFIED'}">${changes} changes${c.unknown?' · '+c.unknown+' unknown':''}</span>
@@ -2389,7 +2392,7 @@ function renderPlanResult(r,adv){
     ${stagingNeedHTML(adv&&adv.staging_dir, adv&&adv.staging_free_bytes, pl.largest_staging_peak_bytes, pl.verdict)}
     ${sp.length?`<div class="dim" style="margin-top:6px">${sp.length} oversized file(s) will span multiple media.</div>`:''}
     <div class="row" style="margin-top:12px"><button class="btn" onclick="loc('packages')">Go to Packages →</button>
-      <button class="btn ghost" onclick="loc('vault')">← Vault</button></div>
+      <button class="btn ghost" onclick="loc('vault')">← Archives</button></div>
   </div>`;
   $('#view').innerHTML=h;
 }
@@ -2570,9 +2573,10 @@ function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
   <label>Source (package folder on the medium; blank = recorded location)</label><input id="d1" class="full">
   <label>Restore into</label><input id="d2" class="full" placeholder="D:\\restore">${browseBtn('d2')}
   <label>Only these paths (optional, one per line)</label><textarea id="d3" class="full" rows="3" style="font:12px var(--mono)"></textarea>
-  <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">par2 → decrypt → extract</button></div>`,
+  <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Restore</button></div>
+  <div class="help">Repairs with par2 if needed, decrypts if encrypted, then unpacks.</div>`,
   async()=>{const out=$('#d2').value.trim();if(!out)return;
-    const mem=$('#d3').value.split('\\n').map(s=>s.trim()).filter(Boolean);
+    const mem=$('#d3').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
     if(!(await restoreGate(out)))throw new Error('Nothing restored: choose what to do about '+out+' first');
     await api('POST',`/api/chunks/${id}/restore`,{source_dir:$('#d1').value.trim(),output_dir:out,members:mem.length?mem:undefined});
     toast('Restore started — see Jobs');loc('jobs')});}
@@ -2740,7 +2744,7 @@ async function vVolumes(){
   if(!vols.length)h+='<div class="empty">No volumes yet — a volume is a physical tape/drive/disc with a barcode and location.<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="newVolumeDlg()">Register volume…</button></div></div>';
   else{h+='<table><tr><th>Label</th><th>Barcode</th><th>Kind</th><th>Location</th><th class="num">Packages</th><th class="num">Bytes</th><th>Last verified</th></tr>';
     for(const r of vols){const v=r.volume;
-      h+=`<tr style="cursor:pointer" tabindex="0" role="button" aria-label="Open volume ${esc(v.label)}" onclick="volDetail(${v.id})" onkeydown="if(event.key==='Enter')volDetail(${v.id})"><td><b>${esc(v.label)}</b>${v.sealed?' <span class="etag" style="border-color:var(--blue);color:var(--blue)" title="finalized &amp; vault-ready">SEALED</span>':''}${r.has_snapshot?` <span class="etag due" title="Full offline snapshot on file — browsable unplugged (last seen ${esc((r.snapshot_at||'').slice(0,10))})">snapshot</span>`:''}${(v.model||v.serial)?`<div class="dim" style="font-size:10.5px">${esc([v.model,v.serial].filter(Boolean).join(' · '))}</div>`:''}</td><td class="mono">${esc(v.barcode||'—')}</td>
+      h+=`<tr style="cursor:pointer" tabindex="0" role="button" aria-label="Open volume ${esc(v.label)}" onclick="volDetail(${v.id})" onkeydown="if(event.key==='Enter')volDetail(${v.id})"><td><b>${esc(v.label)}</b>${v.sealed?' <span class="etag" style="border-color:var(--blue);color:var(--blue)" title="finalized &amp; ready to store away">SEALED</span>':''}${r.has_snapshot?` <span class="etag due" title="Full offline snapshot on file — browsable unplugged (last seen ${esc((r.snapshot_at||'').slice(0,10))})">snapshot</span>`:''}${(v.model||v.serial)?`<div class="dim" style="font-size:10.5px">${esc([v.model,v.serial].filter(Boolean).join(' · '))}</div>`:''}</td><td class="mono">${esc(v.barcode||'—')}</td>
         <td>${esc(kindName(v.kind))}</td><td>${esc(v.location||'—')} ${v.offsite?'<span class="etag enc" title="counts as an offsite copy">offsite</span>':'<span class="etag" style="color:var(--ink-3)">onsite</span>'}</td><td class="num">${r.chunk_count}</td>
         <td class="num">${GB(r.total_bytes)} GB</td><td class="dim" style="font-size:11.5px">${esc(ageStr(r.last_verified_at))}</td></tr>`}
     h+='</table>'}
@@ -2996,13 +3000,13 @@ function sealBanner(v){
     return last?`<div class="panel" style="border-left:3px solid var(--warn)"><b>Unsealed</b> <span class="dim">· ${esc((last.at||'').slice(0,10))} by ${esc(last.by||'?')} — ${esc(last.force_reason||'')}. Writes are enabled; finalize again when the box is closed.</span></div>`:'';}
   const f=seals.filter(x=>x.action==='SEALED').slice(-1)[0]||{};
   return `<div class="panel" style="border-left:3px solid var(--blue)">
-    <div style="font-size:15px;font-weight:600;color:var(--blue)">SEALED — vault-ready</div>
+    <div style="font-size:15px;font-weight:600;color:var(--blue)">SEALED — ready to store away</div>
     <div class="dim" style="margin-top:3px">Sealed ${esc((v.sealed_at||f.at||'').slice(0,16).replace('T',' '))} by ${esc(f.by||'?')} · ${f.packages||0} package(s) · ${GB(f.bytes)} GB${f.forced?` · <span style="color:var(--bad)">Warning: FORCED: ${esc(f.force_reason||'')}</span>`:''}. Further writes are refused until an explicit, audit-logged unseal.</div></div>`;
 }
 let _fzLabel='';
 function finalizeDlg(id,label){_fzLabel=label;
   dlg(`<h1>Finalize “${esc(label)}” — seal &amp; label</h1>
-    <div class="dim" style="margin-bottom:8px">Finalizing declares this volume <b>DONE</b> and vault-ready: it writes a seal record + inventory + catalog snapshot onto the medium, marks it <b>SEALED</b> (further writes need an explicit, audit-logged unseal), and opens the printable label as the last step. Preconditions are enforced.</div>
+    <div class="dim" style="margin-bottom:8px">Finalizing declares this volume <b>DONE</b> and ready to store away: it writes a seal record + inventory + catalog snapshot onto the medium, marks it <b>SEALED</b> (further writes need an explicit, audit-logged unseal), and opens the printable label as the last step. Preconditions are enforced.</div>
     <label>Mounted path (where this volume is now — the seal sidecar is written here)</label>
     <input id="fz_mount" class="full" placeholder="E:\\ or /mnt/disk" oninput="fzPreview(${id})">
     <label>Sealed by (your name/initials — recorded in the seal record)</label><input id="fz_by" class="full" placeholder="e.g. NS">
@@ -3117,7 +3121,7 @@ function showManifest(name,m){const files=m.files||[];
 }
 async function adoptDlg(){
   const [colls,vols]=await Promise.all([api('GET','/api/collections'),api('GET','/api/volumes')]);
-  if(!(colls||[]).length){toast('Create an archive first (Vault → Create archive) to adopt into',1);return}
+  if(!(colls||[]).length){toast('Create an archive first (Archives → Create archive) to adopt into',1);return}
   const collOpts=(colls||[]).filter(c=>!c.retired).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
   dlg(`<h1>Adopt existing media</h1>
     <div class="dim" style="margin-bottom:8px">Point at a mounted medium (or folder). Every payload found — <span class="mono">*.tar</span> / <span class="mono">*.tar.gpg</span>, flat or one folder deep — is read in full and cataloged with a copy on the chosen volume. It is marked <b>ADOPTED-VERIFIED</b> only if it matches the records made with it: its manifest, its RESTORE.txt and its par2 set (its repair data). One with none is listed as not verified. Damage is reported, and never counts as a copy. Nothing is rewritten; already-cataloged payloads are skipped by hash.</div>
@@ -4164,10 +4168,10 @@ async function vSettings(){
     <div id="escrowStat" class="dim" style="font-size:11.5px;margin-top:8px;padding:8px 10px;border:1px solid var(--line);border-radius:6px">Loading escrow cache status…</div>
     <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line)">
       <label>Sealing a volume ("close the box and label it")</label>
-      <div class="help" style="margin-top:2px">Sealing marks a tape, disc, or drive as done and vault-ready, and blocks further writes. These checks must pass first.</div>
+      <div class="help" style="margin-top:2px">Sealing marks a tape, disc, or drive as done and ready to store away, and blocks further writes. These checks must pass first.</div>
       <div class="row"><div style="flex:1"><label>Every copy checked within (days)</label>
         <input id="fvd" class="full" type="number" min="1" value="${cfg.finalize_verify_days||30}">
-        <div class="help">Don't seal a volume unless all its copies were verified this recently — so nothing stale goes into the vault.</div></div>
+        <div class="help">Don't seal a volume unless all its copies were verified this recently — so nothing stale goes onto the shelf.</div></div>
         <div style="flex:1"><label>Free space to leave (%)</label>
         <input id="bpc" class="full" type="number" min="0" step="0.5" value="${cfg.buffer_pct!=null?cfg.buffer_pct:5}">
         <div class="help">Completely full drives fail sooner, so keep a little headroom before calling a drive done.</div></div></div>
@@ -4209,12 +4213,8 @@ async function vSettings(){
 
 // Just the experience-mode buttons + note (no panel wrapper) — for the General section.
 function modeControl(){
-  const opt=(m,label,desc)=>`<button type="button" class="${_uiMode===m?'on':''}" onclick="setUIMode('${m}')" title="${esc(desc)}">${label}</button>`;
-  return `<div class="modepick" role="group" aria-label="How much do you want to see?">
-      ${opt('guided','Guided','Core journey only; advanced tools tucked behind a reveal')}
-      ${opt('standard','Standard','Full navigation; advanced settings behind an “Advanced” disclosure')}
-      ${opt('complete','Everything','Everything visible and dense; no hand-holding')}
-    </div>
+  return `<div class="modepick" role="group" aria-label="How much do you want to see?">${modeBtns()}</div>
+    <div class="help">${UI_MODES.map(m=>`<b>${esc(m[1])}</b>: ${esc(m[2])}`).join(' ')}</div>
     <div class="help">Changes only what's shown and how much is explained — <b>never your data, and never how the app works</b>. Switch anytime; hidden tools still open from a link or search.</div>`;
 }
 
@@ -5206,13 +5206,15 @@ for(const g of NAV_GROUPS)for(const it of g.items){viewDesc[it[0]]=it[2];viewMin
 let _uiMode='guided';
 const MODE_RANK={guided:0,standard:1,complete:2};
 function modeRank(m){return MODE_RANK[m]!=null?MODE_RANK[m]:0}
-function modeLabel(m){return m==='complete'?'Everything':m==='standard'?'Standard':'Guided'}
+function modeLabel(m){const r=UI_MODES.find(x=>x[0]===m)||UI_MODES[0];return r[1]}
+// The three mode buttons, from the one list (a hover line carries the description).
+function modeBtns(){return UI_MODES.map(([m,l,d])=>`<button type="button" class="${_uiMode===m?'on':''}" onclick="setUIMode('${m}')" title="${esc(d)}">${esc(l)}</button>`).join('')}
 function modeAtLeast(need){return modeRank(_uiMode)>=modeRank(need)}
 function navCollapsedState(){try{return JSON.parse(localStorage.getItem('navCollapsed')||'{}')||{}}catch(e){return {}}}
 function navSetCollapsed(id,collapsed){const s=navCollapsedState();s[id]=collapsed;try{localStorage.setItem('navCollapsed',JSON.stringify(s))}catch(e){}}
 function navGroupCollapsed(g){const s=navCollapsedState();return (id=>id in s?s[id]:g.situational)(g.id);}
 // ONE roll-up mechanism: collapsible groups. How MANY tools show is the mode
-// (Essentials / More / Everything), chosen once at the foot of the nav — no
+// (Guided / Standard / Everything), chosen once at the foot of the nav — no
 // per-group "show more" reveal, so there is no second layer of nesting.
 let _navStart=false; // show the "start here" cue on Home while the catalog is empty
 function renderNav(){
@@ -5237,13 +5239,8 @@ function renderNav(){
 // The single verbosity control — how much of the app to show. Replaces the old
 // per-group "Show more tools" reveals so the sidebar has one roll-up, not two.
 function navModeControl(){
-  const opt=(m,l,d)=>`<button type="button" class="${_uiMode===m?'on':''}" title="${esc(d)}" onclick="setUIMode('${m}')">${l}</button>`;
   return `<div class="navmode-lbl">HOW MUCH TO SHOW</div>
-    <div class="navmode" role="group" aria-label="How much to show">
-      ${opt('guided','Essentials','Core journey only')}
-      ${opt('standard','More','Full navigation')}
-      ${opt('complete','All','Everything, dense')}
-    </div>`;
+    <div class="navmode" role="group" aria-label="How much to show">${modeBtns()}</div>`;
 }
 // Track the empty-catalog state so Home can wear a "start here" cue. Cheap; called
 // at startup and whenever the overview is (re)computed.
@@ -5269,13 +5266,9 @@ function navBindLongPress(){
 // The "How much do you want to see?" picker (Settings top + first-run). Saving it
 // changes ONLY visibility/verbosity — never data or behavior.
 function modePicker(){
-  const opt=(m,label,desc)=>`<button type="button" class="${_uiMode===m?'on':''}" onclick="setUIMode('${m}')" title="${esc(desc)}">${label}</button>`;
   return `<div class="panel"><h2>How much do you want to see?</h2>
-    <div class="modepick" role="group" aria-label="How much do you want to see?">
-      ${opt('guided','Guided','Core journey only; advanced tools tucked behind a reveal; a one-line purpose on every screen')}
-      ${opt('standard','Standard','Full navigation; advanced settings behind an “Advanced” disclosure')}
-      ${opt('complete','Everything','Everything visible and dense; no hand-holding')}
-    </div>
+    <div class="modepick" role="group" aria-label="How much do you want to see?">${modeBtns()}</div>
+    <div class="help" style="margin-top:8px">${UI_MODES.map(m=>`<b>${esc(m[1])}</b>: ${esc(m[2])}`).join(' ')}</div>
     <div class="help" style="margin-top:8px">This changes only what's shown and how much is explained — <b>never your data, and never how the app works</b>. Switch anytime. Hidden tools still open from a link or search.</div>
   </div>`;
 }
@@ -5322,7 +5315,7 @@ async function upgradeGate(){let h=null;try{h=await api('GET','/api/health')}cat
   renderNav();route();refreshStartHere();
   lamp();setInterval(lamp,20000);activity();})();
 // Sidebar version comes from the one source of truth (/api/health), never hardcoded.
-restoreNotice().then(h=>{const w=$('#wordsub');if(w&&h&&h.version)w.textContent='archival vault · '+h.version}).catch(()=>{});
+restoreNotice().then(h=>{const w=$('#wordsub');if(w&&h&&h.version)w.textContent='archival backup · '+h.version}).catch(()=>{});
 </script>
 </body>
 </html>
