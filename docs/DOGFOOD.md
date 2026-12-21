@@ -415,8 +415,12 @@ Expected: `MATCH: all N files are identical`.
 **S7 (optional).** Start Obelisk again (the A2 command without `-init-config`). On a
 fresh damaged copy (`damage-2`, S1 and S2), **Restore package…** with **Source** = that
 folder and a new **Restore into**. Expected: the job COMPLETES and the hashes match. Obelisk
-repairs a copy in its own work folder and leaves yours alone. It does not say on screen
-that it repaired; the matching hashes are the proof.
+repairs a copy in its own work folder and leaves yours alone. The finished job says
+**Repaired.**: the copy was damaged, Obelisk repaired it in its own work folder, the restored
+files come from the repaired data, and the damaged copy itself was not changed and still needs
+replacing or repairing. Before it copies anything it checks that the output drive has room for
+the repair (about two payloads, the repair files, the unpacked files, and the largest of them again while files are placed) and stops with the amount needed if not. The finished job also says how many files it restored and where.
+The matching hashes are still the proof.
 
 ## 6. Second evening, step C: the Mac
 

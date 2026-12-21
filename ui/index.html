@@ -3384,10 +3384,14 @@ function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j
   if(j.kind==='incremental')return (r.message?`<div style="font-size:11px;margin-top:3px">${esc(r.message).replace(/Warning:/g,'<b style="color:var(--warn)">Warning:</b>')}</div>`:'')+keptNote(r);
   if(j.kind==='reconcile'&&r.collection_id)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick="vDrift(${r.collection_id},'')">View drift (${r.changes||0}${r.unknown?' · '+r.unknown+' unknown':''})</button>`;
   if(j.kind==='adopt'&&r.verified!=null)return adoptResult(r);
-  if(j.kind==='restore')return lostCredit(r);
+  if(j.kind==='restore')return restoredLine(r)+repairedLine(r)+lostCredit(r);
   if((j.kind==='write'||j.kind==='burn')&&r.repair_set)return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.repair_set)}</div>`;
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
+// A finished restore says how many files it placed, and where.
+function restoredLine(r){return r&&r.output&&typeof r.files==='number'?`<div style="font-size:11.5px;margin-top:3px">Restored ${r.files} file${r.files===1?'':'s'} to <span class="mono">${esc(r.output)}</span>.</div>`:''}
+// A restore that repaired a damaged copy says so, and that the copy itself was not changed.
+function repairedLine(r){return r&&r.repair_note?`<div style="font-size:11.5px;margin-top:3px;color:var(--warn)"><b>Repaired.</b> ${esc(r.repair_note)}</div>`:''}
 // Each adopted package a check left without credit, why, and what to do; and what a
 // restore has to warn about.
 function lostCredit(r){
@@ -3607,6 +3611,8 @@ async function vJobDetail(id){
     h+=`<table style="width:100%;margin-top:8px">${j.artifacts.map(artifactRow).join('')}</table>`;
   }else if(running){
     h+=`<div class="dim" style="margin-top:8px">Artifacts appear here as the job produces them…</div>`;
+  }else if(j.kind==='restore'&&r.output){
+    h+=`<div class="dim" style="margin-top:8px">The restored files are in the folder named above; they are not listed here.</div>`;
   }else{
     h+=`<div class="dim" style="margin-top:8px">This job recorded no artifacts.</div>`;
   }

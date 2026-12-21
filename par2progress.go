@@ -128,7 +128,7 @@ func runPar2(bin, label string, report func(float64), args ...string) error {
 	out := newPar2Output(label, report)
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s failed: %v: %s", filepath.Base(bin), err, toolOutputTail(out.tail()))
+		return fmt.Errorf("%s failed: %w: %s", filepath.Base(bin), err, toolOutputTail(out.tail()))
 	}
 	return nil
 }
