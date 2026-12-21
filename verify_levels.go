@@ -256,13 +256,24 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 		base string
 	}
 	var targets []target
+	leftOut := 0 // records of single folders, which a check at a mount does not read
 	for _, c := range a.Store.Chunks(0) {
 		if !c.Mirror {
 			continue
 		}
 		// A record of one adopted folder is read at its folder, never at an
-		// overriding mount (that is the drive's, or another folder's).
-		if strings.TrimSpace(mount) != "" && c.MirrorRoot != "" {
+		// overriding mount (that is the drive's, or another folder's). The record an import
+		// made of locations it did not credit has no folder of its own: the mount is its root.
+		onVolume := false
+		for _, cp := range c.Copies {
+			if cp.VolumeID == volumeID && !cp.Superseded {
+				onVolume = true
+			}
+		}
+		if strings.TrimSpace(mount) != "" && c.MirrorRoot != "" && c.MirrorRoot != importedUnverifiedRoot {
+			if onVolume {
+				leftOut++
+			}
 			continue
 		}
 		for _, cp := range c.Copies {
@@ -316,12 +327,13 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 		}
 		// A check that changed a copy is always followed by its event, the package's status
 		// and a save: a copy found damaged loses its credit at once.
-		a.recordCheck(t.c, VerifyEvent{At: now, OK: ok, Path: t.base, Note: note, Level: level, Advisory: !levelSatisfiesComplete(level)})
+		saveErr := a.recordCheck(t.c, VerifyEvent{At: now, OK: ok, Path: t.base, Note: note, Level: level, Advisory: !levelSatisfiesComplete(level)})
 		row := map[string]any{"chunk": t.c.Name, "ok": ok, "level": level,
 			"checked": checked, "bad": bad, "advisory": !levelSatisfiesComplete(level), "path": t.base, "volume_id": volumeID}
 		if m.ReadErrors > 0 {
 			row["read_error"], row["reason"] = m.SysErr, driveReadErrorText
 		}
+		noteNotSaved(row, saveErr)
 		results = append(results, row)
 	}
 	// A full check or a failed one can change protection; refresh the dashboard tally.
@@ -334,5 +346,10 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 		progress(1.0, "done")
 	}
 	a.Store.Log("mirror-verify", fmt.Sprintf("%s: level %s over %d mirror(s), all_ok=%v", vol.Label, level, len(targets), okAll))
-	return map[string]any{"level": level, "advisory": !levelSatisfiesComplete(level), "all_ok": okAll && unreadable == 0, "unreadable": unreadable, "results": results}, nil
+	out := map[string]any{"level": level, "advisory": !levelSatisfiesComplete(level), "all_ok": okAll && unreadable == 0, "unreadable": unreadable, "results": results}
+	if leftOut > 0 {
+		out["left_out"] = leftOut
+		out["left_out_note"] = fmt.Sprintf("%d mirror record(s) of single folders on this volume were not checked: they are read at their own folders, not at this mount.", leftOut)
+	}
+	return out, nil
 }

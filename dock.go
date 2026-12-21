@@ -715,7 +715,7 @@ func driveRel(mountPath, p string) string {
 // content-match path (mirrorAdopt) instead.
 func (a *App) dockReverifyAtLevel(ds *DockSession, mountPath string, vol *Volume, level string, progress func(float64, string)) (*DockDrive, error) {
 	progress(0.1, "re-verifying ("+levelName(level)+")")
-	matched, bad, unread := 0, 0, 0
+	matched, bad, unread, notSaved := 0, 0, 0, 0
 	for _, aid := range ds.ArchiveIDs {
 		for _, c := range a.Store.Chunks(aid) {
 			// A folder's record is checked at its folder, not at the drive root.
@@ -750,7 +750,9 @@ func (a *App) dockReverifyAtLevel(ds *DockSession, mountPath string, vol *Volume
 				note += " · first bad: " + firstBad
 			}
 			a.Store.CreditCopyCheck(c, CopyAt{Path: mountPath, VolumeID: vol.ID}, ok, level)
-			a.recordCheck(c, VerifyEvent{At: now, OK: ok, Path: mountPath, Note: note, Level: level, Advisory: true})
+			if err := a.recordCheck(c, VerifyEvent{At: now, OK: ok, Path: mountPath, Note: note, Level: level, Advisory: true}); err != nil {
+				notSaved++
+			}
 		}
 	}
 	if bad > 0 {
@@ -764,6 +766,9 @@ func (a *App) dockReverifyAtLevel(ds *DockSession, mountPath string, vol *Volume
 	}
 	if unread > 0 {
 		note += fmt.Sprintf(" · %d could not be read, so not checked", unread)
+	}
+	if notSaved > 0 {
+		note += fmt.Sprintf(" · the result for %d package(s) could not be saved", notSaved)
 	}
 	return &DockDrive{VolumeID: vol.ID, Serial: vol.Serial, Label: vol.Label, Mode: "reverify",
 		Matched: matched, Note: note}, nil

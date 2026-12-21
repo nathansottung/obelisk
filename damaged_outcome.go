@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const (
@@ -103,10 +104,17 @@ func nearestReadable(file, root string) bool {
 	}
 }
 
+// driveRetryWait is how long a check waits after the drive reports a read error before it reads
+// again and looks at the root: a drive that is going away has gone by then. A variable so tests
+// do not wait.
+var driveRetryWait = 2 * time.Second
+
 // decideCheck is the one function every check of a copy uses to say what it met.
 func decideCheck(m checkMeet) checkOutcome {
 	matches, err := m.Read()
-	if err != nil && isDriveReadError(err) {
+	firstDriveErr := err != nil && isDriveReadError(err)
+	if firstDriveErr {
+		time.Sleep(driveRetryWait)
 		matches, err = m.Read() // once more: a loose cable is not a bad drive
 	}
 	sys := ""
@@ -114,6 +122,10 @@ func decideCheck(m checkMeet) checkOutcome {
 		sys = err.Error()
 	}
 	switch {
+	case firstDriveErr && err != nil && !isDriveReadError(err):
+		// The drive reported an error and then something else: it is going away, or being
+		// used by another program. Nothing is known of the data.
+		return checkOutcome{Kind: outNotChecked, Text: couldNotRead, SysErr: sys}
 	case err == nil && matches:
 		return checkOutcome{Kind: outPassed}
 	case err == nil:

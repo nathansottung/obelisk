@@ -493,6 +493,11 @@ globalThis.__fetch=async(u,o)=>{const body=__routes[((o&&o.method)||'GET')+' '+u
   __routes={'GET /api/chunks/7':{id:7,name:'P',copies:[{path:'E:\\P'},{path:'e:/p',superseded:true}],verify_events:[{at:'2026-12-20T01:00:00Z',ok:true,path:'E:\\P\\P.tar'}]}};
   await verifyHistory(7);
   ck(__el('#dlg').innerHTML.includes('More than one copy has been at some of these folders, so an OK row there may be about another copy.'),'the history warning: '+__el('#dlg').innerHTML.slice(0,300));
+  // a folder with no data file: a row that says so, not counted as a pass
+  const nodata={...base,result:{checked:2,ok:1,passed:1,skipped:1,left_out_note:'1 mirror record(s) of single folders on this volume were not checked.',results:[{chunk:'A',ok:true},{chunk:'B',ok:false,no_data_file:true,skipped:'Its data file is not on this drive, so it was not checked'}]}};
+  ck(jobStampText(nodata)==='COMPLETED','a campaign with a folder that has no data file is not VERIFIED: '+jobStampText(nodata));
+  ck(jobSkippedNote(nodata).includes('B')&&jobSkippedNote(nodata).includes('Its data file is not on this drive, so it was not checked'),'the no-data-file row: '+jobSkippedNote(nodata));
+  ck(jobArtifact(nodata).includes('single folders'),'the records left out are said');
   // no date claimed
   ck(!jobLaterNote({later_failed:[{package:'P'}]}).includes(' on '),'no date, none claimed: '+jobLaterNote({later_failed:[{package:'P'}]}));
   if(__fail.length){console.error('FAIL\n - '+__fail.join('\n - '));process.exit(1)}

@@ -272,35 +272,6 @@ func TestDamaged_PulledDriveIsNotAFailedCheck(t *testing.T) {
 	}
 }
 
-// A payload that is gone while its folder can be read is a failed check; with the folder
-// gone as well it is not.
-func TestDamaged_GoneFileWithAReadableFolderIsAFailure(t *testing.T) {
-	r := newDamageRig(t, "GONE-1", 1)
-	payload := findPayload(r.dirs[0], r.c)
-	os.Remove(payload)
-	res, err := r.app.VerifyChunk(r.c.ID, r.dirs[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res["verify_ok"] != false || !strings.Contains(strOf(res, "reason"), "gone") {
-		t.Fatalf("a payload gone from a readable folder: %v", res)
-	}
-	if cp := copyOn(r.cur(), r.vols[0].ID); cp.VerifyOK == nil || *cp.VerifyOK {
-		t.Error("the copy that lost its payload is not failed")
-	}
-	if res["volume_id"] != r.vols[0].ID {
-		t.Errorf("result does not name the copy: %v", res)
-	}
-	r2 := newDamageRig(t, "GONE-2", 1)
-	os.RemoveAll(filepath.Join(r2.dirs[0], "GONE-2"))
-	if _, err := r2.app.VerifyChunk(r2.c.ID, r2.dirs[0]); err == nil {
-		t.Error("a check of a folder that is gone did not stop")
-	}
-	if cp := copyOn(r2.cur(), r2.vols[0].ID); cp.VerifyOK == nil || !*cp.VerifyOK {
-		t.Error("a missing folder failed the copy")
-	}
-}
-
 // par2 finds a different build whole: that is its own state, not damage.
 func TestDamaged_OtherBuildIsItsOwnState(t *testing.T) {
 	r := newDamageRig(t, "BUILD-1", 1)

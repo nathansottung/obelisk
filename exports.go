@@ -375,6 +375,10 @@ func StructureMarkdown(exp StructureExport) string {
 
 // ---- structure import --------------------------------------------------
 
+// importedUnverifiedRoot is the root of the mirror record an import makes of locations it did
+// not credit: listed, so a check at a mount can read and credit them.
+const importedUnverifiedRoot = "(imported, not verified)"
+
 // ImportStructure reconstructs an archive's KNOWLEDGE (not its data) from a
 // Structure Export into the current catalog: the archive, its events, the physical
 // volumes/locations, every file (hash/role/event/capture), and content-addressed
@@ -481,7 +485,7 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 	}
 	for _, vr := range listedOnly {
 		sort.Slice(vr.refs, func(i, j int) bool { return vr.refs[i].RelPath < vr.refs[j].RelPath })
-		c, err := a.upsertMirrorChunkAt(coll.ID, vr.vol, "(imported, not verified)", "(imported)", vr.refs, "mirror", nil)
+		c, err := a.upsertMirrorChunkAt(coll.ID, vr.vol, importedUnverifiedRoot, "(imported)", vr.refs, "mirror", nil)
 		if err != nil {
 			return nil, err
 		}

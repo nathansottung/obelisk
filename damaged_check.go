@@ -6,7 +6,6 @@ package main
 
 import (
 	"errors"
-	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -171,76 +170,34 @@ const couldNotRead = "could not be read, so not checked"
 // recordCheck follows a credit that changed a copy with the event, the package's status and
 // a save, always, so that a package never reads VERIFIED with no verified copy, whatever
 // comes after.
-func (a *App) recordCheck(c *Chunk, ev VerifyEvent) {
-	a.Store.AppendVerifyEvent(c, ev)
+// It returns the error when the result could not be saved, which the caller puts in its result.
+func (a *App) recordCheck(c *Chunk, ev VerifyEvent) error {
+	err := a.Store.AppendVerifyEventErr(c, ev)
 	a.refreshChunkStatus(c)
-	a.Store.UpdateChunk(c)
+	if uerr := a.Store.UpdateChunkErr(c); err == nil {
+		err = uerr
+	}
+	return err
 }
 
-// namesACopy says whether the folder read is known to be one of the package's copies:
-// the copy ID in it is on record, or the drive's serial is the recorded serial of the
-// drive a copy is recorded on at that folder.
-func (a *App) namesACopy(c *Chunk, at CopyAt) bool {
-	if at.IDState == "ok" {
-		for _, cp := range c.Copies {
-			if cp.CopyID == at.CopyID && !cp.Superseded {
-				return true
-			}
-		}
+// noteNotSaved says in a check's result that the result could not be saved to the catalog.
+func noteNotSaved(res map[string]any, err error) {
+	if err == nil {
+		return
 	}
-	if at.Serial == "" {
-		return false
+	sentence := "This result could not be saved to the catalog (" + err.Error() + "), so it will be gone when Obelisk closes. Check the disk the catalog is on, then check again."
+	res["save_error"] = err.Error()
+	if m, _ := res["message"].(string); m != "" {
+		sentence = m + " " + sentence
 	}
-	for _, cp := range c.Copies {
-		if cp.Superseded || normPath(cp.Path) != normPath(at.Path) {
-			continue
-		}
-		if v := a.Store.Volume(cp.VolumeID); v != nil && v.Serial != "" && strings.EqualFold(v.Serial, at.Serial) {
-			return true
-		}
-	}
-	return false
-}
-
-// payloadGone handles a check of a package folder that can be read but no longer holds the
-// package's payload. Only a package in its own NAME folder, whose copy ID or drive serial
-// names the copy, can be said to have lost its payload: a failed check. A mirror, a spanned
-// set, a payload lying flat in a folder, or a folder nothing names is a check that could not
-// be made, and the caller reports the plain error (nil here).
-func (a *App) payloadGone(c *Chunk, base string) map[string]any {
-	if c.Mirror || c.Spanned {
-		return nil
-	}
-	folder := filepath.Join(base, c.Name)
-	if st, err := os.Stat(folder); err != nil || !st.IsDir() {
-		return nil
-	}
-	at := CopyAt{Path: folder, Serial: driveSerialAt(base), Partition: partitionIDAt(base)}
-	a.identifyRead(c, &at)
-	file := filepath.Join(folder, payloadNameCandidates(c)[0])
-	out := decideCheck(checkMeet{File: file, Root: base, GoneOK: a.namesACopy(c, at),
-		Read: func() (bool, error) { return false, &fs.PathError{Op: "open", Path: file, Err: fs.ErrNotExist} }})
-	if !out.Failed() || out.Reason != failGone {
-		return nil
-	}
-	var credited int
-	var why string
-	who := a.creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, false, false) })
-	if credited == 0 {
-		return nil
-	}
-	a.recordCheck(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: folder, Note: "media verify: the payload file is gone from this copy's folder"})
-	res := map[string]any{"chunk": c.Name, "path": folder, "verify_ok": false, "repairable": false, "credited": credited, "not_credited": why,
-		"reason": "The payload file is gone from this copy's folder, though the folder can be read.", "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
-	addCopyRef(res, who)
-	return res
+	res["message"] = sentence
 }
 
 // driveReadFailure records a check that failed because the drive reported a read error:
 // the copy cannot be relied on. par2 is not asked.
-func (a *App) driveReadFailure(c *Chunk, at CopyAt, file, label string, out checkOutcome) (credited int, why string, who []copyRef) {
+func (a *App) driveReadFailure(c *Chunk, at CopyAt, file, label string, out checkOutcome) (credited int, why string, who []copyRef, saveErr error) {
 	who = a.creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, false, false) })
-	a.recordCheck(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: file, Level: VerifyB, Advisory: credited == 0,
+	saveErr = a.recordCheck(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: file, Level: VerifyB, Advisory: credited == 0,
 		Note: label + ": the drive reported an error reading this copy: " + out.SysErr})
 	return
 }
@@ -267,6 +224,10 @@ func payloadOffRecord(c *Chunk, file string) bool {
 // never fails the restore. When no copy on record is credited the event says so: the data
 // read for the restore was damaged, which is all that is known.
 func (a *App) recordRestoreDamage(c *Chunk, at CopyAt, enc string, repairable bool) {
+	if at.IDErr != nil { // the copy ID file could not be read: which copy this is, is not known
+		log.Printf("restore of %s: the copy ID file could not be read, so what the restore found is not recorded: %v", c.Name, at.IDErr)
+		return
+	}
 	release, err := a.Store.shareWork(packageWorkKey(c.ID), packageBeingBuilt(c))
 	if err != nil {
 		log.Printf("restore of %s: the package is busy, recording what the restore found goes on: %v", c.Name, err)

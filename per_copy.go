@@ -23,11 +23,17 @@ var writeAfterPayloadHook func() error
 // checkCopySidecarsAt reads back the manifest and RESTORE.txt recorded for one copy
 // beside a payload read from dir on a medium; checkRepairFiles checks its par2 set. It
 // checks only copies with recorded hashes, and only in a folder of the package's own
-// name, where RESTORE.txt is its own.
-func checkCopySidecarsAt(c *Chunk, sidecars map[string]string, dir string) error {
+// name, where RESTORE.txt is its own. root is the folder or drive the check was pointed at.
+//
+// failed is a sidecar that is missing (not found, with the root still answering), does not
+// match the build, or that the drive reported an error reading. notChecked is a sidecar that
+// could not be read for any other reason (locked, refused, the drive gone): it says nothing
+// of the copy, and the caller records nothing. The callers are Verify medium and Verify a
+// medium only; no write or burn reads sidecars back through here.
+func checkCopySidecarsAt(c *Chunk, sidecars map[string]string, dir, root string) (failed, notChecked error) {
 	sidecars = withoutRepairFiles(sidecars)
 	if len(sidecars) == 0 || filepath.Base(dir) != c.Name {
-		return nil
+		return nil, nil
 	}
 	names := make([]string, 0, len(sidecars))
 	for name := range sidecars {
@@ -35,15 +41,26 @@ func checkCopySidecarsAt(c *Chunk, sidecars map[string]string, dir string) error
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		h, err := hashFileHex(filepath.Join(dir, name))
-		if err != nil {
-			return fmt.Errorf("sidecar %s is missing on the medium", name)
-		}
-		if h != sidecars[name] {
-			return fmt.Errorf("sidecar %s on the medium does not match the build", name)
+		p := filepath.Join(dir, name)
+		out := decideCheck(checkMeet{File: p, Root: root, GoneOK: true, Read: func() (bool, error) {
+			if e := faultFor(p); e != nil {
+				return false, e
+			}
+			h, err := hashFileHex(p)
+			return h == sidecars[name], err
+		}})
+		switch {
+		case out.NotChecked():
+			return nil, fmt.Errorf("sidecar %s %s: %s", name, couldNotRead, out.SysErr)
+		case out.Failed() && out.Reason == failMismatch:
+			return fmt.Errorf("sidecar %s on the medium does not match the build", name), nil
+		case out.Failed() && out.Reason == failReadError:
+			return fmt.Errorf("the drive reported an error reading sidecar %s: %s", name, out.SysErr), nil
+		case out.Failed():
+			return fmt.Errorf("sidecar %s is missing on the medium", name), nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 var errNoCopyMatches = errors.New("its hash matches no copy on record")
@@ -126,7 +143,7 @@ func (a *App) goneCopyFolders(c *Chunk) map[string]bool {
 // identifyRead fills in what the copy ID file in the folder a check read holds, and
 // whether the copy recorded with that ID, somewhere else, is there too.
 func (a *App) identifyRead(c *Chunk, at *CopyAt) {
-	at.CopyID, at.IDState = copyIDAt(c, at.Path)
+	at.CopyID, at.IDState, at.IDErr = readCopyIDErr(at.Path)
 	if at.IDState != "ok" {
 		return
 	}

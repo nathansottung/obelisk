@@ -3398,8 +3398,9 @@ function jobSkippedNote(j){const r=(j&&j.result)||{};
   const rows=[...(Array.isArray(r.results)?r.results:[]),...(Array.isArray(r.mirror_results)?r.mirror_results:[])].filter(x=>x&&x.skipped);
   if(!rows.length)return '';
   const names=x=>x.map(y=>esc(y.chunk)+(y.error?` (${esc(y.error)})`:'')).join(', ');
-  const unread=rows.filter(x=>x.unreadable),busy=rows.filter(x=>!x.unreadable);
+  const unread=rows.filter(x=>x.unreadable),nodata=rows.filter(x=>x.no_data_file),busy=rows.filter(x=>!x.unreadable&&!x.no_data_file);
   return (unread.length?` <span class="dim" style="font-size:10.5px">${names(unread)} ${esc('could not be read, so not checked')}. Check the drive and verify again.</span>`:'')
+    +(nodata.length?` <span class="dim" style="font-size:10.5px">${names(nodata)}: ${esc('Its data file is not on this drive, so it was not checked')}.</span>`:'')
     +(busy.length?` <span class="dim" style="font-size:10.5px">Not checked, busy in another job: ${names(busy)}. Verify again when that job ends.</span>`:'')}
 // keptNote says what a mirror kept instead of replacing, and how much space it
 // uses until removed. Files that were not Obelisk's own earlier copies are named
@@ -3429,7 +3430,7 @@ function jobMessages(r){
 function jobLabel(j){const m=j.kind==='incremental'&&j.status==='COMPLETED'&&j.result&&j.result.message;
   return m?(j.label||'').replace(' — '+m,()=>''):(j.label||'')}
 function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j.result;
-  if(j.kind==='verify')return jobSkippedNote(j)+jobMessages(r)+lostCredit(r)+damageRows(r);
+  if(j.kind==='verify')return jobSkippedNote(j)+jobMessages(r)+lostCredit(r)+damageRows(r)+(r.left_out_note?`<div class="dim" style="font-size:11px;margin-top:3px">${esc(r.left_out_note)}</div>`:'');
   if(j.kind==='repair-files')return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.message||'')}</div>`;
   if(jobSkippedNote(j))return jobSkippedNote(j)+lostCredit(r);
   if(j.kind==='recoverykit'&&r.output_dir)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick='showKitResult(${JSON.stringify(r)})'>Show kit</button>`;

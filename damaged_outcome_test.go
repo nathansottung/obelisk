@@ -14,6 +14,9 @@ import (
 	"testing"
 )
 
+// Tests do not wait out the pause after a drive error.
+func init() { driveRetryWait = 0 }
+
 func TestDamaged_OutcomeTable(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "sub", "deeper"), 0o755)
@@ -120,48 +123,6 @@ func TestDamaged_DriveReadErrorOnEveryRoute(t *testing.T) {
 	}
 	if cp := copyOn(mr.cur(), mr.vols[0].ID); cp.VerifyOK == nil || *cp.VerifyOK {
 		t.Error("the mirror copy the drive could not read is not failed")
-	}
-}
-
-// A package folder emptied is not "gone": nothing in it names the copy. Flat payloads, mirrors
-// and spanned sets are never "gone" either; the plain error is given and nothing is recorded.
-func TestDamaged_GoneNeedsTheCopyToBeNamed(t *testing.T) {
-	r := newDamageRig(t, "NAMED-1", 1)
-	d := filepath.Join(r.dirs[0], "NAMED-1")
-	es, _ := os.ReadDir(d)
-	for _, e := range es {
-		os.Remove(filepath.Join(d, e.Name()))
-	}
-	before := len(r.cur().VerifyEvents)
-	if res, err := r.app.VerifyChunk(r.c.ID, r.dirs[0]); err == nil {
-		t.Errorf("an emptied package folder was called a failed check: %v", res)
-	}
-	if cp := copyOn(r.cur(), r.vols[0].ID); cp.VerifyOK == nil || !*cp.VerifyOK || len(r.cur().VerifyEvents) != before {
-		t.Error("an emptied folder changed the copy")
-	}
-	// the copy ID file is there but the payload is not: the copy is named, and lost it
-	r2 := newDamageRig(t, "NAMED-2", 1)
-	os.Remove(findPayload(r2.dirs[0], r2.c))
-	if res, err := r2.app.VerifyChunk(r2.c.ID, r2.dirs[0]); err != nil || res["verify_ok"] != false {
-		t.Errorf("a named copy that lost its payload: %v %v", res, err)
-	}
-	// a payload lying flat in a folder, its mount point left empty
-	r3 := newDamageRig(t, "NAMED-3", 1)
-	flat := t.TempDir()
-	b, _ := os.ReadFile(findPayload(r3.dirs[0], r3.c))
-	os.WriteFile(filepath.Join(flat, "NAMED-3.tar"), b, 0o644)
-	c := r3.app.Store.AddChunk(Chunk{Name: "NAMED-3F", Adopted: true, Status: "VERIFIED", EncHash: r3.c.EncHash, HashAlg: "SHA256", WrittenDest: flat})
-	c = r3.app.Store.Chunk(c.ID)
-	ok := true
-	c.Copies = []Copy{{VolumeID: r3.vols[0].ID, Path: flat, VerifyOK: &ok}}
-	r3.app.Store.UpdateChunk(c)
-	os.Rename(flat, flat+"-away")
-	os.Mkdir(flat, 0o755)
-	if res, err := r3.app.VerifyChunk(c.ID, flat); err == nil {
-		t.Errorf("an empty mount point was called a failed check: %v", res)
-	}
-	if cp := r3.app.Store.Chunk(c.ID).Copies[0]; cp.VerifyOK == nil || !*cp.VerifyOK {
-		t.Error("a flat payload's copy was failed by an empty mount point")
 	}
 }
 

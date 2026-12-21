@@ -686,9 +686,6 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	}
 	enc := findPayload(base, c)
 	if enc == "" {
-		if res := a.payloadGone(c, base); res != nil {
-			return res, nil
-		}
 		return nil, fmt.Errorf("payload for %s not found under %s (looked for %s, flat or in a %s/ folder)",
 			c.Name, base, strings.Join(payloadNameCandidates(c), " or "), c.Name)
 	}
@@ -704,15 +701,19 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 		}})
 	at := CopyAt{Path: filepath.Dir(enc), Serial: driveSerialAt(base), Partition: partitionIDAt(base), Hash: sums.SHA256, Note: restoreNoteHash(filepath.Dir(enc))}
 	a.identifyRead(c, &at)
+	if at.IDErr != nil { // the copy ID file is there and cannot be read: the copy is not marked, not credited
+		return nil, fmt.Errorf("the copy ID file of %s %s: %s", c.Name, couldNotRead, at.IDErr)
+	}
 	switch {
 	case read.NotChecked():
 		// Locked, refused, the drive pulled: it was not read, so nothing is recorded.
 		return nil, fmt.Errorf("the payload of %s %s: %s", c.Name, couldNotRead, read.SysErr)
 	case read.Failed(): // the drive reported an error reading the data
-		credited, why, who := a.driveReadFailure(c, at, enc, "media verify", read)
+		credited, why, who, saveErr := a.driveReadFailure(c, at, enc, "media verify", read)
 		res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": false, "repairable": false, "credited": credited, "not_credited": why,
 			"reason": read.Text, "read_error": read.SysErr, "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
 		addCopyRef(res, who)
+		noteNotSaved(res, saveErr)
 		return res, nil
 	}
 	rb := sums.SHA256
@@ -740,9 +741,15 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	}
 	ok := payloadOK
 	// A copy is the payload and its sidecars: they are read back too.
-	sideErr := checkCopySidecarsAt(c, vals.Sidecars, filepath.Dir(enc))
+	sideErr, sideNot := checkCopySidecarsAt(c, vals.Sidecars, filepath.Dir(enc), base)
+	if sideNot != nil {
+		return nil, sideNot // a sidecar that cannot be read says nothing of the copy
+	}
 	if sideErr != nil || repair.lost() {
 		ok = false
+	}
+	if !ok && !rootAnswers(base) { // the drive went away while it was read: a failure is not recorded
+		return nil, fmt.Errorf("%s %s: the drive stopped answering during the check", c.Name, couldNotRead)
 	}
 	at.RepairLost = sideErr == nil && repair.lost()
 	now := time.Now().UTC()
@@ -776,7 +783,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	if credited == 0 {
 		note += " · no copy was credited: " + why
 	}
-	a.recordCheck(c, VerifyEvent{At: now, OK: ok, Path: enc, Note: note, Advisory: credited == 0})
+	saveErr := a.recordCheck(c, VerifyEvent{At: now, OK: ok, Path: enc, Note: note, Advisory: credited == 0})
 	res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": ok, "expected": vals.PayloadHash, "actual": rb,
 		"repairable": repairable, "credited": credited, "not_credited": why, "reason": adoptedAs.lostCredit(payloadOK, credited, why), "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
 	if emptyCopy {
@@ -785,6 +792,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	a.addRepairResult(res, repair, c, payloadOK, credited, sideErr)
 	addCopyRef(res, who)
 	a.addDamageResult(res, c, enc, !payloadOK && !emptyCopy, rv, adoptedAs)
+	noteNotSaved(res, saveErr)
 	return res, nil
 }
 
@@ -827,12 +835,15 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		path string
 	}
 	var cands []cand
+	var noData []cand // a folder named after a package with no data file in it: not checked
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() { // dest/NAME/<payload> (current or legacy name)
 			if c, ok := byName[name]; ok {
 				if p := payloadPathIn(filepath.Join(destDir, name), c); p != "" {
 					cands = append(cands, cand{c, p})
+				} else if !c.Spanned && !c.Mirror { // a spanned set has no one data file; a restore checks it
+					noData = append(noData, cand{c, filepath.Join(destDir, name)})
 				}
 			}
 			continue
@@ -865,12 +876,20 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		}
 	}
 	serial, part := driveSerialAt(destDir), partitionIDAt(destDir) // which drive and partition are being read, when they can be found
-	if len(cands) == 0 && len(mirrorTargets) == 0 {
+	if len(cands) == 0 && len(mirrorTargets) == 0 && len(noData) == 0 {
 		return nil, fmt.Errorf("no cataloged packages or mirrors found on %s (looked for NAME/<payload>, NAME.tar[.gpg], or a mirror rooted here)", destDir)
 	}
 	var okCount, passed, skipped int      // credited to a copy; read correctly (credited or not); not read
 	var damagedCount, repairableCount int // found damaged; of those, par2 says repairable
-	results := make([]map[string]any, 0, len(cands))
+	results := make([]map[string]any, 0, len(cands)+len(noData))
+	for _, nd := range noData {
+		// Neither a pass nor a failure: the drive may hold the data elsewhere, or it may have
+		// been taken off. Nothing is recorded; it counts as not checked.
+		skipped++
+		results = append(results, map[string]any{"chunk": nd.c.Name, "ok": false, "no_data_file": true,
+			"skipped": "Its data file is not on this drive, so it was not checked", "path": nd.path, "level": VerifyB,
+			"status": nd.c.Status, "verified_copies": nd.c.VerifiedCopyCount()})
+	}
 	for i, cd := range cands {
 		progress(float64(i)/float64(len(cands)+len(mirrorTargets)), "verify "+cd.c.Name)
 		release, busy := a.Store.shareWork(packageWorkKey(cd.c.ID), packageBeingBuilt(cd.c))
@@ -907,6 +926,13 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		h := sums.SHA256
 		at := CopyAt{Path: filepath.Dir(cd.path), Serial: serial, Partition: part, Hash: h, Note: restoreNoteHash(filepath.Dir(cd.path))}
 		a.identifyRead(cd.c, &at)
+		if at.IDErr != nil { // the copy ID file is there and cannot be read: not checked
+			release()
+			skipped++
+			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
+				"error": at.IDErr.Error(), "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+			continue
+		}
 		vals, found := a.Store.copyValuesAt(cd.c, at)
 		if !found {
 			vals = unidentifiedValues(cd.c)
@@ -934,7 +960,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		}
 		ok := payloadOK
 		note := "campaign"
-		var sideErr error
+		var sideErr, sideNot error
 		if emptyCopy {
 			note = "campaign: the package on this copy holds no files (an earlier version replaced its data)"
 		} else if herr != nil {
@@ -945,10 +971,25 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			if repairable {
 				note += " · repairable with the par2 set on the medium"
 			}
-		} else if sideErr = checkCopySidecarsAt(cd.c, vals.Sidecars, filepath.Dir(cd.path)); sideErr != nil {
+		} else if sideErr, sideNot = checkCopySidecarsAt(cd.c, vals.Sidecars, filepath.Dir(cd.path), destDir); sideNot != nil {
+			// a sidecar that cannot be read says nothing of the copy: handled below
+		} else if sideErr != nil {
 			ok, note = false, "campaign: "+sideErr.Error()
 		} else if repair.lost() {
 			ok, at.RepairLost = false, true
+		}
+		if sideNot != nil || (!ok && !rootAnswers(destDir)) {
+			// A sidecar that cannot be read, or a drive that went away while it was read:
+			// nothing is recorded and no credit is taken.
+			release()
+			skipped++
+			why := ""
+			if sideNot != nil {
+				why = sideNot.Error()
+			}
+			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
+				"error": why, "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+			continue
 		}
 		if n := repair.note(); n != "" {
 			note += " · " + n
@@ -971,7 +1012,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if credited == 0 {
 			note += " · no copy was credited: " + why
 		}
-		a.recordCheck(cd.c, VerifyEvent{At: now, OK: ok, Path: cd.path, Note: note, Level: VerifyB, Advisory: credited == 0})
+		saveErr := a.recordCheck(cd.c, VerifyEvent{At: now, OK: ok, Path: cd.path, Note: note, Level: VerifyB, Advisory: credited == 0})
 		release()
 		row := map[string]any{"chunk": cd.c.Name, "ok": ok, "repairable": repairable, "path": cd.path, "level": VerifyB,
 			"credited": credited, "reason": adoptedAs.lostCredit(payloadOK, credited, why),
@@ -981,6 +1022,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			row["reason"], row["read_error"] = read.Text, read.SysErr
 		}
 		addCopyRef(row, who)
+		noteNotSaved(row, saveErr)
 		a.addDamageResult(row, cd.c, cd.path, herr == nil && !payloadOK && !emptyCopy, rv, adoptedAs)
 		if _, damaged := row["repair_state"]; damaged {
 			damagedCount++
@@ -1032,7 +1074,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if ok && credited > 0 && level == VerifyB {
 			c.VerifiedAt = &now
 		}
-		a.recordCheck(c, VerifyEvent{At: now, OK: ok, Path: destDir, Note: note, Level: level, Advisory: !levelSatisfiesComplete(level) || credited == 0})
+		mSaveErr := a.recordCheck(c, VerifyEvent{At: now, OK: ok, Path: destDir, Note: note, Level: level, Advisory: !levelSatisfiesComplete(level) || credited == 0})
 		if ok {
 			passed++
 		}
@@ -1045,6 +1087,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			mrow["read_error"], mrow["reason"] = m.SysErr, driveReadErrorText
 		}
 		addCopyRef(mrow, who)
+		noteNotSaved(mrow, mSaveErr)
 		mirrorResults = append(mirrorResults, mrow)
 	}
 	if (level == VerifyB && len(mirrorTargets) > 0) || mirrorFailed {
@@ -1052,7 +1095,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			log.Printf("refreshing the protection summary: %v", err) // a cached tally; the next refresh retries
 		}
 	}
-	total := len(cands) + len(mirrorTargets)
+	total := len(cands) + len(mirrorTargets) + len(noData)
 	progress(1.0, fmt.Sprintf("verified %d/%d ok", okCount, total))
 	a.Store.Log("verify-campaign", fmt.Sprintf("%s: %d/%d ok (mirror level %s)", destDir, okCount, total, level))
 	unreadable := 0

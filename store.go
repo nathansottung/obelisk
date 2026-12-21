@@ -3752,8 +3752,11 @@ type CopyAt struct {
 	// CopyID and IDState are what the copy ID file in the folder read holds ("ok",
 	// idMissing or idUnreadable); a package check sets them. RecordedHolds says the
 	// recorded folder of the copy with that ID, somewhere else, holds the ID too.
-	CopyID        string
-	IDState       string
+	CopyID  string
+	IDState string
+	// IDErr is the error that stopped the copy ID file being read, when it exists and could
+	// not be read: the copy is then not identified by a check, and not marked either.
+	IDErr         error
 	RecordedHolds bool
 	// RecordedSerial and RecordedPartition are of the drive at that recorded folder.
 	RecordedSerial, RecordedPartition string

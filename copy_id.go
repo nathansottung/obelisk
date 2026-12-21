@@ -64,18 +64,26 @@ func copyIDContent(id string) []byte { return []byte(copyIDVersion + "\n" + id +
 // readCopyID reads the copy ID in a package folder. state is "ok", idMissing or
 // idUnreadable.
 func readCopyID(dir string) (id, state string) {
+	id, state, _ = readCopyIDErr(dir)
+	return id, state
+}
+
+// readCopyIDErr is readCopyID with the error that stopped the file being read, when one did:
+// a file that exists but cannot be read (locked, refused, the drive going away) is not the
+// same as one whose content is not an ID, and a check says nothing of the copy then.
+func readCopyIDErr(dir string) (id, state string, readErr error) {
 	b, err := os.ReadFile(filepath.Join(dir, copyIDFile))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return "", idMissing
+		return "", idMissing, nil
 	case err != nil:
-		return "", idUnreadable
+		return "", idUnreadable, err
 	}
 	m := copyIDContentRe.FindSubmatch(b)
 	if m == nil {
-		return "", idUnreadable
+		return "", idUnreadable, nil
 	}
-	return string(m[1]), "ok"
+	return string(m[1]), "ok", nil
 }
 
 // copyIDAt is the ID state of what a check reads: the ID file beside the payload,
