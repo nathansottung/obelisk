@@ -1678,6 +1678,9 @@ func (s *Store) finishOpen(readFile func(string) ([]byte, error)) (*Store, error
 		switch c.Status {
 		case "BUILDING":
 			c.Status, c.Error = "PLANNED", "interrupted by shutdown mid-build — re-run Build"
+			if c.Adopted { // it has no source files to build from
+				c.Status, c.Error = "FAILED", storedErrorText("interrupted by shutdown mid-build; "+restageStep(c))
+			}
 			recovered = true
 		case "WRITING":
 			c.Status, c.Error = "STAGED", "interrupted by shutdown mid-write — re-run Write"

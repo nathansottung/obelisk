@@ -1234,6 +1234,9 @@ func packageWorkKey(id int) string { return fmt.Sprintf("package:%d", id) }
 // build failed, or one whose copies all failed and whose staging is gone, which has
 // no other way forward.
 func chunkCanBuild(c *Chunk, staged bool) bool {
+	if c.Adopted {
+		return false // nothing to build it from: see adopted_build.go
+	}
 	return c.Status == "PLANNED" || c.Status == "FAILED" || chunkNeedsRestaging(c) && !staged
 }
 
@@ -1258,6 +1261,9 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 		return err
 	}
 	defer releasePackage()
+	if err := adoptedBuildRefusal(c); err != nil {
+		return err
+	}
 	staged := a.stagedPayloadPresent(c)
 	if !chunkCanBuild(c, staged) {
 		if chunkNeedsRestaging(c) {
@@ -1334,6 +1340,14 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 	}
 	if keyNotice != "" {
 		progress(0.01, keyNotice)
+	}
+	// A package with no files would build into a package with nothing in it. Checked
+	// after the tools, keystores and key placement, so those refusals say what they are,
+	// and before anything is made.
+	if files, err := a.Store.ChunkFiles(c.ID); err != nil {
+		return err
+	} else if len(files) == 0 {
+		return fmt.Errorf("package %s lists no files, so there is nothing to build. Nothing was changed", c.Name)
 	}
 	releaseStaging, err := a.Store.reserveOutputPath(cfg.StagingDir)
 	if err != nil {
@@ -1889,10 +1903,10 @@ func checkStagedNotes(c *Chunk) error {
 	for _, name := range requiredSidecars(c) {
 		h, err := hashFileHex(filepath.Join(c.StagedDir, name))
 		if err != nil {
-			return fmt.Errorf("staged sidecar %s of %s is missing (%v); rebuild the package", name, c.Name, err)
+			return fmt.Errorf("staged sidecar %s of %s is missing (%v); %s", name, c.Name, err, restageStep(c))
 		}
 		if want, ok := c.Sidecars[name]; ok && h != want {
-			return fmt.Errorf("staged sidecar %s of %s changed since the build; rebuild the package", name, c.Name)
+			return fmt.Errorf("staged sidecar %s of %s changed since the build; %s", name, c.Name, restageStep(c))
 		}
 	}
 	return nil

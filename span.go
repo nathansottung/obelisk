@@ -154,6 +154,9 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	if c = a.Store.Chunk(id); c == nil || !c.Spanned || len(c.Segments) == 0 { // read again
 		return nil, fmt.Errorf("package %d is no longer a spanned package", id)
 	}
+	if err := a.stagedEmptyRefusal(c); err != nil {
+		return nil, err
+	}
 	if err := chunkStagedForWrite(c); err != nil {
 		return nil, err
 	}
@@ -469,7 +472,7 @@ func copySidecars(stagedDir string, out *outFolder, c *Chunk) error {
 			return fmt.Errorf("sidecar %s: %w", base, err)
 		}
 		if want, ok := c.Sidecars[base]; ok && sum != want {
-			return fmt.Errorf("staged sidecar %s changed since the build; rebuild the package", base)
+			return fmt.Errorf("staged sidecar %s changed since the build; %s", base, restageStep(c))
 		}
 	}
 	return nil
