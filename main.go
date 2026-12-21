@@ -1469,7 +1469,7 @@ func api(mux routeRegistrar, app *App) {
 			label = fmt.Sprintf("Back up changes — %s → %s", disp, volLabel)
 		}
 		resp, jerr := runJob(app, "incremental", label, func(p func(float64, string)) (map[string]any, error) {
-			res, err := app.BackupChanges(id, folderIDs, vol, base, mode, dest, throttle, scope, p)
+			res, err := app.BackupChangesSized(s(b, "media_kind"), id, folderIDs, vol, base, mode, dest, throttle, scope, p)
 			if res == nil {
 				return nil, err
 			}
@@ -3381,6 +3381,18 @@ func api(mux routeRegistrar, app *App) {
 		v.Offsite = bl(body(r), "offsite")
 		app.Store.UpdateVolume(v)
 		app.Store.Log("volume", fmt.Sprintf("%s: marked %s", v.Label, offsiteWord(v.Offsite)))
+		jsonOut(w, map[string]any{"volume": v, "recompute": app.recomputeJob()})
+	})
+
+	// Set what kind of media a volume is. A drive found with its kind unknown can only
+	// meet "2 kinds" or an allowed-kinds list once this is settled. Recompute rides back.
+	mux.HandleFunc("POST /api/volumes/{id}/kind", func(w http.ResponseWriter, r *http.Request) {
+		v, err := app.Store.SetVolumeKind(pathID(r), s(body(r), "kind"))
+		if err != nil {
+			jsonErr(w, 400, err)
+			return
+		}
+		app.Store.Log("volume", fmt.Sprintf("%s: kind set to %s", v.Label, v.Kind))
 		jsonOut(w, map[string]any{"volume": v, "recompute": app.recomputeJob()})
 	})
 

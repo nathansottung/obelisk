@@ -115,7 +115,7 @@ func (a *App) SpaceAdvice(collectionID, chunkID int, dest string) (map[string]an
 				d["free_bytes"], d["verdict"], d["error"] = int64(-1), "unknown", err.Error()
 			}
 			// Said only when it is known: a drive that cannot be placed is not "the same".
-			if same, known := sameDiskAsSource(dest, a.sourceFolders(c.CollectionID), targetDriveRoots()); known && same {
+			if same, known := sameDiskAsSource(dest, a.sourceFolders(c.CollectionID)); known && same {
 				d["same_disk_as_source"] = true
 			}
 			out["dest"] = d
@@ -159,32 +159,23 @@ func (a *App) SpaceAdvice(collectionID, chunkID int, dest string) (map[string]an
 	return out, nil
 }
 
-// sameDiskAsSource reports whether dest is on the same drive as any of the
-// archive's source folders. A path belongs to the longest drive root that
-// contains it, as in finishDrive. known is false when dest, or a source that
-// does not settle the matter, cannot be placed on a listed drive; then same is
-// false and nothing should be claimed.
-func sameDiskAsSource(dest string, sources, roots []string) (same, known bool) {
-	owner := func(p string) string {
-		best := ""
-		for _, r := range roots {
-			if underPath(p, r) && len(normPath(r)) > len(normPath(best)) {
-				best = r
-			}
-		}
-		return best
-	}
-	d := owner(dest)
-	if d == "" || len(sources) == 0 {
+// sameDiskAsSource reports whether dest is on the same volume as any of the
+// archive's source folders: the same device on Linux and macOS, the same volume
+// mount point on Windows. It claims "same" only when both are known to be; for a
+// network share, or anything it cannot place, known is false and nothing should
+// be said. It does not see two partitions of one disk, a subst drive or a bind
+// mount.
+func sameDiskAsSource(dest string, sources []string) (same, known bool) {
+	if len(sources) == 0 {
 		return false, false
 	}
 	unplaced := false
 	for _, s := range sources {
-		o := owner(s)
+		same, k := sameVolume(dest, s)
 		switch {
-		case o == "":
+		case !k:
 			unplaced = true
-		case normPath(o) == normPath(d):
+		case same:
 			return true, true
 		}
 	}

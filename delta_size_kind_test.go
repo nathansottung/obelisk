@@ -1,6 +1,9 @@
+//go:build !guionly
+
 package main
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -40,6 +43,46 @@ func TestPackages_BackupChangesSizesByKind(t *testing.T) {
 		}
 		if tc.kind != "BD-R25" && !strings.Contains(r.Message, "sized for") {
 			t.Errorf("%s: the message must say what size was assumed: %q", tc.kind, r.Message)
+		}
+	}
+}
+
+// The person chooses the disc size for a disc volume; the default is DVD-R, and the
+// result says which was used. A choice that does not fit the kind is refused.
+func TestPackages_DiscSizeIsChosen(t *testing.T) {
+	disc := &Volume{Label: "DISC", Kind: "OPTICAL"}
+	k, target, note, err := deltaPackageSize(disc, "", "", 10)
+	if err != nil || k != "DVD-R" || target != MediaPresets["DVD-R"] || !strings.Contains(note, "DVD-R") {
+		t.Errorf("default: %s %d %q %v", k, target, note, err)
+	}
+	k, target, note, err = deltaPackageSize(disc, "", "bd-r50", 10)
+	if err != nil || k != "BD-R50" || target != MediaPresets["BD-R50"] || !strings.Contains(note, "BD-R50") {
+		t.Errorf("chosen: %s %d %q %v", k, target, note, err)
+	}
+	if _, _, _, err = deltaPackageSize(disc, "", "LTO8", 10); err == nil {
+		t.Error("a tape type for a disc volume must be refused")
+	}
+	if _, _, note, err = deltaPackageSize(&Volume{Label: "T", Kind: "TAPE"}, "", "", 10); err != nil || !strings.Contains(note, "LTO-7 or older") || !strings.Contains(note, "custom size") {
+		t.Errorf("tape: %q %v", note, err)
+	}
+}
+
+// A FAT32 folder is not given a package over what a FAT32 file can hold.
+func TestPackages_DriveSizeKnowsFAT32(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.VolumeName(dir) + string(filepath.Separator)
+	for _, fs := range []string{"FAT32", "NTFS"} {
+		stubDrives(t, []string{root}, func(r string) (TargetDrive, bool) { return TargetDrive{Path: r, FS: fs, FreeBytes: 1 << 40}, true })
+		_, target, _, err := deltaPackageSize(&Volume{Label: "D", Kind: "HDD"}, dir, "", 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		payload := int64(float64(target) / 1.10 * 0.985) // what a package's one data file holds, at par2 10
+		if fs == "FAT32" && payload > planFATMaxFile {
+			t.Errorf("%s: a data file of %d bytes is over what FAT32 holds", fs, payload)
+		}
+		if fs == "NTFS" && payload <= planFATMaxFile {
+			t.Errorf("%s: a data file of %d bytes is needlessly small", fs, payload)
 		}
 	}
 }

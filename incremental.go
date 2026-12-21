@@ -287,6 +287,12 @@ type BackupChangesResult struct {
 // delta for the normal build/write engine. Either way a named BackupSession is
 // recorded (unless the delta was empty).
 func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, base, mode, destDir string, throttleMbps float64, scopePrefix string, progress func(float64, string)) (out *BackupChangesResult, err error) {
+	return a.BackupChangesSized("", collectionID, folderIDs, volumeID, base, mode, destDir, throttleMbps, scopePrefix, progress)
+}
+
+// BackupChangesSized is BackupChanges with the media type the person chose for a
+// disc or tape volume (one of the presets, such as "BD-R25"); "" takes the default.
+func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs []int, volumeID int, base, mode, destDir string, throttleMbps float64, scopePrefix string, progress func(float64, string)) (out *BackupChangesResult, err error) {
 	cfg, cfgErr := a.LoadConfig()
 	if cfgErr != nil {
 		return nil, cfgErr
@@ -317,7 +323,7 @@ func (a *App) BackupChanges(collectionID int, folderIDs []int, volumeID int, bas
 		return nil, err
 	}
 	if mode == ModePackage {
-		planned, sizeNote, err := a.planDeltaPackages(coll, files, vol, destDir, progress)
+		planned, sizeNote, err := a.planDeltaPackages(coll, files, vol, destDir, mediaKind, progress)
 		if err != nil {
 			return nil, err
 		}
@@ -657,13 +663,13 @@ func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaR
 // set (for tape/optical incrementals), grouped by source root and batched by the
 // volume's payload budget — the same shape Plan produces, but over the delta rather
 // than the whole archive. The packages are then built & written by the normal engine.
-func (a *App) planDeltaPackages(coll *Collection, files []*File, vol *Volume, destDir string, progress func(float64, string)) ([]*Chunk, string, error) {
+func (a *App) planDeltaPackages(coll *Collection, files []*File, vol *Volume, destDir, chosen string, progress func(float64, string)) ([]*Chunk, string, error) {
 	cfg, cfgErr := a.LoadConfig()
 	if cfgErr != nil {
 		return nil, "", cfgErr
 	}
 	par2 := a.effectiveIntegrity(coll.ID, cfg).Par2Redundancy
-	mediaKind, target, sizeNote, err := deltaPackageSize(vol, destDir, par2)
+	mediaKind, target, sizeNote, err := deltaPackageSize(vol, destDir, chosen, par2)
 	if err != nil {
 		return nil, "", err
 	}
@@ -745,27 +751,69 @@ func (a *App) planDeltaPackages(coll *Collection, files []*File, vol *Volume, de
 }
 
 // deltaPackageSize is the media kind and package size for the packages of a
-// "Back up changes" run onto vol. A named preset kind uses its size. A disc is
-// sized for the smallest disc, which fits any, and a tape for an LTO-8 tape, the
-// smallest tape known; the note says so, because the volume does not record its
-// size. A drive is sized by the free space of the folder, with a margin.
-func deltaPackageSize(vol *Volume, destDir string, par2 int) (kind string, target int64, note string, err error) {
+// "Back up changes" run onto vol. chosen is the media type the person picked for
+// a disc or tape volume, and must fit the volume's kind. A volume named by a
+// preset kind uses its size. Without a choice a disc is sized for a DVD-R and a
+// tape for an LTO-8, the smallest of each; the note says which size was used,
+// because a volume does not record its size. A drive is sized by the free space
+// and file system of the folder, with a margin.
+func deltaPackageSize(vol *Volume, destDir, chosen string, par2 int) (kind string, target int64, note string, err error) {
 	k := strings.ToUpper(strings.TrimSpace(vol.Kind))
 	if t := MediaPresets[k]; t > 0 {
 		return k, t, "", nil
 	}
+	discs := []string{"DVD-R", "DVD-DL", "BD-R25", "BD-R50", "BD-R100"}
+	tapes := []string{"LTO8", "LTO9"}
+	pick := func(allowed []string, dflt string) (string, error) {
+		c := strings.ToUpper(strings.TrimSpace(chosen))
+		if c == "" {
+			return dflt, nil
+		}
+		for _, a := range allowed {
+			if a == c {
+				return a, nil
+			}
+		}
+		return "", fmt.Errorf("%q is not a media type for %s", chosen, vol.Label)
+	}
 	switch k {
 	case "OPTICAL":
-		return "DVD-R", MediaPresets["DVD-R"], " Packages are sized for a 4.3 GB disc (the smallest), so they fit any disc.", nil
+		m, perr := pick(discs, "DVD-R")
+		if perr != nil {
+			return "", 0, "", perr
+		}
+		return m, MediaPresets[m], fmt.Sprintf(" Packages are sized for a %s disc (%.1f GB). Choose another disc type in Back up changes if yours holds more.", m, float64(MediaPresets[m])/1e9), nil
 	case "TAPE":
-		return "LTO8", MediaPresets["LTO8"], " Packages are sized for an LTO-8 tape (11 TB). If your tape holds less, plan the packages from Archives with the tape type chosen.", nil
+		m, perr := pick(tapes, "LTO8")
+		if perr != nil {
+			return "", 0, "", perr
+		}
+		return m, MediaPresets[m], fmt.Sprintf(" Packages are sized for an LTO-%s tape (%.1f TB). For LTO-7 or older, or any other size, plan the packages from Archives with a custom size.", strings.TrimPrefix(m, "LTO"), float64(MediaPresets[m])/1e12), nil
 	}
 	if destDir != "" {
 		if free, ferr := pathFree(destDir); ferr == nil {
-			if t, terr := driveTargetBytes(free, "", par2); terr == nil {
+			if t, terr := driveTargetBytes(free, fileSystemAt(destDir), par2); terr == nil {
 				return "CUSTOM", t, " Packages are sized to the free space of " + destDir + ".", nil
 			}
 		}
 	}
 	return "", 0, "", fmt.Errorf("Obelisk cannot tell how much %s holds, so it cannot size packages for it. Choose Mirror, or plan packages from Archives and give the size", vol.Label)
+}
+
+// fileSystemAt names the file system of the listed drive that holds path, or ""
+// when it cannot be told. Only that one drive's volume information is read.
+func fileSystemAt(path string) string {
+	best := ""
+	for _, r := range targetDriveRoots() {
+		if underPath(path, r) && len(normPath(r)) > len(normPath(best)) {
+			best = r
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	if d, ok := probeWithin(best); ok {
+		return d.FS
+	}
+	return ""
 }

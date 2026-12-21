@@ -227,13 +227,19 @@ func (r repairCheck) message(c *Chunk, credited bool, next string) string {
 		return fmt.Sprintf("The data on this copy of %s matches and can be restored today, but its repair files (par2) are %s. Damage to it could not be repaired later, so it does not count as a verified copy. To get a whole copy, %s", c.Name, r.problem(), next)
 	case r.State == repairUnrecorded && credited:
 		m := fmt.Sprintf("The data on this copy of %s matches, and it still counts as a copy. Warning: the catalog has no record of its repair files (par2), so they were not checked, and damage to it may not be repairable.", c.Name)
-		if c.Par2 > 0 && !c.Spanned {
-			return m + " To make a copy that has them on record, use Write to volume. If the package is no longer in staging, use Refill staging on this copy first."
-		}
-		if c.Par2 > 0 {
+		switch {
+		case c.Par2 > 0 && next != "":
+			return m + " To make a copy that has them on record, " + next
+		case c.Par2 > 0:
 			return m
+		case !c.Adopted:
+			// Obelisk made this package, so it knows it was made without them.
+			return m + " This package was made without repair files (par2 is 0%), so a new copy would not have them either."
+		case next != "":
+			// An adopted package does not record its percentage; its set may be beside it.
+			return m + " Obelisk does not know whether this package has repair files. If it does, to make a copy that has them on record, " + next
 		}
-		return m + " This package has no repair files to record (par2 is 0%), so a new copy would not have them either."
+		return m + " Obelisk does not know whether this package has repair files."
 	}
 	return ""
 }

@@ -183,6 +183,8 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 	if ch.Spanned {
 		// A spanned set is ONE logical copy spread across its segment media. A rebuild
 		// leaves older sets standing, each its own copy.
+		byKey := map[string]physCopy{}
+		var found []placeSet
 		for _, set := range ch.spanSets() {
 			allVerified := len(set) > 0
 			kinds := map[string]bool{}
@@ -203,13 +205,16 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 				}
 			}
 			if allVerified && len(kinds) > 0 {
-				sort.Ints(segVols)
-				parts := make([]string, len(segVols))
-				for i, id := range segVols {
-					parts[i] = strconv.Itoa(id)
+				ps := newPlaceSet(segVols, true)
+				if _, dup := byKey[ps.Key]; !dup {
+					byKey[ps.Key] = physCopy{kinds: kinds, offsite: offsite, locations: locationSet, verifiedAt: ch.VerifiedAt}
+					found = append(found, ps)
 				}
-				out["span:"+strings.Join(parts, "-")] = physCopy{kinds: kinds, offsite: offsite, locations: locationSet, verifiedAt: ch.VerifiedAt}
 			}
+		}
+		// A set counts only if it shares no tape's volume with one already counted.
+		for _, ps := range disjointPlaces(found) {
+			out[ps.Key] = byKey[ps.Key]
 		}
 		return out
 	}
@@ -249,6 +254,7 @@ func dimsFromCopies(cps map[string]physCopy, prof *Profile) fileDims {
 	// statusFor(nil, …) short-circuits to UNASSIGNED. Guarding here keeps every
 	// caller (Search, Protection) crash-safe for archives with no assignment.
 	kindSet := map[string]bool{}
+	unknownKind := false
 	locSet := map[int]bool{}
 	for _, pc := range cps {
 		d.copies++
@@ -262,13 +268,22 @@ func dimsFromCopies(cps map[string]physCopy, prof *Profile) fileDims {
 			d.stale = true
 		}
 		for k := range pc.kinds {
-			kindSet[k] = true
+			if isUnknownKind(k) {
+				unknownKind = true
+			} else {
+				kindSet[k] = true
+			}
 			if prof != nil && len(prof.MediaKindsAllowed) > 0 && !containsFold(normalizeKinds(prof.MediaKindsAllowed), k) {
 				d.disallowed = true
 			}
 		}
 	}
 	d.kinds = len(kindSet)
+	// Drives of unknown kind (OTHER) are not a kind of their own: they never make a
+	// second kind. With no known kind they count as one, so a goal of one kind is met.
+	if d.kinds == 0 && unknownKind {
+		d.kinds = 1
+	}
 	d.locations = len(locSet)
 	return d
 }

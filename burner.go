@@ -264,8 +264,9 @@ func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, 
 		return nil, err
 	}
 
-	// Optical discs aren't picked from the volume list, so a burned disc lands on
-	// the "(unregistered)" volume — the operator can register/relabel it there.
+	// Optical discs aren't picked from the volume list. A disc that burned and read
+	// back right gets a volume of its own (kind disc), so two good discs are two
+	// places; a failed burn is recorded on "(unregistered)" and earns no credit.
 	copyPath := strings.TrimSpace(cfg.BurnVerifyMount)
 	if copyPath == "" {
 		copyPath = "optical disc " + c.Name
@@ -276,7 +277,17 @@ func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, 
 	// another verified copy survives.
 	repairLost := false // the disc's data read back right and its repair files did not
 	recordBurnCopy := func(ok bool) {
-		a.Store.recordWrittenCopy(c, a.Store.EnsureUnregistered().ID, copyPath, ok, repairLost, copyID, priorBuild{NotAPlace: true})
+		volID := 0
+		if ok {
+			short := copyID
+			if len(short) > 8 {
+				short = short[:8]
+			}
+			volID = a.Store.AddVolume(Volume{Label: c.Name + " disc " + short, Kind: "OPTICAL", Notes: "a disc burned by Obelisk"}).ID
+		} else {
+			volID = a.Store.EnsureUnregistered().ID
+		}
+		a.Store.recordWrittenCopy(c, volID, copyPath, ok, repairLost, copyID, priorBuild{NotAPlace: true})
 		a.refreshChunkStatus(c)
 		a.Store.UpdateChunk(c)
 	}

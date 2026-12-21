@@ -538,7 +538,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // (input), and its arguments as JSON in data-args, built with callArgs (escaped
 // as an attribute value, so the browser hands back exactly the JSON). Only the
 // functions listed in UI_CALLS can be called this way.
-const UI_CALLS=new Set(['adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','sysPickCancel','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
+const UI_CALLS=new Set(['setVolKindDlg','adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','sysPickCancel','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
 const callArgs=(...a)=>esc(JSON.stringify(a));
 function _uiDispatch(attr,e){
   const el=e&&e.target&&e.target.closest?e.target.closest('['+attr+']'):null;if(!el)return;
@@ -680,6 +680,13 @@ function repairUnrecorded(cp,c){if(!c)return cp.repair_files==='unrecorded';
   if(!(c.par2_redundancy>0||(c.adopted&&!c.tar_hash))||c.mirror)return false;
   const kept=(cp.payload_hash||cp.key_ref?cp.sidecars:c.sidecars)||{};
   return !Object.keys(kept).some(n=>n.endsWith('.par2'))}
+// What to do about a copy whose repair files are not on record. No advice when the
+// package is not known here (a Search row), or is spanned, which has no single step.
+function repairAdvice(c){if(!c||c.spanned)return '';
+  const step=' To make a copy that has them on record: if the package is no longer in staging, use Refill staging on this copy first, then use Write to volume…';
+  if(c.par2_redundancy>0)return step;
+  if(!c.adopted)return ' This package was made without repair files (par2 is 0%), so a new copy would not have them either.';
+  return ' Obelisk does not know whether this package has repair files. If it does:'+step.replace(' To make a copy that has them on record: ',' ')}
 function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEVELS[lvl]||{}).name||lvl;
   // A copy earns credit only once the medium is known to hold its copy ID.
   if(cp.unidentified==='conflict')return `<span style="color:var(--bad)">two media hold this copy's ID: choose which one is the copy</span>`;
@@ -687,7 +694,7 @@ function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEV
   const laterAdvisory=lvl!=='B'&&cp.last_check_at&&(!cp.last_verified_at||cp.last_check_at>cp.last_verified_at);
   if(cp.verify_ok===true){let s=`<span style="color:var(--ok)">✓ verified (B, full)${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
     if(laterAdvisory)s+=` <span style="color:var(--warn)">· checked (${lvl}, ${esc(ln.toLowerCase())}) ${cp.last_check_at.slice(0,10)}</span>`;
-    if(repairUnrecorded(cp,c))s+=` <span style="color:var(--warn)" title="Written before Obelisk recorded repair files (par2), or adopted. It counts as a copy. They are not checked, so damage to it may not be repairable.${c&&c.par2_redundancy>0?' To make a copy that has them on record: if the package is no longer in staging, use Refill staging on this copy first, then use Write to volume…':' This package has no repair files to record (par2 is 0%), so a new copy would not have them either.'}">Warning: repair files not recorded</span>`;
+    if(repairUnrecorded(cp,c))s+=` <span style="color:var(--warn)" title="Written before Obelisk recorded repair files (par2), or adopted. It counts as a copy. They are not checked, so damage to it may not be repairable.${repairAdvice(c)}">Warning: repair files not recorded</span>`;
     return s}
   if(repairLost(cp))return `<span style="color:var(--warn)" title="The data can be restored today. Damage to this copy could not be repaired later, so it does not count.">Warning: data matches, but its repair files (par2) are missing or damaged; not counted${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
   if(cp.verify_ok===false&&cp.repairable)return `<span style="color:var(--warn)">repairable with par2${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
@@ -2032,9 +2039,11 @@ async function backupChangesDlg(id,name,scope){
     <select id="bcvol" class="full" onchange="bcVolChange()">${volOpts}<option value="__new">+ register a new volume…</option></select>
     <div id="bcnew" style="display:none;margin-top:6px" class="row">
       <input id="bcnewlabel" placeholder="new volume label (e.g. ARCH-03)" style="flex:2" oninput="bcPreview()">
-      <select id="bcnewkind" style="flex:1" onchange="this.dataset.touched=1;bcPreview()">${kindOpts('')}</select>
+      <select id="bcnewkind" style="flex:1" onchange="this.dataset.touched=1;bcDiscSync();bcPreview()">${kindOpts('')}</select>
       <div id="bcnewnote" class="dim" style="font-size:11.5px;flex-basis:100%"></div>
     </div>
+    <div id="bcmedia" style="display:none;margin-top:8px"><label>Disc size, so packages fit one disc</label>
+      <select id="bcmedia_sel" class="full"><option value="DVD-R" selected>DVD-R 4.7 GB (the default; fits any disc)</option><option value="DVD-DL">DVD-DL 8.5 GB</option><option value="BD-R25">Blu-ray 25 GB</option><option value="BD-R50">Blu-ray 50 GB</option><option value="BD-R100">Blu-ray 100 GB</option></select></div>
     <div id="bcdestrow"><label style="margin-top:10px">Folder on that volume to write into</label>
       <input id="bcdest" class="full" placeholder="T:\\Backups\\Archive  or  /mnt/backup" oninput="bcPreview();kindDetectSoon('bcdest','bcnewkind','bcnewnote')">${bcBrowse}</div>
     <details class="adv" style="margin-top:8px"><summary>Limit to specific folders (default: the whole archive)</summary>
@@ -2045,6 +2054,7 @@ async function backupChangesDlg(id,name,scope){
     const base=(document.querySelector('input[name=bcbase]:checked')||{}).value||'volume';
     const folder_ids=bcScopedFolders();
     const payload={base,dest_dir:(($('#bcdest')||{}).value||'').trim(),folder_ids,scope_prefix:window._bcscope||''};
+    if(($('#bcmedia')||{style:{}}).style.display==='block')payload.media_kind=($('#bcmedia_sel')||{}).value||'';
     const vsel=$('#bcvol').value;
     if(vsel==='__new'){const lbl=($('#bcnewlabel').value||'').trim();if(!lbl){toast('Name the new volume first',1);throw new Error('vol');}
       payload.new_volume={label:lbl,kind:needKind($('#bcnewkind').value)};}
@@ -2053,14 +2063,18 @@ async function backupChangesDlg(id,name,scope){
     await api('POST','/api/collections/'+id+'/backup-changes',payload);
     toast('Back up changes started — see Jobs');loc('jobs');
   });
-  bcPreview();
+  bcDiscSync();bcPreview();
 }
 function bcScopedFolders(){
   const checked=[...document.querySelectorAll('.bcfolder:checked')].map(e=>parseInt(e.value));
   const all=document.querySelectorAll('.bcfolder').length;
   return (checked.length&&checked.length<all)?checked:[]; // [] = whole archive
 }
-function bcVolChange(){const isNew=($('#bcvol')||{}).value==='__new';const n=$('#bcnew');if(n)n.style.display=isNew?'flex':'none';bcPreview();}
+function bcDiscSync(){const el=$('#bcmedia');if(!el)return;const vsel=($('#bcvol')||{}).value;let k='';
+  if(vsel==='__new')k=(($('#bcnewkind')||{}).value||'').toUpperCase();
+  else{const sel=$('#bcvol');const opt=sel&&sel.selectedOptions&&sel.selectedOptions[0];k=((opt&&opt.dataset.kind)||'').toUpperCase()}
+  el.style.display=k==='OPTICAL'?'block':'none'}
+function bcVolChange(){bcDiscSync();const isNew=($('#bcvol')||{}).value==='__new';const n=$('#bcnew');if(n)n.style.display=isNew?'flex':'none';bcPreview();}
 function bcCurrentMode(){
   const vsel=($('#bcvol')||{}).value;
   let k='';
@@ -2224,7 +2238,7 @@ function searchCopies(r){const cps=r.copies||[];
   if(!cps.length&&(r.retired_copies||[]).length)return `<span style="font-size:11.5px">no current copy · older copies, restore by hand: ${r.retired_copies.map(cp=>`${esc(cp.volume_label||cp.path||'unregistered')}${cp.location?' ('+esc(cp.location)+')':''}`).join(' · ')}</span>`;
   if(!cps.length)return r.chunk?'<span class="dim">no copies recorded</span>':'<span class="dim">—</span>';
   const parts=cps.map(cp=>`${esc(cp.volume_label||'vol#'+cp.volume_id)}${cp.location?' ('+esc(cp.location)+')':''} — ${copyVerifyLabel(cp)}`);
-  return `<span style="font-size:11.5px">${r.verified_copies}/${cps.length} B-verified · ${parts.join(' · ')}</span>`}
+  return `<span style="font-size:11.5px">verified on ${r.verified_copies} volume${r.verified_copies===1?'':'s'}, ${cps.length} cop${cps.length===1?'y':'ies'} listed · ${parts.join(' · ')}</span>`}
 let _evFilterFilled=false;
 async function fillEventFilter(){if(_evFilterFilled)return;_evFilterFilled=true;
   const sel=$('#qevent');if(!sel)return;
@@ -2508,7 +2522,7 @@ async function doBuild(id){
 function wadvSync(){const adv=document.querySelector('#wadv'),sel=document.querySelector('#vol');if(!adv||!sel)return;
   const kind=sel.value==='new'?String((document.querySelector('#nvkind')||{}).value||''):String(((window._wkinds||{})[sel.value])||'');
   const typed=['#d2','#d4','#d5'].some(q=>{const e=document.querySelector(q);return e&&String(e.value||'').trim()!==''});
-  if(kind.toUpperCase()==='TAPE'||typed)adv.open=true}
+  if(/^(TAPE|LTO)/i.test(kind)||typed)adv.open=true}
 async function writeDlg(id,name,payload){
   const [vols,tape,sys,cfgr,chk]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/tape/status').catch(()=>({})),api('GET','/api/sysinfo').catch(()=>({})),api('GET','/api/config').catch(()=>({})),api('GET','/api/chunks/'+id).catch(()=>null)]);
   window._wkinds={};for(const r of vols||[]){const v=r.volume||r;window._wkinds[v.id]=v.kind}
@@ -2671,10 +2685,18 @@ function ageStr(iso){if(!iso)return 'never';const d=new Date(iso);const days=Mat
 // Superseded copies are history of a failed-then-rewritten medium; they never
 // count toward redundancy, only appear in the per-package history line.
 function currentCopies(c){return (c.copies||[]).filter(x=>!x.superseded)}
-// Protection means surviving a drive failing, so two copies on one volume count once, and a
-// spanned set counts once whatever its tapes. This agrees with the server (VerifiedCopyCount).
-function copyPlace(x){return (x.segments||[]).length?'s'+x.segments.map(g=>g.volume_id||0).sort((a,b)=>a-b).join('-'):'v'+x.volume_id}
-function verifiedCopies(c){return new Set(currentCopies(c).filter(x=>x.verify_ok===true).map(copyPlace)).size}
+// Protection means surviving a drive failing, so two copies on one volume count once, a spanned
+// set counts once whatever its tapes, and a set counts only if it shares no volume with one already
+// counted (smallest first, then by key, so the order of the copies does not matter). This is the same
+// rule as the server's (disjointPlaces in store.go).
+function copyPlace(x){const segs=(x.segments||[]).length;
+  const ids=[...new Set(segs?x.segments.map(g=>g.volume_id||0):[x.volume_id])].sort((a,b)=>a-b);
+  return {key:(segs?'span:':'v')+ids.join('-'),vols:ids}}
+function verifiedCopies(c){const sets=currentCopies(c).filter(x=>x.verify_ok===true).map(copyPlace)
+    .sort((p,q)=>p.vols.length-q.vols.length||(p.key<q.key?-1:p.key>q.key?1:0));
+  const used=new Set();let n=0;
+  for(const p of sets){if(p.vols.some(v=>used.has(v)))continue;p.vols.forEach(v=>used.add(v));n++}
+  return n}
 // Volumes (not spanned sets) that already hold a verified copy of c.
 function heldVolumes(c){return [...new Set(currentCopies(c).filter(x=>x.verify_ok===true&&!(x.segments||[]).length).map(x=>x.volume_id))]}
 function copyMark(v){return v===true?'✓':v===false?'✗':'?'}
@@ -2732,7 +2754,7 @@ function kindDetectSoon(pathId,kindId,noteId){clearTimeout(_kindT);_kindT=setTim
   if(r&&r.kind){sel.value=r.kind;if(note)note.textContent='Looks like: '+kindName(r.kind).toLowerCase()+' ('+r.why+'). Change it if that is wrong.'}
   else{sel.value='';if(note)note.textContent='Obelisk cannot tell what kind of drive this is. Choose one.'}
   if(typeof wadvSync==='function')wadvSync();
-  if((kindId||'nvkind')==='bcnewkind')bcPreview(); // Back up changes shows a different preview for a mirror and a package
+  if((kindId||'nvkind')==='bcnewkind'){if(typeof bcDiscSync==='function')bcDiscSync();bcPreview()} // Back up changes shows a different preview for a mirror and a package
 },350)}
 function needKind(v){if(!v)throw new Error('Choose what kind of volume this is: hard drive, SSD, flash drive, tape, disc or other.');return v}
 function volPicker(vols,held){
@@ -2908,6 +2930,7 @@ async function volDetail(id){const d=await api('GET','/api/volumes/'+id);const v
     <button class="btn ghost" onclick="identifyDlg(${v.id})">Detect drive identity…</button>
     ${hasMirror?`<button class="btn ghost" data-call="verifyMirrorDlg" data-args="${callArgs(v.id,v.label)}">Re-verify mirror…</button>`:''}
     <button class="btn ghost" onclick="setVolLocationDlg(${v.id},${v.location_id||0})">Location…</button>
+    <button class="btn ghost" data-call="setVolKindDlg" data-args="${callArgs(v.id,v.kind||'')}" title="What kind of media this is. It decides whether two copies count as two kinds.">Kind: ${esc(kindName(v.kind)||'not set')}…</button>
     <button class="btn ghost" data-call="driveEncDlg" data-args="${callArgs(v.id,v.drive_encrypted?true:false,v.drive_enc_note||'')}">${v.drive_encrypted?'Drive encryption ':'Drive encryption…'}</button>
     ${v.sealed?`<button class="btn danger" data-call="unsealDlg" data-args="${callArgs(v.id,v.label)}">Unseal…</button>`:`<button class="btn" data-call="finalizeDlg" data-args="${callArgs(v.id,v.label)}">Finalize (seal)…</button>`}
     ${v.barcode?'':`<button class="btn ghost" onclick="assignBarcode(${v.id})">Assign barcode</button>`}</div>
@@ -3005,6 +3028,15 @@ async function printLabel(id,barcode){
   }
   openMedia('/api/volumes/'+id+'/label');
 }
+/* A volume's kind decides whether two copies count as two kinds of media. A drive found with its
+   kind unknown stays "Other" (counted as no kind of its own) until it is set here. */
+function setVolKindDlg(vid,cur){
+  dlg(`<h1>What kind of media is this volume?</h1>
+    <div class="dim" style="font-size:11.5px;margin-bottom:8px">Two copies count as two kinds of media only when both kinds are known. "Other" counts as no kind of its own.</div>
+    <label>Kind</label><select id="svk" class="full">${kindOpts(String(cur||'').toUpperCase()||'OTHER')}</select>
+    <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Save</button></div>`,
+  async()=>{const k=$('#svk').value;if(!k)throw new Error('Choose a kind first.');
+    const r=await api('POST','/api/volumes/'+vid+'/kind',{kind:k});recomputeToast(r);volDetail(vid)});}
 /* A volume's offsite status comes from its Location (the "1" in 3-2-1). */
 async function setVolLocationDlg(vid,cur){
   const locs=await api('GET','/api/locations');

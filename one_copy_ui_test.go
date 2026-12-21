@@ -49,11 +49,35 @@ __el('#d1').value='C:\\x';globalThis.__same=true;checkDest(5);await wait(500);
 ck(/same disk as your original files/.test(__el('#dwarn').innerHTML),'same disk must warn: '+__el('#dwarn').innerHTML);
 globalThis.__same=false;checkDest(5);await wait(500);
 ck(!/same disk/.test(__el('#dwarn').innerHTML),'a different disk must not warn');
-// --- the repair-files hint names a step that works, and not when par2 is 0%
-const lbl=(par)=>copyVerifyLabel({verify_ok:true,volume_id:1,last_verified_at:'2026-01-01T00:00:00Z'},{adopted:true,par2_redundancy:par,sidecars:{}});
+// --- sets that share a volume count once, in any order
+const seg=(...v)=>v.map(x=>({volume_id:x}));
+for(const order of [[0,1],[1,0]]){
+  const cs=[cp(1,true,{segments:seg(1,2)}),cp(2,true,{segments:seg(2,3)})];
+  ck(verifiedCopies({copies:order.map(i=>cs[i])})===1,'two sets sharing a tape count once, order '+order);
+  const rep=[cp(1,true,{segments:seg(1,1,2)}),cp(1,true,{segments:seg(1,2)})];
+  ck(verifiedCopies({copies:order.map(i=>rep[i])})===1,'repeated volumes in a set do not make it two, order '+order);
+}
+ck(verifiedCopies({copies:[cp(1,true),cp(1,true,{segments:seg(1,2)})]})===1,'a plain copy and a set on one volume count once');
+// --- the repair-files hint names a step that works, and does not say 0% when it is not known
+const lbl=(par,extra,c)=>copyVerifyLabel({verify_ok:true,volume_id:1,last_verified_at:'2026-01-01T00:00:00Z'},c===null?undefined:{adopted:true,par2_redundancy:par,sidecars:{},...(extra||{})});
 ck(/Refill staging[^"]*Write to volume/.test(lbl(10)),'must name Refill staging, then Write to volume: '+lbl(10));
 ck(!/A new copy has them on record/.test(lbl(10)),'the old sentence is gone');
-ck(/par2 is 0%/.test(lbl(0))&&!/Write to volume/.test(lbl(0)),'with par2 0% it must not promise a new copy has them');
+ck(/does not know whether this package has repair files/.test(lbl(0))&&!/par2 is 0%/.test(lbl(0)),'an adopted package with no known percentage is not called 0%: '+lbl(0));
+ck(!/Refill|Write to volume|0%|does not know/.test(copyVerifyLabel({verify_ok:true,volume_id:1,repair_files:'unrecorded'})),'a Search row, where the package is not known, gets no advice');
+ck(!/Refill|Write to volume/.test(lbl(10,{spanned:true})),'a spanned package has no single step');
+// --- Search says how many volumes, and how many copies are listed
+const sc=searchCopies({chunk:1,verified_copies:1,copies:[{volume_id:1,verify_ok:true},{volume_id:1,verify_ok:true}]});
+ck(/verified on 1 volume, 2 copies listed/.test(sc),'search line: '+sc);
+// --- the speed boxes open for every kind of tape
+for(const k of ['TAPE','LTO8','lto9']){const a=__el('#wadv');a.open=false;window._wkinds={7:k};__el('#vol').value='7';__el('#d2').value='';__el('#d4').value='';__el('#d5').value='';wadvSync();ck(a.open===true,k+' must open Advanced')}
+// --- a disc volume asks for its disc size in Back up changes
+__el('#bcmedia').style={display:'none'};
+__el('#bcvol').value='__new';__el('#bcnewkind').value='OPTICAL';bcDiscSync();
+ck(__el('#bcmedia').style.display==='block','a disc volume shows the disc size choice');
+__el('#bcnewkind').value='HDD';bcDiscSync();
+ck(__el('#bcmedia').style.display==='none','a hard drive does not');
+// --- the volume page can set its kind
+ck(UI_CALLS.has('setVolKindDlg'),'setVolKindDlg must be callable from a button');
 console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
 process.exit(__fail.length?1:0);
 `
@@ -65,12 +89,23 @@ func TestUI_OneCopyPerVolumeAndWriteWindow(t *testing.T) {
 
 func TestPackages_UnrecordedRepairMessageNamesAWorkingStep(t *testing.T) {
 	r := repairCheck{State: repairUnrecorded}
+	next := "use Refill staging on a copy that is verified, then use Write to volume."
 	c := &Chunk{Name: "P", Par2: 10}
-	if m := r.message(c, true, ""); !strings.Contains(m, "Refill staging") || !strings.Contains(m, "Write to volume") || strings.Contains(m, "A new copy has them on record") {
+	if m := r.message(c, true, next); !strings.Contains(m, next) || strings.Contains(m, "A new copy has them on record") {
 		t.Errorf("par2 on: %q", m)
 	}
-	c.Par2 = 0
-	if m := r.message(c, true, ""); !strings.Contains(m, "par2 is 0%") || strings.Contains(m, "Write to volume") {
-		t.Errorf("par2 0%%: %q", m)
+	if m := r.message(c, true, ""); strings.Contains(m, "Refill") || strings.Contains(m, "Write to volume") {
+		t.Errorf("no step known, none given: %q", m)
+	}
+	c = &Chunk{Name: "P", Par2: 0}
+	if m := r.message(c, true, next); !strings.Contains(m, "par2 is 0%") || strings.Contains(m, "Write to volume") {
+		t.Errorf("made by Obelisk with par2 0%%: %q", m)
+	}
+	c = &Chunk{Name: "P", Par2: 0, Adopted: true}
+	if m := r.message(c, true, next); strings.Contains(m, "0%") || !strings.Contains(m, "does not know whether this package has repair files") || !strings.Contains(m, next) {
+		t.Errorf("adopted, percentage not recorded: %q", m)
+	}
+	if m := r.message(c, true, ""); strings.Contains(m, "0%") || !strings.Contains(m, "does not know") {
+		t.Errorf("adopted, no step: %q", m)
 	}
 }

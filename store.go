@@ -3171,6 +3171,29 @@ func (s *Store) SetVolumeLocation(volumeID, locationID int) error {
 	return s.save()
 }
 
+// SetVolumeKind sets what kind of media a registered volume is (HDD, SSD, FLASH,
+// TAPE, OPTICAL, OTHER). It is the only way to settle a drive whose kind was
+// not known when it was found. It changes no catalog format: the kind is already
+// a field of the volume.
+func (s *Store) SetVolumeKind(volumeID int, kind string) (*Volume, error) {
+	k, ok := validVolumeKind(kind)
+	if !ok {
+		return nil, fmt.Errorf("%q is not a kind of volume: choose hard drive, SSD, flash drive, tape, disc or other", kind)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range s.c.Volumes {
+		if v.ID == volumeID {
+			if v.Label == "(unregistered)" {
+				return nil, fmt.Errorf("the (unregistered) volume stands for media Obelisk could not place; its kind cannot be set")
+			}
+			v.Kind = k
+			return v, s.save()
+		}
+	}
+	return nil, fmt.Errorf("volume %d not found", volumeID)
+}
+
 // LocationStats returns per-location volume counts + total device bytes, for the
 // Locations view. Volumes with no location are grouped under id 0 ("Unassigned").
 func (s *Store) LocationStats() []map[string]any {
@@ -3914,35 +3937,85 @@ func (s *Store) SupersedeCopy(c *Chunk, volumeID int) string {
 // VerifiedCopyCount returns how many separate places hold a current copy that last
 // verified OK. Protection means surviving the loss of a drive, so two copies on
 // one volume count once; a spanned set counts once however many tapes it spans,
-// and two sets on the very same tapes count once. Superseded copies — history of
-// failed-then-rewritten media — are excluded. Use CurrentCopyCount for "how many
-// copies are listed".
+// and a set counts only if it shares no volume with one already counted. The
+// result does not depend on the order of the copies, and when in doubt it counts
+// fewer. Superseded copies — history of failed-then-rewritten media — are
+// excluded. Use CurrentCopyCount for "how many copies are listed".
 func (c *Chunk) VerifiedCopyCount() int {
-	seen := map[string]bool{}
+	var in []placeSet
 	for _, cp := range c.Copies {
 		if !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK && cp.Unidentified == "" {
-			seen[copyPlaceKey(cp)] = true
+			in = append(in, copyPlace(cp))
 		}
 	}
-	return len(seen)
+	return len(disjointPlaces(in))
 }
 
-// copyPlaceKey names the place a copy lives: its volume, or for a spanned set the
-// sorted volumes of its tapes.
-func copyPlaceKey(cp Copy) string {
+// placeSet is the volumes one copy sits on: its own for a plain copy, its tapes'
+// for a spanned set. Vols is sorted and has no repeats.
+type placeSet struct {
+	Key  string
+	Vols []int
+}
+
+func newPlaceSet(vols []int, spanned bool) placeSet {
+	seen := map[int]bool{}
+	var u []int
+	for _, v := range vols {
+		if !seen[v] {
+			seen[v] = true
+			u = append(u, v)
+		}
+	}
+	sort.Ints(u)
+	parts := make([]string, len(u))
+	for i, v := range u {
+		parts[i] = strconv.Itoa(v)
+	}
+	if !spanned {
+		return placeSet{Key: "v" + strings.Join(parts, "-"), Vols: u}
+	}
+	return placeSet{Key: "span:" + strings.Join(parts, "-"), Vols: u}
+}
+
+func copyPlace(cp Copy) placeSet {
 	if len(cp.Segments) == 0 {
-		return "v" + strconv.Itoa(cp.VolumeID)
+		return newPlaceSet([]int{cp.VolumeID}, false)
 	}
 	ids := make([]int, 0, len(cp.Segments))
 	for _, sg := range cp.Segments {
 		ids = append(ids, sg.VolumeID)
 	}
-	sort.Ints(ids)
-	parts := make([]string, len(ids))
-	for i, id := range ids {
-		parts[i] = strconv.Itoa(id)
+	return newPlaceSet(ids, true)
+}
+
+// disjointPlaces keeps the sets that share no volume with one already kept,
+// smallest first and by key within a size, so the answer is the same in whatever
+// order the copies come. The same rule runs in the page (copyPlace in
+// ui/index.html) and in the protection status (chunkPhysCopies).
+func disjointPlaces(in []placeSet) []placeSet {
+	sorted := append([]placeSet(nil), in...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if len(sorted[i].Vols) != len(sorted[j].Vols) {
+			return len(sorted[i].Vols) < len(sorted[j].Vols)
+		}
+		return sorted[i].Key < sorted[j].Key
+	})
+	used := map[int]bool{}
+	var out []placeSet
+next:
+	for _, p := range sorted {
+		for _, v := range p.Vols {
+			if used[v] {
+				continue next
+			}
+		}
+		for _, v := range p.Vols {
+			used[v] = true
+		}
+		out = append(out, p)
 	}
-	return "span:" + strings.Join(parts, "-")
+	return out
 }
 
 // CurrentCopyCount returns how many non-superseded copies exist (verified or
