@@ -612,7 +612,11 @@ func destCreateNotice(in *destInspection) *DestinationNotice {
 	n := &DestinationNotice{Title: "Create this folder?"}
 	what := "Obelisk makes it empty"
 	if len(in.missing) > 1 {
-		what = fmt.Sprintf("Obelisk makes it, and the %d folders above it that are missing, empty", len(in.missing)-1)
+		above := "folder above it that is"
+		if len(in.missing) > 2 {
+			above = "folders above it that are"
+		}
+		what = fmt.Sprintf("Obelisk makes it, and the %d %s missing, empty", len(in.missing)-1, above)
 	}
 	n.Lines = append(n.Lines,
 		in.intended,

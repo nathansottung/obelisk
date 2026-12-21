@@ -424,11 +424,16 @@ function signInDialog(){
   d.oncancel=e=>e.preventDefault();
   return d;
 }
-function showOwnerSignIn(){
+function showOwnerSignIn(info){
   const d=signInDialog();if(!d)return;
   const where=location.host!=='127.0.0.1:7821'?' -listen '+location.host:'';
   // A program in the current folder is not found by its bare name in PowerShell or a shell.
-  const prog=/Windows/i.test((globalThis.navigator||{}).userAgent||'')?'.\\obelisk.exe':'./obelisk';
+  // The server names its own program and system; the browser's own system is only a fallback.
+  info=info||{};
+  const win=typeof info.windows==='boolean'?info.windows:/Windows/i.test((globalThis.navigator||{}).userAgent||'');
+  const name=(info.program&&/^[^\\/]+$/.test(info.program))?info.program:(win?'obelisk.exe':'obelisk');
+  const plain=/^[\w.\-]+$/.test(name);
+  const prog=win?(plain?'.\\'+name:"& '.\\"+name+"'"):(plain?'./'+name:"'./"+name+"'");
   d.innerHTML=`<h1>Sign in to Obelisk</h1>
     <div style="margin:6px 0">This browser has no session. From the computer account that started Obelisk, open a terminal in the folder that holds Obelisk and run:</div>
     <div class="mono" style="margin:8px 0">${esc(prog+' -signin'+where)}</div>
@@ -512,32 +517,35 @@ const api=async(m,u,b,sig)=>{
   const h={'Content-Type':'application/json','X-Requested-By':'obelisk-ui','X-Obelisk-Session':_sid,'X-Obelisk-Page-Key':key};
   let r;
   try{r=await fetch(u,{method:m,headers:h,body:b?JSON.stringify(b):undefined,signal:sig})}
-  catch(e){throw await connectionError(e)}
+  catch(e){throw await connectionError(e,m)}
   const j=await r.json().catch(()=>({}));
   if(r.status===401){
     // Another tab signed in while this call was out. The call was refused before it
     // did anything, so it is safe to send again, and only a changed key retries.
     if(pageKey()!==key)return api(m,u,b,sig);
     if(j.sign_in==='token')showTokenSignIn();
-    else showOwnerSignIn();
+    else showOwnerSignIn(j);
     throw new Error('Sign-in required');
   }
   if(!r.ok){const e=new Error(j.error||r.statusText);e.body=j;throw e}
   return j;};
 const GB=n=>((n||0)/1e9).toFixed(2);
-// A request that never got an answer. One failed request is not proof that Obelisk has
-// stopped, so ask the page's own address once: any answer at all means it is still running.
-const STOPPED_MSG='Obelisk is not running. Start it again, then reload this page.';
-async function connectionError(e){
+// A request that never got an answer. Say only what was checked: ask the page's own address
+// once. A proxy's 502/503/504 is not an answer from Obelisk. A change that got no answer may
+// still have gone through, so it points at Jobs.
+async function connectionError(e,method){
   if(e&&e.name==='AbortError')return e;
   let up=false;
-  try{await fetch('/',{method:'HEAD',cache:'no-store'});up=true}catch(x){}
-  if(up)return new Error('That request did not get through, but Obelisk is still running. Try again.');
-  lampStopped();
-  const w=/Windows/i.test((globalThis.navigator||{}).userAgent||'');
-  const err=new Error(STOPPED_MSG+' Run '+(w?'.\\obelisk.exe':'./obelisk')+' in the folder that holds it.');
-  err.stopped=true;return err}
-function lampStopped(){const l=$('#lamp');if(!l)return;l.className='lamp bad';const s=l.querySelector('span');if(s)s.textContent='Obelisk is not running'}
+  try{const r=await fetch('/',{method:'HEAD',cache:'no-store'});up=![502,503,504].includes(r&&r.status)}catch(x){}
+  const loop=['127.0.0.1','localhost','[::1]','::1'].includes(location.hostname);
+  let m;
+  if(up)m=(method&&method!=='GET')?'No answer came back. Check Jobs before you try again.':'That request did not get through. Try again.';
+  else{
+    lampStopped();
+    m='This page cannot reach Obelisk. If it has stopped, start it the way you did before.'+(loop?'':' Otherwise check the network between this computer and it.');
+    if(method&&method!=='GET')m+=' No answer came back, so check Jobs before you try again.'}
+  const err=new Error(m);err.unreachable=!up;return err}
+function lampStopped(){const l=$('#lamp');if(!l)return;l.className='lamp bad';const s=l.querySelector('span');if(s)s.textContent='Cannot reach Obelisk'}
 
 // ---- space advice: all numbers/verdicts come from GET /api/space-advice; the
 // UI only formats them so the staging math lives in exactly one place (Go).
@@ -550,9 +558,7 @@ function stagingNeedHTML(dir,free,need,verdict){
   let h=`<div class="dim" style="font:12px var(--mono);margin:4px 0">staging <b>${esc(dir||'(unset)')}</b> · needs ≥ <b>${GBn(need)} GB</b> · has ${GBn(free)} GB ${spaceChip(verdict)}</div>`;
   if(verdict==='red')h+=`<div style="color:var(--bad);font-size:12px;margin:2px 0 4px">Staging is just a folder — point it at any drive with ${GBn(need)} GB free (<a href="#settings" style="color:var(--act)">Settings</a>).</div>`;
   return h}
-const toast=(m,bad)=>{const d=document.createElement('div');
-  // An error that is still showing must not sit above a success that came after it.
-  if(bad)d.className='bad';else[...(($('#toast')||{}).querySelectorAll?$('#toast').querySelectorAll('.bad'):[])].forEach(x=>x.remove());d.textContent=m;$('#toast').append(d);setTimeout(()=>d.remove(),bad?7000:3500)};
+const toast=(m,bad)=>{const d=document.createElement('div');if(bad)d.className='bad';d.textContent=m;$('#toast').append(d);setTimeout(()=>d.remove(),bad?7000:3500)};
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 // Delegated handlers. Markup never puts data into inline JavaScript: an element
 // names one of the page's functions in data-call (click) or data-input-call
@@ -733,7 +739,7 @@ async function lamp(){if(_lampBusy){_lampAgain=true;return}_lampBusy=true;try{co
   l.querySelector('span').textContent=!ready?'setup needed — see Settings'
     :(p.encryption_in_use||p.ready===undefined)?'tar · gpg · par2 · keys ready'
     :gpgOk?'tar · par2 ready · encryption not set up':'tar · par2 ready · encryption unavailable (no gpg)';
-}catch(e){if(e&&e.stopped)lampStopped()}finally{_lampBusy=false;if(_lampAgain){_lampAgain=false;lamp()}}}
+}catch(e){if(e&&e.unreachable)lampStopped()}finally{_lampBusy=false;if(_lampAgain){_lampAgain=false;lamp()}}}
 
 /* ---------------- Protection profiles & the six-status model ----------------
    The real 3-2-1 rule has THREE dimensions: copies, distinct media kinds, and
@@ -1914,12 +1920,16 @@ async function mirrorDlg(id,name,scope){
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Start mirror job(s)</button></div>`,
   async()=>{
     const folder_ids=[...document.querySelectorAll('.mfolder:checked')].map(e=>parseInt(e.value));
-    const targets=[...document.querySelectorAll('.mtarget')].map(row=>{
-      const dest=row.querySelector('.mdest').value.trim();
+    // Every row counts: a row left blank or half filled stops the mirror, it is never dropped.
+    const rows=[...document.querySelectorAll('.mtarget')];
+    if(!rows.length)fail('','Add a target: a folder to mirror to, and its volume.');
+    const targets=rows.map(row=>{
+      const box=row.querySelector('.mdest'),dest=box.value.trim();
       const vid=parseInt(row.querySelector('.mvol').value)||0;
-      return dest&&vid?{dest_dir:dest,volume_id:vid}:null}).filter(Boolean);
-    if(!targets.length)fail((document.querySelector('.mdest')||{}).id,'Enter a folder to mirror to, and choose its volume.')
-    for(const t of targets){if(!(await destGate(t.dest_dir)))throw new Error('No mirror started: choose what to do about '+t.dest_dir+' first');}
+      if(!dest)fail(box.id,'Enter a folder to mirror to in every row, or remove the row with ×.');
+      if(!vid)fail(row.querySelector('.mvol').id||box.id,'Choose a volume for '+dest+'.');
+      return {dest_dir:dest,volume_id:vid}});
+    for(const t of targets){if(!(await destGate(t.dest_dir,true)))throw destNo('No mirror started',t.dest_dir);}
     const r=await api('POST','/api/mirror',{collection_id:id,folder_ids:folder_ids,
       throttle_mbps:parseFloat($('#mthrottle').value)||0,targets:targets,scope_prefix:window._mscope||''});
     toast(`${(r.jobs||[]).length} mirror job(s) started — see Jobs`);loc('jobs');
@@ -1932,7 +1942,7 @@ function addMirrorTarget(){
   const row=document.createElement('div');row.className='row mtarget';row.style.marginTop='6px';
   const n=window._mtN=(window._mtN||0)+1;
   row.innerHTML=`<input class="mdest" id="mt_dest${n}" placeholder="T:\\Mirror  or  /mnt/backup" style="flex:2">${browseBtn('mt_dest'+n)}
-    <select class="mvol" style="flex:1">${opts}</select>
+    <select class="mvol" id="mt_vol${n}" style="flex:1">${opts}</select>
     <button class="btn ghost" onclick="this.parentNode.remove()" title="remove target">×</button>`;
   c.appendChild(row);
 }
@@ -1945,19 +1955,24 @@ function addMirrorTarget(){
 // restoreGate asks about a restore's output folder. Where the destination guard
 // is not available (macOS, the BSDs) a restore goes only into a new folder that
 // Obelisk creates, and the server checks that; there is nothing to ask here.
-async function restoreGate(path){
+async function restoreGate(path,quiet){
   const c=await api('POST','/api/destinations/check',{path});
   if(c.new_folder_only)return true;
-  return destGate(path);
+  return destGate(path,quiet);
 }
-async function destGate(path){
+// The reason the last check refused. A window shows it inside itself (destNo); other callers
+// pass no 'quiet' and get it as a message.
+let _destWhy='';
+function destNo(what,path){return new Error(_destWhy||(what+'. You did not choose what to do about '+path+'.'))}
+async function destGate(path,quiet){
+  _destWhy='';
   let c=await api('POST','/api/destinations/check',{path});
   if(c.status==='create'){
     // The folder does not exist yet: nothing is created until the user confirms.
     if(!(await destCreateDlg(c)))return false;
     c=await api('POST','/api/destinations/create',{path:c.path,folder:c.folder,confirm:true});
   }
-  if(c.status==='refuse'){toast(c.reason,1);return false}
+  if(c.status==='refuse'){_destWhy=c.reason||'';if(!quiet)toast(c.reason,1);return false}
   if(c.status!=='choose')return true;
   return destChoiceDlg(c);
 }
@@ -2071,7 +2086,7 @@ async function backupChangesDlg(id,name,scope){
     if(vsel==='__new'){const lbl=($('#bcnewlabel').value||'').trim();if(!lbl)fail('bcnewlabel','Enter a name for the new volume.');
       payload.new_volume={label:lbl,kind:needKind($('#bcnewkind').value)};}
     else{const vid=parseInt(vsel)||0;if(!vid)fail('bcvol','Choose the destination volume.');payload.volume_id=vid;}
-    if(payload.dest_dir&&!(await destGate(payload.dest_dir)))throw new Error('Nothing backed up: choose what to do about '+payload.dest_dir+' first');
+    if(payload.dest_dir&&!(await destGate(payload.dest_dir,true)))throw destNo('Nothing backed up',payload.dest_dir);
     await api('POST','/api/collections/'+id+'/backup-changes',payload);
     toast('Back up changes started — see Jobs');loc('jobs');
   });
@@ -2218,6 +2233,7 @@ function locationDlg(l){const e=l||{};dlg(`<h1>${e.id?'Edit location':'Add locat
 async function adoptFolderDlg(id,name){
   const [volsRaw,locs]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/locations')]);
   const V=(volsRaw||[]).map(r=>r.volume||r).filter(v=>v.label!=='(unregistered)');
+  let madeVol=0;
   dlg(`<h1>Adopt a drive into “${esc(name)}”</h1>
     <div class="dim" style="font-size:11.5px;margin-bottom:8px">Point Obelisk at a folder of loose files (a drive). It hashes every file, folds them into this archive’s <b>union</b> (identical content across drives counts once), and records a verified copy on the drive you choose — so a file on two drives shows two copies across two locations. <b>Read-only:</b> your files are only hashed, never changed.</div>
     <label>Folder to adopt (the drive)</label>
@@ -2237,9 +2253,12 @@ async function adoptFolderDlg(id,name){
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Adopt drive</button></div>`,
   async()=>{const path=need('afpath','Choose the folder to adopt.');
     let volId=$('#afvol').value;
-    if(volId==='new'||!V.length){const label=(($('#afvlabel')||{}).value||'').trim()||'Adopted drive';
-      const nv=(await api('POST','/api/volumes',{label,kind:needKind($('#afkind').value)})).volume;volId=nv.id;
-      const lid=$('#afvloc')?parseInt($('#afvloc').value):0;if(lid)await api('POST','/api/volumes/'+nv.id+'/location',{location_id:lid});}
+    if(volId==='new'||!V.length){
+      // The new drive is made once; a retry after a later failure reuses it.
+      if(!madeVol){const label=(($('#afvlabel')||{}).value||'').trim()||'Adopted drive';
+        const nv=(await api('POST','/api/volumes',{label,kind:needKind($('#afkind').value)})).volume;madeVol=nv.id;
+        const lid=$('#afvloc')?parseInt($('#afvloc').value):0;if(lid)await api('POST','/api/volumes/'+nv.id+'/location',{location_id:lid});}
+      volId=madeVol;}
     await api('POST','/api/collections/'+id+'/adopt-folder',{path,volume_id:parseInt(volId)});
     toast('Adopting drive — see Jobs');loc('jobs')});}
 function searchCopies(r){const cps=r.copies||[];
@@ -2309,7 +2328,7 @@ function bagExportDlg(id,name){dlg(`<h1>Export a BagIt bag — “${esc(name)}�
   <div id="dprevexp"></div>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Export bag</button></div>`,
   async()=>{const p=need('d1','Choose a folder to export into.');
-    if(!(await destGate(p)))throw new Error('Nothing exported: choose what to do about '+p+' first');
+    if(!(await destGate(p,true)))throw destNo('Nothing exported',p);
     await api('POST',`/api/collections/${id}/bagit-export`,{output_dir:p});toast('BagIt export started — see Jobs');loc('jobs')});}
 function scanDlg(id,name){dlg(`<h1>Scan into “${esc(name)}”</h1>
   <label>Folder to catalog (walked recursively; every file SHA-256 hashed)</label>
@@ -2491,7 +2510,7 @@ function bagPackageDlg(id,name){dlg(`<h1>Export “${esc(name)}” as a BagIt ba
   <div id="dprevexp"></div>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Export bag</button></div>`,
   async()=>{const p=need('d1','Choose a folder to export into.');
-    if(!(await destGate(p)))throw new Error('Nothing exported: choose what to do about '+p+' first');
+    if(!(await destGate(p,true)))throw destNo('Nothing exported',p);
     await api('POST',`/api/chunks/${id}/bagit-export`,{output_dir:p});toast('BagIt export started — see Jobs');loc('jobs')});}
 async function spanWriteDlg(id,name){
   const [c,vols]=await Promise.all([api('GET','/api/chunks/'+id),api('GET','/api/volumes')]);
@@ -2508,7 +2527,7 @@ async function spanWriteDlg(id,name){
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Write + verify this segment</button></div>`,
   async()=>{const d=need('d1','Choose the folder to write this segment into.');
     const body={dest_dir:d,throttle_mbps:parseFloat($('#d5').value)||0};Object.assign(body,volChoice());
-    if(!(await destGate(d)))throw new Error('Nothing written: choose what to do about '+d+' first');
+    if(!(await destGate(d,true)))throw destNo('Nothing written',d);
     try{if(!(await keyDriveRetry(body,()=>api('POST',`/api/chunks/${id}/span-write`,body))))return}
     catch(e){if(e.body&&e.body.write_over){writeOverOffer(e.body.write_over,id,'span-write-over',body);return}throw e}
     toast('Segment write started — see Jobs. When it verifies, eject & label the tape, mount the next, then click again.',1);loc('jobs')})}
@@ -2549,7 +2568,7 @@ async function writeDlg(id,name,payload){
   async()=>{const d=need('d1','Choose the drive or folder to write to.');
     const body={dest_dir:d,buffer_gb:parseFloat($('#d2').value)||0,block_mb:parseInt($('#d4').value)||0,throttle_mbps:parseFloat($('#d5').value)||0};
     Object.assign(body,volChoice());
-    if(!(await destGate(d)))throw new Error('Nothing written: choose what to do about '+d+' first');
+    if(!(await destGate(d,true)))throw destNo('Nothing written',d);
     try{if(!(await keyDriveRetry(body,()=>api('POST',`/api/chunks/${id}/write`,body))))return}
     catch(e){if(e.body&&e.body.write_over){writeOverOffer(e.body.write_over,id,'write-over',body);return}throw e}
     toast('Write started — see Jobs');loc('jobs')});}
@@ -2608,7 +2627,7 @@ function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Restore</button></div>`,
   async()=>{const out=need('d2','Choose a folder to restore into.');
     const mem=$('#d3').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
-    if(!(await restoreGate(out)))throw new Error('Nothing restored: choose what to do about '+out+' first');
+    if(!(await restoreGate(out,true)))throw destNo('Nothing restored',out);
     await api('POST',`/api/chunks/${id}/restore`,{source_dir:$('#d1').value.trim(),output_dir:out,members:mem.length?mem:undefined});
     toast('Restore started — see Jobs');loc('jobs')});}
 
@@ -2855,18 +2874,18 @@ function driveKeyDlg(){dlg(`<h1>Warning: Drive-level encryption key (advanced)</
   </select>
   <div id="dksetrow" style="margin-top:10px">
     <label>Key file (a file containing the raw drive key — kept OUTSIDE Obelisk)</label>
-    <input id="dkfile" class="full" style="font:12px var(--mono)" placeholder="/secure/offline/drive.key">${pickFileBtn('dkfile','')}
+    <input id="dkfile" class="full" style="font:12px var(--mono)" placeholder="/secure/offline/drive.key">${pickFileBtn('dkfile','','Choose the key file')}
     <label style="margin-top:8px">Algorithm index (stenc <span class="mono">-a</span>; blank = 1 / AES-256-GCM)</label>
     <input id="dkalg" class="full" type="number" min="1" step="1" placeholder="1">
   </div>
   <label class="row" style="gap:8px;align-items:center;margin-top:12px"><input id="dkconfirm" type="checkbox"> <span>I understand the drive key is <b>required to ever read these tapes</b> and is <b>not</b> part of the gpg/Recovery-Kit restore story.</span></label>
   <div class="row" style="margin-top:16px"><button class="btn danger" onclick="go()">Apply to drive</button></div>`,
   async()=>{
-    if(!$('#dkconfirm').checked)throw new Error('Tick the confirmation to proceed');
+    if(!$('#dkconfirm').checked)fail('dkconfirm','Tick the box to confirm you understand.');
     const action=$('#dkact').value;
     const b={action,confirm:true};
     if(action==='set'){b.key_file=$('#dkfile').value.trim();b.algorithm=parseInt($('#dkalg').value)||1;
-      if(!b.key_file)throw new Error('A key file is required to set the drive key');}
+      if(!b.key_file)fail('dkfile','Choose or enter the key file.');}
     const r=await api('POST','/api/tape/drive-key',b);
     toast(action==='set'?'Drive AES ON — preserve the drive key separately!':'Drive AES cleared for future writes',action==='set');
     if($('#stencstatus'))$('#stencstatus').innerHTML=driveEncStatusHtml(r.status);
@@ -3068,18 +3087,23 @@ let fzT;function fzPreview(id){clearTimeout(fzT);fzT=setTimeout(async()=>{
 function fzForceToggle(){const c=($('#fz_confirm')||{}).value||'';const rs=(($('#fz_reason')||{}).value||'').trim();
   const b=$('#fz_force_go');if(b)b.disabled=!(c===_fzLabel&&rs)}
 async function doFinalize(id,force){
+  const mine=_dlgSeq,here=()=>_dlgSeq===mine&&(($('#dlg')||{}).open!==false);
+  const say=(m,f)=>{if(here())dlgErr(m,f);else toast(m,1)};
+  if(_finBusy)return;
   dlgErr('');
-  const mp=$('#fz_mount').value.trim();if(!mp){dlgErr('Enter the path the volume is mounted at.','fz_mount');return}
+  const mp=$('#fz_mount').value.trim();if(!mp){say('Enter the path the volume is mounted at.','fz_mount');return}
   const body={mount_path:mp,by:$('#fz_by').value.trim()};
   if(force){body.force=true;body.force_reason=$('#fz_reason').value.trim()}
-  try{if(!(await destGate(mp)))return;
+  _finBusy=true;
+  try{if(!(await destGate(mp,true))){say(_destWhy||'Not sealed. You did not choose what to do about '+mp+'.');return}
     const r=await api('POST',`/api/volumes/${id}/finalize`,body);
-    if(r.blocked){dlgErr('Not ready to seal. Fix the checks above, then try again.');return}
-    const d=$('#dlg');if(d)d.close();
+    if(r.blocked){say('Not ready to seal. Fix the checks above, then try again.');return}
+    const d=$('#dlg');if(d&&here())d.close();
     toast(force?'Volume force-sealed (audit-logged) — opening label':'Volume sealed ✓ — opening label');
     if(r.label_url)openMedia(r.label_url);
     volDetail(id);
-  }catch(e){dlgErr(e.message)}}
+  }catch(e){say(e.message)}finally{_finBusy=false}}
+let _finBusy=false;
 function unsealDlg(id,label){dlg(`<h1>Unseal “${esc(label)}”</h1>
   <div class="dim" style="margin-bottom:8px">Unsealing re-enables writes to this SEALED volume. It is <b>audit-logged</b>. Finalize again when you are done.</div>
   <label>Reason (recorded)</label><input id="d1" class="full" placeholder="e.g. adding a third copy after a profile change">
@@ -3244,7 +3268,7 @@ function recoveryKitDlg(){dlg(`<h1>Export Recovery Kit</h1>
   <div id="dprevexp"></div>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Generate</button></div>`,
   async()=>{const d=need('d1','Choose a folder to save the Recovery Kit in.');
-    if(!(await destGate(d)))throw new Error('No kit written: choose what to do about '+d+' first');
+    if(!(await destGate(d,true)))throw destNo('No kit written',d);
     const r=await api('POST','/api/recoverykit',{output_dir:d});
     toast('Recovery Kit generating — see Jobs. '+(r.warning||''),1);loc('jobs');
     // Show-the-artifact rule: when the job finishes, surface the kit itself.
@@ -3785,7 +3809,7 @@ async function refreshCandidates(sid){
 // shared folder) before any plan work is started there.
 async function planDestGate(planId){
   const p=await api('GET','/api/plans/'+planId);const root=(p.plan||{}).destination_root;
-  if(root&&!(await destGate(root)))throw new Error('Nothing executed: choose what to do about '+root+' first');
+  if(root&&!(await destGate(root,true)))throw destNo('Nothing executed',root);
 }
 async function planExecFromDock(planId,path,serial){
   try{await planDestGate(planId);const r=await api('POST','/api/plans/'+planId+'/execute',{mount_path:path,serial});
@@ -4506,10 +4530,12 @@ async function saveCfgRun(sv){
   // folder for it (create it, or a choice about who can change it) is asked now.
   const aedEl=$('#aed'),stEl=$('#st');
   try{
-    // A staging folder that is not there yet is made now, after asking, or not saved: the
-    // checklist step must not tick for a folder a build would then fail to find.
-    if(body.staging_dir&&stEl&&stEl.value.trim()!==stEl.defaultValue.trim()&&!(await destGate(body.staging_dir))){toast('Settings not saved. The staging folder '+body.staging_dir+' is not ready: create it when asked, or pick another folder.',1);return}
-    if(body.auto_export_dir&&aedEl&&aedEl.value.trim()!==aedEl.defaultValue.trim()&&!(await destGate(body.auto_export_dir))){toast('Settings not saved: choose what to do about '+body.auto_export_dir+' first',1);return}
+    // A staging folder that is not there is not saved: the checklist step must not tick for a
+    // folder a build would fail to find. This only reads; it never creates a folder.
+    if(body.staging_dir&&stEl&&stEl.value.trim()!==stEl.defaultValue.trim()){
+      let info=null;try{info=await api('GET','/api/pathinfo?path='+encodeURIComponent(body.staging_dir))}catch(e){}
+      if(!info||!info.exists){toast('Settings not saved. The staging folder '+body.staging_dir+' does not exist, or cannot be read now. Create it first (a drive that is away has to be plugged in), then save again.',1);return}}
+    if(body.auto_export_dir&&aedEl&&aedEl.value.trim()!==aedEl.defaultValue.trim()&&!(await destGate(body.auto_export_dir))){toast('Settings not saved. '+(_destWhy||'You did not choose what to do about '+body.auto_export_dir+'.'),1);return}
     await api('PUT','/api/config',body);toast('Settings saved');lamp();if(location.hash==='#settings')await vSettings();savedNext(sv);}catch(e){toast(e.message,1)}
 }
 // After a save on the Settings page, say what comes next, beside the button that was pressed.
@@ -4618,14 +4644,14 @@ function pickUse(){const p=(($('#pickpath')||{}).value||'').trim()||_pickPath;co
 
 /* ---- file picker: like the folder picker but lists FILES too, for pointing at a
    specific file (e.g. an app-backup .tar). Optional accept suffix filters the list. */
-let _pfCb=null,_pfAccept='';
-function pickFileBtn(id,accept){return `<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFile((($('#${id}')||{}).value||'').trim(),p=>{const el=$('#${id}');if(el)el.value=p},'${accept||''}')">Browse…</button>`}
-async function pickFile(start,cb,accept){if(await sysPick('file',start,cb))return;_pfCb=cb;_pfAccept=(accept||'').toLowerCase();let d=$('#pickf');if(!d){d=document.createElement('dialog');d.id='pickf';document.body.append(d)}await pickFileRender(start||'');d.showModal()}
+let _pfCb=null,_pfAccept='',_pfTitle='';
+function pickFileBtn(id,accept,title){return `<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFile((($('#${id}')||{}).value||'').trim(),p=>{const el=$('#${id}');if(el)el.value=p},'${accept||''}','${title||''}')">Browse…</button>`}
+async function pickFile(start,cb,accept,title){if(await sysPick('file',start,cb))return;_pfCb=cb;_pfTitle=title||'Choose a file';_pfAccept=(accept||'').toLowerCase();let d=$('#pickf');if(!d){d=document.createElement('dialog');d.id='pickf';document.body.append(d)}await pickFileRender(start||'');d.showModal()}
 async function pickFileRender(path){let data;
   try{data=await api('GET','/api/browse?files=1'+(path?('&path='+encodeURIComponent(path)):''))}catch(e){toast(e.message,1);return}
   const cur=data.path||'';window._pfDirs=data.dirs||[];window._pfParent=data.roots?'':(data.parent||'');
   window._pfFiles=(data.files||[]).filter(f=>!_pfAccept||f.name.toLowerCase().endsWith(_pfAccept));
-  let h=`<h1>Choose a backup file</h1>
+  let h=`<h1>${esc(_pfTitle||'Choose a file')}</h1>
     <div class="row" style="gap:6px;margin-bottom:8px">
       ${data.roots?'<span class="dim mono" style="font-size:11px">drives &amp; common roots</span>':`<button class="btn ghost" style="padding:6px 10px" onclick="pickFileRender(window._pfParent)">Up</button>`}
       <input id="pffpath" class="full" style="flex:1;font:12px var(--mono)" value="${esc(cur)}" placeholder="type a path to a .tar backup"></div>
@@ -4653,7 +4679,7 @@ function appBackupDlg(){
     const dest=need('abdest','Choose a folder to save the backup in.');
     const keys=!!($('#abkeys')&&$('#abkeys').checked);
     if(keys&&!confirm('Include your encryption keystores (secrets) in this backup? Anyone with the file could decrypt your archives. Only continue for a backup you will keep private.'))throw new Error('cancelled');
-    if(!(await destGate(dest)))throw new Error('No backup written: choose what to do about '+dest+' first');
+    if(!(await destGate(dest,true)))throw destNo('No backup written',dest);
     await api('POST','/api/appbackup/export',{dest_dir:dest,include_keys:keys});
     toast('Backup started — see Jobs for the file it writes',1);loc('jobs');
   });
@@ -4666,7 +4692,7 @@ function portableCatalogDlg(){
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Export</button></div>`,
   async()=>{
     const dest=need('pcdest','Choose a folder to save the export in.');
-    if(!(await destGate(dest)))throw new Error('Nothing written: choose what to do about '+dest+' first');
+    if(!(await destGate(dest,true)))throw destNo('Nothing written',dest);
     await api('POST','/api/catalog/export',{dest_dir:dest});
     toast('Export started — see Jobs for the file it writes',1);loc('jobs');
   });
@@ -4675,7 +4701,7 @@ function appRestoreDlg(){
   dlg(`<h1>Restore from an app backup</h1>
     <div class="err" style="margin-bottom:10px">This <b>replaces</b> the app's current records with the backup's. Your current catalog, settings, and job history are automatically backed up first (to a <span class="mono">pre-restore-…</span> folder), so it's reversible.</div>
     <label>Backup file (.tar)</label>
-    <input id="arpath" class="full" placeholder="path to obelisk-appbackup-….tar">${pickFileBtn('arpath','.tar')}
+    <input id="arpath" class="full" placeholder="path to obelisk-appbackup-….tar">${pickFileBtn('arpath','.tar','Choose a backup file')}
     <div class="row" style="margin-top:10px"><button class="btn ghost" onclick="appRestoreInspect()">Check this backup</button></div>
     <div id="arinfo" class="dim" style="font-size:12px;margin-top:8px"></div>
     <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Restore (replace current records)</button></div>`,
@@ -4794,7 +4820,7 @@ function editEventDlg(id){api('GET','/api/events/'+id).then(d=>{const e=d.event;
     <label>Year</label><input id="ee_year" class="full" value="${e.year||''}">
     <label>Notes</label><input id="ee_notes" class="full" value="${esc(e.notes||'')}">
     <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Save</button></div>`,
-    async()=>{await api('POST','/api/events/'+id+'/update',{name:$('#ee_name').value.trim(),event_type:$('#ee_type').value.trim(),year:parseInt($('#ee_year').value)||0,notes:$('#ee_notes').value});toast('Saved');vEventDetail(id)})})}
+    async()=>{const nm=need('ee_name','Enter a name for the event.');await api('POST','/api/events/'+id+'/update',{name:nm,event_type:$('#ee_type').value.trim(),year:parseInt($('#ee_year').value)||0,notes:$('#ee_notes').value});toast('Saved');vEventDetail(id)})})}
 
 /* ---- clustering & inference review ---- */
 let _proposed=[],_propMeta={};
@@ -5022,8 +5048,8 @@ function newPlanDlg(){Promise.all([api('GET','/api/templates'),api('GET','/api/c
     <div style="max-height:120px;overflow:auto;border:1px solid var(--line);border-radius:6px;padding:6px">${(cs||[]).map(c=>`<label class="row" style="gap:6px"><input type="checkbox" class="np_arch" value="${c.id}" style="width:auto">${esc(c.name)}</label>`).join('')||'<span class="dim">no archives</span>'}</div>
     <label>Destination root (may not exist yet — validated at execution)</label><input id="np_dest" class="full" placeholder="Y:\\NAS\\Media or /mnt/nas/media">${browseBtn('np_dest')}
     <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Create plan</button></div>`,
-  async()=>{const arch=[...document.querySelectorAll('.np_arch:checked')].map(e=>parseInt(e.value));
-    const p=await api('POST','/api/plans',{name:$('#np_name').value.trim(),template_id:parseInt($('#np_tmpl').value),archive_ids:arch,destination_root:$('#np_dest').value.trim()});
+  async()=>{const nm=need('np_name','Enter a name for the plan.');const arch=[...document.querySelectorAll('.np_arch:checked')].map(e=>parseInt(e.value));
+    const p=await api('POST','/api/plans',{name:nm,template_id:parseInt($('#np_tmpl').value),archive_ids:arch,destination_root:$('#np_dest').value.trim()});
     toast('Plan created');vPlanDetail(p.id)})})}
 async function vPlanDetail(id){if(location.hash!=='#plans')location.hash='#plans';
   const d=await api('GET','/api/plans/'+id);const p=d.plan,rep=d.report||{},unrouted=d.unrouted||[],cov=d.coverage;
@@ -5082,7 +5108,7 @@ function editPlanDlg(id){api('GET','/api/plans/'+id).then(d=>{const p=d.plan;
   dlg(`<h1>Edit plan</h1><label>Name</label><input id="ep_name" class="full" value="${esc(p.name)}">
     <label>Destination root</label><input id="ep_dest" class="full" value="${esc(p.destination_root||'')}">${browseBtn('ep_dest')}
     <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Save</button></div>`,
-  async()=>{await api('POST','/api/plans/'+id+'/update',{name:$('#ep_name').value.trim(),destination_root:$('#ep_dest').value.trim()});toast('Saved');vPlanDetail(id)})})}
+  async()=>{const nm=need('ep_name','Enter a name for the plan.');await api('POST','/api/plans/'+id+'/update',{name:nm,destination_root:$('#ep_dest').value.trim()});toast('Saved');vPlanDetail(id)})})}
 async function delPlan(id){
   try{if(!(await confirmDestructive('record-delete',{kind:'plan',id:Number(id)})))return;toast('Deleted');loc('plans')}catch(e){toast(e.message,1)}}
 function adoptDest(id){if(!confirm('Check the destination drive and mark the files it already has (matched by content) as done?'))return;
@@ -5096,7 +5122,7 @@ function execPlanDlg(id){dlg(`<h1>Execute plan work from a drive</h1>
   <label>Mounted path of the source drive</label><input id="ex_mount" class="full" placeholder="E:\\ or /mnt/drive">${browseBtn('ex_mount')}
   <label>Serial (blank = detect)</label><input id="ex_serial" class="full" placeholder="optional">
   <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Execute from this drive</button></div>`,
-  async()=>{await planDestGate(id);const r=await api('POST','/api/plans/'+id+'/execute',{mount_path:$('#ex_mount').value.trim(),serial:$('#ex_serial').value.trim()});
+  async()=>{const mp=need('ex_mount','Choose the folder or drive to copy from.');await planDestGate(id);const r=await api('POST','/api/plans/'+id+'/execute',{mount_path:mp,serial:$('#ex_serial').value.trim()});
     toast('Execution started — see Jobs');loc('jobs')})}
 
 /* ---- portable export / import ---- */
@@ -5111,7 +5137,7 @@ function importDlg(){dlg(`<h1>Import a portable export</h1>
     else throw new Error('unrecognized export (expected an Obelisk structure or plan export)')})}
 
 /* ---------------- shell ---------------- */
-let dlgGo=null;
+let dlgGo=null,_dlgSeq=0;
 // A dialog whose body scrolls while its row of buttons stays in view.
 function dlgShell(d,body,foot){d.classList.add('dsh');d.innerHTML='<div class="dlgbody">'+body+'</div><div class="row dlgfoot">'+foot+'</div>'}
 // On open, the first field you can type in (not a checkbox or radio button, which Enter or Space
@@ -5127,7 +5153,15 @@ function dlg(html,onGo){let d=$('#dlg');if(!d){d=document.createElement('dialog'
   // last one, and so does closing the window.
   d.querySelector('.dlgfoot').insertAdjacentHTML('beforebegin','<div class="dlgerr" id="dlgerr" role="alert"></div>');
   d.onclose=()=>dlgErr('');
-  dlgGo=async()=>{dlgErr('');try{await onGo();d.close()}catch(e){dlgErr(e.message,e.focusId)}};
+  // Each call is its own window. A slow answer from an earlier one must not close, or put its
+  // error in, a window opened since (the "Records restored" window is opened by onGo itself).
+  // One click sends one request: a second click waits for the first.
+  const mine=++_dlgSeq;let busy=false;
+  const still=()=>_dlgSeq===mine&&d.open!==false;
+  dlgGo=async()=>{if(busy)return;busy=true;dlgErr('');
+    try{await onGo();if(still())d.close()}
+    catch(e){if(still())dlgErr(e.message,e.focusId);else toast(e.message,1)}
+    finally{busy=false}};
   d.showModal();dlgFocus(d)}
 function dlgErr(msg,focusId){const e=$('#dlgerr');if(e)e.textContent=msg||'';
   if(msg&&focusId){const f=$('#'+focusId);if(f&&f.focus)f.focus()}}

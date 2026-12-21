@@ -1,7 +1,7 @@
 package main
 
 // ui_dialog_errors_test.go — what a window does when a box it needs is empty, where its
-// errors show, the Browse… buttons, the stopped-server message and the sign-in command.
+// errors show, the Browse… buttons, the unreachable-server message and the sign-in command.
 // It runs the real ui/index.html script under node, like syspicker_ui_test.go.
 
 import "testing"
@@ -10,26 +10,38 @@ const dialogErrorsAssertions = `
 const __fail=[];
 const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
 process.on('unhandledRejection',e=>{__fail.push('unhandled rejection: '+((e&&e.message)||e))});
-const tick=()=>new Promise(r=>setTimeout(r,30));
+const tick=(ms)=>new Promise(r=>setTimeout(r,ms||30));
 let __calls=[];
+let __over={};
+const J=b=>({status:200,ok:true,statusText:'OK',json:async()=>b});
 globalThis.__fetch=async(u,o)=>{
   const method=(o&&o.method)||'GET';__calls.push(method+' '+u);
+  if(__over[method+' '+u])return __over[method+' '+u](o);
   let body={};
   if(u==='/api/volumes'||u==='/api/chunks'||u==='/api/events'||u==='/api/locations')body=[];
   else if(u==='/api/collections')body=[{id:1,name:'Archive'}];
-  return {status:200,ok:true,statusText:'OK',json:async()=>body};
+  else if(u==='/api/collections/1/folders')body=[];
+  else if(u==='/api/events/1')body={event:{name:'n'}};
+  else if(u==='/api/plans/1')body={plan:{name:'p'}};
+  else if(u==='/api/templates')body={templates:[]};
+  else if(u.startsWith('/api/chunks/'))body={id:1,name:'P',segments:[{index:1,status:'PENDING'}]};
+  return J(body);
 };
+const baseFetch=globalThis.__fetch;
 const dlgEl=__el('#dlg');let closed=0;dlgEl.close=()=>{closed++};
 const errEl=__el('#dlgerr');
+// the page itself must insert the alert line: record what it puts before the buttons
+let inserted='';
+dlgEl.querySelector=sel=>({insertAdjacentHTML:(w,h)=>{if(sel==='.dlgfoot')inserted+=h},prepend(){},children:[],remove(){}});
 const focused=[];
 const hook=id=>{const e=__el('#'+id);e.focus=()=>focused.push(id)};
-
 const cases=[
  ['verifyCampaignDlg()','d1',/drive or folder/],
  ['bagExportDlg(1,"A")','d1',/folder/],
  ['scanDlg(1,"A")','d1',/folder to scan/],
  ['bagPackageDlg(1,"A")','d1',/folder/],
  ['writeDlg(1,"P",0)','d1',/drive or folder/],
+ ['spanWriteDlg(1,"P")','d1',/folder/],
  ['restoreDlg(1,"P")','d2',/folder to restore into/],
  ['healthDlg(1)','d1',/mounted/],
  ['identifyDlg(1)','d1',/mounted/],
@@ -39,6 +51,7 @@ const cases=[
  ['unsealDlg(1,"V")','d1',/reason/],
  ['newVolumeDlg()','d1',/label/],
  ['newEventDlg()','ne_name',/name/],
+ ['editEventDlg(1)','ee_name',/name/],
  ['inferDlg()','if_root',/folder/],
  ['quarantineDlg()','q_path',/file or folder/],
  ['appBackupDlg()','abdest',/folder/],
@@ -49,22 +62,56 @@ const cases=[
  ['addColl()','acname',/name/],
  ['adoptFolderDlg(1,"A")','afpath',/folder/],
  ['importDlg()','imp_file',/export file/],
+ ['editPlanDlg(1)','ep_name',/name/],
+ ['newPlanDlg()','np_name',/name/],
+ ['execPlanDlg(1)','ex_mount',/copy from/],
+ ['backupChangesDlg(1,"A")','bcvol',/volume/],
+ ['driveKeyDlg()','dkconfirm',/confirm/],
 ];
 (async()=>{
   __el('#newname').value='';
   for(const [open,id,re] of cases){
-    closed=0;errEl.textContent='';focused.length=0;hook(id);__el('#'+id).value='';
+    closed=0;errEl.textContent='';focused.length=0;globalThis.__toasts.length=0;hook(id);__el('#'+id).value='';__el('#'+id).checked=false;
+    inserted='';
     try{await eval(open)}catch(e){__fail.push(open+' threw '+e.message);continue}
     await tick();
+    ck(inserted.includes('role="alert"')&&inserted.includes('id="dlgerr"'),open+': the page did not put an alert line in the window: '+inserted);
     if(open==='newVolumeDlg()')__el('#d0').value='';
+    if(open==='backupChangesDlg(1,"A")')__el('#bcvol').value='';
     go();await tick();
     ck(closed===0,open+': the window closed on an empty box');
     ck(re.test(errEl.textContent),open+': the message does not name what to fill in: "'+errEl.textContent+'"');
     ck(focused.includes(id),open+': focus did not go to #'+id);
     ck(!globalThis.__toasts.some(t=>t.bad),open+': an error toast was shown as well');
   }
+  // the drive key file: set, with the confirmation ticked but no file
+  __el('#dkconfirm').checked=true;__el('#dkact').value='set';__el('#dkfile').value='';focused.length=0;hook('dkfile');
+  driveKeyDlg();__el('#dkconfirm').checked=true;__el('#dkact').value='set';__el('#dkfile').value='';go();await tick();
+  ck(/key file/.test(errEl.textContent)&&focused.includes('dkfile'),'drive key file: "'+errEl.textContent+'" '+focused);
 
-  // the error clears on a new try and when the window closes
+  // mirror rows: none, blank folder, no volume — each stops the mirror and names the row
+  const row=(dest,vol,id)=>({querySelector:s=>s==='.mdest'?{value:dest,id:'mt_dest'+id}:{value:vol,id:'mt_vol'+id}});
+  const rowsCase=async(rows,re,label)=>{
+    closed=0;errEl.textContent='';__calls=[];
+    window._mvols=[{id:5,label:'V'}];
+    await mirrorDlg(1,'A');
+    const q=document.querySelectorAll;document.querySelectorAll=s=>s==='.mtarget'?rows:[];
+    go();await tick();document.querySelectorAll=q;
+    ck(re.test(errEl.textContent),label+': "'+errEl.textContent+'"');
+    ck(closed===0&&!__calls.includes('POST /api/mirror'),label+': the mirror went on');
+  };
+  __over['GET /api/volumes']=()=>J([{volume:{id:5,label:'V'}}]);
+  await rowsCase([],/Add a target/,'no rows');
+  await rowsCase([row('C:/a','5',1),row('','5',2)],/every row/,'a blank row among good ones');
+  await rowsCase([row('C:/a','',1)],/Choose a volume/,'no volume');
+  delete __over['GET /api/volumes'];
+
+  // Back up changes: the new volume's name is named too
+  __el('#bcvol').value='__new';__el('#bcnewlabel').value='';focused.length=0;hook('bcnewlabel');
+  await backupChangesDlg(1,'A');__el('#bcvol').value='__new';__el('#bcnewlabel').value='';go();await tick();
+  ck(/name for the new volume/.test(errEl.textContent)&&focused.includes('bcnewlabel'),'new volume name: "'+errEl.textContent+'"');
+
+  // errors clear on a new try and on close
   let n=0;
   dlg('<h1>x</h1>',async()=>{n++;if(n===1)throw new Error('first');});
   closed=0;go();await tick();
@@ -77,49 +124,83 @@ const cases=[
   dlgEl.onclose();
   ck(errEl.textContent==='','closing the window did not clear the error');
 
-  // a success removes an error toast still showing above it
+  // H1: a late answer from an earlier window does not close, or write into, a later one
+  let release;const slow=new Promise(r=>{release=r});
+  dlg('<h1>A</h1>',async()=>{await slow;});
+  closed=0;const goA=dlgGo;goA();
+  dlg('<h1>B</h1>',async()=>{});
+  release();await tick();
+  ck(closed===0,'a late success closed another window');
+  let rel2;const slow2=new Promise(r=>{rel2=r});
+  dlg('<h1>A2</h1>',async()=>{await slow2;throw new Error('late failure')});
+  const goA2=dlgGo;goA2();errEl.textContent='';globalThis.__toasts.length=0;
+  dlg('<h1>B2</h1>',async()=>{});
+  rel2();await tick();
+  ck(errEl.textContent==='','a late error was written into another window: '+errEl.textContent);
+  ck(globalThis.__toasts.some(t=>t.bad&&t.text==='late failure'),'a late error from a closed window was lost');
+  // "Records restored": the window onGo opens is not closed by the one that opened it
+  closed=0;
+  dlg('<h1>first</h1>',async()=>{dlg('<h1>Records restored</h1>',async()=>{})});
+  go();await tick();
+  ck(closed===0,'the window opened by onGo was closed at once');
+  // two clicks send one request
+  let sent=0,rel3;const slow3=new Promise(r=>{rel3=r});
+  dlg('<h1>x</h1>',async()=>{sent++;await slow3});
+  go();go();rel3();await tick();
+  ck(sent===1,'two clicks sent '+sent+' requests');
+
+  // a success does not remove an unrelated warning
   const old={removed:false,remove(){this.removed=true}};
   __el('#toast').querySelectorAll=()=>[old];
   toast('Saved');
-  ck(old.removed,'an old error stayed above a success');
-  old.removed=false;toast('bad again',1);
-  ck(!old.removed,'an error removed another error');
+  ck(!old.removed,'a success removed another message');
 
-  // a stopped server is named, one failed request is not called a stop
+  // an unreachable server: say only what was checked
   const lampSpan={textContent:'tar · gpg · par2 · keys ready'};
   const lampEl=__el('#lamp');lampEl.querySelector=()=>lampSpan;lampEl.className='lamp ok';
-  Object.defineProperty(globalThis,'navigator',{value:{userAgent:'Mozilla/5.0 (Windows NT 10.0)'},configurable:true});
+  globalThis.location.hostname='127.0.0.1';
   globalThis.__fetch=async()=>{throw new TypeError('Failed to fetch')};
   let msg='';try{await api('GET','/api/x')}catch(e){msg=e.message}
-  ck(/not running/.test(msg)&&!/Failed to fetch/.test(msg),'a stopped server is not named: '+msg);
-  ck(msg.includes('.\\obelisk.exe'),'no way to start it on Windows: '+msg);
-  ck(lampEl.className==='lamp bad'&&/not running/.test(lampSpan.textContent),'the lamp still says ready: '+lampEl.className+' '+lampSpan.textContent);
-  lampEl.className='lamp ok';lampSpan.textContent='tar · gpg · par2 · keys ready';
-  let probes=0;
-  globalThis.__fetch=async(u)=>{if(u==='/'){probes++;return {status:200,ok:true}}throw new TypeError('Failed to fetch')};
+  ck(/This page cannot reach Obelisk\. If it has stopped, start it the way you did before\./.test(msg)&&!/network/.test(msg)&&!/Failed to fetch/.test(msg),'loopback message: '+msg);
+  ck(lampEl.className==='lamp bad'&&!/ready/.test(lampSpan.textContent),'the lamp still says ready: '+lampEl.className+' '+lampSpan.textContent);
+  msg='';try{await api('POST','/api/x',{})}catch(e){msg=e.message}
+  ck(/heck Jobs before you try again/.test(msg),'a change with no answer does not point at Jobs: '+msg);
+  globalThis.location.hostname='nas.local';
   msg='';try{await api('GET','/api/x')}catch(e){msg=e.message}
-  ck(probes===1&&/still running/.test(msg)&&!/is not running/.test(msg),'one failed request was called a stop: '+msg);
+  ck(/network/.test(msg)&&!/\.\\|\.exe|\.\//.test(msg),'remote message: '+msg);
+  globalThis.location.hostname='127.0.0.1';
+  lampEl.className='lamp ok';lampSpan.textContent='tar · gpg · par2 · keys ready';
+  // a probe that answers: not a stop. A proxy's 502 is not an answer from Obelisk.
+  globalThis.__fetch=async(u)=>{if(u==='/')return {status:200,ok:true};throw new TypeError('Failed to fetch')};
+  msg='';try{await api('GET','/api/x')}catch(e){msg=e.message}
+  ck(msg==='That request did not get through. Try again.','one failed request: '+msg);
   ck(lampEl.className==='lamp ok','the lamp changed although the server answers');
+  msg='';try{await api('PUT','/api/x',{})}catch(e){msg=e.message}
+  ck(/Check Jobs/.test(msg)&&!/Try again\./.test(msg),'a change that got no answer: '+msg);
+  globalThis.__fetch=async(u)=>{if(u==='/')return {status:502,ok:false};throw new TypeError('Failed to fetch')};
+  msg='';try{await api('GET','/api/x')}catch(e){msg=e.message}
+  ck(/cannot reach Obelisk/.test(msg),'a proxy 502 was taken as an answer: '+msg);
   globalThis.__fetch=async()=>{throw Object.assign(new Error('aborted'),{name:'AbortError'})};
   msg='';try{await api('GET','/api/x')}catch(e){msg=e.name}
   ck(msg==='AbortError','a cancelled request was turned into something else: '+msg);
   globalThis.__fetch=async()=>{throw new TypeError('Failed to fetch')};
   lampEl.className='lamp ok';lampSpan.textContent='tar · gpg · par2 · keys ready';
   _lampBusy=false;await lamp();
-  ck(lampEl.className==='lamp bad'&&/not running/.test(lampSpan.textContent),'the lamp poll still says ready after a stop');
+  ck(lampEl.className==='lamp bad'&&!/ready/.test(lampSpan.textContent),'the lamp poll still says ready after a stop');
 
-  // the sign-in command runs as typed
+  // the sign-in command is built from what the server says
   const sd=__el('#dsignin');
-  showOwnerSignIn();
-  ck(sd.innerHTML.includes('.\\obelisk.exe -signin'),'Windows command: '+sd.innerHTML);
-  Object.defineProperty(globalThis,'navigator',{value:{userAgent:'Mozilla/5.0 (X11; Linux x86_64)'},configurable:true});
-  showOwnerSignIn();
-  ck(sd.innerHTML.includes('./obelisk -signin')&&!sd.innerHTML.includes('.exe'),'Unix command: '+sd.innerHTML);
+  showOwnerSignIn({program:'obelisk-windows-amd64.exe',windows:true});
+  ck(sd.innerHTML.includes('.\\obelisk-windows-amd64.exe -signin'),'Windows command: '+sd.innerHTML);
+  showOwnerSignIn({program:'obelisk-linux-amd64',windows:false});
+  ck(sd.innerHTML.includes('./obelisk-linux-amd64 -signin')&&!sd.innerHTML.includes('.exe'),'Unix command: '+sd.innerHTML);
+  showOwnerSignIn({program:'C:\\evil\\x.exe',windows:true});
+  ck(!sd.innerHTML.includes('evil'),'a folder path reached the command: '+sd.innerHTML);
 
   // a Browse… button on every path box
-  globalThis.__fetch=async(u)=>({status:200,ok:true,statusText:'OK',json:async()=>(u==='/api/volumes'||u==='/api/collections')?[]:{}});
+  globalThis.__fetch=baseFetch;
   const withBrowse=[
-   ['restoreDlg(1,"P")','d1'],['verifyMirrorDlg(1,"V")','d1'],['finalizeDlg(1,"V")','fz_mount'],
+   ['restoreDlg(1,"P")','d1'],['spanWriteDlg(1,"P")','d1'],['verifyMirrorDlg(1,"V")','d1'],['finalizeDlg(1,"V")','fz_mount'],
    ['healthDlg(1)','d1'],['identifyDlg(1)','d1'],['readMediumDlg(1,"P")','d1'],['newVolumeDlg()','d5']];
   for(const [open,id] of withBrowse){
     dlgEl.innerHTML='';
@@ -128,21 +209,22 @@ const cases=[
     ck(dlgEl.innerHTML.includes("pickFolder((($('#"+id+"')"),open+': no Browse… button for #'+id);
   }
   dlgEl.innerHTML='';driveKeyDlg();
-  ck(dlgEl.innerHTML.includes("pickFile((($('#dkfile')"),'no Browse… button for the drive key file');
-  window._mvols=[{id:1,label:'V'}];window._mtN=0;
-  dlgEl.innerHTML='';addMirrorTarget();
+  ck(dlgEl.innerHTML.includes("pickFile((($('#dkfile')")&&dlgEl.innerHTML.includes('Choose the key file'),'no Browse… button for the drive key file');
+  {const made=[];const mk=document.createElement;document.createElement=t=>{const e=mk(t);made.push(e);return e};
+   window._mvols=[{id:1,label:'V'}];window._mtN=0;addMirrorTarget();addMirrorTarget();document.createElement=mk;
+   ck(made.length===2&&made.every((e,i)=>e.innerHTML.includes("pickFolder((($('#mt_dest"+(i+1)+"')")),'each mirror row needs its own Browse… button: '+made.map(e=>e.innerHTML.slice(0,80)))}
 
   // Restore from an app backup asks for the system window first
   globalThis.__fetch=async(u,o)=>{
-    if(u==='/api/system-picker')return {status:200,ok:true,json:async()=>({available:true})};
-    if(u==='/api/system-picker/file')return {status:200,ok:true,json:async()=>({status:'chosen',path:'C:/b/x.tar'})};
-    return {status:200,ok:true,json:async()=>({path:'',dirs:[],roots:true})}};
+    if(u==='/api/system-picker')return J({available:true});
+    if(u==='/api/system-picker/file')return J({status:'chosen',path:'C:/b/x.tar'});
+    return J({path:'',dirs:[],roots:true})};
   let got=null,listOpened=false;__el('#pickf').showModal=()=>{listOpened=true};
   await pickFile('',p=>{got=p},'.tar');
   ck(got==='C:/b/x.tar'&&!listOpened,'pickFile did not use the system window first: '+got+' '+listOpened);
 
   // Custom size: the box shows only for Custom, and an empty one is named
-  globalThis.__fetch=async(u)=>({status:200,ok:true,statusText:'OK',json:async()=>u==='/api/volumes'?[]:{}});
+  globalThis.__fetch=async(u)=>J(u==='/api/volumes'?[]:{});
   dlgEl.innerHTML='';closed=0;errEl.textContent='';
   await planDlg(1,'A');
   ck(dlgEl.innerHTML.includes('id="d2row" style="display:none"'),'the custom size box shows before Custom is chosen');
@@ -154,19 +236,48 @@ const cases=[
   __el('#d1').value='LTO8';planDriveHint();
   ck(__el('#d2row').style.display==='none','the custom size box did not hide again');
 
-  // a staging folder that is not ready is not saved
+  // Finalize: errors and the real refusal reason show in the window
+  globalThis.__fetch=baseFetch;
+  finalizeDlg(1,'V');errEl.textContent='';__el('#fz_mount').value='';__el('#fz_by').value='';
+  await doFinalize(1,false);
+  ck(/mounted/.test(errEl.textContent),'finalize with no path: "'+errEl.textContent+'"');
+  __over['POST /api/destinations/check']=()=>J({status:'refuse',reason:'That drive is not allowed: reason X'});
+  __el('#fz_mount').value='C:/x';errEl.textContent='';globalThis.__toasts.length=0;
+  await doFinalize(1,false);
+  ck(errEl.textContent==='That drive is not allowed: reason X','finalize refusal reason: "'+errEl.textContent+'"');
+  ck(!globalThis.__toasts.some(t=>t.bad),'finalize put its refusal in a toast too');
+  // ... and the same reason for a write window
+  writeDlg(1,'P',0);await tick();__el('#d1').value='C:/x';errEl.textContent='';
+  go();await tick();
+  ck(errEl.textContent==='That drive is not allowed: reason X','write refusal reason: "'+errEl.textContent+'"');
+  delete __over['POST /api/destinations/check'];
+
+  // Adopt a folder: the new volume is made once, and two clicks send one request
+  __calls=[];let adoptTries=0;
+  __over['POST /api/volumes']=()=>J({volume:{id:7}});
+  __over['POST /api/collections/1/adopt-folder']=()=>{adoptTries++;if(adoptTries===1)return {status:500,ok:false,statusText:'x',json:async()=>({error:'first try failed'})};return J({})};
+  await adoptFolderDlg(1,'A');__el('#afpath').value='C:/old';__el('#afvol').value='new';__el('#afkind').value='HDD';
+  go();go();await tick();
+  ck(errEl.textContent==='first try failed','first adopt failure: '+errEl.textContent);
+  go();await tick();
+  ck(__calls.filter(c=>c==='POST /api/volumes').length===1,'the new volume was made again on retry: '+__calls);
+  ck(__calls.filter(c=>c==='POST /api/collections/1/adopt-folder').length===2,'two clicks sent more than one request: '+__calls);
+
+  // a staging folder that is not there is not saved; one that is, is
+  __over={};
   __calls=[];globalThis.__toasts.length=0;
-  globalThis.__fetch=async(u,o)=>{__calls.push(((o&&o.method)||'GET')+' '+u);return {status:200,ok:true,statusText:'OK',json:async()=>({})}};
+  __over['GET /api/pathinfo?path='+encodeURIComponent('C:\\no\\such')]=()=>J({exists:false});
   __el('#st').value='C:\\no\\such';__el('#st').defaultValue='';
-  const realGate=destGate;
-  destGate=async()=>false;
   await saveCfgRun({seq:0,where:'x'});
-  ck(!__calls.includes('PUT /api/config'),'a staging folder that was not made was saved');
-  ck(globalThis.__toasts.some(t=>t.bad&&/staging folder/.test(t.text)),'no message about the staging folder');
-  destGate=async()=>true;__calls=[];
+  ck(!__calls.includes('PUT /api/config'),'a staging folder that is not there was saved');
+  ck(!__calls.some(c=>c.startsWith('POST /api/destinations')),'the staging check used the destination guard');
+  ck(globalThis.__toasts.some(t=>t.bad&&/staging folder/.test(t.text)&&/does not exist/.test(t.text)),'no message about the staging folder');
+  __over['GET /api/pathinfo?path='+encodeURIComponent('C:\\no\\such')]=()=>J({exists:true,free_bytes:1});
+  // on macOS the destination check refuses everything; the staging folder must not depend on it
+  __over['POST /api/destinations/check']=()=>J({status:'refuse',reason:'not supported on this system'});
+  __calls=[];
   await saveCfgRun({seq:0,where:'x'});
-  ck(__calls.includes('PUT /api/config'),'a ready staging folder was not saved');
-  destGate=realGate;
+  ck(__calls.includes('PUT /api/config'),'an existing staging folder was not saved (stubbed Mac answer)');
 
   console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
   process.exit(__fail.length?1:0);
@@ -175,5 +286,5 @@ const cases=[
 
 func TestUI_DialogErrorsBrowseAndStoppedServer(t *testing.T) {
 	runUIHarness(t, "dialog_errors_ui_harness.js", dialogErrorsAssertions,
-		"SKIPPED, NOT PASSED: node is not on PATH, so the dialog errors, Browse… buttons and stopped-server message were NOT executed here.")
+		"SKIPPED, NOT PASSED: node is not on PATH, so the dialog errors, Browse… buttons and unreachable-server message were NOT executed here.")
 }
