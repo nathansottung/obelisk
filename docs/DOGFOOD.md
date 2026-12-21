@@ -566,7 +566,7 @@ are in section 8.
 
 Laptop results so far, as the owner reported them on 2026-12-20: "laptop scan, build, exFAT
 write, offline search and restore passed; 105 files matched". Only the cells those words
-cover are ticked.
+cover are ticked. The S7 cell comes from the damage test below.
 
 | Check | A laptop | B desktop | C Mac | D NAS |
 |---|---|---|---|---|
@@ -586,7 +586,23 @@ cover are ticked.
 | Damaged copy: par2 verify fails (S3) | | | n/a | n/a |
 | par2 repair, then verify passes (S4, S5) | | | n/a | n/a |
 | Restore from repaired copy matches (S6) | | | n/a | n/a |
-| Obelisk repairs during restore (S7, optional) | | | n/a | n/a |
+| Obelisk repairs during restore (S7, optional) | ✓ 105 files, second try | | n/a | n/a |
+
+### Damage test on the laptop, 2026-12-20
+
+Reported by the owner. Build `dogfood-4128c74`, exFAT flash drive, 105 files, 7.3 GB. It
+differed from step S: the damage was made on the drive itself, not on a copy of the
+package, and Obelisk did the checking and the repair. S3 to S6, which use `par2` by hand,
+were not reported, so their cells stay empty.
+
+| What was done | Result |
+|---|---|
+| 4096 bytes overwritten in the middle of the tar on the drive | SHA-256 of the damaged tar: `C1DFD68E593FE3718F38C510F3185E578C142E9D75F6B11D4597D31C2577A6C6` |
+| **Verify a medium**, level B | ✓ Found the damage: CHECK FAILED, 0/1 ok. It did not say the package could be repaired |
+| First restore | ✗ Failed partway: the disk filled up during the repair copy. Nothing had checked the space first |
+| Second restore, after freeing space | ✓ Ran "par2 repair (on a copy)" and COMPLETED. It never said that it had repaired |
+| Restored files against `originals-hashes.txt` | ✓ 105 of 105 match |
+| Tar on the drive afterwards | ✓ Same SHA-256 as before the restore, so Obelisk did not change it. That copy is still damaged |
 
 par2 repair is proven on Windows only, so the Mac and NAS cells for the damage rows are
 n/a. Step S runs on either Windows PC; put the result in that PC's column.
