@@ -116,7 +116,7 @@ each one**, or says "the archive's Profile" or "set in the app". Folders with th
 the one above are folded up under it, and can be opened. The preview changes nothing by itself.
 
 **Clashes.** A folder with a clash is listed with the values, the files they came from, and the
-reason. There are two kinds:
+reason. There are two main kinds:
 
 | Clash | When | What you can do |
 |---|---|---|
@@ -132,19 +132,23 @@ These values can't both hold:
 
 - more kinds of media, or more offsite copies, than copies;
 - more kinds of media than the allowed kinds;
-- a `scan` job when nothing sets `scan-every-days`;
-- a rule file and a Profile set in the app on the **same** folder that differ. Neither is nearer,
-  so approval shows them side by side and asks which to keep.
+- a `scan` job when nothing sets `scan-every-days`.
 
-A setting that nothing sets is treated the same way. This happens when the archive has no Profile:
-the folder is listed with "Nothing sets how many copies". Only `allowed-media` has a default, any.
+A rule file and a Profile set in the app on the **same** folder that differ are also a clash,
+because neither is nearer. This one you can settle on the page: it shows them side by side and asks
+which to keep.
+
+A goal setting that nothing sets is treated the same way. This happens when the archive has no
+Profile: the folder is listed with "Nothing sets how many copies". Only `allowed-media` has a
+default, any. Without `plan-jobs`, no jobs are planned.
 
 **Nothing from the file applies to a folder with a clash**, not even the lines that are fine. The
 folder keeps the policy it had, and waits for you:
 
 - A folder that had no approved rule keeps the policy in force above it.
 - Folders below that would take a value from the waiting file wait with it. The others do not.
-- A new file with an error is listed the same way, and nothing from it applies.
+- A new file with an error is listed the same way, and nothing from it applies. New or changed rule
+  files below it wait too, because Obelisk cannot tell what it would set.
 - A clash is never settled by picking the safer value, because a guess could hide the mistake.
 
 Example, for one archive on 3-2-1 Standard (3 copies, 2 kinds, 1 offsite, a verify every 12
@@ -165,10 +169,12 @@ values.
 **When something above changes**, every folder below is worked out again:
 
 - A changed rule file shows in the preview with all the folders it affects. The approved policies
-  stay until you approve.
+  stay until you approve. Approving it also updates the approved folders below that take values
+  from it, in the same save. Those with a new clash keep their policy and are listed.
 - A Profile changed or assigned in the app shows the folders it affects before it is saved. Folders
-  without a clash follow in the same save. Folders with a new clash keep their policy and are
-  listed.
+  without a clash follow in the same save. Folders with a new clash are listed and keep their
+  policy. If such a folder uses the edited Profile itself, the same save first gives it a copy of
+  the old values, because an edit changes a Profile everywhere it is used.
 - An approved lower value was approved against the value above it. If that one rises, the folder is
   listed again.
 - Changing a folder's Profile in the app after its rule was approved is your own choice, not a
@@ -207,7 +213,8 @@ replace, reads the files again, and refuses if anything differs. The delete gate
 (`destructive.go`) already works this way. New Profiles, assignments, rule records and the log
 entry are one save, undone in memory if it fails. The log records each file's path and hash, the
 old Profile and the new one. You can also **Reject**; the same contents do not ask again and do
-not count as waiting, and the folder is worked out as if the file were not there.
+not count as waiting. The last approved rule for that folder stays in force. If there is none, the
+folder is worked out as if the file were not there.
 
 **4. Plan the jobs.** Obelisk works out the jobs afresh from the catalog after each scan, write or
 verify, and when a known drive is connected. It keeps no list of what it "did last time", as
@@ -215,7 +222,7 @@ verify, and when a known drive is connected. It keeps no list of what it "did la
 
 | Job | Planned when | What it uses |
 |---|---|---|
-| Scan | The last scan is older than `scan-every-days` | `ScanFolder` on the whole source folder the rule is in. On a subfolder it would add a second source and count files twice. If several rules in one source ask for scans, the shortest time counts |
+| Scan | The last scan is older than `scan-every-days` | `ScanFolder` on the whole source folder the rule is in. On a subfolder it would add a second source and count files twice. If several rules in one source ask for scans, the shortest time counts, and the preview says so when a longer time has no effect |
 | Back up | Files have fewer verified copies, kinds or offsite copies than the goal | A mirror for drives. For tape and optical: plan, build and write, each listed |
 | Verify | A copy's last full verify is older than the Profile allows, or it was never verified | Verify, level B. One mirror can hold files of several Profiles: the shortest time counts |
 
@@ -251,9 +258,9 @@ approved rule holds until you approve the change, so a bad file cannot stop a ba
 rule for good is an approval too. It shows the policy the folder and those below it fall back to,
 and needs the extra tick if that is lower.
 
-If a Profile that rules take values from is edited in the app, status follows at once, as it does
-for any assignment today. So before such an edit is saved, the app lists the folders it changes,
-and lowering any of them needs the extra tick (section 4).
+If a Profile that rules take values from is edited in the app, the app first lists the folders it
+changes. Lowering any of them needs the extra tick. On saving, their status follows at once, except
+for folders with a new clash (section 4).
 
 **Gaps in today's code** that have to be closed first:
 
@@ -368,6 +375,10 @@ Written first, and run on both engines.
 | Archive without a Profile, file with `copies` only | Listed with what is not set; nothing applies |
 | File above raised after a lower child was approved | The child is listed again and keeps its policy |
 | Profile above edited in the app | Folders below follow in the same save, except new clashes, which are listed |
+| An edited file is rejected | The last approved rule still applies |
+| A Profile that a clashing folder uses is edited in the app | That folder keeps the old values |
+| A changed file above is approved | Approved folders below follow in the same save, except new clashes |
+| Rule file and app Profile on one folder differ | Listed; nothing applies until you pick one |
 | `plan-jobs = none` below a file that plans jobs | Marked as lower; no jobs once approved |
 | Unknown, repeated, out-of-range or mixed lines | The whole file is refused, naming the line |
 | File edited between review and approve | Approval refused, nothing saved |
@@ -412,6 +423,14 @@ Written first, and run on both engines.
    Suggested: yes, as the step after version 1, within the limits in section 8.
 2. **Which drives may planned jobs use:** picked for each archive, or one list for all? Suggested:
    for each archive, so client work and family photos can go to different drives.
+3. **Are these details of a clash right?** They fill gaps in the ruling and are part of this draft:
+   - Values that can't both hold need an edited file. Approving alone is not enough.
+   - Fewer jobs, or a longer time between scans, count as lowering protection.
+   - A goal setting that nothing sets is a clash.
+   - Folders that would take a value from a waiting file wait with it.
+   - A Profile set in the app names all five goal settings, so it hides the goal of files further up.
+   - An approved lower value is listed again when the value above it rises.
+   - A Profile changed in the app updates the rule folders below it in the same save.
 
 ## 11. Size
 
