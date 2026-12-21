@@ -566,7 +566,7 @@ are in section 8.
 
 Laptop results so far, as the owner reported them on 2026-12-20: "laptop scan, build, exFAT
 write, offline search and restore passed; 105 files matched". Only the cells those words
-cover are ticked.
+cover are ticked. The S7 cell comes from the damage test below.
 
 | Check | A laptop | B desktop | C Mac | D NAS |
 |---|---|---|---|---|
