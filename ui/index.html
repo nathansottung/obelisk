@@ -5287,7 +5287,7 @@ function modePicker(){
     <div class="help" style="margin-top:8px">This changes only what's shown and how much is explained — <b>never your data, and never how the app works</b>. Switch anytime. Hidden tools still open from a link or search.</div>
   </div>`;
 }
-async function setUIMode(m){if(!MODE_RANK[m])return;_uiMode=m;
+async function setUIMode(m){if(!(m in MODE_RANK))return;_uiMode=m;
   try{await api('PUT','/api/config',{ui_mode:m})}catch(e){toast(e.message,1)}
   route(); // re-renders nav + the current view at the new verbosity
 }
