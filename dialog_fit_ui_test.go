@@ -54,7 +54,7 @@ func TestDialogFit_NavAndRestoreLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(b)
-	if !strings.Contains(s, "@media (min-width:761px){nav{position:sticky;top:0;height:100vh;overflow-y:auto}}") {
+	if !strings.Contains(s, "@media (min-width:761px){nav{position:sticky;top:0;height:100vh;overflow:hidden}nav #navgroups{overflow-y:auto;overscroll-behavior:contain}}") {
 		t.Error("on a wide window the nav column must stay put and scroll on its own")
 	}
 	// the line that explains Restore comes before the row of buttons, so the button can move to the footer

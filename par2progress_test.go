@@ -245,10 +245,11 @@ func TestPar2Progress_RealPar2CreateVerifyRepair(t *testing.T) {
 	if err := runPar2(par2, par2LabelVerify, par2Rising(vr.add), "verify", payload+".par2"); err != nil {
 		t.Fatal(err)
 	}
-	// A fast verify may print only its first and last percentage (seen on a loaded machine),
-	// and on Linux its last reading is 99.9%.
-	if len(vr.f) < 2 || vr.f[len(vr.f)-1] < 0.99 {
-		t.Fatalf("verify gave %d readings: %v", len(vr.f), vr.f)
+	// par2 prints percentages now and then, not on every step: a fast verify that passed has
+	// ended at 73%, and on Linux at 99.9%. So the last reading is not checked, only that
+	// readings came and that they rise. runPar2 returning no error is what says it passed.
+	if len(vr.f) == 0 {
+		t.Fatal("verify gave no readings")
 	}
 	assertRising(t, vr.f)
 
@@ -268,8 +269,8 @@ func TestPar2Progress_RealPar2CreateVerifyRepair(t *testing.T) {
 	if err := runPar2(par2, par2LabelRepair, par2Rising(rr.add), "repair", payload+".par2"); err != nil {
 		t.Fatal(err)
 	}
-	if len(rr.f) < 2 {
-		t.Fatalf("repair gave %d readings: %v", len(rr.f), rr.f)
+	if len(rr.f) == 0 {
+		t.Fatal("repair gave no readings")
 	}
 	assertRising(t, rr.f)
 }
