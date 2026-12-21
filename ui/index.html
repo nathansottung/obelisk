@@ -4462,13 +4462,18 @@ async function removeLeftover(path){
   catch(e){toast(e.message,1)}
   loadLeftovers();
 }
+// What the server says about a staging folder path (it only reads). Statuses: exists, missing,
+// file, refused, away, error. A request that itself fails is shown as that failure.
+async function stagingState(path){return api('POST','/api/staging/check',{path})}
+function stagingWhy(c){return c.status==='missing'?'The staging folder '+c.path+' does not exist yet. Create it first, then save again.':(c.reason||'It cannot be used.')}
 async function stagingSpace(){
   const el=$('#stginfo');if(!el)return;const path=(($('#st')||{}).value||'').trim();
   if(!path){el.textContent='No staging folder set yet — pick one above.';return;}
-  try{const r=await api('GET','/api/pathinfo?path='+encodeURIComponent(path));
-    if(r.exists)el.innerHTML=`Free space here: <b>${GB(r.free_bytes)} GB</b>.`;
-    else el.innerHTML=`<span style="color:var(--warn)">This folder does not exist yet. Saving asks to create it.</span>`;
-  }catch(e){el.textContent='';}
+  try{const c=await stagingState(path);
+    if(c.status==='exists'){const r=await api('GET','/api/pathinfo?path='+encodeURIComponent(path));
+      el.innerHTML=`Free space here: <b>${GB(r.free_bytes)} GB</b>.`}
+    else el.innerHTML=`<span style="color:var(--warn)">${esc(stagingWhy(c))}</span>`;
+  }catch(e){el.innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`}
 }
 async function escrowStatus(){
   const el=$('#escrowStat');if(!el)return;
@@ -4533,9 +4538,9 @@ async function saveCfgRun(sv){
     // A staging folder that is not there is not saved: the checklist step must not tick for a
     // folder a build would fail to find. This only reads; it never creates a folder.
     if(body.staging_dir&&stEl&&stEl.value.trim()!==stEl.defaultValue.trim()){
-      let info=null;try{info=await api('GET','/api/pathinfo?path='+encodeURIComponent(body.staging_dir))}catch(e){}
-      if(!info||!info.exists){toast('Settings not saved. The staging folder '+body.staging_dir+' does not exist, or cannot be read now. Create it first (a drive that is away has to be plugged in), then save again.',1);return}}
-    if(body.auto_export_dir&&aedEl&&aedEl.value.trim()!==aedEl.defaultValue.trim()&&!(await destGate(body.auto_export_dir))){toast('Settings not saved. '+(_destWhy||'You did not choose what to do about '+body.auto_export_dir+'.'),1);return}
+      let chk;try{chk=await stagingState(body.staging_dir)}catch(e){toast('Settings not saved. '+e.message,1);return}
+      if(chk.status!=='exists'){toast('Settings not saved. '+stagingWhy(chk),1);stagingSpace();return}}
+    if(body.auto_export_dir&&aedEl&&aedEl.value.trim()!==aedEl.defaultValue.trim()&&!(await destGate(body.auto_export_dir,true))){toast('Settings not saved. '+(_destWhy||'You did not choose what to do about '+body.auto_export_dir+'.'),1);return}
     await api('PUT','/api/config',body);toast('Settings saved');lamp();if(location.hash==='#settings')await vSettings();savedNext(sv);}catch(e){toast(e.message,1)}
 }
 // After a save on the Settings page, say what comes next, beside the button that was pressed.

@@ -266,15 +266,27 @@ const cases=[
   // a staging folder that is not there is not saved; one that is, is
   __over={};
   __calls=[];globalThis.__toasts.length=0;
-  __over['GET /api/pathinfo?path='+encodeURIComponent('C:\\no\\such')]=()=>J({exists:false});
+  const stage=(c)=>{__over['POST /api/staging/check']=()=>J(c)};
   __el('#st').value='C:\\no\\such';__el('#st').defaultValue='';
+  stage({status:'missing',path:'C:\\no\\such'});
   await saveCfgRun({seq:0,where:'x'});
   ck(!__calls.includes('PUT /api/config'),'a staging folder that is not there was saved');
   ck(!__calls.some(c=>c.startsWith('POST /api/destinations')),'the staging check used the destination guard');
   ck(globalThis.__toasts.some(t=>t.bad&&/staging folder/.test(t.text)&&/does not exist/.test(t.text)),'no message about the staging folder');
-  __over['GET /api/pathinfo?path='+encodeURIComponent('C:\\no\\such')]=()=>J({exists:true,free_bytes:1});
+  for(const [st,re] of [['file',/is a file/],['refused',/inside a source/],['away',/not available/]]){
+    globalThis.__toasts.length=0;__calls=[];
+    stage({status:st,path:'C:\\no\\such',reason:'X '+(st==='file'?'is a file':st==='refused'?'inside a source':'not available')});
+    await saveCfgRun({seq:0,where:'x'});
+    ck(!__calls.includes('PUT /api/config')&&globalThis.__toasts.some(t=>t.bad&&re.test(t.text)),'staging '+st+': '+JSON.stringify(globalThis.__toasts));
+  }
+  // a request that fails is shown as that failure, not as a missing folder
+  globalThis.__toasts.length=0;__calls=[];
+  __over['POST /api/staging/check']=()=>({status:500,ok:false,statusText:'x',json:async()=>({error:'the disk list is unreadable'})});
+  await saveCfgRun({seq:0,where:'x'});
+  ck(!__calls.includes('PUT /api/config')&&globalThis.__toasts.some(t=>t.bad&&/disk list is unreadable/.test(t.text)&&!/does not exist/.test(t.text)),'a failed check: '+JSON.stringify(globalThis.__toasts));
   // on macOS the destination check refuses everything; the staging folder must not depend on it
   __over['POST /api/destinations/check']=()=>J({status:'refuse',reason:'not supported on this system'});
+  stage({status:'exists',path:'C:\\no\\such'});
   __calls=[];
   await saveCfgRun({seq:0,where:'x'});
   ck(__calls.includes('PUT /api/config'),'an existing staging folder was not saved (stubbed Mac answer)');
