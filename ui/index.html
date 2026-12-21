@@ -490,18 +490,18 @@ function confirmDestructive(op,params){
     d.showModal();
   });
 }
-const api=async(m,u,b)=>{
+const api=async(m,u,b,sig)=>{
   // X-Requested-By is the same-origin handshake the server requires on every /api
   // call: a cross-origin page can't set a custom header without a CORS preflight we
   // never grant, so this closes CSRF / DNS-rebinding. Set globally on every request.
   const key=pageKey();
   const h={'Content-Type':'application/json','X-Requested-By':'obelisk-ui','X-Obelisk-Session':_sid,'X-Obelisk-Page-Key':key};
-  const r=await fetch(u,{method:m,headers:h,body:b?JSON.stringify(b):undefined});
+  const r=await fetch(u,{method:m,headers:h,body:b?JSON.stringify(b):undefined,signal:sig});
   const j=await r.json().catch(()=>({}));
   if(r.status===401){
     // Another tab signed in while this call was out. The call was refused before it
     // did anything, so it is safe to send again, and only a changed key retries.
-    if(pageKey()!==key)return api(m,u,b);
+    if(pageKey()!==key)return api(m,u,b,sig);
     if(j.sign_in==='token')showTokenSignIn();
     else showOwnerSignIn();
     throw new Error('Sign-in required');
@@ -528,7 +528,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // (input), and its arguments as JSON in data-args, built with callArgs (escaped
 // as an attribute value, so the browser hands back exactly the JSON). Only the
 // functions listed in UI_CALLS can be called this way.
-const UI_CALLS=new Set(['adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
+const UI_CALLS=new Set(['adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','sysPickCancel','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
 const callArgs=(...a)=>esc(JSON.stringify(a));
 function _uiDispatch(attr,e){
   const el=e&&e.target&&e.target.closest?e.target.closest('['+attr+']'):null;if(!el)return;
@@ -4333,7 +4333,7 @@ async function saveToolPath(saveKey,path,name){
 /* ---- binary picker: like the folder picker, but lists files too, so you can
    select an executable (the Audacity→FFmpeg pattern). ---- */
 let _pickfCb=null;
-function pickBinary(start,cb){_pickfCb=cb;let d=$('#pickf');if(!d){d=document.createElement('dialog');d.id='pickf';document.body.append(d);}pickfRender(start||'');d.showModal();}
+async function pickBinary(start,cb){if(await sysPick('file',start,cb))return;_pickfCb=cb;let d=$('#pickf');if(!d){d=document.createElement('dialog');d.id='pickf';document.body.append(d);}pickfRender(start||'');d.showModal();}
 async function pickfRender(path){let data;
   try{data=await api('GET','/api/browse?files=1'+(path?('&path='+encodeURIComponent(path)):''))}catch(e){toast(e.message,1);return;}
   window._pf={path:data.path||'',dirs:data.dirs||[],files:data.files||[],parent:data.roots?'':(data.parent||'')};
@@ -4524,8 +4524,43 @@ async function savedNext(sv){
    open it; the top text field stays editable so you can still type a path that
    doesn't exist yet (new staging/burn/restore folders). */
 let _pickCb=null,_pickPath='';
+/* The operating system's own dialog, when the server says it can open one on this
+   computer (GET /api/system-picker; the server decides, from the same rule it
+   enforces on the POST). Anything else - Docker, another computer, no desktop, a
+   dialog that cannot be shown - gets the list below. sysPick returns true when it
+   handled the click (a path chosen, cancelled, or one already open) and false when
+   the list should open. While the window is open this page is blocked by a small
+   modal with Cancel, which drops the request (the server then closes the window);
+   the answer goes only to the form that asked. */
+let _spAbort=null,_spBusy=false;
+function sysPickCancel(){if(_spAbort)_spAbort.abort()}
+async function sysPick(kind,start,cb){
+  if(_spBusy)return true; // a second click while the first is being answered
+  _spBusy=true;
+  try{
+  let a;try{a=await api('GET','/api/system-picker')}catch(e){return false}
+  if(!a||!a.available)return false;
+  const ac=new AbortController(),askedHash=location.hash;
+  _spAbort=ac;
+  const d=document.createElement('dialog');d.id='syspickwait';
+  d.innerHTML=`<h1>Choose a ${kind} in the window that opened</h1><div class="dim" style="margin:6px 0 12px">The window is on this computer and may be behind this one. This page waits until you choose or cancel.</div><div class="row" style="justify-content:flex-end"><button class="btn ghost" data-call="sysPickCancel">Cancel</button></div>`;
+  d.oncancel=e=>{e.preventDefault();sysPickCancel()};
+  d.onclose=()=>sysPickCancel();
+  document.body.append(d);d.showModal();
+  const done=()=>{if(_spAbort===ac)_spAbort=null;try{d.close()}catch(e){}d.remove()};
+  let r;try{r=await api('POST','/api/system-picker/'+kind,{start:start||''},ac.signal)}
+  catch(e){done();
+    if(ac.signal.aborted)return true;
+    if(e.body&&e.body.status==='busy'){toast('A '+kind+' window is already open on this computer.',1);return true}
+    return false}
+  done();
+  if(r&&r.status==='chosen'&&r.path&&cb){
+    if(location.hash!==askedHash){toast('The page changed while the '+kind+' window was open, so the choice was not used.',1);return true}
+    cb(r.path)}
+  return true
+  }finally{_spBusy=false}}
 function browseBtn(id){return `<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFolder((($('#${id}')||{}).value||'').trim(),p=>{const el=$('#${id}');if(el){el.value=p;el.dispatchEvent(new Event('input',{bubbles:true}))}})">Browse…</button>`}
-async function pickFolder(start,cb){_pickCb=cb;let d=$('#pick');if(!d){d=document.createElement('dialog');d.id='pick';document.body.append(d)}
+async function pickFolder(start,cb){if(await sysPick('folder',start,cb))return;_pickCb=cb;let d=$('#pick');if(!d){d=document.createElement('dialog');d.id='pick';document.body.append(d)}
   await pickRender(start||'');d.showModal()}
 async function pickRender(path){let data;
   try{data=await api('GET','/api/browse'+(path?('?path='+encodeURIComponent(path)):''))}catch(e){toast(e.message,1);return}
