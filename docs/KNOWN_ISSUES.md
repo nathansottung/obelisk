@@ -20,6 +20,11 @@ not work.
 - Encrypted media no longer receive `filelist.txt` or a plain tar. Private media also keep every plain file list off the medium, and restore notes name only files on it ([#31](https://github.com/nathansottung/obelisk/pull/31)). Encrypted media with private media off still show file names in their manifest. Media already written are not changed. See below.
 - Obelisk no longer removes or overwrites anything you own unless you type **Delete** or **Overwrite**. It removes on its own only files it made, inside its own folders ([#40](https://github.com/nathansottung/obelisk/pull/40)). See below for what changes in use.
 - Key sync can no longer erase a key that was just made, and a crash during a key change no longer loses a key. Obelisk no longer writes an encrypted package to the drive that holds its key ([#42](https://github.com/nathansottung/obelisk/pull/42)). See below for what changes in use.
+- A copy is recorded only after the drive confirms it ([#72](https://github.com/nathansottung/obelisk/pull/72)). See below.
+- The catalog can be recovered on a clean machine from an exported copy ([#74](https://github.com/nathansottung/obelisk/pull/74)).
+- A failed copy no longer counts as holding its files ([#80](https://github.com/nathansottung/obelisk/pull/80)), an adopted package counts as verified only when something proves it ([#81](https://github.com/nathansottung/obelisk/pull/81)), and a copy that lost its repair files is not counted ([#82](https://github.com/nathansottung/obelisk/pull/82)).
+- Every restore checks the data against its recorded hash ([#83](https://github.com/nathansottung/obelisk/pull/83)).
+- An adopted package whose data is an empty build can no longer be refilled, verified or written ([#96](https://github.com/nathansottung/obelisk/pull/96)).
 
 ## Keys since PR #42
 
@@ -124,11 +129,20 @@ Two files in an archive can need the same path on a drive, for example when two 
 - **After a plain rename** it can take two runs, because the catalog still holds the old name during the first.
 - **If you rename a file and also edit it before the scan**, the old name stays in the catalog. The other file is then still not copied, by "back up changes" or by a mirror, however often you run them. Make another copy of that file yourself until this is fixed.
 
+## Checking a mirror of two or more folders
+
+Verify of a mirror made from two or more source folders fails even when nothing is damaged, because the check leaves out the folder names. To check such a mirror today, compare its files with the originals yourself. A mirror of one folder is not affected.
+
+## Found while dogfooding, not fixed yet
+
+- Restoring from a damaged copy does not check for free space before it repairs, and does not say that it repaired.
+- An earlier "verified" can still be shown after a later check of the copy failed. Go by the newest check.
+- The Verify results do not say whether a damaged package can be repaired with its `par2` files. The copy's line in Archives does.
+
 ## Being fixed
 
 - Creating the first keystores from the Keys page, key backups, and recognising a put-away keystore drive
-- Interrupted moves, restores, and upgrades
-- Restore checks
-- Copy-verification credit and what the screens claim
+- Interrupted moves and upgrades
+- What the screens claim about a damaged copy
 - Recovery instructions
 - Release signing
