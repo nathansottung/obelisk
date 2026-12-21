@@ -181,6 +181,9 @@ func TestDamaged_CopyWrittenAfterTheJobIsAnotherCopy(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	nd := t.TempDir()
 	os.Rename(filepath.Join(r.dirs[0], "MOVED-1"), filepath.Join(nd, "MOVED-1"))
+	if _, err := r.app.VerifyChunk(r.c.ID, nd); err != nil { // the catalog now has the moved copy at its new place
+		t.Fatal(err)
+	}
 	vb := r.app.Store.AddVolume(Volume{Label: "B2", Kind: "HDD"})
 	if _, err := r.app.WriteChunk(r.c.ID, r.dirs[0], 0, 0, 0, vb.ID, noProg); err != nil {
 		t.Fatal(err)
@@ -242,5 +245,36 @@ func TestDamaged_AdoptedStateOtherThanDamagedAddsNothing(t *testing.T) {
 	app.addDamageResult(res, &Chunk{Name: "AD"}, filepath.Join(t.TempDir(), "AD.tar"), true, repairVerdict{State: repairNo}, adoptProof{State: adoptUnverified})
 	if len(res) != 0 {
 		t.Errorf("fields were added: %v", res)
+	}
+}
+
+// par2 says it cannot repair the payload, but the payload's hash is on record: the data is right and
+// the set is another build's. Nothing is recorded.
+func TestDamaged_Par2ExitTwoWithRightDataRecordsNothing(t *testing.T) {
+	r := newDamageRig(t, "EXIT2-1", 1)
+	pl := findPayload(r.dirs[0], r.c)
+	good, _ := os.ReadFile(pl)
+	other := make([]byte, len(good))
+	for i := range other {
+		other[i] = byte(i*7 + 3)
+	}
+	os.WriteFile(pl, other, 0o644)
+	old, _ := filepath.Glob(filepath.Join(filepath.Dir(pl), "*.par2"))
+	for _, o := range old {
+		os.Remove(o)
+	}
+	if out, err := helperCommand(nativeTools(t)["par2"], "create", "-r1", "-n1", pl+".par2", pl).CombinedOutput(); err != nil {
+		t.Fatal(string(out))
+	}
+	os.WriteFile(pl, good, 0o644)
+	events := len(r.cur().VerifyEvents)
+	if _, err := r.app.RestoreChunk(r.c.ID, r.dirs[0], t.TempDir(), nil, noProg); err == nil {
+		t.Skip("par2 repaired it")
+	}
+	if cp := copyOn(r.cur(), r.vols[0].ID); cp.VerifyOK == nil || !*cp.VerifyOK {
+		t.Error("par2 said it cannot repair the data, which is right on record, and the copy was failed")
+	}
+	if got := len(r.cur().VerifyEvents); got != events {
+		t.Errorf("%d events were recorded", got-events)
 	}
 }
