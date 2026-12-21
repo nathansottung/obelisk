@@ -20,11 +20,11 @@ not work.
 - Encrypted media no longer receive `filelist.txt` or a plain tar. Private media also keep every plain file list off the medium, and restore notes name only files on it ([#31](https://github.com/nathansottung/obelisk/pull/31)). Encrypted media with private media off still show file names in their manifest. Media already written are not changed. See below.
 - Obelisk no longer removes or overwrites anything you own unless you type **Delete** or **Overwrite**. It removes on its own only files it made, inside its own folders ([#40](https://github.com/nathansottung/obelisk/pull/40)). See below for what changes in use.
 - Key sync can no longer erase a key that was just made, and a crash during a key change no longer loses a key. Obelisk no longer writes an encrypted package to the drive that holds its key ([#42](https://github.com/nathansottung/obelisk/pull/42)). See below for what changes in use.
-- A copy is recorded only after the drive confirms it ([#72](https://github.com/nathansottung/obelisk/pull/72)). See below.
-- The catalog can be recovered on a clean machine from an exported copy ([#74](https://github.com/nathansottung/obelisk/pull/74)).
-- A failed copy no longer counts as holding its files ([#80](https://github.com/nathansottung/obelisk/pull/80)), an adopted package counts as verified only when something proves it ([#81](https://github.com/nathansottung/obelisk/pull/81)), and a copy that lost its repair files is not counted ([#82](https://github.com/nathansottung/obelisk/pull/82)).
-- Every restore checks the data against its recorded hash ([#83](https://github.com/nathansottung/obelisk/pull/83)).
-- An adopted package whose data is an empty build can no longer be refilled, verified or written ([#96](https://github.com/nathansottung/obelisk/pull/96)).
+- A copy is recorded only after the drive confirms it, where the drive can be asked ([#72](https://github.com/nathansottung/obelisk/pull/72)). See below.
+- The catalog can be recovered on a clean machine from an exported copy ([#74](https://github.com/nathansottung/obelisk/pull/74)). Settings, keys and job history are not in that export.
+- A failed copy no longer counts as holding its files ([#80](https://github.com/nathansottung/obelisk/pull/80)), an adopted package counts as verified only when something proves it ([#81](https://github.com/nathansottung/obelisk/pull/81)), and a copy that lost its repair files is not counted ([#82](https://github.com/nathansottung/obelisk/pull/82)). Packages adopted before this keep their old mark until you run **Verify a medium…** on that drive. Loose files adopted from a folder still count from the hash taken that day. Repair files of adopted copies, and of copies written before #82, are not checked: these copies still count, with a warning.
+- Every restore checks the data against its recorded hash ([#83](https://github.com/nathansottung/obelisk/pull/83)). One exception: a package adopted by an older version and never verified can still be restored when the hash differs. Unless its own records confirm the data, the job warns.
+- An adopted package whose data is an empty build no longer passes Verify, and cannot be refilled or written ([#96](https://github.com/nathansottung/obelisk/pull/96)). An empty copy that nothing has read yet still counts until it is read.
 
 ## Keys since PR #42
 
@@ -116,9 +116,9 @@ On some drives Obelisk cannot ask whether the names of new files are stored, bec
 
 If Obelisk is stopped while it replaces a package copy, the copy it was replacing does not count until you write or verify it again. If it is stopped while a mirror or "back up changes" replaces older versions, the files it set out to replace do not count as backed up until you mirror the archive to the same folder again. "Back up changes" does it too, unless a source file changed again after the stop; it then says the file was not backed up and asks for a mirror. The older versions are still on the drive. If another archive is mirrored to that folder too, its replaced files stop counting in the same way, until you mirror that archive again.
 
-**Mirror each archive to a folder of its own.** If you mirror several source folders together, and a later mirror from another archive replaces a file in one of their subfolders, Obelisk can miss that the older copy is gone and still count it. The reverse can happen as well: if a drive is now at another path or letter, replacing a file can stop a file with the same name and content in another folder from counting, though that copy is untouched. Run Verify to find a copy that is gone. Run the mirror or "back up changes" again to count an untouched one.
+**Mirror each archive to a folder of its own.** If you mirror several source folders together, and a later mirror from another archive replaces a file in one of their subfolders, Obelisk can miss that the older copy is gone and still count it. The reverse can happen as well: if a drive is now at another path or letter, replacing a file can stop a file with the same name and content in another folder from counting, though that copy is untouched. Run the mirror again to find and replace a copy that is gone. Run the mirror or "back up changes" again to count an untouched one.
 
-**exFAT and FAT32 have no journal.** If an exFAT or FAT32 drive is pulled, or the power fails, during a write, the last file written can be lost or damaged, and the drive's folders can be left needing a repair. A file that was being written when the drive was pulled is not recorded as a copy. Run Verify on a drive that was pulled during a write before you rely on its copies. NTFS keeps a journal and repairs its own folders after a power cut.
+**exFAT and FAT32 have no journal.** If an exFAT or FAT32 drive is pulled, or the power fails, during a write, the last file written can be lost or damaged, and the drive's folders can be left needing a repair. A file that was being written when the drive was pulled is not recorded as a copy. Run Verify on a drive that was pulled during a write before you rely on its copies (for a mirror of several folders, run the mirror again instead). NTFS keeps a journal and repairs its own folders after a power cut.
 
 This has not yet been tested by pulling a real drive.
 
@@ -131,7 +131,11 @@ Two files in an archive can need the same path on a drive, for example when two 
 
 ## Checking a mirror of two or more folders
 
-Verify of a mirror made from two or more source folders fails even when nothing is damaged, because the check leaves out the folder names. To check such a mirror today, compare its files with the originals yourself. A mirror of one folder is not affected.
+Verify of a mirror made from two or more source folders in one run fails even when nothing is damaged, because the check leaves out the folder names. **Its files then stop counting as backed up.** Do not run Verify on such a mirror. Mirror the archive to the same folder again instead: Obelisk compares the files already there, copies only what differs, and counts them again. A mirror of one folder is not affected.
+
+## A file edited after it was backed up
+
+A file you edit and scan again can still show as fully protected by the copy of its older version. **Back up changes** with **Everything not fully protected** then skips it. Use **Everything not yet on this volume**, which does copy it.
 
 ## Found while dogfooding, not fixed yet
 

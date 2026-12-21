@@ -3,7 +3,7 @@
 ## Current work
 
 - **Phase** — Safety work before the beta
-- **Next** — problems found while dogfooding (M3), then what is left of M1 and M2. Encryption ([#45](https://github.com/nathansottung/obelisk/pull/45)) is last.
+- **Next** — what is left of M1 and M2, with the problems found while dogfooding (M3). Encryption ([#45](https://github.com/nathansottung/obelisk/pull/45)) is last.
 - **Required before the beta** — recognise a put-away keystore drive ([#43](https://github.com/nathansottung/obelisk/issues/43)). It is now the last step of M5 Encryption. Which milestone ships as the beta is not decided.
 - **In review** — [open pull requests](https://github.com/nathansottung/obelisk/pulls)
 - **Finished runs** — [RUNLOG.md](RUNLOG.md)
@@ -60,7 +60,7 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
 | Durable writes: a copy is recorded only after the drive confirms the file and its folder entry | Safety | Merged | [#72](https://github.com/nathansottung/obelisk/pull/72) | 2026-12-20 |
 | Recover the catalog on a clean machine, with an automated drill (includes #69 and #70) | Safety | Merged | [#74](https://github.com/nathansottung/obelisk/pull/74) | 2026-12-20 |
 | Copy credit: a failed copy no longer counts as holding its files, an adopted package is verified only when something proves it, and a copy that lost its repair files does not count | Safety | Merged | [#80](https://github.com/nathansottung/obelisk/pull/80), [#81](https://github.com/nathansottung/obelisk/pull/81), [#82](https://github.com/nathansottung/obelisk/pull/82) | 2026-12-20 |
-| Every restore checks the data against its recorded hash | Safety | Merged | [#83](https://github.com/nathansottung/obelisk/pull/83) | 2026-12-20 |
+| Restores check the data against its recorded hash, with one exception for old adopted packages (see [KNOWN_ISSUES.md](KNOWN_ISSUES.md)) | Safety | Merged | [#83](https://github.com/nathansottung/obelisk/pull/83) | 2026-12-20 |
 | Say when a catalog restore was interrupted; start after an unfinished journal; keep events when clearing an assignment fails | Safety | Merged | [#85](https://github.com/nathansottung/obelisk/pull/85), [#86](https://github.com/nathansottung/obelisk/pull/86), [#67](https://github.com/nathansottung/obelisk/pull/67) | 2026-12-20 |
 | Refuse to refill, verify or write an adopted package whose data is an empty build | Safety | Merged | [#96](https://github.com/nathansottung/obelisk/pull/96) | 2026-12-20 |
 | Dogfood guide, and the first laptop results | Coverage | Merged | [#79](https://github.com/nathansottung/obelisk/pull/79), [#87](https://github.com/nathansottung/obelisk/pull/87) | 2026-12-20 |
