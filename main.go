@@ -1048,22 +1048,7 @@ func api(mux routeRegistrar, app *App) {
 			// that is older than the catalog.
 			LastScanAt *time.Time `json:"last_scan_at,omitempty"`
 		}
-		lastScan := map[int]time.Time{}
-		for _, j := range app.Store.Jobs() {
-			if j.Kind != "scan" || j.Status != "COMPLETED" || j.FinishedAt == nil {
-				continue
-			}
-			id := 0
-			switch v := j.Result["collection_id"].(type) {
-			case int:
-				id = v
-			case float64:
-				id = int(v)
-			}
-			if id > 0 && j.FinishedAt.After(lastScan[id]) {
-				lastScan[id] = *j.FinishedAt
-			}
-		}
+		lastScan := app.Store.LastScanTimes()
 		var out []row
 		for _, c := range app.Store.Collections() {
 			n, b, err := app.Store.FileStats(c.ID)

@@ -107,13 +107,13 @@ const cut=(h,a,n)=>{const i=h.indexOf(a);return i<0?'(missing: '+a+')':h.slice(i
    ['no files, adopted packages',arch({files:0,chunks:2}),                        [ck1({adopted:true})],               ''],
    ['no files, packages only',  arch({files:0,chunks:1}),                         [ck1({})],                           ''],
    ['adopted pkg without copy', arch({files:5,chunks:1}),                         [ck1({adopted:true,copies:[]})],     ''],
-   ['mirror never written',     arch({files:5,chunks:1}),                         [ck1({mirror:true,copies:[]})],      'mirror'],
-   ['mirror, copy failed',      arch({files:5,chunks:1}),                         [ck1({mirror:true,copies:[{verify_ok:false}]})],'mirror'],
+   ['mirror never written',     arch({files:5,chunks:1}),                         [ck1({mirror:true,adopted:true,copies:[]})],      'mirror'],
+   ['mirror, copy failed',      arch({files:5,chunks:1}),                         [ck1({mirror:true,adopted:true,copies:[{verify_ok:false}]})],'mirror'],
    ['mirror, verified',         arch({files:5,chunks:1}),                         [ck1({mirror:true})],                ''],
    ['package, only copy failed',arch({files:5,chunks:1}),                         [ck1({copies:[{verify_ok:false}]})], 'failed'],
    ['package, one good one bad',arch({files:5,chunks:1}),                         [ck1({copies:[{verify_ok:true},{verify_ok:false}]})],''],
    ['failed copy before drift', arch({files:5,chunks:1,drift:{changes:2}}),       [ck1({copies:[{verify_ok:false}]})], 'failed'],
-   ['mirror failed before drift',arch({files:5,chunks:1,drift:{changes:2}}),      [ck1({mirror:true,copies:[{verify_ok:false}]})],'mirror'],
+   ['mirror failed before drift',arch({files:5,chunks:1,drift:{changes:2}}),      [ck1({mirror:true,adopted:true,copies:[{verify_ok:false}]})],'mirror'],
    ['never written beats failed',arch({files:5,chunks:2}),                        [ck1({copies:[{verify_ok:false}]}),ck1({status:'PLANNED',copies:[]})],'packages'],
    ['adopted, copy failed',     arch({files:5,chunks:1}),                         [ck1({adopted:true,copies:[{verify_ok:false}]})],'failed'],
    ['scan newer than compare',  arch({files:5,chunks:1,last_scan_at:'2026-12-02T00:00:00Z',drift:{changes:0,at:'2026-12-01T00:00:00Z'}}),[ck1({})],'rescan'],
@@ -127,6 +127,11 @@ const cut=(h,a,n)=>{const i=h.indexOf(a);return i<0?'(missing: '+a+')':h.slice(i
    ['no scan time known',       arch({files:5,chunks:1}),                         [ck1({created_at:'2026-12-01T01:00:00Z'})],''],
    ['adopted package is not a plan',arch({files:5,chunks:2,last_scan_at:'2026-12-03T00:00:00Z'}),[ck1({created_at:'2026-12-01T01:00:00Z'}),ck1({adopted:true,created_at:'2026-12-04T00:00:00Z'})],'rescan'],
    ['package written, copy not yet checked',arch({files:5,chunks:1}),             [ck1({copies:[{}]})],                'packages'],
+   ['partial plan after a compare',arch({files:8,chunks:2,last_scan_at:'2026-12-03T00:00:00Z',drift:{changes:0,at:'2026-12-01T00:00:00Z'}}),[ck1({created_at:'2026-12-01T01:00:00Z'}),ck1({created_at:'2026-12-04T00:00:00Z'})],'rescan'],
+   ['compare matched after the scan',arch({files:8,chunks:2,last_scan_at:'2026-12-03T00:00:00Z',drift:{changes:0,at:'2026-12-05T00:00:00Z'}}),[ck1({created_at:'2026-12-01T01:00:00Z'})],''],
+   ['first mirror backup',      arch({files:5,chunks:1,last_scan_at:'2026-12-01T00:00:00Z'}),[ck1({mirror:true,adopted:true,created_at:'2026-12-01T01:00:00Z'})],''],
+   ['mirror stored as adopted, scanned later',arch({files:8,chunks:1,last_scan_at:'2026-12-03T00:00:00Z'}),[ck1({mirror:true,adopted:true,created_at:'2026-12-01T01:00:00Z'})],'rescan'],
+   ['never compared, partial plan',arch({files:8,chunks:2,last_scan_at:'2026-12-03T00:00:00Z'}),[ck1({created_at:'2026-12-01T01:00:00Z'}),ck1({created_at:'2026-12-04T00:00:00Z'})],''],
    ['scattered, scan time',     arch({kind:'SOURCELESS',files:5,chunks:1,last_scan_at:'2026-12-02T00:00:00Z'}),[ck1({adopted:true})],''],
    ['other archive pending',    arch({files:5,chunks:1}),                         [ck1({collection_id:2,status:'PLANNED',copies:[]})],''],
    ['scattered, empty',         arch({kind:'SOURCELESS'}),                        [],                                  'adopt'],
@@ -154,8 +159,11 @@ const cut=(h,a,n)=>{const i=h.indexOf(a);return i<0?'(missing: '+a+')':h.slice(i
   for(const [c,want] of [[arch({files:5,chunks:1,last_scan_at:'2026-12-02T00:00:00Z',drift:{changes:0,at:'2026-12-01T00:00:00Z'}}),false],[arch({files:5,chunks:1,last_scan_at:'2026-12-01T00:00:00Z',drift:{changes:0,at:'2026-12-02T00:00:00Z'}}),true]]){
     __routes={'GET /api/collections':[c],'GET /api/chunks':[ck1({})],'GET /api/config':{config:{}}};await vVault();
     const hh=__el('#view').innerHTML;
-    ck(hh.includes('in sync')===want,'"in sync" shown='+hh.includes('in sync')+', want '+want);
-    if(!want)ck(/scanned since the last compare/.test(hh),'a stale compare says so');}
+    ck(!hh.includes('in sync'),'the vague "in sync" is gone');
+    ck(/matched on [A-Z][a-z]{2} \d+/.test(hh)===want,'the tag names the day of the compare only when it still holds: '+(/matched on [A-Z][a-z]{2} \d+/.test(hh)));
+    if(!want)ck(/scanned since the compare of [A-Z][a-z]{2} \d+/.test(hh),'a stale compare says so, with its date');}
+  {const c=arch({files:5,chunks:1,last_scan_at:'2026-12-03T00:00:00Z'});__routes={'GET /api/collections':[c],'GET /api/chunks':[ck1({created_at:'2026-12-01T01:00:00Z'}),ck1({created_at:'2026-12-04T00:00:00Z'})],'GET /api/config':{config:{}}};await vVault();
+   ck(!/matched on|scanned since/.test(__el('#view').innerHTML),'never compared: no claim either way');}
   // the drift page offers Back up changes when something is new or modified, not otherwise
   __routes={'GET /api/collections/1/drift':{counts:{new:2},at:'2026-12-01T00:00:00Z'}};await vDrift(1,'F');
   ck(/data-call="backupChangesDlg"/.test(__el('#view').innerHTML),'the drift page needs Back up changes… when files are new');

@@ -1156,17 +1156,20 @@ function archiveNextStep(c,chunks){
   if(c.drift&&c.drift.changes>0)return 'review';
   return '';
 }
-// True when the newest scan is later than both the last compare (or there was none) and the
-// newest package planned for the archive: files scanned since may be in no package. A scan
-// followed by a plan is dealt with, so a first backup never nags to be compared.
+// True when files scanned since the last compare may be in no package.
+//  - Once a compare exists: only when the newest scan is later than it. Planning part of the
+//    new files does not count, because the compare is what checks them.
+//  - Never compared: a scan followed by a plan is dealt with, so a normal first backup does
+//    not nag; the newest package decides. (Every mirror is stored with adopted:true too.)
 function archiveScanNewer(c,chunks){
   const scan=Date.parse(c.last_scan_at||'');
   if(!(scan>0))return false;
-  const planned=Math.max(0,...(chunks||[]).filter(x=>x.collection_id===c.id&&!x.adopted).map(x=>Date.parse(x.created_at||'')||0));
-  if(planned>=scan)return false;
   const cmp=Date.parse((c.drift||{}).at||'')||0;
-  return scan>cmp;
+  if(cmp>0)return scan>cmp;
+  const planned=Math.max(0,...(chunks||[]).filter(x=>x.collection_id===c.id&&(!x.adopted||x.mirror)).map(x=>Date.parse(x.created_at||'')||0));
+  return planned<scan;
 }
+function compareDay(d){const t=new Date(d);return isNaN(t)?'':t.toLocaleDateString('en-US',{month:'short',day:'numeric'})}
 function ivRank(bv){return bv==='full'?3:bv==='contents'?2:1}
 function ivColor(preset){return preset==='FAST'?'var(--warn)':preset==='Custom'?'var(--ink-3)':'var(--act)'}
 function integrityTable(data,active){
@@ -1731,7 +1734,7 @@ async function vVault(){
       const btn=(a,pri)=>`<button class="${pri?'btn':'btn ghost'}"${a.style?` style="${a.style}"`:''}${a.title&&pri?` title="${esc(a.title)}"`:''} ${a.attrs}>${a.label}</button>`;
       const prim=acts.find(a=>a.k===next);
       const moreActs=`${prim?btn(prim,true):''}<details class="more"><summary class="btn ghost" title="Every other action for ${esc(c.name)}">More…</summary><div class="morebox">${acts.filter(a=>a!==prim).map(a=>btn(a)).join('')}</div></details>`;
-      h+=`<tr><td>${!sl?`<span id="arccar-${c.id}" class="ftcar" role="button" tabindex="0" aria-expanded="false" aria-label="Show folder tree for ${esc(c.name)}" onclick="ftreeToggle(${c.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"></span>`:''}${esc(c.name)}${sl?' <span class="etag" title="No source folder — its files are the union of adopted drives">scattered</span>':''}${!sl&&dr&&(dr.changes>0||dr.unknown>0)?` <a href="#" data-call="vDrift" data-args="${callArgs(c.id,c.name)}" class="etag due" style="text-decoration:none" title="${dr.unknown?'the last rescan could not read where some files are, so it could not check them':''}">${dr.changes?dr.changes+' changes':''}${dr.changes&&dr.unknown?' · ':''}${dr.unknown?dr.unknown+' unknown':''}${dr.informational?' · '+dr.informational+' informational':''}</a>`:(!sl&&dr&&!archiveScanNewer(c,chunksAll))?` <span class="etag enc">in sync</span>`:(!sl&&dr)?` <span class="etag due" title="A folder was scanned after the last compare, so some files may be in no package">scanned since the last compare</span>`:''}</td>
+      h+=`<tr><td>${!sl?`<span id="arccar-${c.id}" class="ftcar" role="button" tabindex="0" aria-expanded="false" aria-label="Show folder tree for ${esc(c.name)}" onclick="ftreeToggle(${c.id})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"></span>`:''}${esc(c.name)}${sl?' <span class="etag" title="No source folder — its files are the union of adopted drives">scattered</span>':''}${!sl&&dr&&(dr.changes>0||dr.unknown>0)?` <a href="#" data-call="vDrift" data-args="${callArgs(c.id,c.name)}" class="etag due" style="text-decoration:none" title="${dr.unknown?'the last rescan could not read where some files are, so it could not check them':''}">${dr.changes?dr.changes+' changes':''}${dr.changes&&dr.unknown?' · ':''}${dr.unknown?dr.unknown+' unknown':''}${dr.informational?' · '+dr.informational+' informational':''}</a>`:(!sl&&dr&&!archiveScanNewer(c,chunksAll))?` <span class="etag enc" title="The last compare, ${esc(String(dr.at||'').slice(0,10))}, found the folders and the packages the same. It covers only what was scanned before then.">matched on ${esc(compareDay(dr.at))}</span>`:(!sl&&dr)?` <span class="etag due" title="A folder was scanned after the last compare, so some files may be in no package">scanned since the compare of ${esc(compareDay(dr.at))}</span>`:''}</td>
       <td class="num">${c.files}</td><td class="num">${GB(c.bytes)} GB</td>
       <td class="num">${c.chunks}</td><td style="text-align:right"><div class="row" style="justify-content:flex-end;flex-wrap:wrap;gap:6px">
       ${moreActs}</div></td></tr>${!sl?`<tr id="tree-${c.id}" class="ftrow" style="display:none"><td colspan="5" style="padding:0"><div class="ftree" id="ftree-${c.id}" data-cid="${c.id}" data-name="${esc(c.name)}" role="tree" aria-label="Folders in ${esc(c.name)}" onkeydown="ftreeKey(event,${c.id})"><div class="ftbody"><div class="dim" style="padding:10px 14px">Loading folders…</div></div><div class="ftbar" style="display:none"></div></div></td></tr>`:''}`}
