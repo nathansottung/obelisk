@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -27,6 +28,7 @@ type StagingCheck struct {
 	// For "missing": the folder that would be made, and how many folders above it are made too.
 	Folder  string `json:"folder,omitempty"`
 	Parents int    `json:"parents,omitempty"`
+	Hint    string `json:"hint,omitempty"`
 }
 
 // stagingDeepest is a test seam for the drive-away answer.
@@ -40,12 +42,12 @@ func (s *Store) CheckStaging(path string) StagingCheck {
 		out.Status, out.Reason = "error", "Enter a staging folder."
 		return out
 	}
-	abs, err := filepath.Abs(display)
-	if err != nil {
-		out.Status, out.Reason = "error", fmt.Sprintf("cannot resolve %s: %v", display, err)
+	// A path that is not a full path would be taken from wherever Obelisk was started.
+	if !filepath.IsAbs(display) {
+		out.Status, out.Reason = "error", "Enter the full path, for example "+stagingExample()+"."
 		return out
 	}
-	abs = filepath.Clean(abs)
+	abs := filepath.Clean(display)
 	if st, err := os.Stat(abs); err == nil && !st.IsDir() {
 		out.Status, out.Reason = "file", fmt.Sprintf("%s is a file, not a folder. Obelisk never replaces a file; choose another folder.", display)
 		return out
@@ -67,8 +69,38 @@ func (s *Store) CheckStaging(path string) StagingCheck {
 		out.Status = "exists"
 		return out
 	}
-	out.Status, out.Folder, out.Parents = "missing", abs, len(missing)-1
+	// Names the system would refuse get no button.
+	for _, name := range missing {
+		if _, err := destRel(name); err != nil {
+			who := "This name is not allowed here"
+			if runtime.GOOS == "windows" {
+				who = "Windows does not allow this name"
+			}
+			out.Status, out.Reason = "error", fmt.Sprintf("%s: %q. Choose another folder name.", who, name)
+			return out
+		}
+	}
+	out.Status, out.Folder, out.Parents, out.Hint = "missing", abs, len(missing)-1, stagingHint(abs)
 	return out
+}
+
+func stagingExample() string {
+	if runtime.GOOS == "windows" {
+		return `C:\Obelisk\staging`
+	}
+	return "/home/you/obelisk-staging"
+}
+
+// stagingHint: a folder that is missing below the places drives are mounted may mean the
+// drive is not plugged in.
+func stagingHint(abs string) string {
+	p := filepath.ToSlash(abs)
+	for _, root := range []string{"/mnt/", "/media/", "/run/media/", "/Volumes/"} {
+		if strings.HasPrefix(p, root) {
+			return "If this is on a drive, plug it in first."
+		}
+	}
+	return ""
 }
 
 // CreateStaging makes a staging folder that does not exist yet, and only that: empty folders,
@@ -111,39 +143,50 @@ func (s *Store) CreateStaging(path, folder string, confirmed bool) (StagingCheck
 		root.Close()
 		return c, nil, fmt.Errorf("cannot establish the real location of %s: %w; nothing was made", existing, err)
 	}
+	// Each folder's identity is read from its own handle right after it is made, so the undo
+	// removes only that folder, never another one put in its place.
 	var created []string
+	var ids []*fileIdent
+	undo := func(err error) error { return stagingUndo(err, created, ids) }
 	for _, name := range missing {
-		fail := func(err error) (StagingCheck, map[string]any, error) {
-			root.Close()
-			return c, nil, withCreatedNote(err, removeMadeFolders(created, folderIdentities(created)))
-		}
 		if _, err := destRel(name); err != nil {
-			return fail(err)
+			root.Close()
+			return c, nil, undo(err)
 		}
 		if err := snap.decide(filepath.Join(canon, name), c.Path); err != nil {
-			return fail(err)
+			root.Close()
+			return c, nil, undo(err)
 		}
 		if err := bootstrapMkdir(root, name); err != nil {
-			return fail(fmt.Errorf("cannot create the staging folder component %q: %w", name, err))
+			root.Close()
+			return c, nil, undo(fmt.Errorf("cannot create the staging folder component %q: %w", name, err))
 		}
-		created = append(created, filepath.Join(canon, name))
+		made := filepath.Join(canon, name)
+		created = append(created, made)
 		sub, err := root.OpenRoot(name)
 		root.Close()
 		if err != nil {
-			root = nil
-			return c, nil, withCreatedNote(fmt.Errorf("cannot open the new folder %q: %w", name, err), removeMadeFolders(created, folderIdentities(created)))
+			ids = append(ids, nil)
+			return c, nil, undo(fmt.Errorf("cannot open the new folder %q: %w", name, err))
+		}
+		if id, ierr := rootIdentity(sub); ierr == nil {
+			ids = append(ids, &id)
+		} else {
+			ids = append(ids, nil)
 		}
 		root = sub
 		if canon, err = rootCanonicalPath(root); err != nil {
-			return fail(err)
+			root.Close()
+			return c, nil, undo(err)
 		}
 		if err := snap.decide(canon, c.Path); err != nil {
-			return fail(err)
+			root.Close()
+			return c, nil, undo(err)
 		}
 	}
 	root.Close()
 	if err := s.CheckOutsideSources(abs); err != nil {
-		return c, nil, withCreatedNote(err, removeMadeFolders(created, folderIdentities(created)))
+		return c, nil, undo(err)
 	}
 	s.Log("staging", "created "+strings.Join(created, ", "))
 	return s.CheckStaging(path), map[string]any{"made": len(created), "folders": created}, nil
@@ -174,4 +217,14 @@ func stagingRoutes(mux routeRegistrar, app *App) {
 		made["status"], made["path"] = c.Status, c.Path
 		jsonOut(w, made)
 	})
+}
+
+// stagingUndo removes the empty folders just made (each only while it is still the folder
+// that was made) and says plainly about any it had to keep.
+func stagingUndo(err error, made []string, ids []*fileIdent) error {
+	left := removeMadeFolders(made, ids)
+	if len(left) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w. Obelisk made %s and could not remove it. Check what is in it before you delete it.", err, strings.Join(left, ", "))
 }

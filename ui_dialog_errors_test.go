@@ -4,7 +4,12 @@ package main
 // errors show, the Browse… buttons, the unreachable-server message and the sign-in command.
 // It runs the real ui/index.html script under node, like syspicker_ui_test.go.
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"testing"
+)
 
 const dialogErrorsAssertions = `
 const __fail=[];
@@ -302,8 +307,9 @@ const cases=[
   __over={};
   const info=__el('#stginfo');
   __el('#st').value='C:\\data\\a\\stage';__el('#st').defaultValue='';
-  stage({status:'missing',path:'C:\\data\\a\\stage',folder:'C:\\data\\a\\stage',parents:1});
+  stage({status:'missing',path:'C:\\data\\a\\stage',folder:'C:\\data\\a\\stage',parents:1,hint:'If this is on a drive, plug it in first.'});
   await stagingSpace();
+  ck(info.innerHTML.includes('C:\\data\\a\\stage')&&info.innerHTML.includes('plug it in first'),'the full folder and the hint show beside the button: '+info.innerHTML);
   ck(info.innerHTML.includes('data-call="stagingCreate"')&&/2 empty folders \(1 above it too\)/.test(info.innerHTML),'a missing folder offers the button and says how many folders: '+info.innerHTML);
   ck(UI_CALLS.has('stagingCreate'),'the button is not in UI_CALLS');
   for(const st of ['file','refused','away','error']){
@@ -314,21 +320,34 @@ const cases=[
   __calls=[];await saveCfgRun({seq:0,where:'x'});
   ck(!__calls.some(c=>c.includes('/api/staging/create'))&&!__calls.includes('PUT /api/config'),'saving alone made a folder or saved: '+__calls);
   // the click
+  stage({status:'missing',path:'C:\\data\\a\\stage',folder:'C:\\data\\a\\stage',parents:0});await stagingSpace();
   __calls=[];
-  __over['POST /api/staging/create']=()=>{stage({status:'exists',path:'C:\\\\data\\\\a\\\\stage'});return J({status:'exists',made:1})};
+  let __createBody=null;
+  __over['POST /api/staging/create']=(o)=>{__createBody=JSON.parse(o.body);stage({status:'exists',path:'C:\\data\\a\\stage'});return J({status:'exists',made:1})};
   await stagingCreate();
   const iC=__calls.indexOf('POST /api/staging/create'),iP=__calls.indexOf('PUT /api/config');
   ck(iC>=0&&iP>iC,'the click should create, then save: '+__calls);
+  ck(__calls.slice(iC+1,iP).includes('POST /api/staging/check'),'the line was not refreshed after the create step: '+__calls);
+  ck(__createBody&&__createBody.folder==='C:\\data\\a\\stage','the create did not send the folder on screen: '+JSON.stringify(__createBody));
   // creation fails: nothing is saved, and the real reason shows
-  stage({status:'missing',path:'C:\\\\data\\\\a\\\\stage',folder:'C:\\\\data\\\\a\\\\stage',parents:0});
+  stage({status:'missing',path:'C:\\data\\a\\stage',folder:'C:\\data\\a\\stage',parents:0});await stagingSpace();
   __calls=[];globalThis.__toasts.length=0;
   __over['POST /api/staging/create']=()=>({status:400,ok:false,statusText:'x',json:async()=>({error:'cannot create the staging folder component "a": access denied'})});
   await stagingCreate();
   ck(!__calls.includes('PUT /api/config')&&/access denied/.test(info.innerHTML)&&/Nothing was saved/.test(info.innerHTML),'a failed creation: '+info.innerHTML+' '+__calls);
-  // a folder that is no longer missing is not made again
-  __calls=[];stage({status:'exists',path:'C:\\data\\a\\stage'});
+  // a save that fails after the create step: the line already shows the folder as it is now
+  stage({status:'missing',path:'C:\\data\\a\\stage',folder:'C:\\data\\a\\stage',parents:0});await stagingSpace();
+  __over['POST /api/staging/create']=()=>{stage({status:'exists',path:'C:\\data\\a\\stage'});return J({status:'exists',made:1})};
+  __over['PUT /api/config']=()=>({status:400,ok:false,statusText:'x',json:async()=>({error:'config not writable'})});
   await stagingCreate();
-  ck(!__calls.some(c=>c.includes('/api/staging/create')),'the click made a folder that already exists');
+  ck(!info.innerHTML.includes('stagingCreate'),'the line still offers the button after the folder was made and the save failed: '+info.innerHTML);
+  delete __over['PUT /api/config'];
+  // the box changed since the line was drawn: nothing is made, the line is refreshed
+  stage({status:'missing',path:'C:\\data\\a\\stage',folder:'C:\\data\\a\\stage',parents:0});await stagingSpace();
+  __el('#st').value='C:\\data\\other';__calls=[];
+  await stagingCreate();
+  ck(!__calls.some(c=>c.includes('/api/staging/create'))&&__calls.includes('POST /api/staging/check'),'a changed box still made a folder, or was not refreshed: '+__calls);
+  __el('#st').value='C:\\data\\a\\stage';
 
   // Esc on the "key would sit beside this package" window ends its promise
   {const p=keyDriveOffer('msg');__el('#dkeydrive').onclose();
@@ -368,6 +387,34 @@ const cases=[
   ck(__calls.filter(c=>c==='POST /api/volumes').length===1,'a second volume was made');
   ck(__calls.includes('POST /api/collections/1/adopt-folder'),'the adopt did not go on after the location was set');
 
+  // which failed requests name Jobs
+  globalThis.__fetch=async(u)=>{if(u==='/')return {status:200,ok:true};throw new TypeError('Failed to fetch')};
+  for(const [u,jobs] of [['/api/chunks/1/repair-files',1],['/api/dock/session/1/ingest',1],['/api/card-check',1],['/api/escrow/fetch',1],['/api/plans/1/adopt-destination',1],['/api/keysheet/verify',0],['/api/quarantine/3/restore',0]]){
+    let m='';try{await api('POST',u,{})}catch(e){m=e.message}
+    ck(/Jobs/.test(m)===!!jobs,u+': '+m);
+  }
+
+  // the first-setup staging step: only a folder known to be missing is not done
+  let routed=0;route=()=>{routed++};location.hash='';
+  const step=cfg=>setupSteps(cfg,{},{},null).items.find(i=>i[0]==='Set a staging folder');
+  const cfgS={staging_dir:'C:\\data\\gone'};
+  ck(step(cfgS)[2]===true,'a set staging folder is done until it is known to be missing');
+  globalThis.__fetch=baseFetch;__over={};
+  __over['POST /api/staging/check']=()=>J({status:'away',path:cfgS.staging_dir});
+  await stagingStepCheck(cfgS);
+  ck(step(cfgS)[2]===true&&routed===0,'away must change nothing');
+  __over['POST /api/staging/check']=()=>({status:500,ok:false,statusText:'x',json:async()=>({error:'slow'})});
+  await stagingStepCheck(cfgS);
+  ck(step(cfgS)[2]===true&&routed===0,'no answer must change nothing');
+  __over['POST /api/staging/check']=()=>J({status:'missing',path:cfgS.staging_dir});
+  await stagingStepCheck(cfgS);
+  ck(step(cfgS)[2]===false&&/does not exist/.test(step(cfgS)[1])&&routed===1,'a missing folder must not show the step as done');
+  await stagingStepCheck(cfgS);
+  ck(routed===1,'the checklist was redrawn again for the same finding');
+  __over['POST /api/staging/check']=()=>J({status:'exists',path:cfgS.staging_dir});
+  await stagingStepCheck(cfgS);
+  ck(step(cfgS)[2]===true&&routed===2,'a folder that now exists is done again');
+
   console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
   process.exit(__fail.length?1:0);
 })();
@@ -376,4 +423,15 @@ const cases=[
 func TestUI_DialogErrorsBrowseAndStoppedServer(t *testing.T) {
 	runUIHarness(t, "dialog_errors_ui_harness.js", dialogErrorsAssertions,
 		"SKIPPED, NOT PASSED: node is not on PATH, so the dialog errors, Browse… buttons and unreachable-server message were NOT executed here.")
+}
+
+// Browse… fills the box and fires only an input event, so the staging line must follow input.
+func TestUI_StagingBoxRefreshesOnInput(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("ui", "index.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`<input id="st"[^>]*oninput="stagingSoon\(\)"`).Match(b) {
+		t.Error("the staging box does not refresh its line when Browse… or typing changes it")
+	}
 }

@@ -534,7 +534,8 @@ const GB=n=>((n||0)/1e9).toFixed(2);
 // A request that never got an answer. Say only what was checked: ask the page's own address
 // once. A proxy's 502/503/504 is not an answer from Obelisk. A change that got no answer may
 // still have gone through, so it points at Jobs.
-const JOB_URL=/\/(scan|build|write|span-write|restore|verify|verify-mirror|verify-campaign|mirror|backup-changes|adopt|adopt-folder|refill|bagit-export|recoverykit|execute|reconcile|rewrite|next)(\?|$)|\/api\/(adopt|mirror|verify-campaign|recoverykit|appbackup\/export|catalog\/export)(\?|$)/;
+const JOB_URL=/\/(scan|build|write|span-write|restore|verify|verify-mirror|verify-campaign|mirror|backup-changes|adopt|adopt-folder|adopt-destination|refill|bagit-export|recoverykit|execute|reconcile|rewrite|next|repair-files|ingest|card-check|fetch)(\?|$)|\/api\/(adopt|mirror|verify-campaign|recoverykit|appbackup\/export|catalog\/export|cardcheck|escrow\/fetch)(\?|$)/;
+const NOT_JOB_URL=/\/(keysheet\/verify|quarantine\/\d+\/restore)(\?|$)/;
 async function connectionError(e,method,url){
   if(e&&e.name==='AbortError')return e;
   let up=false;
@@ -542,7 +543,7 @@ async function connectionError(e,method,url){
   const loop=['127.0.0.1','localhost','[::1]','::1'].includes(location.hostname);
   // Jobs is named only for a request that starts a job; any other change is just checked.
   const change=method&&method!=='GET';
-  const after=JOB_URL.test(url||'')?'Check Jobs before you try again.':'Check whether it went through before you try again.';
+  const after=(JOB_URL.test(url||'')&&!NOT_JOB_URL.test(url||''))?'Check Jobs before you try again.':'Check whether it went through before you try again.';
   let m;
   if(up)m=change?'No answer came back. '+after:'That request did not get through. Try again.';
   else{
@@ -1382,7 +1383,8 @@ function clip(s,n){s=String(s||'');return s.length>n?s.slice(0,n-1)+'…':s}
 function setupSteps(cfg,pre,facts,st){
   const ok=x=>x&&x.ok;
   const tools=ok(pre.tar)&&ok(pre.par2)&&(ok(pre.gpg)||!pre.encryption_in_use);
-  const staging=!!(cfg.staging_dir);
+  // A folder the server has found missing does not count as set (found after the checklist is drawn).
+  const staging=!!(cfg.staging_dir)&&_stagingMissing!==cfg.staging_dir;
   const keystores=ok(pre.keystores);
   const built=!!facts.built;
   const verified=!!facts.verified_copy;
@@ -1408,7 +1410,7 @@ function setupSteps(cfg,pre,facts,st){
   }
   const onlyExtra=reqs.length>0&&reqs.every(r=>r.checklist_step);
   items.push(
-    ['Set a staging folder','Big, fast scratch space where packages are built before being written to media.',staging,'settings','Go to staging folder',false,'','st'],
+    ['Set a staging folder',(_stagingMissing&&_stagingMissing===cfg.staging_dir)?'The staging folder '+esc(cfg.staging_dir)+' does not exist yet. Go to the box and use “Create this folder”.':'Big, fast scratch space where packages are built before being written to media.',staging,'settings','Go to staging folder',false,'','st'],
     sourceless
       ? ['Create your first archive','A scattered-drives archive — it has no source folder; its files come from the drives you adopt into it.',hasArchive,'vault','Go to Archives →']
       : ['Create your first archive','A body of work you keep together — e.g. "Personal" or "Client Work". It has a source folder you scan.',hasArchive,'vault','Go to Archives →'],
@@ -1439,7 +1441,18 @@ function setupGo(page,field){
 }
 // The first step still to do that is not optional, or null when there is none.
 function nextSetupStep(items){return items.find(it=>!it[2]&&!it[5])||null}
+// Set only by the page, from /api/staging/check after the checklist is drawn, so a slow folder
+// never delays Home. Only a folder known to be missing counts; away, or no answer, changes nothing.
+let _stagingMissing='';
+async function stagingStepCheck(cfg){
+  const path=(cfg&&cfg.staging_dir)||'';if(!path)return;
+  let c;try{c=await stagingState(path)}catch(e){return}
+  const was=_stagingMissing;
+  if(c.status==='missing')_stagingMissing=path;else if(c.status==='exists'&&_stagingMissing===path)_stagingMissing='';else return;
+  if(_stagingMissing!==was&&(location.hash||'#home')==='#home')route()
+}
 function gettingStarted(cfg,pre,facts,st,embedded){
+  setTimeout(()=>stagingStepCheck(cfg),0);
   const {items,toWhere}=setupSteps(cfg,pre,facts,st);
   // embedded: shown at the top of Home beside other content, without its own header.
   let h=embedded?'':hdr('Getting started','your setup, one step at a time — scoped to what you told us','home');
@@ -4112,7 +4125,7 @@ async function vSettings(){
     <div class="setinfo" id="datadir">…</div>
     <div class="help">Where Obelisk keeps its catalog and settings (catalog.json, config.json). Shown read-only — it's chosen with the <span class="mono">-data</span> flag at startup. <b>Everything the app knows lives here; include it in your own backups.</b></div>
     <label style="margin-top:14px">Work folder for building backups (staging)</label>
-    <input id="st" class="full" value="${esc(cfg.staging_dir||'')}" placeholder="D:\\mnemo-staging or /mnt/pool/staging" onchange="stagingSpace()">${browseBtn('st')}
+    <input id="st" class="full" value="${esc(cfg.staging_dir||'')}" placeholder="D:\\mnemo-staging or /mnt/pool/staging" onchange="stagingSpace()" oninput="stagingSoon()">${browseBtn('st')}
     <div id="stginfo" class="memline dim">Checking free space…</div>
     <div class="help">A big, fast, empty scratch folder where each backup is assembled before it's written to tape, disc, or drive. The NAS itself is ideal. It can't be inside a folder you back up.</div>
     <label style="margin-top:14px">Where your encryption passphrases live (keystores)</label>
@@ -4480,24 +4493,27 @@ async function removeLeftover(path){
 async function stagingState(path){return api('POST','/api/staging/check',{path})}
 function stagingWhy(c){return c.status==='missing'?'The staging folder '+c.path+' does not exist yet. Use "Create this folder" under the box, then save.':(c.reason||'It cannot be used.')}
 // Said once, with the button: how many empty folders the click makes.
-function stagingMissingHTML(c){const n=(c.parents||0)+1;
-  return `<span style="color:var(--warn)">This folder does not exist yet.</span> Creating it makes ${n===1?'1 empty folder':n+' empty folders ('+(n-1)+' above it too)'}; nothing that exists is changed. <button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px" data-call="stagingCreate">Create this folder</button>`}
+let _stagingShown=null; // the folder the page is offering to make, as the server described it
+function stagingMissingHTML(c){const n=(c.parents||0)+1;_stagingShown={path:c.path,folder:c.folder};
+  return `<span style="color:var(--warn)">This folder does not exist yet:</span> <span class="mono">${esc(c.folder)}</span><br>Creating it makes ${n===1?'1 empty folder':n+' empty folders ('+(n-1)+' above it too)'}; nothing that exists is changed. ${c.hint?esc(c.hint)+' ':''}<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px" data-call="stagingCreate">Create this folder</button>`}
 // The only place a staging folder is made: the user's click on "Create this folder". It makes
 // the empty folder(s), then saves the settings. A refusal or failure shows the real reason and
 // saves nothing.
 let _stagingBusy=false;
 async function stagingCreate(){
   if(_stagingBusy)return;_stagingBusy=true;
-  const el=$('#stginfo'),path=(($('#st')||{}).value||'').trim();
+  const el=$('#stginfo'),path=(($('#st')||{}).value||'').trim(),shown=_stagingShown;
   try{
-    const c=await stagingState(path);
-    if(c.status!=='missing'){await stagingSpace();return}
-    await api('POST','/api/staging/create',{path,folder:c.folder,confirm:true});
+    // Only the folder that is on screen is made. If the box changed since, show the new state.
+    if(!shown||shown.path!==path){await stagingSpace();return}
+    await api('POST','/api/staging/create',{path,folder:shown.folder,confirm:true});
     toast('Staging folder created');
+    await stagingSpace(); // the line shows the folder as it is now, whatever the save does
     if(!_saveBusy){_saveBusy=true;try{await saveCfgRun(beginSave('stginfo'))}finally{_saveBusy=false}}
   }catch(e){if(el)el.innerHTML=`<span style="color:var(--bad)">Nothing was saved. ${esc(e.message)}</span>`;toast(e.message,1)}
   finally{_stagingBusy=false}
 }
+let _stagingT;function stagingSoon(){clearTimeout(_stagingT);_stagingT=setTimeout(stagingSpace,400)}
 async function stagingSpace(){
   const el=$('#stginfo');if(!el)return;const path=(($('#st')||{}).value||'').trim();
   if(!path){el.textContent='No staging folder set yet — pick one above.';return;}

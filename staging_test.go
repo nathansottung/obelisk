@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -251,5 +252,97 @@ func TestStagingRoutes_NeedTheHeaderAndASession(t *testing.T) {
 	}
 	if st, err := os.Stat(target); err != nil || !st.IsDir() {
 		t.Errorf("the signed-in request did not make the folder: %v", err)
+	}
+}
+
+// A path that is not a full path would be resolved against wherever Obelisk was started:
+// it is refused, by the check and by the create.
+func TestStaging_AFolderThatIsNotAFullPathIsRefused(t *testing.T) {
+	app := sessionTestApp(t)
+	wd, _ := os.Getwd()
+	for _, p := range []string{`rel` + string(filepath.Separator) + `x-stage-test`, "x-stage-test", "~/x-stage-test", "C:relc-stage-test", `\x-stage-test`} {
+		_, out := stagingCall(t, app, "POST", "/api/staging/check", map[string]any{"path": p})
+		if filepath.IsAbs(p) {
+			continue
+		}
+		if out["status"] != "error" || !strings.Contains(out["reason"].(string), "full path") {
+			t.Errorf("check %q: %v", p, out)
+		}
+		code, cout := stagingCreate(t, app, p, filepath.Join(wd, p), true)
+		if code != 400 || !strings.Contains(cout["error"].(string), "full path") {
+			t.Errorf("create %q: %d %v", p, code, cout)
+		}
+	}
+	for _, p := range []string{"x-stage-test", "rel"} {
+		if _, err := os.Stat(filepath.Join(wd, p)); err == nil {
+			t.Errorf("a folder %q was made where Obelisk was started", p)
+			_ = os.RemoveAll(filepath.Join(wd, p))
+		}
+	}
+}
+
+func TestCheckStaging_NamesWindowsRefusesGetNoButton(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("name rules differ off Windows")
+	}
+	app := sessionTestApp(t)
+	for _, n := range []string{"trailing.", "a:b"} {
+		_, out := stagingCall(t, app, "POST", "/api/staging/check", map[string]any{"path": filepath.Join(t.TempDir(), n)})
+		if out["status"] != "error" || !strings.Contains(out["reason"].(string), "Windows does not allow this name") {
+			t.Errorf("%q: %v", n, out)
+		}
+	}
+}
+
+func TestCheckStaging_PlugInFirstHintUnderMountPoints(t *testing.T) {
+	for _, p := range []string{"/mnt/usb/stage", "/media/me/usb/stage", "/run/media/me/usb/x", "/Volumes/Backup/stage"} {
+		if !strings.Contains(stagingHint(p), "plug it in first") {
+			t.Errorf("%s: no hint", p)
+		}
+	}
+	if stagingHint("/home/me/stage") != "" {
+		t.Error("a hint for an ordinary folder")
+	}
+}
+
+// The undo removes only the folders Obelisk made: one swapped for another empty folder
+// meanwhile is left, and said so.
+func TestCreateStaging_UndoLeavesAFolderThatWasSwapped(t *testing.T) {
+	app := sessionTestApp(t)
+	dir := t.TempDir()
+	target := filepath.Join(dir, "a", "b", "stage")
+	oldMk := bootstrapMkdir
+	n := 0
+	swapped := false
+	bootstrapMkdir = func(r *os.Root, name string) error {
+		n++
+		if n == 2 {
+			// replace the first folder (empty, made by us) with another empty one
+			a := filepath.Join(dir, "a")
+			if err := os.Remove(a); err != nil {
+				swapped = false
+				return os.ErrPermission
+			}
+			if err := os.Mkdir(a, 0o755); err != nil {
+				return err
+			}
+			swapped = true
+			return os.ErrPermission
+		}
+		return r.Mkdir(name, 0o755)
+	}
+	defer func() { bootstrapMkdir = oldMk }()
+	code, out := stagingCreate(t, app, target, target, true)
+	if code != 400 {
+		t.Fatalf("answered %d %v", code, out)
+	}
+	if !swapped {
+		t.Skip("this system will not let a folder in use be replaced, so the swap could not be staged")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "a")); err != nil {
+		t.Error("a folder that was not the one Obelisk made was removed")
+	}
+	if !strings.Contains(out["error"].(string), "could not remove it. Check what is in it before you delete it.") {
+		t.Errorf("no plain note about the kept folder: %v", out["error"])
 	}
 }
