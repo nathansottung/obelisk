@@ -116,6 +116,18 @@ func (s *Store) replacedByWriteLocked(c *Chunk, volumeID int, path string, prior
 	return sure, unsure
 }
 
+// copyPayloadHash is the payload hash the copy with this ID was written with, or "".
+func (s *Store) copyPayloadHash(c *Chunk, copyID string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range c.Copies {
+		if c.Copies[i].CopyID == copyID {
+			return c.valuesOf(&c.Copies[i]).PayloadHash
+		}
+	}
+	return ""
+}
+
 // clearCopyCredit takes the verified credit from copies a write may have replaced
 // when nothing says which it was. None is called failed: a full check settles it.
 func clearCopyCredit(c *Chunk, idx []int) {

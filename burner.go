@@ -330,12 +330,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		if id, _ := copyIDAt(c, filepath.Dir(p)); id != onDisc {
 			return false
 		}
-		want := ""
-		for i := range c.Copies {
-			if c.Copies[i].CopyID == onDisc {
-				want = c.valuesOf(&c.Copies[i]).PayloadHash
-			}
-		}
+		want := a.Store.copyPayloadHash(c, onDisc)
 		h, err := hashFileHex(p)
 		return err == nil && want != "" && h == want
 	}
