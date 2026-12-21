@@ -11,7 +11,7 @@
 | Finding | Mark | Where |
 |---|---|---|
 | 1. A copy with missing recovery data can still be credited | Fixed | [#82](https://github.com/nathansottung/obelisk/pull/82) |
-| 2. Restore starts with no space estimate | Changed | Repair now checks space first ([#102](https://github.com/nathansottung/obelisk/pull/102)). The other restore paths: not checked. |
+| 2. Restore starts with no space estimate | Open | Repair checks space first ([#102](https://github.com/nathansottung/obelisk/pull/102); `writer.go:1074`, `restore_guard.go:217`), but plain, encrypted and rejoin restores have no check |
 | 3. Whole-set check for a spanned set is missing | Open | Issue [#38](https://github.com/nathansottung/obelisk/issues/38); KNOWN_ISSUES.md |
 | 4. Generic runbook differs from the package notes | Open | docs/RESTORE_RUNBOOK.md lines 66, 69 and 78 (BLAKE3, `keystore.json`, an API route) |
 | Follow-up: a parity-only volume can exceed the custom target | Open | `span.go:89` adds it with no fit check |

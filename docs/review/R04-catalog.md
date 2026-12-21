@@ -3,19 +3,19 @@
 > **About this document**
 > - **Written:** 2026-12-09, on main at `dd271ca`.
 > - **From:** [PR #56](https://github.com/nathansottung/obelisk/pull/56).
-> - **State today (checked 2026-12-21, main at `21338fd`):** mostly durable-write and catalog-recovery work, now merged ([#72](https://github.com/nathansottung/obelisk/pull/72), [#74](https://github.com/nathansottung/obelisk/pull/74), [#67](https://github.com/nathansottung/obelisk/pull/67)). The review was marked in progress when it was written.
+> - **State today (checked 2026-12-21, main at `21338fd`):** the durable-write, catalog-recovery and event-delete findings are merged ([#72](https://github.com/nathansottung/obelisk/pull/72), [#74](https://github.com/nathansottung/obelisk/pull/74), [#67](https://github.com/nathansottung/obelisk/pull/67)). The commit-boundary, retention and fixture findings are still open. The review was marked in progress when it was written.
 > - **Overruled or superseded:** D06: the beta publishes a measured size limit; 3 million files waits for v1.0. The 317-method Store index and the per-surface transaction table were left out.
 
 **Marks (added 2026-12-21; the review below is unchanged).** Open = still true on main. Fixed = fixed on main. Changed = the code or text changed so the finding no longer reads as written. Not checked = not re-checked.
 
 | Finding | Mark | Where |
 |---|---|---|
-| Medium: SQLite saves can commit sibling units when one unit fails | Not checked | Needs the two-unit fault test the review proposes |
-| Medium: JSON job board is written after the catalog (crash window) | Not checked | `store_jobs.go` |
-| Medium: a refused compare-run save loses the old run on SQLite | Not checked | The code changed: retention now keeps runs made in the last day (`store_drives.go`). Re-run the probe. |
+| Medium: SQLite saves can commit sibling units when one unit fails | Open | `catalogdb_store.go:234-257`: each unit is its own savepoint and the others commit |
+| Medium: JSON job board is written after the catalog (crash window) | Open (JSON engine only) | `CompleteJob` writes the catalog, then the job board |
+| Medium: a refused compare-run save loses the old run on SQLite | Open (for runs older than one day) | `AddCompareRun` and `AddScanRecord` in `store_drives.go`; retention now keeps runs made in the last day |
 | Medium: a refused event delete could publish later without clearing assignments | Fixed | [#67](https://github.com/nathansottung/obelisk/pull/67) |
 | Medium: 3 million files and 115 TB not proven | Changed | The goal moved to v1.0 (D06). The beta publishes what was measured. |
-| Medium: not every older catalog format has its own frozen fixture | Not checked | `testdata/frozen` |
+| Medium: not every older catalog format has its own frozen fixture | Open | `testdata/frozen` holds JSON schema 8 and database schema 1 only |
 | NOT DONE: kill at every open, upgrade, backup and restore step | Open | KNOWN_ISSUES.md lists only “Interrupted moves and upgrades” |
 
 | ID | Implemented | Test | Docs | Gaps | Severity | file:line |

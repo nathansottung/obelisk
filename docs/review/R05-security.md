@@ -3,14 +3,14 @@
 > **About this document**
 > - **Written:** 2026-12-09, on main at `dd271ca`.
 > - **From:** [PR #58](https://github.com/nathansottung/obelisk/pull/58).
-> - **State today (checked 2026-12-21, main at `21338fd`):** the toolchain finding is closed. One coverage gap remains.
+> - **State today (checked 2026-12-21, main at `21338fd`):** the toolchain finding is closed. One coverage gap remains. This review does not cover everything. Other security findings are open and are with the owner until they are fixed.
 > - **Overruled or superseded:** the Go vulnerability scan was against Go 1.27.0; main now builds with Go 1.27.5. The route table (226 routes) was left out because it goes out of date with each change.
 
 **Marks (added 2026-12-21; the review below is unchanged).** Open = still true on main. Fixed = fixed on main. Changed = the code or text changed so the finding no longer reads as written. Not checked = not re-checked.
 
 | Finding | Mark | Where |
 |---|---|---|
-| High: Go 1.27.0 standard-library advisories | Fixed | [#77](https://github.com/nathansottung/obelisk/pull/77) moved to Go 1.27.5. Not re-scanned. |
+| High: Go 1.27.0 standard-library advisories | Fixed | [#77](https://github.com/nathansottung/obelisk/pull/77) moved to Go 1.27.5 and added a govulncheck job for Linux, Windows and macOS (`.github/workflows/ci.yml:509-537`). |
 | Medium: no CI run with a second OS account for the owner re-entry file | Open | `.github/workflows/ci.yml` has no such job |
 | Per-handler state classification for action routes | Not checked |  |
 
@@ -23,7 +23,7 @@
 
 ## 1. Route inventory
 
-The recording mux returned 226 patterns (the table of them was left out of this copy), including aliases and the UI entry point. `newAppMux` records the actual runtime registrations rather than a fixture list. A private session, the configured bearer credential, or an operation-specific download ticket authorizes ordinary app routes. A download ticket applies only to its bound GET resource. In the table, “Action” means a stateful operation, job, or output-producing request. A POST can read user media while recording a job, as Card Check does. “Gated” denotes a route that refuses direct use and points callers to the gate. Full per-handler state classification remains open for routes tagged Action or check. The prepared destructive token is required only at that gate's execute endpoint.
+The recording mux returned 226 patterns (the table of them was left out of this copy), including aliases and the UI entry point. `newAppMux` records the actual runtime registrations rather than a fixture list. A private session, the configured bearer credential, or an operation-specific download ticket authorizes ordinary app routes. A download ticket applies only to its bound GET resource. In the full table (PR #58), “Action” means a stateful operation, job, or output-producing request. A POST can read user media while recording a job, as Card Check does. “Gated” denotes a route that refuses direct use and points callers to the gate. Full per-handler state classification remains open for routes tagged Action or check. The prepared destructive token is required only at that gate's execute endpoint.
 
 ## 2. Local server checks
 

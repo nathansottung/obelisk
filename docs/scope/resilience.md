@@ -77,4 +77,4 @@ Write each test to fail first against its proposed invariant.
 
 ## 9. Size and order of work
 
-**L.** Proposed steps: baseline and read-only signals; event persistence and alert UI; standalone succession plan and validation; guarded bundle and privacy; independent copies-only rehearsal. through need the owner's ruling on D36 and the required proof threshold.
+**L.** Proposed steps: baseline and read-only signals; event persistence and alert UI; standalone succession plan and validation; guarded bundle and privacy; independent copies-only rehearsal. The last three steps need the owner's ruling on D36 and the required proof threshold.

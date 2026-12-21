@@ -10,16 +10,21 @@
 
 | Finding | Mark | Where |
 |---|---|---|
-| High: handbook treats an adoption hash as proof of integrity | Not checked | Adoption changed in [#81](https://github.com/nathansottung/obelisk/pull/81) |
-| High: README says a campaign checks everything on one tape | Not checked | `README.md:497` still says “everything on it” |
-| High: handbook says a retry checks what reached the drive | Not checked |  |
+| High: handbook treats an adoption hash as proof of integrity | Fixed | [#81](https://github.com/nathansottung/obelisk/pull/81); handbook 08 step 5. Loose files adopted from a folder still count from that day’s hash (KNOWN_ISSUES.md). |
+| High: README says a campaign checks everything on one tape | Open | `README.md:497`; segments of a spanned set are not looked for (`writer.go:773-830`, issue [#38](https://github.com/nathansottung/obelisk/issues/38)) |
+| High: handbook says a retry checks what reached the drive | Changed | Failed copies no longer count ([#80](https://github.com/nathansottung/obelisk/pull/80); `incremental.go:92-125`), but a file recorded as copied and later lost from the drive is not noticed, and handbook 11 still says otherwise |
 | Medium: README intro says the stock-tool restore test is pending | Open | `README.md:22`; CI runs it on every push |
 | Medium: README and handbook say there is no delete action / the app never deletes | Open | `README.md:981`, `docs/handbook/00-what-is-this.md:52`; the delete gate exists |
-| Medium: “writes an inventory file onto each adopted drive” and “each medium carries a catalog snapshot” | Changed | `docs/handbook/06-discs-and-drives.md:116`, `08-getting-files-back.md:155`; not re-checked against the code |
+| Medium: “writes an inventory file onto each adopted drive” and “each medium carries a catalog snapshot” | Open | `docs/handbook/06-discs-and-drives.md:116` (inventory file on each adopted drive) and `08-getting-files-back.md:155` (a snapshot on each medium); neither is true of every medium |
 | Medium: restore needs an empty output folder in all cases | Open | `docs/handbook/08-getting-files-back.md:17` |
 | Low: README build guide says Go 1.25 | Fixed | README now says Go 1.27.2 |
 | Low: handbook says the app never sends anything over the internet | Open | `docs/handbook/04-the-3-2-1-setup.md:5`; the escrow fetch does |
-| The other Medium and Low rows | Not checked |  |
+| Medium: two devices shown as advice, keystore paths shown as ready | Open | `docs/handbook/02-set-up-safely.md:48` |
+| Medium: settings come back by themselves on a new computer | Open | handbook 12; `appbackup.go` holds the settings that choose what runs |
+| Medium: a newer app version is always refused | Open | `appbackup.go:458` checks the schema number |
+| Medium: spanned parity on the last tape only | Open | `KNOWN_ISSUES.md:81`, `span.go:89` |
+| Low: one guard for every write path | Open | `docs/handbook/10-where-your-data-lives.md:72` |
+| The remaining rows | Not checked |  |
 
 ## Step 3. Test sensitivity and timing
 
@@ -59,3 +64,5 @@ The following statements conflict with the reviewed code or need a narrower desc
 | Low | [Data locations guide](../handbook/10-where-your-data-lives.md#L72) names a single guard for every write path. | That helper is pathname preflight. Restore uses descriptor-based authorization through the destination guard. See [store.go:2460](../../store.go#L2460) and [restore_guard.go:227](../../restore_guard.go#L227). | Document both stages with existing real-location regression evidence. |
 | Low | [README build guide](../../README.md#L1369) specifies Go 1.25+. | Module minimum is Go 1.26.0 and pinned toolchain is 1.27.0. See [go.mod:3](../../go.mod#L3) and [go.mod:9](../../go.mod#L9). | A doc check compares the build guide with the module minimum and toolchain. |
 | Low | Handbook setup and troubleshooting describe the app as never sending anything over the internet. | User-triggered escrow fetch opens outbound requests for tool downloads. This is distinct from uploading archive contents. See [main.go:2705](../../main.go#L2705) and [escrow.go:454](../../escrow.go#L454). | Test the ordinary offline path and verify that fetch asks for a user action and requests only the documented artifacts. |
+
+Rulings with no test that proves them on 2026-12-09: D09, D10 (schedule), D11, D13, D14, D16, D21 (since replaced by D123), D28 (3-2-1 end to end), D30, D31, D47, D48 and D72. Not re-checked.

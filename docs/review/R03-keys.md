@@ -13,7 +13,7 @@
 | High: an incomplete paper copy can read as verified (no reference or an unknown reference) | Open | `main.go:2721`; the route still accepts a sheet with no key reference |
 | High: the build makes and uses a key with no offline proof | Open | `pipeline.go:1600`; belongs to #45 and the key test |
 | Medium: the manual fingerprint command can leave the key in shell history | Open | `paperkey.go:126` |
-| Medium: a volume fallback cannot prove physical separation | Not checked | See #43 |
+| Medium: a volume fallback cannot prove physical separation | Open | `keystore_rules.go:138-142` and `:162` fall back to the volume and only warn; see #43 |
 
 ## 1. Rule grades
 

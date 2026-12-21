@@ -14,7 +14,7 @@
 | Medium: no `version` command in the CLI | Open | The version is in `/api/health` and the start-up log only |
 | Medium: release downloads and the image have no signature | Open | `.github/workflows/release.yml` has no signing step; KNOWN_ISSUES.md lists release signing |
 | Zip files are not byte-for-byte reproducible | Open | `release.yml:95` (timestamps in the zip) |
-| Race job and scale tests run on the default engine only | Not checked |  |
+| Race job and scale tests run on the default engine only | Open | `ci.yml:102-110` and `:165-168` |
 
 | ID | Implemented | Test | Docs | Gaps | Severity | file:line |
 | --- | --- | --- | --- | --- | --- | --- |

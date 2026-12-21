@@ -10,6 +10,8 @@ Read them with these rulings in mind. They are in [DECISIONS.md](../DECISIONS.md
 - Encryption comes last (M5).
 - A public announcement waits for a real restore drill.
 
+The text was edited when it was copied. Names, prompt numbers and run notes were removed, and passages that a later ruling overruled were replaced. The box in each file says which. The original is on the pull request.
+
 Decision numbers (D01, D96 and so on) are the rows of [DECISIONS.md](../DECISIONS.md). Code line numbers in the documents are from main at `dd271ca` (2026-12-09) and have since moved. State was last checked on 2026-12-21, on main at `21338fd`.
 
 | Document | What it is about | State | From |

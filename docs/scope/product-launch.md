@@ -4,7 +4,7 @@
 > - **Written:** 2026-12-09, on main at `dd271ca`.
 > - **From:** [PR #57](https://github.com/nathansottung/obelisk/pull/57).
 > - **State today (checked 2026-12-21, main at `21338fd`):** a plan for v1.0; nothing in it is built. There is no site.
-> - **Overruled:** a public announcement waits for a real restore drill, not for the beta. The r/DataHoarder post is dropped from this plan. Funding and domain are still for the owner to decide.
+> - **Overruled:** a public announcement waits for a real restore drill, not for the beta. The r/DataHoarder row was removed from this copy. Funding and domain are still for the owner to decide.
 
 ## 1. What it does
 
@@ -66,7 +66,7 @@ Start with checks that fail on the missing site or on a fixture with inconsisten
 | --- | --- | --- |
 | Funding model | Donations, paid support, or paid edition | Start with optional donations once proof and operations are ready. Evaluate paid support before splitting features. |
 | Domain ownership | Existing owner, project org, or alternative | Verify ownership and renewal responsibility. Keep the canonical repository and release independent of the domain. |
-| Announcement timing | **Ruled:** a public announcement waits for a real restore drill. |
+| Announcement timing | — | **Ruled:** a public announcement waits for a real restore drill. |
 | Support surface | GitHub issues only, mailing list, or hosted help | Start with issues and a redaction template. Document that support cannot accept archive contents or keys. |
 | Release authenticity | Checksums, signed attestations, or platform signing | Keep checksums, choose a provenance plan per platform, and disclose what verification evidence each release actually provides. |
 

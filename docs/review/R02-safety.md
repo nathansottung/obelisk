@@ -10,7 +10,7 @@
 
 | Finding | Mark | Where |
 |---|---|---|
-| Medium: writable opens exceed the static guard’s symbol list | Not checked | The guard test is `removal_rule_test.go` |
+| Medium: writable opens exceed the static guard’s symbol list | Open | `removal_rule_test.go:23-60` lists removal and replace calls, not every writable open |
 | Low: native alias and read-only catalog cases lack evidence | Not checked | Needs a native Windows run |
 
 ## Rule grades
@@ -44,6 +44,8 @@
 | Unicode normalization and case | Mirror classification normalizes Unicode for collision keys. Source comparison cleans paths and folds Windows case, then checks canonical/object ancestry. A mirror collision test is not evidence for the source-boundary policy under every mounted filesystem. | `classify.go:76–99,257`, `store.go:33`, `source_gate.go:92–175`. Add a platform case that exercises a real equivalent spelling where the file system supports it. |
 | Trailing dots, blanks and device names | Windows rejects ambiguous names before destination-relative publication. Linux's policy and exact whitespace handling differ. | `destpolicy_windows.go:29–57`, `TestDestRel_RejectsDeviceNames`, `TestDestAuth_ExactWhitespaceNames`. |
 | Source added during a job | Generation checks detect sources added while permission is decided. A live reservation then blocks overlapping registrations until the writer releases it. | `TestAuthorize_SeesASourceRegisteredSinceItsCheck` passed in all four cases. `TestLiveOutput_RefusedSourceAddsNothingAndWorksAfterRelease` reached the overlay refusal locally. |
+
+The removal rule resolves typed references and checks exact operation symbols and callers. The folder-list rule checks text for direct assignments. Neither alone proves authority for all writable opens. “The inventory” below is the call-site list left out of this copy; it is in [PR #59](https://github.com/nathansottung/obelisk/pull/59).
 
 ## Findings, highest severity first
 

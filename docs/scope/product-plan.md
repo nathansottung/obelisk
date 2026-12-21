@@ -37,7 +37,7 @@ Write verified archive copies to HDD, SSD and supported tape drives. Show where 
 
 ## Confirmed — full catalog on each synced drive
 
-the owner confirmed on 2026-12-10 that each eligible drive carries the complete archive catalog as of that drive's last successful sync. The full catalog includes the files, versions, packages, hashes and copy locations known at that time, including records for other drives. File contents remain on their recorded media. A recovered catalog must show its snapshot date and which media are needed to restore the selected files.
+The owner confirmed on 2026-12-10 that each eligible drive carries the complete archive catalog as of that drive's last successful sync. The full catalog includes the files, versions, packages, hashes and copy locations known at that time, including records for other drives. File contents remain on their recorded media. A recovered catalog must show its snapshot date and which media are needed to restore the selected files.
 
 Publish a consistent, versioned snapshot with its generation, timestamp and checksum. Read it back before marking the sync successful. Retain the previous valid snapshot until the new one is complete. Use a portable export or a consistent SQLite backup, with format, encryption, and access details to be designed. Keep credentials and raw keys outside the shipped catalog.
 
@@ -105,7 +105,7 @@ Physical HDD, SSD and tape qualification requires a supported host and devices. 
 
 ## Implementation order and decisions
 
-1. **Beta recovery baseline.** Resolve the open catalog durability and test-gate findings, finish key readiness, implement restore and parity capacity preflight, then execute the physical-media release gates above. See [catalog review](../review/R04-catalog.md), [build review](../review/R07-build.md) and [beta finish](beta-finish.md).
+1. **Beta recovery baseline.** Resolve the open catalog durability and test-gate findings, finish key readiness (now M5; D120), implement restore and parity capacity preflight, then execute the physical-media release gates above. See [catalog review](../review/R04-catalog.md), [build review](../review/R07-build.md) and [beta finish](beta-finish.md).
 2. **Operator workflow.** Add barcode-guided media verification, per-volume reserves, a clearer settings layout and reports that explain file protection. Decide whether warnings alone or a user-selected policy can block a job once Obelisk knows coverage will fall short.
 3. **Browse and recovery discovery.** Expand metadata search, version restore and the coverage map. Specify the first supported metadata fields and validate queries on both catalog engines. Measure 3 million file scale before promising interactive performance.
 4. **Portability and succession.** Validate the portable inventory, old-drive refresh and partial-array recovery. Implement the confirmed full-catalog snapshot on each eligible synced drive. Keep key custody separate.
