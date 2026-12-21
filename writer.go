@@ -13,6 +13,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -1066,8 +1067,13 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 			// whatever folder the package is read from, a source included) is only
 			// ever read: par2 rewrites the file it repairs and leaves the damaged
 			// original beside it.
-			if err := checkRepairSpace(c, enc, outputDir, work, members); err != nil {
-				return nil, err
+			// Only when par2 says a repair is possible (exit 1): any other answer is
+			// its own error, below, and more room would not help.
+			var ex *exec.ExitError
+			if errors.As(verr, &ex) && ex.ExitCode() == 1 {
+				if err := a.checkRepairSpace(c, enc, sourceDir, outputDir, work, members); err != nil {
+					return nil, err
+				}
 			}
 			progress(0.10, "par2 repair (on a copy)")
 			stage = "par2 repair"
@@ -1081,7 +1087,13 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 				return nil, fmt.Errorf("par2 repair failed: %v", rerr)
 			}
 			enc = copied
-			repaired = true
+			// par2 also ends well when the copy needs no repair (the first read was bad,
+			// the second good). It leaves the damaged file as NAME.1 only when it repaired.
+			if _, serr := os.Stat(copied + ".1"); serr == nil {
+				repaired = true
+			} else {
+				restoreWarnings = append(restoreWarnings, notRepairedWarning(c, sourceDir))
+			}
 		}
 	}
 	// par2 says only that the data fits the set beside it, which may be another

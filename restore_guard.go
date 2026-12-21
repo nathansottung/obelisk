@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -94,12 +95,54 @@ func copyForRepair(enc, dir string) (string, error) {
 	return filepath.Join(dir, filepath.Base(enc)), nil
 }
 
-// repairSpaceNeed is what a par2 repair of enc takes in the restore's work folder:
-// the copy of the payload and of its par2 files, and the repaired payload par2
-// writes beside the damaged copy, which it keeps as NAME.1. When the whole package is
-// to be extracted (no members named), the files unpacked into the same folder come
-// on top: the package's data size, or the payload's size when that is not recorded.
-func repairSpaceNeed(c *Chunk, enc string, members []string) (int64, error) {
+// unpackSpace is what unpacking takes beside a repair, with the one file placed at a
+// time on top: placing a file copies it to its real name before the unpacked one is
+// removed. For the whole package that is its data size plus its largest file; for named
+// members, the files they match plus the largest of those. When the catalog does not
+// hold the sizes, or a member matches no file, it is the data size plus the data size.
+func unpackSpace(c *Chunk, files []ChunkFileRef, payload int64, members []string) int64 {
+	total := c.DataBytes
+	if total <= 0 {
+		total = payload
+	}
+	var all, allMax int64
+	for _, f := range files {
+		all += f.SizeBytes
+		allMax = max(allMax, f.SizeBytes)
+	}
+	if len(files) == 0 {
+		return 2 * total
+	}
+	if len(members) == 0 {
+		return total + allMax
+	}
+	hit := make([]bool, len(members))
+	var sum, big int64
+	for _, f := range files {
+		name := strings.TrimPrefix(filepath.ToSlash(f.RelPath), "./")
+		for i, m := range members {
+			m = path.Clean(strings.TrimPrefix(filepath.ToSlash(m), "./"))
+			if name == m || strings.HasPrefix(name, m+"/") {
+				hit[i] = true
+				sum += f.SizeBytes
+				big = max(big, f.SizeBytes)
+				break
+			}
+		}
+	}
+	for _, h := range hit {
+		if !h {
+			return total + allMax
+		}
+	}
+	return sum + big
+}
+
+// repairSpaceNeed is what a par2 repair of enc, and the restore after it, takes in the
+// restore's work folder: the copy of the payload and of its par2 files, the repaired
+// payload par2 writes beside the damaged copy (which it keeps as NAME.1), and the
+// unpacked files (see unpackSpace).
+func repairSpaceNeed(c *Chunk, files []ChunkFileRef, enc string, members []string) (int64, error) {
 	names, err := repairFileNames(enc)
 	if err != nil {
 		return 0, err
@@ -116,21 +159,37 @@ func repairSpaceNeed(c *Chunk, enc string, members []string) (int64, error) {
 			sets += fi.Size()
 		}
 	}
-	need := 2*payload + sets
-	if len(members) == 0 {
-		if c != nil && c.DataBytes > 0 {
-			need += c.DataBytes
-		} else {
-			need += payload
-		}
-	}
-	return need, nil
+	return 2*payload + sets + unpackSpace(c, files, payload, members), nil
 }
 
-// checkRepairSpace stops a repair that would not fit, before anything is copied.
-// Free space that cannot be read does not stop it, as the other space checks.
-func checkRepairSpace(c *Chunk, enc, outputDir string, work restoreWork, members []string) error {
-	need, err := repairSpaceNeed(c, enc, members)
+// spaceWord is a byte count for a message: rounded up, so the amount asked for is enough,
+// and "0 B" and not a dash for nothing.
+func spaceWord(n int64) string {
+	if n <= 0 {
+		return "0 B"
+	}
+	unit, name := int64(1), "B"
+	for _, u := range []string{"KB", "MB", "GB", "TB"} {
+		if n < unit*1000 {
+			break
+		}
+		unit, name = unit*1000, u
+	}
+	if unit == 1 {
+		return fmt.Sprintf("%d B", n)
+	}
+	tenths := (n*10 + unit - 1) / unit
+	return fmt.Sprintf("%d.%d %s", tenths/10, tenths%10, name)
+}
+
+// checkRepairSpace stops a repair that would not fit, before the package is copied for
+// it. Free space that cannot be read does not stop it, as the other space checks.
+// enc is where the payload is now. When that is in the work folder (a spanned package,
+// rejoined there), part of the space is already used: that is added to the advice, not to
+// the comparison, which is made against what is free now.
+func (a *App) checkRepairSpace(c *Chunk, enc, sourceDir, outputDir string, work restoreWork, members []string) error {
+	files, _ := a.Store.ChunkFiles(c.ID)
+	need, err := repairSpaceNeed(c, files, enc, members)
 	if err != nil {
 		return nil
 	}
@@ -138,13 +197,37 @@ func checkRepairSpace(c *Chunk, enc, outputDir string, work restoreWork, members
 	if err != nil || free < 0 || free >= need {
 		return nil
 	}
-	return fmt.Errorf("not enough room to repair %s: the repair needs %s free in %s, but only %s is free. The data under %s is damaged, and par2 repairs a copy in the restore's work folder, so the damaged copy stays as it is. Nothing was copied. To go on, restore into a folder on a drive with at least %s free",
-		c.Name, humanBytes(need), outputDir, humanBytes(free), filepath.Dir(enc), humanBytes(need))
+	advice, written, where := need, "Nothing was copied. ", filepath.Dir(enc)
+	if rel, err := filepath.Rel(work.abs, enc); err == nil && !strings.HasPrefix(rel, "..") {
+		names, _ := repairFileNames(enc)
+		var used int64
+		for _, n := range names {
+			if fi, err := os.Stat(filepath.Join(filepath.Dir(enc), n)); err == nil {
+				used += fi.Size()
+			}
+		}
+		advice, written, where = need+used, "", sourceDir
+	}
+	return fmt.Errorf("not enough room to repair %s: the repair needs %s free in %s, but %s is free. The copy under %s is damaged, and par2 repairs a copy in the restore's work folder, so that copy stays as it is. %sTo go on, restore into a folder on a drive with at least %s free",
+		c.Name, spaceWord(need), outputDir, freeWord(free), where, written, spaceWord(advice))
+}
+
+func freeWord(n int64) string {
+	if n <= 0 {
+		return "nothing"
+	}
+	return "only " + humanBytes(n)
 }
 
 // repairedNote says what a successful repair did and did not do.
 func repairedNote(c *Chunk, sourceDir string) string {
-	return fmt.Sprintf("The copy of %s at %s was damaged. Obelisk repaired it with par2 in its own work folder, and the restored files come from the repaired data. The damaged copy itself was NOT changed and is still damaged: replace it, or repair it with par2.", c.Name, sourceDir)
+	return fmt.Sprintf("The copy of %s at %s was damaged. Obelisk repaired it with par2 in its own work folder, and the restored files come from the repaired data. The damaged copy itself was NOT changed and is still damaged: replace it with a good copy, or repair it by hand with par2 (segment files must be joined into one file first).", c.Name, sourceDir)
+}
+
+// notRepairedWarning is for a copy that par2 found damaged on its check and then found
+// whole when it came to repair it: nothing was repaired.
+func notRepairedWarning(c *Chunk, sourceDir string) string {
+	return fmt.Sprintf("The first check of the copy of %s at %s found it damaged, but the second read of it was good, so par2 repaired nothing. The files come from that second read. A drive that reads differently each time may be failing: check it.", c.Name, sourceDir)
 }
 
 // publishRestored moves what was extracted into w to its real names in dest.

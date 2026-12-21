@@ -419,7 +419,7 @@ repairs a copy in its own work folder and leaves yours alone. The finished job s
 **Repaired.**: the copy was damaged, Obelisk repaired it in its own work folder, the restored
 files come from the repaired data, and the damaged copy itself was not changed and still needs
 replacing or repairing. Before it copies anything it checks that the output drive has room for
-the repair (about two payloads plus the repair files) and stops with the amount needed if not.
+the repair (about two payloads, the repair files, and the unpacked files with the largest one again) and stops with the amount needed if not. The finished job also says how many files it restored and where.
 The matching hashes are still the proof.
 
 ## 6. Second evening, step C: the Mac
