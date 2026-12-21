@@ -60,3 +60,13 @@ func DestinationKind(path string) (kind, why string) {
 	}
 	return kindFromFacts(destFactsOf(path))
 }
+
+// kindOrUnknown is the kind to record for a volume found at path: what the
+// system says it is, or OTHER (the kind that means "not known") when it cannot be
+// told. A drive is never recorded as a hard drive on a guess.
+func kindOrUnknown(path string) string {
+	if k, _ := DestinationKind(path); k != "" {
+		return k
+	}
+	return "OTHER"
+}

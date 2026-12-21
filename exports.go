@@ -400,7 +400,7 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 	volBySerial := map[string]*Volume{}
 	volByLabel := map[string]*Volume{}
 	for _, v := range exp.Volumes {
-		nv := a.Store.AddVolume(Volume{Label: v.Label, Serial: v.Serial, Kind: nonEmpty(v.Kind, "HDD"),
+		nv := a.Store.AddVolume(Volume{Label: v.Label, Serial: v.Serial, Kind: v.Kind,
 			LocationID: locID[v.Location], Location: v.Location, Notes: "imported from structure export"})
 		if v.Serial != "" {
 			volBySerial[v.Serial] = nv
@@ -634,7 +634,7 @@ func (a *App) ImportPlan(exp PlanExport) (res map[string]any, err error) {
 		}
 		if vol == nil {
 			vol = a.Store.AddVolume(Volume{Label: nonEmpty(d.Label, "imported drive"), Serial: d.Serial,
-				Kind: "HDD", Notes: "imported from plan export"})
+				Kind: "OTHER", Notes: "imported from plan export"})
 		}
 		var sfs []SnapFile
 		var total int64

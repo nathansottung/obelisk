@@ -2940,6 +2940,35 @@ func (s *Store) ensureUnregisteredLocked() *Volume {
 	return v
 }
 
+// VolumeLabelTaken says a volume already has this label, compared without regard to
+// letter case or surrounding spaces; "(unregistered)" counts.
+func (s *Store) VolumeLabelTaken(label string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.labelTakenLocked(label)
+}
+
+func (s *Store) labelTakenLocked(label string) bool {
+	label = strings.TrimSpace(label)
+	for _, v := range s.c.Volumes {
+		if strings.EqualFold(strings.TrimSpace(v.Label), label) {
+			return true
+		}
+	}
+	return false
+}
+
+// AddVolumeNamed is AddVolume that refuses a label another volume has, checked under
+// the same lock as the add, so two requests cannot both make it.
+func (s *Store) AddVolumeNamed(v Volume) (*Volume, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.labelTakenLocked(v.Label) {
+		return nil, fmt.Errorf("a volume named %q already exists: choose it from the list, or use another name", strings.TrimSpace(v.Label))
+	}
+	return s.addVolumeLocked(v), nil
+}
+
 func (s *Store) EnsureUnregistered() *Volume {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2951,6 +2980,10 @@ func (s *Store) EnsureUnregistered() *Volume {
 func (s *Store) AddVolume(v Volume) *Volume {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.addVolumeLocked(v)
+}
+
+func (s *Store) addVolumeLocked(v Volume) *Volume {
 	nv := v
 	nv.ID = s.next("volume")
 	nv.CreatedAt = time.Now().UTC()
@@ -3172,6 +3205,34 @@ func (s *Store) SetVolumeLocation(volumeID, locationID int) error {
 	vol.LocationID = loc.ID
 	vol.Offsite, vol.Location = loc.Offsite, loc.Name // keep legacy fields in sync
 	return s.save()
+}
+
+// SetVolumeKind sets what kind of media a registered volume is (HDD, SSD, FLASH,
+// TAPE, OPTICAL, OTHER). It is the only way to settle a drive whose kind was
+// not known when it was found. It changes no catalog format: the kind is already
+// a field of the volume.
+func (s *Store) SetVolumeKind(volumeID int, kind string) (Volume, error) {
+	k, ok := validVolumeKind(kind)
+	if !ok {
+		return Volume{}, fmt.Errorf("%q is not a kind of volume: choose hard drive, SSD, flash drive, tape, disc or other", kind)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, v := range s.c.Volumes {
+		if v.ID == volumeID {
+			if v.Label == "(unregistered)" {
+				return Volume{}, fmt.Errorf("the (unregistered) volume stands for media Obelisk could not place; its kind cannot be set")
+			}
+			old := v.Kind
+			v.Kind = k
+			if err := s.save(); err != nil {
+				v.Kind = old // the change was not kept, so it is not shown either
+				return Volume{}, err
+			}
+			return *v, nil
+		}
+	}
+	return Volume{}, fmt.Errorf("volume %d not found", volumeID)
 }
 
 // LocationStats returns per-location volume counts + total device bytes, for the
@@ -3917,17 +3978,88 @@ func (s *Store) SupersedeCopy(c *Chunk, volumeID int) string {
 	return ""
 }
 
-// VerifiedCopyCount returns how many current copies last verified OK (spanned
-// chunks count as one copy once fully written+verified). Superseded copies —
-// history of failed-then-rewritten media — are excluded.
+// VerifiedCopyCount returns how many separate places hold a current copy that last
+// verified OK. Protection means surviving the loss of a drive, so two copies on
+// one volume count once; a spanned set counts once however many tapes it spans,
+// and a set counts only if it shares no volume with one already counted. The
+// result does not depend on the order of the copies, and when in doubt it counts
+// fewer. Superseded copies — history of failed-then-rewritten media — are
+// excluded. Use CurrentCopyCount for "how many copies are listed".
 func (c *Chunk) VerifiedCopyCount() int {
-	n := 0
+	var in []placeSet
 	for _, cp := range c.Copies {
 		if !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK && cp.Unidentified == "" {
-			n++
+			in = append(in, copyPlace(cp))
 		}
 	}
-	return n
+	return len(disjointPlaces(in))
+}
+
+// placeSet is the volumes one copy sits on: its own for a plain copy, its tapes'
+// for a spanned set. Vols is sorted and has no repeats.
+type placeSet struct {
+	Key  string
+	Vols []int
+}
+
+func newPlaceSet(vols []int, spanned bool) placeSet {
+	seen := map[int]bool{}
+	var u []int
+	for _, v := range vols {
+		if !seen[v] {
+			seen[v] = true
+			u = append(u, v)
+		}
+	}
+	sort.Ints(u)
+	parts := make([]string, len(u))
+	for i, v := range u {
+		parts[i] = strconv.Itoa(v)
+	}
+	if !spanned {
+		return placeSet{Key: "v" + strings.Join(parts, "-"), Vols: u}
+	}
+	return placeSet{Key: "span:" + strings.Join(parts, "-"), Vols: u}
+}
+
+func copyPlace(cp Copy) placeSet {
+	if len(cp.Segments) == 0 {
+		return newPlaceSet([]int{cp.VolumeID}, false)
+	}
+	ids := make([]int, 0, len(cp.Segments))
+	for _, sg := range cp.Segments {
+		ids = append(ids, sg.VolumeID)
+	}
+	return newPlaceSet(ids, true)
+}
+
+// disjointPlaces keeps the sets that share no volume with one already kept,
+// smallest first and by key within a size, so the answer is the same in whatever
+// order the copies come. The same rule runs in the page (copyPlace in
+// ui/index.html) and in the protection status (chunkPhysCopies).
+func disjointPlaces(in []placeSet) []placeSet {
+	sorted := append([]placeSet(nil), in...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		if len(sorted[i].Vols) != len(sorted[j].Vols) {
+			return len(sorted[i].Vols) < len(sorted[j].Vols)
+		}
+		return sorted[i].Key < sorted[j].Key
+	})
+	used := map[int]bool{}
+	var out []placeSet
+next:
+	for _, p := range sorted {
+		for _, v := range p.Vols {
+			if used[v] {
+				continue next
+			}
+		}
+		for _, v := range p.Vols {
+			used[v] = true
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // CurrentCopyCount returns how many non-superseded copies exist (verified or
@@ -4531,6 +4663,31 @@ func (s *Store) SetJobResult(id int, result map[string]any) error {
 		}
 	}
 	return s.saveJobs()
+}
+
+// LastScanTimes is when the newest completed scan of each archive ended, read from every
+// job row (not only the newest hundred that Jobs returns), without copying any row's
+// Result. The Archives page uses it to tell a compare older than the catalog.
+func (s *Store) LastScanTimes() map[int]time.Time {
+	s.jobs.mu.Lock()
+	defer s.jobs.mu.Unlock()
+	out := map[int]time.Time{}
+	for _, j := range s.jobs.rows {
+		if j.Kind != "scan" || j.Status != "COMPLETED" || j.FinishedAt == nil {
+			continue
+		}
+		id := 0
+		switch v := j.Result["collection_id"].(type) {
+		case int:
+			id = v
+		case float64:
+			id = int(v)
+		}
+		if id > 0 && j.FinishedAt.After(out[id]) {
+			out[id] = *j.FinishedAt
+		}
+	}
+	return out
 }
 
 func (s *Store) Jobs() []*Job {

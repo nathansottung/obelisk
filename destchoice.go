@@ -27,7 +27,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -609,18 +608,21 @@ func (s *Store) CreateDestination(path, folder string, confirmed bool) (*Destina
 
 // destCreateNotice asks to create a destination that does not exist yet.
 func destCreateNotice(in *destInspection) *DestinationNotice {
-	var made []string
-	p := in.anchorCanon
-	for _, m := range in.missing {
-		p = filepath.Join(p, m)
-		made = append(made, p)
+	// The folder is named once. It is a question, not a problem: nothing is wrong yet.
+	n := &DestinationNotice{Title: "Create this folder?"}
+	what := "Obelisk makes it empty"
+	if len(in.missing) > 1 {
+		above := "folder above it that is"
+		if len(in.missing) > 2 {
+			above = "folders above it that are"
+		}
+		what = fmt.Sprintf("Obelisk makes it, and the %d %s missing, empty", len(in.missing)-1, above)
 	}
-	n := &DestinationNotice{Title: "Create " + in.intended + "?"}
 	n.Lines = append(n.Lines,
-		fmt.Sprintf("✗ What we found: %s does not exist yet.", in.intended),
-		fmt.Sprintf("✓ What happens: Obelisk creates %s, empty, then reads the permissions it gets and checks them before writing anything there. If other accounts could change it, you are asked about that next.", joinAnd(made)))
+		in.intended,
+		what+", then reads the permissions it gets and checks them before writing anything there. If other accounts could change it, you are asked about that next.")
 	n.Choices = []DestinationOption{
-		{ID: destChoiceCreate, Label: "Create " + in.intended, Detail: "Make the folder, then check it."},
+		{ID: destChoiceCreate, Label: "Create folder", Detail: "Make the folder, then check it."},
 		{ID: destChoicePickAnother, Label: "Pick another folder", Detail: "Nothing is created or written. Choose a folder that already exists, or another place to create one."},
 	}
 	var b strings.Builder

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -1404,6 +1405,9 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 	if cfg.StagingDir == "" {
 		return fmt.Errorf("staging_dir is not configured (Settings)")
 	}
+	if err := checkStagingExists(cfg.StagingDir); err != nil {
+		return err
+	}
 	// Re-check at build time (config could have been hand-edited): the staging dir
 	// is written into, by path and by the build tools, so it is held to the
 	// destination guard's source check, by where it really is.
@@ -2175,4 +2179,15 @@ func (a *App) dropPreflightCache() {
 	a.pfMu.Lock()
 	a.pfVal = nil
 	a.pfMu.Unlock()
+}
+
+// checkStagingExists says plainly that the staging folder is missing and where to set it,
+// instead of passing on the system's own text.
+func checkStagingExists(dir string) error {
+	if _, err := os.Stat(dir); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("the staging folder %s does not exist. In Settings (Storage & staging), use the Create this folder button, or choose another folder. Nothing was changed", dir)
+		}
+	}
+	return nil
 }

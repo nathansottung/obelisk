@@ -191,8 +191,8 @@ func TestRepairHold_OldCopiesThatCannotBeToldApart(t *testing.T) {
 		if _, err := app.WriteChunk(c.ID, t.TempDir(), 0, 0, 0, 0, noProg); err != nil {
 			t.Fatal(err)
 		}
-		if c = app.Store.Chunk(c.ID); c.VerifiedCopyCount() != 3 || len(repairRecord(c.Sidecars)) == 0 {
-			t.Fatalf("%d verified copies: %+v, %v", c.VerifiedCopyCount(), c.Copies, c.Sidecars)
+		if c = app.Store.Chunk(c.ID); verifiedRows(c) != 3 || len(repairRecord(c.Sidecars)) == 0 {
+			t.Fatalf("%d verified copies: %+v, %v", verifiedRows(c), c.Copies, c.Sidecars)
 		}
 		var state any
 		if campaign {
@@ -208,7 +208,7 @@ func TestRepairHold_OldCopiesThatCannotBeToldApart(t *testing.T) {
 			}
 			state = res["repair_files"]
 		}
-		if n := app.Store.Chunk(c.ID).VerifiedCopyCount(); n != 3 || state != repairUnrecorded {
+		if n := verifiedRows(app.Store.Chunk(c.ID)); n != 3 || state != repairUnrecorded {
 			t.Errorf("campaign=%v: %d of 3 copies count, repair files %v", campaign, n, state)
 		}
 	}

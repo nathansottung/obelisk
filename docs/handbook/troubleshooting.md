@@ -67,7 +67,7 @@ A couple of words used below:
 
 **Symptom:** A restore fails at the **"par2 verify"** stage.
 **Why:** The medium is damaged, or the source path points at the wrong folder. par2 can only repair a limited amount of damage.
-**Fix:** Re-check that the **Source** path points at the real package folder on the medium. If a drive is badly failing, restore from another copy of the same package on a different medium.
+**Fix:** Re-check that the **Package folder** path points at the real package folder on the medium. If a drive is badly failing, restore from another copy of the same package on a different medium.
 
 **Symptom:** A check says the **data matches**, but the **repair files (par2) are missing or damaged**.
 **Why:** The packed files on that copy are right, and you can restore from it today. Its repair files are the part that fixes later damage, and they are not all there, so Obelisk does not count it as a verified copy.

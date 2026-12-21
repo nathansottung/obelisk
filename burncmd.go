@@ -10,7 +10,9 @@ package main
 // spaces, quotes, &, ;, | or $( ) cannot become extra arguments or commands.
 
 import (
+	"errors"
 	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -93,14 +95,26 @@ func burnArgv(cmd, src, label string) ([]string, error) {
 var runBurnProgram = func(argv []string) error {
 	prog, err := resolveProgram(argv[0])
 	if err != nil {
-		return fmt.Errorf("burn_command: %w", err)
+		return &burnNotStarted{fmt.Errorf("burn_command: %w", err)}
 	}
 	out, err := burnProgramCommand(append([]string{prog}, argv[1:]...)).CombinedOutput()
 	if err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) { // it never started: the disc was not touched
+			return &burnNotStarted{fmt.Errorf("%v: %s", err, toolOutputTail(out))}
+		}
 		return fmt.Errorf("%v: %s", err, toolOutputTail(out))
 	}
 	return nil
 }
+
+// burnNotStarted is a burn command that never ran (not found, refused to start), so
+// the disc in the drive was not touched. A command that ran and failed may have
+// blanked it.
+type burnNotStarted struct{ err error }
+
+func (e *burnNotStarted) Error() string { return e.err.Error() }
+func (e *burnNotStarted) Unwrap() error { return e.err }
 
 // burnCommandConfirmWord is the word that confirms a change of burn_command.
 const burnCommandConfirmWord = "Confirm"
