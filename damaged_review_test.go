@@ -99,6 +99,25 @@ func TestDamaged_RewriteDoesNotClearTheFlag(t *testing.T) {
 	}
 }
 
+// A job that read a copy that has since been replaced is not contradicted by the new
+// copy's failed check: it is a different copy, at the same volume and folder.
+func TestDamaged_NewCopyAtTheSamePlaceDoesNotFlagTheOldRead(t *testing.T) {
+	r := newDamageRig(t, "REPL-1", 1)
+	id := r.campaignJob(r.dirs[0])
+	time.Sleep(20 * time.Millisecond)
+	if _, err := r.app.RewriteCopy(r.c.ID, r.vols[0].ID, 0, 0, 0, noProg); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	corrupt(t, findPayload(r.dirs[0], r.cur()))
+	if _, err := r.app.VerifyChunk(r.c.ID, r.dirs[0]); err != nil {
+		t.Fatal(err)
+	}
+	if lf := r.job(id)["later_failed"]; lf != nil {
+		t.Errorf("the new copy's failure flagged the job that read the replaced one: %v", lf)
+	}
+}
+
 // A job with no copy ID or volume (from before they were recorded) is flagged only when
 // exactly one copy, a replaced one included, ever had its folder.
 func TestDamaged_OldJobWithoutIdentity(t *testing.T) {
@@ -442,6 +461,11 @@ func TestDamaged_FailureDates(t *testing.T) {
 	if at, f := copyFailure(&laterC); !f || !at.IsZero() {
 		t.Errorf("after a later sample pass no date is known, and the sample check's must not be used: %v %v", at, f)
 	}
+	// a record from before last checks were kept: the full check's date is the date
+	legacy := Copy{VolumeID: 1, VerifyOK: &fail, LastVerifiedAt: &nine}
+	if at, f := copyFailure(&legacy); !f || !at.Equal(nine) {
+		t.Errorf("a record with no last check: %v %v", at, f)
+	}
 	// a failed sample check followed by a passing one: the failure's date is lost
 	lost := Copy{VolumeID: 1, VerifyOK: &fail, LastVerifiedAt: &nine, LastCheckAt: &now, LastCheckOK: &pass, LastCheckLevel: "C"}
 	if at, f := copyFailure(&lost); !f || !at.IsZero() {
@@ -486,6 +510,13 @@ func TestDamaged_VerifyDueIgnoresAFailedCopysOlderPass(t *testing.T) {
 		VerifyEvents: []VerifyEvent{{At: old, OK: true}, {At: recent, OK: true}}}
 	if !chunkVerifyDue(c, time.Now().UTC().AddDate(-1, 0, 0)) {
 		t.Error("the failed copy's recent pass kept the package from being due")
+	}
+	// no passing copy carries a date: the events of a failed copy's older pass are not used
+	c2 := &Chunk{Name: "DUE2", Status: "VERIFIED",
+		Copies:       []Copy{{VolumeID: 1, VerifyOK: &pass}, {VolumeID: 2, VerifyOK: &fail, LastCheckAt: &recent, LastCheckOK: &fail}},
+		VerifyEvents: []VerifyEvent{{At: recent, OK: true}}}
+	if !chunkVerifyDue(c2, time.Now().UTC().AddDate(-1, 0, 0)) {
+		t.Error("an event of a copy that failed since kept the package from being due")
 	}
 }
 
