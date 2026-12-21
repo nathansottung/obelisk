@@ -67,7 +67,8 @@ func normBase(v string) string {
 	return BaseVolume
 }
 
-// defaultModeForVolume picks mirror for spinning/solid drives, package for tape/optical.
+// defaultModeForVolume picks mirror for hard drives, SSDs and flash drives, and
+// for any kind it does not know, and package for tape and optical.
 func defaultModeForVolume(v *Volume) string {
 	switch strings.ToUpper(strings.TrimSpace(v.Kind)) {
 	case "TAPE", "OPTICAL":

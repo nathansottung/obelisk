@@ -26,7 +26,7 @@ func outsideCatalog(r *http.Request) bool {
 		return true
 	}
 	switch r.URL.Path {
-	case "/api/browse", "/api/pathinfo", "/api/media":
+	case "/api/browse", "/api/pathinfo", "/api/media", "/api/destination-kind":
 		return true
 	}
 	return false
