@@ -406,6 +406,8 @@ type ProtectionResult struct {
 	FolderCounts   map[string]int    `json:"folder_counts"`   // emitted-folder status counts
 	Nodes          []*ProtectionNode `json:"nodes"`
 	TotalFiles     int               `json:"total_files"`
+	// UnassignedNoCopy is how many UNASSIGNED files also have no copy at all.
+	UnassignedNoCopy int `json:"unassigned_no_copy,omitempty"`
 }
 
 type dirAgg struct {
@@ -444,6 +446,7 @@ func (s *Store) Protection(collectionID int) (ProtectionResult, error) {
 		}
 	}
 
+	unassignedNoCopy := 0
 	summary := map[string]int{}
 	dirs := map[string]*dirAgg{}
 	total := 0
@@ -513,6 +516,9 @@ func (s *Store) Protection(collectionID int) (ProtectionResult, error) {
 		st := statusFor(prof, dims)
 		summary[st]++
 		total++
+		if st == StatusUnassigned && dims.copies == 0 {
+			unassignedNoCopy++
+		}
 		var detail string
 		for _, ag := range di.ancestors {
 			ag.counts[st]++
@@ -554,12 +560,13 @@ func (s *Store) Protection(collectionID int) (ProtectionResult, error) {
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Path < nodes[j].Path })
 
 	return ProtectionResult{
-		CollectionID:   collectionID,
-		ArchiveProfile: s.resolveProfileLocked(collectionID, ""),
-		Summary:        summary,
-		FolderCounts:   folderCounts,
-		Nodes:          nodes,
-		TotalFiles:     total,
+		CollectionID:     collectionID,
+		ArchiveProfile:   s.resolveProfileLocked(collectionID, ""),
+		Summary:          summary,
+		UnassignedNoCopy: unassignedNoCopy,
+		FolderCounts:     folderCounts,
+		Nodes:            nodes,
+		TotalFiles:       total,
 	}, nil
 }
 

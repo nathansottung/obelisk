@@ -706,8 +706,19 @@ func api(mux routeRegistrar, app *App) {
 	// The only live probe (which volumes are connected now) is injected here so the
 	// computation itself stays pure/testable.
 	mux.HandleFunc("GET /api/home", func(w http.ResponseWriter, r *http.Request) {
-		view, viewErr := app.HomeOverview(app.onlineVolumeIDsCached())
+		online, known := app.onlineResultIfKnown()
+		view, viewErr := app.HomeOverview(online.IDs)
+		if viewErr == nil && !known {
+			// The drive lookup is slow: the page shows now and asks /api/home/online.
+			view.Totals.OnlinePending = true
+			view.Totals.VolumesOnline, view.Totals.VolumesSnapshot = 0, 0
+		} else if viewErr == nil {
+			view.Totals.OnlineUnsure = online.Unsure()
+		}
 		jsonResult(w, view, viewErr)
+	})
+	mux.HandleFunc("GET /api/home/online", func(w http.ResponseWriter, r *http.Request) {
+		jsonOut(w, app.homeOnlineCounts())
 	})
 	mux.HandleFunc("GET /api/media", func(w http.ResponseWriter, r *http.Request) { jsonOut(w, MediaPresets) })
 	mux.HandleFunc("GET /api/pathinfo", func(w http.ResponseWriter, r *http.Request) {

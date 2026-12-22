@@ -26,8 +26,6 @@ package main
 import (
 	"fmt"
 	"sort"
-	"strings"
-	"sync"
 	"time"
 )
 
@@ -44,22 +42,29 @@ type HomeTotals struct {
 	VolumesOnline    int    `json:"volumes_online"`   // connected right now (live probe; 0 when not determined)
 	VolumesSnapshot  int    `json:"volumes_snapshot"` // known from an offline inventory snapshot and NOT currently connected
 	Locations        int    `json:"locations"`
+	OnlinePending    bool   `json:"online_pending,omitempty"` // connected-now not looked up yet; ask /api/home/online
+	OnlineUnsure     bool   `json:"online_unsure,omitempty"`  // some drive could not be identified, so "connected" may be incomplete
 	LastActivityAt   string `json:"last_activity_at,omitempty"`
 	LastActivityWhat string `json:"last_activity_what,omitempty"`
 }
 
 // HomeArchiveCard is one archive in the "Your data" panel.
 type HomeArchiveCard struct {
-	ID           int            `json:"id"`
-	Name         string         `json:"name"`
-	Sourceless   bool           `json:"sourceless"`
-	Files        int            `json:"files"`
-	Bytes        int64          `json:"bytes"`
-	Protection   map[string]int `json:"protection"` // status -> file count
-	UnderProt    int            `json:"under_protected"`
-	Protected    int            `json:"protected"`
-	DriftChanges int            `json:"drift_changes"`
-	DriftUnknown int            `json:"drift_unknown,omitempty"` // packaged files the last rescan could not read
+	ID                int            `json:"id"`
+	Name              string         `json:"name"`
+	Sourceless        bool           `json:"sourceless"`
+	Files             int            `json:"files"`
+	Bytes             int64          `json:"bytes"`
+	Protection        map[string]int `json:"protection"` // status -> file count
+	UnderProt         int            `json:"under_protected"`
+	Protected         int            `json:"protected"`
+	DriftChanges      int            `json:"drift_changes"`
+	DriftUnknown      int            `json:"drift_unknown,omitempty"`       // packaged files the last rescan could not read
+	Packages          int            `json:"packages,omitempty"`            // packages of this archive
+	PackagesDue       int            `json:"packages_due,omitempty"`        // of those, needing attention
+	PackageGoal       int            `json:"package_goal,omitempty"`        // checked copies wanted per package
+	PackagesOldFailed int            `json:"packages_old_failed,omitempty"` // enough good copies, plus an old copy that failed its check
+	GoalFrom          string         `json:"goal_from,omitempty"`           // "settings" or "profile"
 }
 
 // HomeUngrouped is the distinct card for content known only from drives, in no
@@ -86,13 +91,18 @@ type HomeIncremental struct {
 
 // HomeHealth is the health strip — every field a click-through in the UI.
 type HomeHealth struct {
-	UnderProtected int `json:"under_protected"`
-	DriftAlarms    int `json:"drift_alarms"`
-	DriftUnknown   int `json:"drift_unknown,omitempty"` // packaged files the last rescans could not read
-	DriftArchives  int `json:"drift_archives"`
-	VerifyDue      int `json:"verify_due"`
-	FailingVolumes int `json:"failing_volumes"`
-	OpenConflicts  int `json:"open_conflicts"`
+	UnderProtected int               `json:"under_protected"`
+	NotBackedUp    int               `json:"not_backed_up"` // files with no copy at all (part of under_protected)
+	GoalNotMet     int               `json:"goal_not_met"`  // files with a copy that does not meet their profile yet (part of under_protected)
+	OutOfPolicy    int               `json:"out_of_policy"` // files needing a new check, or on media the profile does not allow (part of under_protected)
+	Unassigned     int               `json:"unassigned"`    // files no protection profile covers yet
+	Packages       HomePackageHealth `json:"packages"`
+	DriftAlarms    int               `json:"drift_alarms"`
+	DriftUnknown   int               `json:"drift_unknown,omitempty"` // packaged files the last rescans could not read
+	DriftArchives  int               `json:"drift_archives"`
+	VerifyDue      int               `json:"verify_due"`
+	FailingVolumes int               `json:"failing_volumes"`
+	OpenConflicts  int               `json:"open_conflicts"`
 }
 
 // HomeData is the whole overview payload.
@@ -193,7 +203,7 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 	var data HomeData
 	data.Totals.Archives = len(activeArchives)
 	data.Totals.VolumesKnown = len(volumes)
-	data.Totals.Locations = len(a.Store.Locations())
+	data.Totals.Locations = distinctLocations(a.Store.Locations(), volumes)
 	data.Totals.VolumesOnline = len(onlineVolumeIDs)
 
 	// ---- grouped-hash index + per-archive hash sets ----
@@ -297,6 +307,7 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 	}
 
 	// ---- archive cards + protection rollup ----
+	archInfo := map[int]homeArch{}
 	for _, coll := range archives {
 		if retired[coll.ID] {
 			continue // retired archives are hidden as an entity (and their under-protected nags with them)
@@ -305,14 +316,21 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 		if err != nil {
 			return HomeData{}, err
 		}
+		cardProt := map[string]int{}
+		for k, v := range prot.Summary {
+			cardProt[k] = v
+		}
+		// A file with no profile and no copy counts as having no backup on the card too.
+		cardProt[StatusNotBackedUp] += prot.UnassignedNoCopy
+		cardProt[StatusUnassigned] -= prot.UnassignedNoCopy
 		card := HomeArchiveCard{ID: coll.ID, Name: coll.Name, Sourceless: coll.IsSourceless(),
-			Protection: prot.Summary}
+			Protection: cardProt}
 		files, bytes, err := a.Store.FileStats(coll.ID)
 		if err != nil {
 			return HomeData{}, err
 		}
 		card.Files, card.Bytes = files, bytes
-		card.UnderProt = prot.Summary[StatusNotBackedUp] + prot.Summary[StatusPartial] + prot.Summary[StatusOutOfPolicy]
+		card.UnderProt = cardProt[StatusNotBackedUp] + cardProt[StatusPartial] + cardProt[StatusOutOfPolicy]
 		card.Protected = prot.Summary[StatusComplete] + prot.Summary[StatusOverComplete]
 		if dr := a.Store.DriftReport(coll.ID); dr != nil {
 			card.DriftChanges = dr.Changes()
@@ -320,6 +338,59 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 		}
 		data.Archives = append(data.Archives, card)
 		data.Health.UnderProtected += card.UnderProt
+		// A file with no profile and no copy has no backup, whatever its profile.
+		data.Health.NotBackedUp += prot.Summary[StatusNotBackedUp] + prot.UnassignedNoCopy
+		data.Health.GoalNotMet += prot.Summary[StatusPartial]
+		data.Health.OutOfPolicy += prot.Summary[StatusOutOfPolicy]
+		data.Health.Unassigned += prot.Summary[StatusUnassigned] - prot.UnassignedNoCopy
+		ai := homeArch{Files: files}
+		if prot.ArchiveProfile != nil {
+			ai.ProfileCopies = prot.ArchiveProfile.RequiredCopies
+		}
+		pj := a.Store.packageProtection(coll.ID)
+		ai.PkgStatus, ai.PkgMissing, ai.MirrorStatus, ai.MirrorMissing = pj.Status, pj.Missing, pj.MirrorStatus, pj.MirrorMissing
+		ai.PkgAdds, ai.PkgOverdueOnly, ai.MirrorAdds, ai.MirrorOverdueOnly = pj.Adds, pj.OverdueOnly, pj.MirrorAdds, pj.MirrorOverdue
+		// The files decide for an archive with files, but only when every count was read
+		// and agrees: any file under-protected or without a profile means "not met".
+		ai.FilesMet = homeFilesMet(files, prot, card.UnderProt)
+		archInfo[coll.ID] = ai
+	}
+
+	// For a failed copy in an archive with files, ask once which packages hold nothing but
+	// what the archive's current files cover.
+	var failedIDs []int
+	for _, c := range chunks {
+		if ai, ok := archInfo[c.CollectionID]; !ok || ai.Files == 0 || retired[c.CollectionID] {
+			continue
+		}
+		for _, cp := range c.Copies {
+			if !cp.Superseded && cp.VerifyOK != nil && !*cp.VerifyOK {
+				failedIDs = append(failedIDs, c.ID)
+				break
+			}
+		}
+	}
+	if len(failedIDs) > 0 {
+		covered := a.Store.packagesCovered(failedIDs)
+		for _, c := range chunks {
+			if covered[c.ID] {
+				ai := archInfo[c.CollectionID]
+				if ai.Covered == nil {
+					ai.Covered = map[int]bool{}
+				}
+				ai.Covered[c.ID] = true
+				archInfo[c.CollectionID] = ai
+			}
+		}
+	}
+
+	var pkgPer map[int]homeArchPackages
+	data.Health.Packages, pkgPer = homePackageHealth(chunks, retired, cfg.RequiredCopies, archInfo)
+	for i := range data.Archives {
+		ap := pkgPer[data.Archives[i].ID]
+		data.Archives[i].Packages, data.Archives[i].PackagesDue = ap.Packages, ap.Due
+		data.Archives[i].PackagesOldFailed = ap.OldFailed
+		data.Archives[i].PackageGoal, data.Archives[i].GoalFrom = ap.Goal, ap.GoalFrom
 	}
 
 	// ---- ungrouped data: drive content in no archive ----
@@ -584,48 +655,4 @@ func volumeSmartFailing(v *Volume) bool {
 	}
 	last := v.SmartHistory[len(v.SmartHistory)-1]
 	return last.Advisory || (last.Passed != nil && !*last.Passed)
-}
-
-// onlineProbe caches the connected-volume probe briefly. Resolving device identity
-// per mount can shell out (Get-Disk / lsblk), so the dashboard must not re-probe on
-// every load; a few seconds is fresh enough for "connected right now."
-var onlineProbe struct {
-	mu  sync.Mutex
-	at  time.Time
-	val map[int]bool
-}
-
-// onlineVolumeIDsCached returns the connected-volume set, refreshing at most every
-// few seconds. Handler-only; HomeOverview itself takes the set as a parameter so it
-// stays pure under test.
-func (a *App) onlineVolumeIDsCached() map[int]bool {
-	onlineProbe.mu.Lock()
-	if onlineProbe.val != nil && time.Since(onlineProbe.at) < 5*time.Second {
-		v := onlineProbe.val
-		onlineProbe.mu.Unlock()
-		return v
-	}
-	onlineProbe.mu.Unlock()
-	v := a.onlineVolumeIDs()
-	onlineProbe.mu.Lock()
-	onlineProbe.val, onlineProbe.at = v, time.Now()
-	onlineProbe.mu.Unlock()
-	return v
-}
-
-// onlineVolumeIDs is the live probe (handler-only, never under test): the registered
-// volumes whose drives are connected right now, matched by device serial. Best-effort
-// and non-fatal — an undetectable mount just isn't counted.
-func (a *App) onlineVolumeIDs() map[int]bool {
-	out := map[int]bool{}
-	for _, m := range enumerateMounts() {
-		id, err := resolveDeviceIdentity(m.Path)
-		if err != nil || (strings.TrimSpace(id.Serial) == "" && id.Partition == "") {
-			continue
-		}
-		if v := a.Store.VolumeByIdentity(id.Serial, id.Partition); v != nil {
-			out[v.ID] = true
-		}
-	}
-	return out
 }
