@@ -26,9 +26,10 @@ func planStem(name string) string {
 	return safe
 }
 
-// stemWithID adds "-<id>" to a stem without doubling a dash.
+// stemWithID adds "_<id>" to a stem. safeName and planStem only ever produce
+// letters, digits and dashes, so this form never equals another archive's plain stem.
 func stemWithID(stem string, id int) string {
-	return strings.TrimRight(stem, "-") + "-" + strconv.Itoa(id)
+	return strings.TrimRight(stem, "-") + "_" + strconv.Itoa(id)
 }
 
 // takenPackageNames is every package name in the catalog (lower case), whatever
@@ -140,7 +141,7 @@ func (a *App) mirrorPackageName(coll *Collection, archiveID, volID int, root str
 // archiveStem is the short name used in an archive's kit and export file names,
 // kept unique: the archive with the lowest ID keeps the plain readable stem (so
 // names made by earlier versions stay valid), and any other archive gets
-// "-<id>" added when its stem matches (ignoring case) another archive's, or a
+// "_<id>" added when its stem matches (ignoring case) another archive's, or a
 // package of another archive, or of an archive since removed, already uses it.
 func (a *App) archiveStem(c *Collection) string {
 	return stemWithSuffix(safeName(c.Name), a.archiveStemSuffix(c))
@@ -154,7 +155,7 @@ func stemWithSuffix(stem, suffix string) string {
 }
 
 // archiveStemSuffix is "" for an archive whose short name is its own, else
-// "-<id>" (see archiveStem). It compares the stem of every name path: the
+// "_<id>" (see archiveStem). It compares the stem of every name path: the
 // kit/export stem and the one planSized uses for package names.
 func (a *App) archiveStemSuffix(c *Collection) string {
 	stems := []string{strings.ToLower(safeName(c.Name)), strings.ToLower(planStem(c.Name))}
@@ -171,10 +172,20 @@ func (a *App) archiveStemSuffix(c *Collection) string {
 	}
 	for _, o := range a.Store.Collections() {
 		if o.ID < c.ID && same(o.Name) {
-			return "-" + strconv.Itoa(c.ID)
+			return "_" + strconv.Itoa(c.ID)
 		}
 	}
 	all := a.Store.Chunks(0)
+	// packages of its own already use the id form: keep it
+	for _, k := range all {
+		if k.CollectionID == c.ID {
+			for _, s := range stems {
+				if usesStem(strings.ToLower(k.Name), strings.TrimRight(s, "-")+"_"+strconv.Itoa(c.ID)) {
+					return "_" + strconv.Itoa(c.ID)
+				}
+			}
+		}
+	}
 	ownPlain := false
 	for _, k := range all {
 		if k.CollectionID == c.ID {
@@ -193,7 +204,7 @@ func (a *App) archiveStemSuffix(c *Collection) string {
 		n := strings.ToLower(k.Name)
 		for _, s := range stems {
 			if usesStem(n, s) {
-				return "-" + strconv.Itoa(c.ID)
+				return "_" + strconv.Itoa(c.ID)
 			}
 		}
 	}

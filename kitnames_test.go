@@ -194,7 +194,7 @@ func TestPlanSized_EachArchiveKeepsOneSeries(t *testing.T) {
 	addNewFile(t, app, a, "a2.txt", "f")
 	plan(a)
 	wantA := []string{"Family-photos-2019-summe-C0001", "Family-photos-2019-summe-C0002"}
-	wantB := []string{"Family-photos-2019-summe-2-C0001", "Family-photos-2019-summe-2-C0002"}
+	wantB := []string{"Family-photos-2019-summe_2-C0001", "Family-photos-2019-summe_2-C0002"}
 	if got := chunkNames(app, a); strings.Join(got, ",") != strings.Join(wantA, ",") {
 		t.Errorf("A: %v want %v", got, wantA)
 	}
@@ -238,10 +238,10 @@ func TestPlanSized_UpgradeKeepsSeriesApart(t *testing.T) {
 	if _, err := app.planSized(a.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := chunkNames(app, a); len(got) != 1 || got[0] != "Family-photos-2019-summe-1-C0001" {
+	if got := chunkNames(app, a); len(got) != 1 || got[0] != "Family-photos-2019-summe_1-C0001" {
 		t.Errorf("A: %v", got)
 	}
-	if s := app.archiveStem(a); s != "Family-photos-2019-summe-1" {
+	if s := app.archiveStem(a); s != "Family-photos-2019-summe_1" {
 		t.Errorf("A kit stem %q", s)
 	}
 	// B keeps its plain series
@@ -257,7 +257,7 @@ func TestPlanSized_UpgradeKeepsSeriesApart(t *testing.T) {
 	_ = b2
 	vol := app.Store.AddVolume(Volume{Label: "D1", Kind: "HDD"})
 	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "MIRROR-Family-photos-2019-summe-V9", Status: "PLANNED"})
-	if n := app.mirrorPackageName(a, a.ID, vol.ID, ""); n != "MIRROR-Family-photos-2019-summe-1-V"+strconv.Itoa(vol.ID) {
+	if n := app.mirrorPackageName(a, a.ID, vol.ID, ""); n != "MIRROR-Family-photos-2019-summe_1-V"+strconv.Itoa(vol.ID) {
 		t.Errorf("mirror name %s", n)
 	}
 }
@@ -267,13 +267,88 @@ func TestPlanSized_KitStemWinsOverLatest(t *testing.T) {
 	app, _ := newTestApp(t, nativeTools(t))
 	seedArchive(t, app, "Family photos 2019 summer trip A", "a.txt", "a")
 	b := seedArchive(t, app, "Family photos 2019 summer trip B", "b.txt", "b")
-	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "Family-photos-2019-summe-2-C0001", Status: "PLANNED"})
+	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "Family-photos-2019-summe_2-C0001", Status: "PLANNED"})
 	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "Family-photos-2019-summe-C0002", Status: "PLANNED"})
 	addNewFile(t, app, b, "b2.txt", "e")
 	if _, err := app.planSized(b.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := chunkNames(app, b); got[len(got)-1] != "Family-photos-2019-summe-2-C0003" {
+	if got := chunkNames(app, b); got[len(got)-1] != "Family-photos-2019-summe_2-C0003" {
 		t.Errorf("B: %v", got)
+	}
+}
+
+// The id form never equals another archive's plain stem: "Photos" (1), "photos"
+// (2) and "Photos 2" (3) all build a kit and plan, in any order, in three series.
+func TestPackageNames_IDFormNeverMeetsAPlainStem(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	a := seedArchive(t, app, "Photos", "a.txt", "a")
+	b := seedArchive(t, app, "photos", "b.txt", "b")
+	c := seedArchive(t, app, "Photos 2", "c.txt", "c")
+	for _, x := range []*Collection{c, b, a} {
+		if _, err := app.planSized(x.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[string]string{}
+	for _, x := range []*Collection{a, b, c} {
+		names := chunkNames(app, x)
+		if len(names) != 1 {
+			t.Fatalf("%s: %v", x.Name, names)
+		}
+		stem := strings.TrimSuffix(names[0], "-C0001")
+		if prev, dup := seen[strings.ToLower(stem)]; dup {
+			t.Errorf("%s and %s share the series %s", prev, x.Name, stem)
+		}
+		seen[strings.ToLower(stem)] = x.Name
+		if app.archiveStem(x) != stem {
+			t.Errorf("%s: kit stem %q, package stem %q", x.Name, app.archiveStem(x), stem)
+		}
+	}
+	res, err := app.BuildRecoveryKit(t.TempDir(), noProg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(res["structure_docs"].([]string)); n != 3 {
+		t.Errorf("expected 3 structure files, got %d", n)
+	}
+}
+
+// "Photos 3" (id 1), "Photos" (2) and a later "photos" (id 3): the later one
+// takes the id form and does not meet "Photos-3".
+func TestPackageNames_LaterArchiveDoesNotMeetNumberedName(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	a := seedArchive(t, app, "Photos 3", "a.txt", "a")
+	b := seedArchive(t, app, "Photos", "b.txt", "b")
+	c := seedArchive(t, app, "photos", "c.txt", "c")
+	for _, x := range []*Collection{c, b, a} {
+		if _, err := app.planSized(x.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertNewNames(t, app, 3)
+	if got := chunkNames(app, a); len(got) != 1 || got[0] != "Photos-3-C0001" {
+		t.Errorf("Photos 3 shares a series: %v", got)
+	}
+	if _, err := app.BuildRecoveryKit(t.TempDir(), noProg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Removing a lower archive that had no packages does not change a kit name that
+// its packages already use.
+func TestArchiveStem_KeptWhenLowerArchiveRemoved(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	a := seedArchive(t, app, "Family photos 2019 summer trip A", "a.txt", "a")
+	b := seedArchive(t, app, "Family photos 2019 summer trip B", "b.txt", "b")
+	if _, err := app.planSized(b.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+		t.Fatal(err)
+	}
+	before := app.archiveStem(b)
+	if _, err := app.Store.RemoveCollection(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if after := app.archiveStem(b); after != before {
+		t.Errorf("kit stem changed from %q to %q", before, after)
 	}
 }
