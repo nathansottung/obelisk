@@ -1013,21 +1013,7 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 		byRoot[f.FolderID] = append(byRoot[f.FolderID], f)
 	}
 
-	seq := len(a.Store.Chunks(collectionID))
-	safe := strings.Map(func(r rune) rune {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
-			return r
-		}
-		return '-'
-	}, coll.Name)
-	if len(safe) > 24 {
-		safe = safe[:24]
-	}
-	safe = strings.Trim(safe, "-")
-	if safe == "" {
-		safe = "COLL"
-	}
-	safe += a.archiveStemSuffix(coll)
+	namer := a.newPackageNamer(coll, planStem(coll.Name), "C")
 
 	res := &PlanResult{Payload: payload}
 	fids := make([]int, 0, len(byRoot))
@@ -1044,8 +1030,7 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 			if len(batch) == 0 {
 				return nil
 			}
-			seq++
-			c, err := a.Store.AddChunkErr(Chunk{CollectionID: collectionID, Name: fmt.Sprintf("%s-C%04d", safe, seq),
+			c, err := a.Store.AddChunkErr(Chunk{CollectionID: collectionID, Name: namer.next(),
 				Status: "PLANNED", MediaKind: mediaKind, TargetBytes: target, DataBytes: size,
 				FileCount: len(batch), SrcRoot: folders[fid], HashAlg: "SHA256", Par2: par2,
 				Encrypted: encrypted, Files: append([]ChunkFileRef{}, batch...)})
@@ -1076,10 +1061,9 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 	// BuildChunk finalizes it against the real payload size.
 	sort.Slice(bigFiles, func(i, j int) bool { return bigFiles[i].RelPath < bigFiles[j].RelPath })
 	for _, f := range bigFiles {
-		seq++
 		est := f.SizeBytes + 4096 // ~tar overhead for a single file
 		segs := planSegments(est, target)
-		c, err := a.Store.AddChunkErr(Chunk{CollectionID: collectionID, Name: fmt.Sprintf("%s-C%04d", safe, seq),
+		c, err := a.Store.AddChunkErr(Chunk{CollectionID: collectionID, Name: namer.next(),
 			Status: "PLANNED", MediaKind: mediaKind, TargetBytes: target, DataBytes: f.SizeBytes,
 			FileCount: 1, SrcRoot: folders[f.FolderID], HashAlg: "SHA256", Par2: par2,
 			Encrypted: encrypted, Spanned: true, Segments: segs,

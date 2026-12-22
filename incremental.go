@@ -688,11 +688,7 @@ func (a *App) planDeltaPackages(coll *Collection, files []*File, vol *Volume, de
 		}
 		byRoot[f.FolderID] = append(byRoot[f.FolderID], f)
 	}
-	safe := a.archiveStem(coll)
-	if safe == "" {
-		safe = "COLL"
-	}
-	seq := len(a.Store.Chunks(coll.ID))
+	namer := a.newPackageNamer(coll, safeName(coll.Name), "INC")
 	var out []*Chunk
 	fids := make([]int, 0, len(byRoot))
 	for fid := range byRoot {
@@ -708,8 +704,7 @@ func (a *App) planDeltaPackages(coll *Collection, files []*File, vol *Volume, de
 			if len(batch) == 0 {
 				return nil
 			}
-			seq++
-			c, err := a.Store.AddChunkErr(Chunk{CollectionID: coll.ID, Name: fmt.Sprintf("%s-INC%04d", safe, seq),
+			c, err := a.Store.AddChunkErr(Chunk{CollectionID: coll.ID, Name: namer.next(),
 				Status: "PLANNED", MediaKind: mediaKind, TargetBytes: target, DataBytes: size,
 				FileCount: len(batch), SrcRoot: folders[fid], HashAlg: "SHA256", Par2: par2,
 				Files: append([]ChunkFileRef{}, batch...)})
@@ -735,9 +730,8 @@ func (a *App) planDeltaPackages(coll *Collection, files []*File, vol *Volume, de
 	}
 	sort.Slice(big, func(i, j int) bool { return big[i].RelPath < big[j].RelPath })
 	for _, f := range big {
-		seq++
 		segs := planSegments(f.SizeBytes+4096, target)
-		c, err := a.Store.AddChunkErr(Chunk{CollectionID: coll.ID, Name: fmt.Sprintf("%s-INC%04d", safe, seq),
+		c, err := a.Store.AddChunkErr(Chunk{CollectionID: coll.ID, Name: namer.next(),
 			Status: "PLANNED", MediaKind: mediaKind, TargetBytes: target, DataBytes: f.SizeBytes,
 			FileCount: 1, SrcRoot: folders[f.FolderID], HashAlg: "SHA256", Par2: par2, Spanned: true, Segments: segs,
 			Files: []ChunkFileRef{{FileID: f.ID, RelPath: f.RelPath, SizeBytes: f.SizeBytes, Hash: f.Hash}}})

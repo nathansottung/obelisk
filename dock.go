@@ -28,7 +28,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -804,15 +803,7 @@ func (a *App) upsertMirrorChunkAt(archiveID int, vol *Volume, root, mountPath st
 		a.Store.UpdateChunk(c)
 		return c, nil
 	}
-	coll := a.Store.Collection(archiveID)
-	safe := "ARCHIVE"
-	if coll != nil {
-		safe = a.archiveStem(coll)
-	}
-	name := fmt.Sprintf("MIRROR-%s-V%d", safe, vol.ID)
-	if root != "" {
-		name += "-" + safeName(filepath.Base(root)) + "-" + sha256Hex([]byte(normPath(root)))[:6]
-	}
+	name := a.mirrorPackageName(a.Store.Collection(archiveID), archiveID, vol.ID, root)
 	c, err := a.Store.AddChunkErr(Chunk{CollectionID: archiveID, MirrorRoot: root,
 		Name: name, Status: StatusAdoptedVerified,
 		MediaKind: nonEmpty(vol.Kind, "HDD"), EncBytes: sum, DataBytes: sum, FileCount: len(refs),
@@ -1076,26 +1067,6 @@ func safeName(name string) string {
 		s = "ARCHIVE"
 	}
 	return s
-}
-
-// archiveStem is safeName for an archive, kept unique among archives: the
-// archive with the lowest ID keeps the plain readable stem (so names made by
-// earlier versions stay valid), and any other archive whose stem is the same
-// (ignoring case) gets "-<id>" added. Stable as archives are added.
-func (a *App) archiveStem(c *Collection) string {
-	return safeName(c.Name) + a.archiveStemSuffix(c)
-}
-
-// archiveStemSuffix is "" for an archive whose short name is its own, else
-// "-<id>" (see archiveStem).
-func (a *App) archiveStemSuffix(c *Collection) string {
-	stem := safeName(c.Name)
-	for _, o := range a.Store.Collections() {
-		if o.ID < c.ID && strings.EqualFold(safeName(o.Name), stem) {
-			return "-" + strconv.Itoa(c.ID)
-		}
-	}
-	return ""
 }
 
 // skipDockDir lists directory names the drive walk ignores: our own sidecar and

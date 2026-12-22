@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -58,5 +59,104 @@ func TestArchiveStem_DistinctForSharedPrefix(t *testing.T) {
 	}
 	if again := app.archiveStem(b); again != sb {
 		t.Errorf("not stable: %q vs %q", again, sb)
+	}
+}
+
+// seedArchive makes an archive holding one small file, ready to plan.
+func seedArchive(t *testing.T, app *App, name, rel string, hashCh string) *Collection {
+	t.Helper()
+	coll := app.Store.AddCollection(name)
+	fold := app.Store.AddFolder(coll.ID, filepath.Join(t.TempDir(), "src"))
+	app.Store.UpsertFile(File{CollectionID: coll.ID, FolderID: fold.ID, RelPath: rel,
+		SizeBytes: 5, HashAlg: "SHA256", Hash: strings.Repeat(hashCh, 64)})
+	return coll
+}
+
+func assertNewNames(t *testing.T, app *App, want int, names ...string) {
+	t.Helper()
+	seen := map[string]bool{}
+	for _, c := range app.Store.Chunks(0) {
+		k := strings.ToLower(c.Name)
+		if seen[k] {
+			t.Errorf("two packages are named %q", c.Name)
+		}
+		seen[k] = true
+	}
+	if len(seen) != want {
+		t.Errorf("expected %d distinct package names, got %d", want, len(seen))
+	}
+}
+
+// planSized cuts a name to 24 and then trims dashes; two names that agree after
+// that must still plan to different package names.
+func TestPlanSized_NamesNeverClash(t *testing.T) {
+	for _, pair := range [][2]string{
+		{"Holiday photos 2019 Rom", "Holiday photos 2019 Rom Italy"},
+		{"!!!", "COLL"},
+		{"Family photos 2019 summer trip A", "Family photos 2019 summer trip B"},
+	} {
+		app, _ := newTestApp(t, nativeTools(t))
+		a := seedArchive(t, app, pair[0], "a.txt", "a")
+		b := seedArchive(t, app, pair[1], "b.txt", "b")
+		for _, c := range []*Collection{a, b} {
+			if _, err := app.planSized(c.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assertNewNames(t, app, 2)
+	}
+}
+
+// After the lower archive is removed its packages stay, so the next archive's
+// new packages must not take their names.
+func TestPackageNames_AfterLowerArchiveRemoved(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	a := seedArchive(t, app, "Family photos 2019 summer trip A", "a.txt", "a")
+	b := seedArchive(t, app, "Family photos 2019 summer trip B", "b.txt", "b")
+	if _, err := app.planSized(a.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Store.RemoveCollection(a.ID); err != nil {
+		t.Fatal(err)
+	}
+	fold := app.Store.FoldersOf(b.ID)[0]
+	app.Store.UpsertFile(File{CollectionID: b.ID, FolderID: fold.ID, RelPath: "more.txt",
+		SizeBytes: 5, HashAlg: "SHA256", Hash: strings.Repeat("c", 64)})
+	if _, err := app.planSized(b.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+		t.Fatal(err)
+	}
+	vol := app.Store.AddVolume(Volume{Label: "DISC-1", Kind: "OPTICAL"})
+	app.Store.UpsertFile(File{CollectionID: b.ID, FolderID: fold.ID, RelPath: "delta.txt",
+		SizeBytes: 5, HashAlg: "SHA256", Hash: strings.Repeat("d", 64)})
+	files, _ := collectFiles(app.Store.FilesOf(b.ID))
+	if _, _, err := app.planDeltaPackages(b, files, vol, "", "", noProg); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, c := range app.Store.Chunks(0) {
+		n++
+		_ = c
+	}
+	assertNewNames(t, app, n)
+	// a mirror package of the surviving archive does not take a kept name either
+	app.Store.AddChunk(Chunk{Name: "MIRROR-" + safeName(b.Name) + "-V" + strconv.Itoa(vol.ID), Status: "PLANNED"})
+	mc, err := app.upsertMirrorChunk(b.ID, vol, t.TempDir(), nil, "mirror")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNewNames(t, app, n+2)
+	if strings.EqualFold(mc.Name, "MIRROR-"+safeName(b.Name)+"-V"+strconv.Itoa(vol.ID)) {
+		t.Errorf("mirror package took a name already in use: %s", mc.Name)
+	}
+}
+
+// A long name that ends in a dash after the cut gets no doubled dash.
+func TestArchiveStem_NoDoubleDash(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	a := app.Store.AddCollection("Holiday photos 2019 Rom x")
+	b := app.Store.AddCollection("Holiday photos 2019 Rom y")
+	_ = a
+	if s := app.archiveStem(b); strings.Contains(s, "--") {
+		t.Errorf("doubled dash: %s", s)
 	}
 }
