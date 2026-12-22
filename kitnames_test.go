@@ -226,3 +226,54 @@ func TestPlanSized_OldSeriesIsKept(t *testing.T) {
 		t.Errorf("old series not kept: %v", got)
 	}
 }
+
+// An older version gave only B packages with the plain stem. A (lower ID, no
+// packages) must not join that series: its packages and kit file take -<id>.
+func TestPlanSized_UpgradeKeepsSeriesApart(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	a := seedArchive(t, app, "Family photos 2019 summer trip A", "a.txt", "a")
+	b := seedArchive(t, app, "Family photos 2019 summer trip B", "b.txt", "b")
+	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "Family-photos-2019-summe-C0001", Status: "PLANNED"})
+	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "Family-photos-2019-summe-C0002", Status: "PLANNED"})
+	if _, err := app.planSized(a.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := chunkNames(app, a); len(got) != 1 || got[0] != "Family-photos-2019-summe-1-C0001" {
+		t.Errorf("A: %v", got)
+	}
+	if s := app.archiveStem(a); s != "Family-photos-2019-summe-1" {
+		t.Errorf("A kit stem %q", s)
+	}
+	// B keeps its plain series
+	addNewFile(t, app, b, "b2.txt", "e")
+	if _, err := app.planSized(b.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := chunkNames(app, b); got[len(got)-1] != "Family-photos-2019-summe-C0003" {
+		t.Errorf("B: %v", got)
+	}
+	// the mirror path too
+	b2 := seedArchive(t, app, "Other mirror archive one", "m.txt", "m")
+	_ = b2
+	vol := app.Store.AddVolume(Volume{Label: "D1", Kind: "HDD"})
+	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "MIRROR-Family-photos-2019-summe-V9", Status: "PLANNED"})
+	if n := app.mirrorPackageName(a, a.ID, vol.ID, ""); n != "MIRROR-Family-photos-2019-summe-1-V"+strconv.Itoa(vol.ID) {
+		t.Errorf("mirror name %s", n)
+	}
+}
+
+// With mixed stems, an archive that has a package under its kit stem uses it.
+func TestPlanSized_KitStemWinsOverLatest(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	seedArchive(t, app, "Family photos 2019 summer trip A", "a.txt", "a")
+	b := seedArchive(t, app, "Family photos 2019 summer trip B", "b.txt", "b")
+	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "Family-photos-2019-summe-2-C0001", Status: "PLANNED"})
+	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "Family-photos-2019-summe-C0002", Status: "PLANNED"})
+	addNewFile(t, app, b, "b2.txt", "e")
+	if _, err := app.planSized(b.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+		t.Fatal(err)
+	}
+	if got := chunkNames(app, b); got[len(got)-1] != "Family-photos-2019-summe-2-C0003" {
+		t.Errorf("B: %v", got)
+	}
+}

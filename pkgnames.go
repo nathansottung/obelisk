@@ -54,15 +54,30 @@ type packageNamer struct {
 }
 
 func (a *App) newPackageNamer(coll *Collection, stem, tag string) *packageNamer {
-	chosen := stemWithSuffix(stem, a.archiveStemSuffix(coll))
-	for _, c := range a.Store.Chunks(coll.ID) {
-		for _, cand := range []string{stemWithID(stem, coll.ID), stem} {
-			if inSeries(c.Name, cand+"-"+tag) {
-				chosen = cand
+	kit := stemWithSuffix(stem, a.archiveStemSuffix(coll))
+	chosen := seriesStem(a.Store.Chunks(coll.ID), kit, []string{stemWithID(stem, coll.ID), stem},
+		func(name, cand string) bool { return inSeries(name, cand+"-"+tag) })
+	return &packageNamer{taken: a.takenPackageNames(), stem: chosen, tag: tag, seq: len(a.Store.Chunks(coll.ID))}
+}
+
+// seriesStem is the stem of an archive's existing packages: the kit stem if any
+// package uses it, else the stem of its latest package, else the kit stem.
+func seriesStem(chunks []*Chunk, kit string, cands []string, match func(name, cand string) bool) string {
+	last := ""
+	for _, c := range chunks {
+		for _, cand := range cands {
+			if match(c.Name, cand) {
+				if cand == kit {
+					return kit
+				}
+				last = cand
 			}
 		}
 	}
-	return &packageNamer{taken: a.takenPackageNames(), stem: chosen, tag: tag, seq: len(a.Store.Chunks(coll.ID))}
+	if last != "" {
+		return last
+	}
+	return kit
 }
 
 // inSeries reports whether name is prefix followed only by digits (ignoring case).
@@ -98,17 +113,14 @@ func (a *App) mirrorPackageName(coll *Collection, archiveID, volID int, root str
 	if coll != nil {
 		stem = safeName(coll.Name)
 	}
-	chosen := stem
+	kit := stem
 	if coll != nil {
-		chosen = stemWithSuffix(stem, a.archiveStemSuffix(coll))
+		kit = stemWithSuffix(stem, a.archiveStemSuffix(coll))
 	}
-	for _, c := range a.Store.Chunks(archiveID) {
-		for _, cand := range []string{stemWithID(stem, archiveID), stem} {
-			if strings.HasPrefix(strings.ToLower(c.Name), strings.ToLower("MIRROR-"+cand+"-V")) {
-				chosen = cand
-			}
-		}
-	}
+	chosen := seriesStem(a.Store.Chunks(archiveID), kit, []string{stemWithID(stem, archiveID), stem},
+		func(name, cand string) bool {
+			return strings.HasPrefix(strings.ToLower(name), strings.ToLower("MIRROR-"+cand+"-V"))
+		})
 	build := func() string {
 		name := fmt.Sprintf("MIRROR-%s-V%d", chosen, volID)
 		if root != "" {
@@ -162,9 +174,20 @@ func (a *App) archiveStemSuffix(c *Collection) string {
 			return "-" + strconv.Itoa(c.ID)
 		}
 	}
-	for _, k := range a.Store.Chunks(0) {
-		// only packages of a lower-ID archive, or of one since removed, count
-		if k.CollectionID == c.ID || (k.CollectionID > c.ID && a.Store.Collection(k.CollectionID) != nil) {
+	all := a.Store.Chunks(0)
+	ownPlain := false
+	for _, k := range all {
+		if k.CollectionID == c.ID {
+			for _, s := range stems {
+				ownPlain = ownPlain || usesStem(strings.ToLower(k.Name), s)
+			}
+		}
+	}
+	for _, k := range all {
+		// packages of a lower-ID archive, or of one since removed, count; so do
+		// those of a higher-ID live archive when this archive has no plain
+		// series of its own (an older version gave them all to that archive)
+		if k.CollectionID == c.ID || (k.CollectionID > c.ID && ownPlain && a.Store.Collection(k.CollectionID) != nil) {
 			continue
 		}
 		n := strings.ToLower(k.Name)
