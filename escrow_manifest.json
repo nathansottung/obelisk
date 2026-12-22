@@ -37,7 +37,7 @@
       "name": "dcraw",
       "version": "9.28.0",
       "file": "dcraw-9.28.0.tar.gz",
-      "url": "https://www.dechifro.org/dcraw/archive/dcraw-9.28.0.tar.gz",
+      "url": "https://dechifro.org/dcraw/archive/dcraw-9.28.0.tar.gz",
       "sha256": "2890c3da2642cd44c5f3bfed2c9b2c1db83da5cec09cc17e0fa72e17541fb4b9",
       "license": "Public-domain-ish (dcraw notice)",
       "license_note": "Distributed by its author with permission to use, copy, and redistribute the source freely (see the notice atop dcraw.c). A tiny single-file RAW decoder — the belt-and-suspenders reader when LibRaw is unavailable.",
