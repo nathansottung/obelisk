@@ -34,7 +34,7 @@ A "Profile" is a set of safety rules you attach to an archive. The profiles avai
 Good news: **new archives already start on 3-2-1 Standard**, so you may not need to
 change anything. Here is how to check or set it.
 
-1. Click the **Protection** tab on the left.
+1. Click the **Profiles** tab on the left.
    You should see your archives listed, each with a status breakdown.
 
 2. Find your archive (for example `Family Photos`) and click **Manage folders & assignment…**.
