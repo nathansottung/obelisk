@@ -575,7 +575,7 @@ function stagingNeedHTML(dir,free,need,verdict){
   if(verdict==='red')h+=`<div style="color:var(--bad);font-size:12px;margin:2px 0 4px">Staging is just a folder — point it at any drive with ${GBn(need)} GB free (<a href="#settings" style="color:var(--act)">Settings</a>).</div>`;
   return h}
 const toast=(m,bad)=>{const d=document.createElement('div');if(bad)d.className='bad';d.textContent=m;$('#toast').append(d);setTimeout(()=>d.remove(),bad?7000:3500)};
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Delegated handlers. Markup never puts data into inline JavaScript: an element
 // names one of the page's functions in data-call (click) or data-input-call
 // (input), and its arguments as JSON in data-args, built with callArgs (escaped
@@ -3520,7 +3520,7 @@ async function vKeys(){
    never shown or returned; only pass/fail comes back. */
 function keySheetDlg(){dlg(`<h1>Enter a key from its sheet</h1>
   <div class="dim" style="font-size:11.5px;margin-bottom:8px">Paste the <span class="mono">L01/L02/…</span> PAYLOAD lines from a <span class="mono">&lt;key_ref&gt;.sheet.txt</span> or <span class="mono">KEYS.html</span> page. Each line's <span class="mono">[XXXX]</span> CRC-16 is checked, so a single mistyped character is pinpointed, and the reconstructed passphrase's SHA-256 confirms the whole key. The secret is never displayed.</div>
-  <label>key_ref (optional — confirms the sheet reconstructs this exact key)</label>
+  <label>key_ref (needed when you paste only the PAYLOAD lines — confirms the sheet reconstructs this exact key and has every line)</label>
   <input id="ksref" class="full mono" placeholder="e.g. K-ab12cd">
   <label style="margin-top:8px">Paste the sheet's PAYLOAD lines</label>
   <textarea id="kstext" class="full" rows="8" style="font:12px var(--mono)" placeholder="  L01  A7f2 9KpQ mZ3x k4Rt 8wLp  [C9A1]&#10;  L02  ..."></textarea>
@@ -3533,7 +3533,9 @@ async function keySheetCheck(){
     let msg;
     if(r.lines===0){msg='<span class="err">No PAYLOAD lines found — paste the L01/L02/… lines.</span>';}
     else if((r.bad_lines||[]).length){msg=`<span class="err">✗ ${r.bad_lines.length} line(s) failed their checksum — fix a typo on line(s): <b>${r.bad_lines.join(', ')}</b>.</span>`;}
+    else if(r.needs_reference){msg=`<span class="err">The lines pass their checks, but whether a line is missing cannot be checked without the key's reference. Enter it above and check again.</span>`;}
     else if(r.key_ref!==undefined&&!r.fingerprint_matches){msg=`<span class="err">✗ All ${r.lines} lines pass, but the reconstructed fingerprint does NOT match key <b>${esc(r.key_ref)}</b> — wrong sheet, or a typo that still checksums. Fingerprint: <span class="mono">${esc((r.fingerprint||'').slice(0,24))}…</span></span>`;}
+    else if(!r.ok){msg=`<span class="err">✗ ${esc((r.notes||['The sheet did not verify.']).join(' '))}</span>`;}
     else{msg=`<span style="color:var(--ok)">✓ All ${r.lines} lines verified${r.key_ref!==undefined?' and the fingerprint matches key <b>'+esc(r.key_ref)+'</b>':''}. You typed it right.</span> <span class="dim">Length ${r.length} · SHA-256 ${esc((r.fingerprint||'').slice(0,16))}…</span>`;}
     out.innerHTML=`<div style="font-size:12px">${msg}</div>`;
   }catch(e){out.innerHTML=`<span class="err">${esc(e.message)}</span>`;}

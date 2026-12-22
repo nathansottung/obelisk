@@ -365,6 +365,12 @@ func download(w http.ResponseWriter, contentType, filename string, body []byte) 
 	_, _ = w.Write(body)
 }
 
+// noStore marks a response that carries a secret as not to be kept by any cache.
+func noStore(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+}
+
 func jsonOut(w http.ResponseWriter, v any) {
 	// A nil slice marshals to `null`, which makes the browser blow up on
 	// `.length`/`.map` for an empty list (e.g. an empty catalog). Emit `[]` so
@@ -2669,6 +2675,7 @@ func api(mux routeRegistrar, app *App) {
 		jsonOut(w, map[string]any{"status": app.KeystoreStatus(), "keys": app.Store.KeyMetas()})
 	})
 	mux.HandleFunc("POST /api/keys", func(w http.ResponseWriter, r *http.Request) {
+		noStore(w)
 		ref, pass, fpr, err := app.GenerateKey(s(body(r), "note"))
 		if err != nil {
 			jsonErr(w, 400, err)
@@ -2685,6 +2692,7 @@ func api(mux routeRegistrar, app *App) {
 		jsonOut(w, rep)
 	})
 	mux.HandleFunc("GET /api/keys/{ref}/qr.png", func(w http.ResponseWriter, r *http.Request) {
+		noStore(w)
 		ref := r.PathValue("ref")
 		pass, err := app.Passphrase(ref)
 		if err != nil {
@@ -2789,14 +2797,28 @@ func api(mux routeRegistrar, app *App) {
 		_, res := parseKeySheet(sheet)
 		out := map[string]any{"ok": res.OK, "lines": res.Lines, "bad_lines": res.BadLines,
 			"fingerprint": res.Fingerprint, "length": res.Length, "notes": res.Notes}
+		// A sheet passes only when it shows it is whole: by its own header, or by
+		// matching the fingerprint of a key Obelisk holds.
+		complete := res.Complete
 		if ref := strings.TrimSpace(s(b, "key_ref")); ref != "" {
+			known := false
 			for _, k := range app.Store.KeyMetas() {
 				if k.Ref == ref {
+					known = true
 					match := strings.EqualFold(k.Fingerprint, res.Fingerprint)
 					out["key_ref"], out["fingerprint_matches"] = ref, match
 					out["ok"] = res.OK && match
+					complete = complete || match
 				}
 			}
+			if !known {
+				out["ok"] = false
+				out["notes"] = append(res.Notes, "no key with that reference is known here")
+			}
+		} else if res.OK && !complete {
+			out["ok"] = false
+			out["needs_reference"] = true
+			out["notes"] = append(res.Notes, "the sheet's payload lines pass their checks, but whether a line is missing cannot be checked without the key's reference")
 		}
 		jsonOut(w, out)
 	})

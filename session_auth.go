@@ -596,12 +596,21 @@ func serverHandler(app *App, auth *sessionAuth) http.Handler {
 	return denyFraming(apiGuard(auth.middleware(app.swapGate(mux), func(p string) bool { return public[p] })))
 }
 
+// securityPolicy is sent with every response. The page is one file with its own
+// script and style, so those two allow inline; nothing may load from, or send to,
+// another origin, and no page may frame Obelisk.
+const securityPolicy = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; " +
+	"script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
 // denyFraming stops any page from framing Obelisk. A page on another loopback port
 // counts as same-site, so a framed Obelisk would be signed in and could be clicked.
+// It also sets the other security headers on every response.
 func denyFraming(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", securityPolicy)
 		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)
 	})
 }

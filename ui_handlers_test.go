@@ -28,7 +28,7 @@ UI_CALLS.add('__probe');
 const hostile="x');alert(1);('\"<b>&";
 const fakeEl=(attrs,tag)=>{const e={tagName:tag||'BUTTON',getAttribute:k=>attrs[k]===undefined?null:attrs[k]};e.closest=()=>e;return e};
 // The attribute value the browser hands back is the JSON itself.
-const decoded=s=>s.replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+const decoded=s=>s.replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
 const attr=callArgs(hostile,7,'');
 ck(!/"/.test(attr),'callArgs output can end its attribute: '+attr);
 _uiDispatch('data-call',{target:fakeEl({'data-call':'__probe','data-args':decoded(attr)})});
@@ -50,4 +50,21 @@ process.exit(__fail.length?1:0);
 func TestUI_DelegatedHandlersPassDataExactly(t *testing.T) {
 	runUIHarness(t, "ui_dispatch_harness.js", uiDispatchAssertions,
 		"SKIPPED, NOT PASSED: node is not on PATH, so ui/index.html's delegated handlers were NOT executed here.")
+}
+
+const uiEscAssertions = `
+const __fail=[];
+const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
+ck(esc("it's")==='it&#39;s','esc left an apostrophe: '+esc("it's"));
+ck(esc('<a href="x">&\'</a>')==='&lt;a href=&quot;x&quot;&gt;&amp;&#39;&lt;/a&gt;','esc of mixed text: '+esc('<a href="x">&\'</a>'));
+ck(esc(null)==='' && esc(7)==='7','esc of empty and numbers');
+console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
+process.exit(__fail.length?1:0);
+`
+
+// TestUI_EscEscapesTheApostrophe: text placed in single-quoted HTML attributes
+// stays inside them.
+func TestUI_EscEscapesTheApostrophe(t *testing.T) {
+	runUIHarness(t, "ui_esc_harness.js", uiEscAssertions,
+		"SKIPPED, NOT PASSED: node is not on PATH, so esc() in ui/index.html was NOT executed here.")
 }
