@@ -8,7 +8,8 @@ package main
 // run is unaffected. It runs as the account that makes the files and asks the
 // second account, through sudo, to read them.
 //
-//	OBELISK_SECOND_USER=<name>          the second account (needs passwordless sudo for the runner)
+//	OBELISK_SECOND_USER=<name>          the second account (the runner account must be able to run
+//	                                    "sudo -n -u <name> cat" and "ls" without a password)
 //	OBELISK_SECOND_USER_PRIVATE=1       also require the catalog, settings and data folder to be
 //	                                    private (needs the private-file-modes change; without it
 //	                                    those checks are skipped with a message)
@@ -21,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -34,6 +36,18 @@ func asSecondUser(user string, argv ...string) (string, error) {
 func secondUserCanRead(user, path string) bool {
 	_, err := asSecondUser(user, "cat", path)
 	return err == nil
+}
+
+// requireDenied fails unless the second account is refused for a permission
+// reason (not because sudo or the program failed some other way).
+func requireDenied(t *testing.T, user, what string, argv ...string) {
+	t.Helper()
+	out, err := asSecondUser(user, argv...)
+	if err == nil {
+		t.Errorf("%s can read %s", user, what)
+	} else if !strings.Contains(out, "Permission denied") {
+		t.Errorf("%s was refused %s, but not with \"Permission denied\" (%v): %s", user, what, err, out)
+	}
 }
 
 func TestSecondUser_PrivateFilesAndPackages(t *testing.T) {
@@ -66,11 +80,9 @@ func TestSecondUser_PrivateFilesAndPackages(t *testing.T) {
 		t.Fatalf("the control file is not readable as %s, so the checks below would prove nothing: %v %s", user, err, out)
 	}
 
-	// The data folder is made private by its owner, as the product makes it.
+	// The data folder does not exist yet: the product makes it, and its mode is
+	// checked below.
 	dataDir := filepath.Join(base, "data")
-	if err := os.Mkdir(dataDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
 	store, err := openTestStore(t, dataDir)
 	if err != nil {
 		t.Fatalf("OpenStore: %v", err)
@@ -102,11 +114,12 @@ func TestSecondUser_PrivateFilesAndPackages(t *testing.T) {
 
 	t.Run("keystores", func(t *testing.T) {
 		for _, p := range []string{ks1, ks2} {
-			if secondUserCanRead(user, p) {
-				t.Errorf("%s can read the keystore %s", user, p)
-			}
-			if fi, err := os.Stat(p); err != nil || fi.Mode().Perm()&0o077 != 0 {
-				t.Errorf("keystore %s has mode %v, want no access for group or others (%v)", p, fi.Mode().Perm(), err)
+			requireDenied(t, user, "the keystore "+p, "cat", p)
+			fi, err := os.Stat(p)
+			if err != nil {
+				t.Errorf("keystore %s: %v", p, err)
+			} else if fi.Mode().Perm()&0o077 != 0 {
+				t.Errorf("keystore %s has mode %v, want no access for group or others", p, fi.Mode().Perm())
 			}
 		}
 	})
@@ -115,10 +128,19 @@ func TestSecondUser_PrivateFilesAndPackages(t *testing.T) {
 		if !strict {
 			t.Skip("OBELISK_SECOND_USER_PRIVATE is not 1: the catalog and settings are not private until the private-file-modes change is in")
 		}
-		if _, err := asSecondUser(user, "ls", dataDir); err == nil {
-			t.Errorf("%s can list the data folder", user)
+		// The product made the folder private. Check that, and that the second
+		// account is refused at the folder.
+		if fi, err := os.Stat(dataDir); err != nil {
+			t.Fatal(err)
+		} else if fi.Mode().Perm() != 0o700 {
+			t.Errorf("the data folder the product made has mode %v, want 0700", fi.Mode().Perm())
 		}
+		requireDenied(t, user, "the data folder", "ls", dataDir)
+
+		// Then open every folder inside it to everyone, so each file is refused
+		// by its own mode and not by a folder above it.
 		var seen int
+		var files []string
 		_ = filepath.WalkDir(dataDir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil {
 				t.Errorf("walking %s: %v", p, err)
@@ -136,13 +158,20 @@ func TestSecondUser_PrivateFilesAndPackages(t *testing.T) {
 			if fi.Mode().Perm()&0o077 != 0 {
 				t.Errorf("%s has mode %v, want no access for group or others", p, fi.Mode().Perm())
 			}
-			if !d.IsDir() && secondUserCanRead(user, p) {
-				t.Errorf("%s can read %s", user, p)
+			if d.IsDir() {
+				if err := os.Chmod(p, 0o755); err != nil {
+					t.Errorf("opening %s for the file checks: %v", p, err)
+				}
+			} else {
+				files = append(files, p)
 			}
 			return nil
 		})
-		if seen < 3 {
-			t.Errorf("only %d entries in the data folder: the check did not see the catalog and settings", seen)
+		if seen < 3 || len(files) == 0 {
+			t.Errorf("only %d entries (%d files) in the data folder: the check did not see the catalog and settings", seen, len(files))
+		}
+		for _, p := range files {
+			requireDenied(t, user, p, "cat", p)
 		}
 	})
 

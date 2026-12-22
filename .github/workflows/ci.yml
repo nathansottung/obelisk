@@ -176,7 +176,7 @@ jobs:
   # private-file-modes change is in (set OBELISK_SECOND_USER_PRIVATE to 1 then);
   # a package on a destination must always be readable, so it restores by hand.
   # The test skips itself when OBELISK_SECOND_USER is not set, so this step must
-  # not skip: it fails if the top-level test did. Not part of the Linux gate.
+  # not skip: it fails unless the top-level test passed.
   linux-second-user:
     name: Linux (second OS account)
     runs-on: ubuntu-latest
@@ -198,40 +198,57 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gnupg par2
 
       - name: Make the second account
+        shell: bash
         run: |
           sudo useradd --create-home --shell /bin/bash obelisk2
           sudo -n -u obelisk2 id
-          # The runner account may run commands as the second account, nothing more.
+          # The runner has passwordless sudo; the test uses it only to run cat and ls
+          # as the second account.
           sudo -n -u obelisk2 -- true
 
+      # shell: bash runs with -eo pipefail, so a failing go test fails the step
+      # even though its output goes through tee. The step also requires the PASS
+      # line, so a run where nothing ran (or that skipped) cannot pass.
       - name: second-account tests (no skips)
+        shell: bash
         env:
           OBELISK_SECOND_USER: obelisk2
-          # Set to "1" once the catalog, settings and data folder are private (the
-          # private-file-modes change); until then those checks skip with a message.
+          # Not yet "1": the catalog, settings and data folder are private only
+          # after the private-file-modes change. The next step shows that state.
           OBELISK_SECOND_USER_PRIVATE: "0"
         run: |
           log=$(mktemp)
           go test -count=1 -v -timeout 8m -run '^TestSecondUser_' . | tee "$log"
-          if grep -Eq '^--- SKIP:' "$log"; then
-            echo "the second-account test skipped; it must run in this job" >&2
-            exit 1
-          fi
+          grep -q '^--- PASS: TestSecondUser_PrivateFilesAndPackages' "$log"
 
-  # Branch protection requires this check by name. It passes only when both Linux
+      # Visible, not blocking: the same test with the data folder, catalog and
+      # settings required to be private. It fails until the private-file-modes
+      # change is in; make it the step above (and drop this one) when it lands.
+      - name: second-account tests, private data folder (not yet required)
+        continue-on-error: true
+        shell: bash
+        env:
+          OBELISK_SECOND_USER: obelisk2
+          OBELISK_SECOND_USER_PRIVATE: "1"
+        run: |
+          log=$(mktemp)
+          go test -count=1 -v -timeout 8m -run '^TestSecondUser_' . | tee "$log"
+          grep -q '^--- PASS: TestSecondUser_PrivateFilesAndPackages' "$log"
+
+  # Branch protection requires this check by name. It passes only when all three Linux
   # jobs passed; it runs even when one failed or was cancelled, so a failure never
   # shows here as a skip, which would count as passing.
   linux-gate:
     name: Linux (vet, build, test, race)
-    needs: [linux, linux-race]
+    needs: [linux, linux-race, linux-second-user]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Both Linux jobs passed
+      - name: All three Linux jobs passed
         run: |
-          echo "tests: ${{ needs.linux.result }}, race detector: ${{ needs.linux-race.result }}"
-          test "${{ needs.linux.result }}" = success && test "${{ needs.linux-race.result }}" = success
+          echo "tests: ${{ needs.linux.result }}, race detector: ${{ needs.linux-race.result }}, second account: ${{ needs.linux-second-user.result }}"
+          test "${{ needs.linux.result }}" = success && test "${{ needs.linux-race.result }}" = success && test "${{ needs.linux-second-user.result }}" = success
 
   windows:
     name: Windows (test with known-failure gate, guionly build and vet)
