@@ -5,6 +5,13 @@ from install to restore, on Windows only, with **no encryption**. Encryption,
 keystores, the Keys page, tape, Linux and Mac are not part of this build's test.
 Leave encryption off at every step.
 
+This checklist is for the package that `scripts/build-windows.ps1` makes: a zip named
+`obelisk-windows-amd64-<version>.zip` with `obelisk.exe` in it and a one-line
+`SHA-256SUMS.txt`. A release zip differs: it is named `obelisk-windows-<arch>.zip`
+with no version, its program is `obelisk-windows-<arch>.exe`, and its
+`SHA-256SUMS.txt` has seven lines (six zips and the source tarball), so pick the line
+for your zip.
+
 For each step: do what **Do** says, compare with **Expect**, and tick **Pass** or
 **Fail**. **Unexpected looks like** lists what to write down if it happens. Put the
 exact words from the screen in the notes line. Keep going after a fail unless the
@@ -27,6 +34,11 @@ step says to stop.
 
 ## What you need
 
+- **A PC that has never run Obelisk as the user who does this test.** On PC 1 and
+  PC 2, `%USERPROFILE%\.obelisk` (and `%USERPROFILE%\.mnemo`) must not exist. Check in
+  PowerShell with `Test-Path $HOME\.obelisk, $HOME\.mnemo`: both must print `False`. If
+  one exists, stop. Use another PC, or a new Windows user account made for the test.
+  This checklist writes settings and records into that folder.
 - A Windows PC (**PC 1**) with a Blu-ray writer and a blank BD-R.
 - A USB drive formatted **exFAT**. To check, right-click the drive in File Explorer,
   choose **Properties**, and read *File system*.
@@ -77,7 +89,8 @@ Blu-ray writer's letter.
 - **Expect:** A black window opens and prints a line like
   `Obelisk <version> — http://127.0.0.1:7821`, then a line saying it is opening your
   browser. Your browser opens on **Home** and is signed in. The black window stays
-  open: it is the program.
+  open: it is the program. If the setup questions do not appear (step 2.1), stop:
+  this PC has been used with Obelisk before.
 - **Unexpected looks like:**
   - The black window closes at once, or says `Obelisk.exe is not in this folder`.
   - The window says the address is in use, or that another Obelisk owns the data
@@ -108,7 +121,7 @@ Blu-ray writer's letter.
   is saving the catalog and stopping, and for the window to end. Double-click
   `Start Obelisk.cmd` again.
 - **Expect:** It starts as before and the browser opens on **Home**. The first-time
-  setup questions of step 2.1 show again, because nothing is set up yet.
+  setup questions of step 2.1 show again, because nothing is set up yet. If the setup questions do not appear, stop.
 - **Unexpected looks like:** An error about the configuration or the data folder.
 - [ ] Pass  - [ ] Fail
 - Notes: ______________________________________________
@@ -127,7 +140,7 @@ Blu-ray writer's letter.
   5. *How careful should checking be?* **Most careful**, then **Finish setup ✓**.
 
   Then click **Start the checklist →**.
-- **Expect:** A page headed **You're set up ✓** lists your answers. After the button,
+- **Expect:** A page headed **You’re set up ✓** lists your answers. After the button,
   **Home** shows **Getting started**: a checklist with steps for the tools, the
   staging folder, the archive, the scan, the plan, the build and a verified copy.
   The left menu shows every page, including **Burn**, **Volumes** and **Jobs**.
@@ -166,7 +179,7 @@ Blu-ray writer's letter.
 
 ### 3.1 Make the test data
 
-- **Do:** In PowerShell, run this. It makes 17 files, about 144 MB, with random
+- **Do:** In PowerShell, run this. It makes 17 files, about 144 MiB, with random
   contents, and a list of their hashes:
 
   ```powershell
@@ -209,7 +222,7 @@ Blu-ray writer's letter.
   click **Start scan**.
 - **Expect:** The message *Scan started — see Jobs*, and the **Jobs** page opens. The
   scan job reaches **COMPLETED** within a minute or so. On **Archives**, the row
-  shows **17** files and about **0.14 GB**.
+  shows **17** files and about **0.15 GB**.
 - **Unexpected looks like:** The job stops at **FAILED** or **INTERRUPTED**. The file
   count is not 17. The job is still **RUNNING** after five minutes.
 - [ ] Pass  - [ ] Fail
@@ -388,7 +401,7 @@ Blu-ray writer's letter.
 
 ### 9.2 Verify the disc
 
-- **Do:** Put the disc in the writer. Click **Verify a medium…** again, type `Y:\`,
+- **Do:** Put the disc in the writer. Click **Verify a medium…** again, type `Y:\` (or `Y:\<package name>\` if the files are in a folder),
   level **B**, and click **Verify everything found**.
 - **Expect:** The job ends **VERIFIED**. **Packages** shows the copy on **TEST-BD-1**
   as verified, so the package has two verified copies.
@@ -517,9 +530,10 @@ not touch the copy Obelisk wrote, the disc or `C:\ObeliskTest\source`.
   `C:\ObeliskTest\restored` (a new, empty folder; accept it if Obelisk offers to
   create it), leave **Only these paths** empty, and click **Restore**.
 - **Expect:** *Restore started — see Jobs*. The job ends **COMPLETED**.
-  `C:\ObeliskTest\restored` holds the 17 files.
+  `C:\ObeliskTest\restored` holds the 17 files plus
+  `manifest-sha256.txt`, which every package's tar also holds.
 - **Unexpected looks like:** The job fails at the par2 or extract stage. The folder is
-  empty or holds fewer than 17 files.
+  empty or holds fewer than 17 files plus that one.
 - [ ] Pass  - [ ] Fail
 - Notes: ______________________________________________
 
@@ -530,7 +544,7 @@ not touch the copy Obelisk wrote, the disc or `C:\ObeliskTest\source`.
 
   ```powershell
   $want = Get-Content 'X:\source-hashes.txt'
-  $got  = Get-ChildItem 'C:\ObeliskTest\restored' -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { $_.Hash } | Sort-Object
+  $got  = Get-ChildItem 'C:\ObeliskTest\restored' -Recurse -File | Where-Object { $_.Name -ne 'manifest-sha256.txt' } | Get-FileHash -Algorithm SHA256 | ForEach-Object { $_.Hash } | Sort-Object
   Compare-Object $want $got
   ```
 
@@ -572,7 +586,7 @@ instructions are in `RESTORE_RUNBOOK.md` (in the folder you unzipped) and in
   folder to `$Dir`:
 
   ```powershell
-  $Dir = 'Y:\'
+  $Dir = 'Y:\'    # or 'Y:\<package name>\' if the files are in a folder
   $Pkg = '<package name>'
   New-Item -ItemType Directory -Force -Path C:\ObeliskTest\by-hand | Out-Null
   par2 verify "$Dir$Pkg.tar.par2"
@@ -585,7 +599,7 @@ instructions are in `RESTORE_RUNBOOK.md` (in the folder you unzipped) and in
   run `gpg -d -o NAME.tar NAME.tar.gpg` (with `-o`) and then `tar -xf NAME.tar`.
   This package is not encrypted, so there is no `gpg` step.
 - **Expect:** `par2 verify` says all files are correct. `tar` prints nothing, and
-  `C:\ObeliskTest\by-hand` fills with the files.
+  `C:\ObeliskTest\by-hand` fills with the 17 files plus `manifest-sha256.txt`.
 - **Unexpected looks like:** par2 reports damage on a disc that passed step 9.2. `tar`
   says the archive is damaged or cannot be opened. A file is refused with
   *unreadable filename* (the test names are plain, so none should be).
@@ -598,7 +612,7 @@ instructions are in `RESTORE_RUNBOOK.md` (in the folder you unzipped) and in
 
   ```powershell
   $want = Get-Content 'C:\ObeliskTest\source-hashes.txt'
-  $got  = Get-ChildItem 'C:\ObeliskTest\by-hand' -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { $_.Hash } | Sort-Object
+  $got  = Get-ChildItem 'C:\ObeliskTest\by-hand' -Recurse -File | Where-Object { $_.Name -ne 'manifest-sha256.txt' } | Get-FileHash -Algorithm SHA256 | ForEach-Object { $_.Hash } | Sort-Object
   Compare-Object $want $got
   ```
 
@@ -611,8 +625,9 @@ instructions are in `RESTORE_RUNBOOK.md` (in the folder you unzipped) and in
 
 Leave `C:\ObeliskTest` and the drives as they are until the results are read.
 Everything in `C:\ObeliskTest` and on the USB drive is test data and can be deleted
-afterwards. Obelisk keeps its own records in the `.obelisk` folder in your user
-folder. Do not delete it while a result is still in doubt.
+afterwards. Obelisk keeps its own records in the `.obelisk` folder in the user folder
+of the account you tested with. Keep it until the results are read. Do not use this
+build for real backups, and do not point it at any other account's `.obelisk`.
 
 ## Results
 

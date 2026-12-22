@@ -62,10 +62,21 @@ func TestWindowsPackage_ReleaseZipHoldsTheSameFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := string(yml)
+	// Only the lines of the zip step count: the names must be copied into the staged folder
+	// that is zipped, not just mentioned somewhere in the file.
+	var step []string
+	for _, line := range strings.Split(strings.ReplaceAll(string(yml), "\r", ""), "\n") {
+		if strings.Contains(line, `cp `) && strings.Contains(line, `"$stage/"`) {
+			step = append(step, line)
+		}
+	}
+	text := strings.Join(step, "\n")
+	if !strings.Contains(string(yml), `zip -q -r "../../dist/obelisk-${goos}-${goarch}.zip" .`) {
+		t.Error("release.yml no longer zips the staged folder")
+	}
 	for _, want := range []string{"docs/INTERNAL-TEST.md", "docs/RESTORE_RUNBOOK.md", "scripts/windows/Start Obelisk.cmd"} {
 		if !strings.Contains(text, want) {
-			t.Errorf("release.yml does not put %s in the zips", want)
+			t.Errorf("the zip step of release.yml does not copy %s into the staged folder", want)
 		}
 	}
 	script, err := os.ReadFile(buildScriptPath)
@@ -166,14 +177,15 @@ func TestWindowsPackage_VersionStamp(t *testing.T) {
 	if out, err := runBuildScript(t, repo, "-PrintVersion", "-AllowDirty"); err != nil || out != "v1.2.3+"+short+"-dirty" {
 		t.Fatalf("dirty, allowed: got %q, %v; want %q", out, err, "v1.2.3+"+short+"-dirty")
 	}
-	// A new file that is not tracked is not a change: git describe --dirty ignores it too.
+	// A new file that is not ignored goes into the build (go build compiles untracked
+	// .go files and embeds untracked files), so it counts as a change.
 	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("one\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(repo, "scratch.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := runBuildScript(t, repo, "-PrintVersion"); err != nil || out != "v1.2.3+"+short {
-		t.Fatalf("untracked file: got %q, %v; want %q", out, err, "v1.2.3+"+short)
+	if out, err := runBuildScript(t, repo, "-PrintVersion"); err == nil || !strings.Contains(out, "uncommitted") {
+		t.Fatalf("untracked file: got %q, %v; want a refusal that says so", out, err)
 	}
 }

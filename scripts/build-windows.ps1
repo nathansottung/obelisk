@@ -73,10 +73,10 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) { throw 'git is not on
 
 $short = @(Invoke-Git rev-parse --short HEAD)[0].Trim()
 $describe = @(Invoke-Git describe --tags --always --dirty)[0].Trim()
-$changed = @(Invoke-Git status --porcelain --untracked-files=no)
+$changed = @(Invoke-Git status --porcelain)
 $dirty = @($changed | Where-Object { $_ -ne '' }).Count -gt 0
 if ($dirty -and -not $AllowDirty) {
-    throw 'The working tree has uncommitted changes. Commit them, or pass -AllowDirty for a test build.'
+    throw 'The working tree has uncommitted changes, or files that git does not ignore and does not track (the build compiles and embeds those too). Commit them, or pass -AllowDirty for a test build.'
 }
 $stamp = Get-StampedVersion -Requested $Version -Describe $describe -ShortCommit $short -Dirty $dirty
 
@@ -118,7 +118,7 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 $escrowRel = 'escrow/obelisk-src.tar.gz'
 $escrowFile = Join-Path $script:Repo 'escrow\obelisk-src.tar.gz'
 if (@(Invoke-Git status --porcelain -- $escrowRel | Where-Object { $_ -ne '' }).Count -gt 0) {
-    throw "$escrowRel already has changes. Commit them or put them back, then build again."
+    throw "$escrowRel already has changes. Commit them or put them back, then build again. If a build was interrupted, put the committed file back with: git checkout -- $escrowRel"
 }
 $escrowOriginal = [System.IO.File]::ReadAllBytes($escrowFile)
 
