@@ -90,8 +90,10 @@ jobs:
             echo "  -> ${bin}"
             CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
               go build -trimpath -ldflags "-s -w -X main.appVersion=${TAG}" -o "$stage/$bin" .
-            # Every download is self-documenting: the binary plus the hand-restore docs.
-            cp README.md LICENSE docs/RESTORE_RUNBOOK.md "$stage/"
+            # Every download is self-documenting: the binary plus the hand-restore docs and the test checklist.
+            cp README.md LICENSE docs/RESTORE_RUNBOOK.md docs/INTERNAL-TEST.md "$stage/"
+            # The Windows zips also carry the start shortcut, as the local build script does.
+            if [ "$goos" = "windows" ]; then cp "scripts/windows/Start Obelisk.cmd" "$stage/"; fi
             ( cd "$stage" && zip -q -r "../../dist/obelisk-${goos}-${goarch}.zip" . )
           done
           # One checksum file over all release artifacts (zips + the source tarball).
