@@ -2786,9 +2786,12 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 			copies := make([]map[string]any, 0, len(ch.Copies))
 			retired := []map[string]any{}
 			for _, cp := range ch.Copies {
-				e := map[string]any{"path": cp.Path, "verify_ok": cp.VerifyOK, "last_verified_at": cp.LastVerifiedAt,
+				e := map[string]any{"path": cp.Path, "verify_ok": cp.VerifyOK, "last_verified_at": copyPassedAt(&cp),
 					"last_check_level": cp.LastCheckLevel, "last_check_ok": cp.LastCheckOK, "last_check_at": cp.LastCheckAt,
 					"repair_files": ch.repairFilesLabel(&cp)}
+				if at, failed := copyFailedAt(&cp); failed {
+					e["check_failed"], e["check_failed_at"] = true, timePtr(at)
+				}
 				if v := vol[cp.VolumeID]; v != nil {
 					e["volume_label"], e["location"], e["kind"], e["barcode"] = v.Label, v.Location, v.Kind, v.Barcode
 				}
@@ -3810,8 +3813,11 @@ type CopyAt struct {
 	// CopyID and IDState are what the copy ID file in the folder read holds ("ok",
 	// idMissing or idUnreadable); a package check sets them. RecordedHolds says the
 	// recorded folder of the copy with that ID, somewhere else, holds the ID too.
-	CopyID        string
-	IDState       string
+	CopyID  string
+	IDState string
+	// IDErr is the error that stopped the copy ID file being read, when it exists and could
+	// not be read: the copy is then not identified by a check, and not marked either.
+	IDErr         error
 	RecordedHolds bool
 	// RecordedSerial and RecordedPartition are of the drive at that recorded folder.
 	RecordedSerial, RecordedPartition string

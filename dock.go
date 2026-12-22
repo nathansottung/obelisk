@@ -715,7 +715,7 @@ func driveRel(mountPath, p string) string {
 // content-match path (mirrorAdopt) instead.
 func (a *App) dockReverifyAtLevel(ds *DockSession, mountPath string, vol *Volume, level string, progress func(float64, string)) (*DockDrive, error) {
 	progress(0.1, "re-verifying ("+levelName(level)+")")
-	matched, bad := 0, 0
+	matched, bad, unread, notSaved := 0, 0, 0, 0
 	for _, aid := range ds.ArchiveIDs {
 		for _, c := range a.Store.Chunks(aid) {
 			// A folder's record is checked at its folder, not at the drive root.
@@ -736,7 +736,12 @@ func (a *App) dockReverifyAtLevel(ds *DockSession, mountPath string, vol *Volume
 			if err != nil {
 				return nil, err
 			}
-			ok, checked, b, firstBad := verifyMirrorChunk(listed, mountPath, level)
+			m := checkMirror(listed, mountPath, level)
+			if m.NotChecked() {
+				unread++ // part of the drive could not be read: nothing is recorded
+				continue
+			}
+			ok, checked, b, firstBad := m.OK(), m.Checked, m.Bad, m.FirstBad
 			matched += checked - b
 			bad += b
 			now := time.Now().UTC()
@@ -744,11 +749,9 @@ func (a *App) dockReverifyAtLevel(ds *DockSession, mountPath string, vol *Volume
 			if !ok {
 				note += " · first bad: " + firstBad
 			}
-			a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: ok, Path: mountPath, Note: note, Level: level, Advisory: true})
 			a.Store.CreditCopyCheck(c, CopyAt{Path: mountPath, VolumeID: vol.ID}, ok, level)
-			if !ok { // a copy found damaged loses its credit at once
-				a.refreshChunkStatus(c)
-				a.Store.UpdateChunk(c)
+			if err := a.recordCheck(c, VerifyEvent{At: now, OK: ok, Path: mountPath, Note: note, Level: level, Advisory: true}); err != nil {
+				notSaved++
 			}
 		}
 	}
@@ -760,6 +763,12 @@ func (a *App) dockReverifyAtLevel(ds *DockSession, mountPath string, vol *Volume
 	note := fmt.Sprintf("re-verified at level %s (advisory — only full/B satisfies protection)", level)
 	if bad > 0 {
 		note += fmt.Sprintf(" · %d file(s) failed the %s check", bad, levelName(level))
+	}
+	if unread > 0 {
+		note += fmt.Sprintf(" · %d could not be read, so not checked", unread)
+	}
+	if notSaved > 0 {
+		note += fmt.Sprintf(" · the result for %d package(s) could not be saved", notSaved)
 	}
 	return &DockDrive{VolumeID: vol.ID, Serial: vol.Serial, Label: vol.Label, Mode: "reverify",
 		Matched: matched, Note: note}, nil

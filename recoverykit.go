@@ -388,14 +388,17 @@ func copyResult(cp Copy) string {
 			res = "FAILED ✗"
 		}
 	}
-	if cp.LastVerifiedAt != nil {
-		res += " " + cp.LastVerifiedAt.UTC().Format("2006-01-02")
-	}
-	if cp.Repairable {
-		res = "repairable with par2"
-		if cp.LastVerifiedAt != nil {
-			res += " " + cp.LastVerifiedAt.UTC().Format("2006-01-02")
+	if at, failed := copyFailedAt(&cp); failed {
+		// A failed check is dated as the check it was, not as a verification.
+		res = "FAILED its last check ✗"
+		if cp.Repairable {
+			res = "damaged, repairable with par2"
 		}
+		if d := dateOf(at); d != "" {
+			res += " (checked " + d + ")"
+		}
+	} else if cp.LastVerifiedAt != nil {
+		res += " " + cp.LastVerifiedAt.UTC().Format("2006-01-02")
 	}
 	if cp.repairFilesLost() {
 		res = repairLostText

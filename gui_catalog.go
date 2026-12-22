@@ -281,7 +281,7 @@ func (s *guiCatalogSnapshot) projection() map[string]any {
 				if v.LocationID != 0 {
 					loc = locations[v.LocationID]
 				}
-				copies = append(copies, map[string]any{"id": fmt.Sprintf("chunk-%d-copy-%d", ch.ID, i), "chunk": ch.Name, "path": cp.Path, "volume": v.Label, "location": loc, "superseded": cp.Superseded, "recordedVerifyOK": cp.VerifyOK, "recordedVerifiedAt": cp.LastVerifiedAt})
+				copies = append(copies, map[string]any{"id": fmt.Sprintf("chunk-%d-copy-%d", ch.ID, i), "chunk": ch.Name, "path": cp.Path, "volume": v.Label, "location": loc, "superseded": cp.Superseded, "recordedVerifyOK": cp.VerifyOK, "recordedVerifiedAt": copyPassedAt(&cp), "recordedCheckFailedAt": copyFailedAtAny(&cp)})
 			}
 		}
 		files = append(files, map[string]any{"id": strconv.Itoa(f.ID), "collection": names[f.CollectionID], "path": f.RelPath, "sourceFolder": folders[f.FolderID], "bytes": strconv.FormatInt(f.SizeBytes, 10), "hash": f.Hash, "algorithm": f.HashAlg, "firstSeen": f.FirstSeen, "copies": copies})
