@@ -727,6 +727,7 @@ func TestWritableOpens_AreAllListed(t *testing.T) {
 		if err := os.WriteFile(dump, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		t.Fatalf("WRITABLE_OPENS_DUMP is set: wrote %s and skipped the callee checks, so this run is not a check", dump)
 	}
 	for k, e := range writableOpenAllowed {
 		why := e.why
