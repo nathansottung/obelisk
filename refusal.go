@@ -63,7 +63,7 @@ func refusalVolumeExists(label string) error {
 }
 
 func refusalNoDevice(mount string) error {
-	return refusal("The physical drive could not be found.", "Docks and USB bridges can hide it.", "Nothing was changed; try another connection.",
+	return refusal("Obelisk could not read this drive's serial and model.", "Docks and USB bridges can hide them; nothing was changed.", "Try a direct connection, or go on without it.",
 		fmt.Errorf("could not resolve a physical device for %s (external docks/USB bridges can mask this; nothing changed)", mount))
 }
 

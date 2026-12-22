@@ -240,7 +240,7 @@ for(const [got,want] of [[label(lost),'REPAIR FILES'],[label(lost,unproven),'REP
 ck(!/REPAIR|NOT VERIFIED|MEDIA/.test(rail({status:'VERIFIED',verify_ok:true,copies:[{verify_ok:true}]})),'a good copy has no label');
 const row=jobArtifact(job('verify',{checked:4,skipped:1,results:[{chunk:'BUSY',ok:false,skipped:'busy'},{chunk:'OLD',ok:true,message:'OLD matches. Warning: no record.',reason:''},
   {chunk:'LOST',ok:false,message:'LOST lacks repair files.',reason:''},{chunk:'BAD',ok:false,reason:'it does not match'}]}));
-for(const w of ['BUSY','OLD matches','LOST lacks','it does not match'])ck(count(row,w)===1,w+' is said once: '+row);
+for(const w of ['BUSY','OLD matches','LOST lacks','it does not match'])ck(count(row.replace(/<details[\s\S]*?<\/details>/g,''),w)===1,w+' is said once outside Details: '+row);
 ck(count(row,'class="wbox')===3,'each message and each reason is one warning box: '+row);
 ck(count(jobArtifact(job('restore',{warnings:['Check the files']})),'Check the files')===1,'a restore says its warning once');
 {const rep=jobArtifact(job('restore',{repaired:true,output:'C:/out <b>',files:3,repair_note:'It was <i>damaged</i> and NOT changed.'}));
@@ -250,7 +250,7 @@ const plain=jobArtifact(job('restore',{repaired:false,output:'C:/out',files:1}))
 ck(!plain.includes('Repaired')&&plain.includes('Restored 1 file to'),'no note, no Repaired: '+plain)}
 ck(jobLabel({kind:'incremental',status:'COMPLETED',label:'Back up — done',result:{message:'done'}})==='Back up','the label of a backup does not repeat its message');
 const say=r=>{__toasts.length=0;verifyToast(r);return __toasts.map(t=>t.text).join('|')};
-ck(say({verify_ok:false,message:'Data matches.',reason:''}).startsWith('Data matches.'),'repair files: '+JSON.stringify(__toasts));
+ck(say({verify_ok:false,message:'Data matches.',reason:''})==='Data matches.','repair files: '+JSON.stringify(__toasts));
 ck(say({verify_ok:false,reason:'it does not match its manifest'}).includes('does not match its manifest'),'bad data');
 ck(say({verify_ok:true,credited:0,not_credited:'nothing recorded'}).includes('nothing recorded'),'no credit');
 ck(say({verify_ok:true,credited:1,message:'Warning: not recorded.',reason:''})==='Warning: not recorded.','an old copy');

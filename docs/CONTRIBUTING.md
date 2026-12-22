@@ -205,7 +205,9 @@ if it keeps failing, check the drive's health."* Not *"read-back verification
 failed."*
 
 On screen the three go in three short lines (about twelve words each), with the paths,
-codes and raw error folded under **Details**. The page builds that shape in one place
+codes and raw error folded under **Details**. A line is shown only when the code knows it:
+a message with no real why or what-to-do shows as that one sentence, and a line that points
+to Details appears only when a Details block is built. The page builds that shape in one place
 (`warnHtml` in `ui/index.html`; `toast(m,1)`, the window error line and `errBox` all use it),
 and the API sends `what`, `why`, `todo` and `detail` beside `error` for a refusal made with
 `refusal(...)` in `refusal.go`. A radio button sits on the left of its label, on one line, and

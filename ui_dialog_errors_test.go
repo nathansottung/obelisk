@@ -126,12 +126,12 @@ const cases=[
   closed=0;go();await tick();
   ck(__starts(errEl.textContent,'first'),'a thrown error is shown in the window: '+errEl.textContent);
   go();await tick();
-  ck(__starts(errEl.textContent,''),'a new try did not clear the last error');
+  ck(errEl.innerHTML==='','a new try did not clear the last error');
   ck(closed===1,'the window did not close after a good try');
   dlg('<h1>x</h1>',async()=>{throw new Error('again')});go();await tick();
   ck(__starts(errEl.textContent,'again'),'second error not shown');
   dlgEl.onclose();
-  ck(__starts(errEl.textContent,''),'closing the window did not clear the error');
+  ck(errEl.innerHTML==='','closing the window did not clear the error');
 
   // H1: a late answer from an earlier window does not close, or write into, a later one
   let release;const slow=new Promise(r=>{release=r});
@@ -145,7 +145,7 @@ const cases=[
   const goA2=dlgGo;goA2();errEl.textContent='';globalThis.__toasts.length=0;
   dlg('<h1>B2</h1>',async()=>{});
   rel2();await tick();
-  ck(__starts(errEl.textContent,''),'a late error was written into another window: '+errEl.textContent);
+  ck(errEl.innerHTML==='','a late error was written into another window: '+errEl.textContent);
   ck(globalThis.__toasts.some(t=>t.bad&&__starts(t.text,'late failure')),'a late error from a closed window was lost');
   // "Records restored": the window onGo opens is not closed by the one that opened it
   closed=0;

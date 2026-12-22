@@ -151,7 +151,7 @@ tr:last-child td{border-bottom:none}
 
 .bar{height:6px;background:var(--line-2);border-radius:3px;overflow:hidden}
 .bar div{height:100%;background:var(--act)}
-#toast{position:fixed;right:20px;bottom:20px;max-width:420px;display:flex;flex-direction:column;gap:8px;z-index:9}
+#toast{position:fixed;right:20px;bottom:20px;max-width:420px;max-height:calc(100vh - 40px);overflow-y:auto;display:flex;flex-direction:column;gap:8px;z-index:9}
 #toast div{background:var(--ink);color:#eef2ee;padding:10px 14px;border-radius:4px;font-size:13px}
 #toast div.bad{background:var(--bad)}
 /* One shape for every warning and refusal: what happened, why it matters, what to do,
@@ -602,36 +602,57 @@ function stagingNeedHTML(dir,free,need,verdict){
 // {what,why,todo,detail}, an Error (its .shape, or the server's what/why/todo, or its
 // text), or a plain string. A plain string is split only where the split is clean: by
 // sentence, with a sentence that starts with a verb of instruction as the third line.
-const _IMPER=/^(try|check|choose|pick|set|run|start|allow|type|open|wait|move|free|use|make|enter|create|reconnect|remove|write|verify|restore|add|fix|press|click|select|retry|re-?run|connect|plug|keep|give|ask|stop|close|change|turn|untick|tick|rescan|refresh|register|scan|paste|put|look|see|re-?write|rebuild|build|download|install|upgrade|delete|clear|unlock|sign|leave|contact|read|do not|don't|never)\b/i;
+const _IMPERW='try|check|choose|pick|set|run|start|allow|type|open|wait|move|free|use|make|enter|create|reconnect|remove|write|verify|restore|add|fix|press|click|select|retry|re-?run|connect|plug|keep|give|ask|stop|close|change|turn|untick|tick|rescan|refresh|register|scan|paste|put|look|see|re-?write|rebuild|build|download|install|upgrade|delete|clear|unlock|sign|leave|contact|read|copy|insert|eject|mount|re-?verify|do not|don\'t|never';
+const _IMPER=new RegExp('^('+_IMPERW+')\\b','i');
+// "If it keeps failing, check the cable." is an instruction; "If it was moved, the catalog is old." is not.
+const _IFIMPER=new RegExp('^if\\b[^,]*,\\s*(?:then\\s+)?('+_IMPERW+')\\b','i');
+const _isTodo=s=>_IMPER.test(s)||_IFIMPER.test(s)||/^next:/i.test(s);
 const _sent=s=>{s=String(s||'').trim();if(!s)return s;if(/^[a-z]+( |$)/.test(s))s=s.charAt(0).toUpperCase()+s.slice(1);return /[.!?…]$/.test(s)?s:s+'.'};
-// True when every sentence of the raw text is already on screen in the three lines, so Details would only repeat it.
-const _covered=(sents,shown)=>{const t=shown.join(' ');return sents.every(p=>{p=p.trim().replace(/^next:\s*/i,'');return t.includes(_sent(p))||t.toLowerCase().includes(p.toLowerCase())})};
+// Sentences, split at ". " before a capital, but never inside a path: a word with a \, / or : in it
+// (or a word that continues one) is not a sentence end.
+function _sentences(t){
+  const out=[],re=/[.!?]\s+(?=[A-Z“"'(])/g;let start=0,m;
+  while((m=re.exec(t))){
+    const end=m.index+1,before=t.slice(start,end),tok=before.split(' ').pop(),after=t.slice(m.index+m[0].length).split(' ')[0];
+    if(/[\\\/:]/.test(tok)||/[\\\/]/.test(after))continue;
+    out.push(before.trim());start=m.index+m[0].length}
+  const tail=t.slice(start).trim();if(tail)out.push(tail);
+  return out.length?out:[t]}
 const _clip=(s,n)=>{const w=String(s||'').trim().split(/\s+/).filter(Boolean);return w.length>n?w.slice(0,n).join(' ')+'…':w.join(' ')};
-const _WHY_DEFAULT='What you asked for did not happen.';
-const _TODO_DEFAULT='Open Details, fix the cause, then try again.';
+// A line that _clip shortens is kept whole in Details.
+function _fit(line,n,kept){const full=String(line||'').trim(),c=_clip(full,n);if(c!==full.split(/\s+/).join(' '))kept.push(full);return c}
+// Only the lines the code knows are shown: a missing why or todo is left out, not filled in.
+// A todo that points to Details is dropped when there is no Details block to point to.
+function _finish(s){if(!s.detail&&/\bDetails\b/.test(s.todo))s.todo='';return s}
 function shapeOf(m,def){
   def=def||{};
   if(m&&typeof m==='object'){
-    const s=m.shape||(m.body&&m.body.what?m.body:null)||(m.what?m:null);
-    if(s)return{what:_clip(s.what,16),why:_clip(s.why||def.why||_WHY_DEFAULT,18),todo:_clip(s.todo||def.todo||_TODO_DEFAULT,18),detail:String(s.detail||(m.body&&m.body.error)||'').trim(),link:s.link||null,extra:s.extra||''};
+    // Lines the page built itself may carry a link or markup; lines a server sent never do.
+    const own=m.shape||(m.what&&!m.body?m:null),srv=!own&&m.body&&m.body.what?m.body:null,s=own||srv;
+    if(s){const kept=[];
+      const r={what:_fit(s.what,16,kept),why:_fit(s.why||def.why||'',18,kept),todo:_fit(s.todo||def.todo||'',18,kept),
+        detail:'',link:own?(s.link||null):null,extra:own?(s.extra||''):''};
+      r.detail=[String(s.detail||(m.body&&m.body.error)||'').trim()].concat(kept).filter(Boolean).join('\n');
+      return _finish(r)}
     m=m.message!==undefined?m.message:String(m)}
   const raw=String(m==null?'':m).replace(/\s+/g,' ').trim();
-  const parts=raw.match(/.+?(?:[.!?](?=\s+[A-Z“"'(])|$)/g)||[raw];
-  const sents=parts.slice();
-  let first=parts.shift().trim(),extra=[];
+  const sents=_sentences(raw);
+  let first=sents[0].trim(),rest=sents.slice(1).map(p=>p.trim()).filter(Boolean),split=sents.length>1;
   if(first.split(/\s+/).length>14){
     const cut=first.search(/[:;]\s|\s—\s/);
-    if(cut>8){const head=first.slice(0,cut).trim();if(head.split(/\s+/).length>=3&&head.split(/\s+/).length<=14){extra.push(first.slice(cut).replace(/^[:;—\s]+/,''));first=head}}}
-  const rest=extra.concat(parts.map(p=>p.trim()).filter(Boolean));
-  let todo='',ti=-1;
-  for(let i=rest.length-1;i>=0;i--)if(_IMPER.test(rest[i])||/^next:/i.test(rest[i])){ti=i;break}
-  if(ti>=0){todo=rest[ti].replace(/^next:\s*/i,'');rest.splice(ti,1)}
-  const what=_clip(_sent(first.replace(/[:;]$/,'')||'Something went wrong.'),16);
-  const why=_clip(_sent(rest[0])||def.why||_WHY_DEFAULT,18),todoL=_clip(_sent(todo)||def.todo||_TODO_DEFAULT,18);
-  return{what,why,todo:todoL,detail:_covered(sents,[what,why,todoL])?'':raw,link:null,extra:''}}
+    if(cut>8){const head=first.slice(0,cut).trim();if(head.split(/\s+/).length>=3&&head.split(/\s+/).length<=14){rest.unshift(first.slice(cut).replace(/^[:;—\s]+/,''));first=head;split=true}}}
+  let ti=-1;for(let i=rest.length-1;i>=0;i--)if(_isTodo(rest[i])){ti=i;break}
+  const todoS=ti>=0?rest[ti].replace(/^next:\s*/i,''):'';
+  // Keep the sentence order: the sentence before the todo is the why; a todo that comes first leaves no why.
+  const whyS=ti>0?rest[0]:(ti<0?(rest[0]||''):'');
+  const kept=[];
+  const r={what:_fit(_sent(first.replace(/[:;]$/,'')||'Something went wrong.'),16,kept),why:_fit(_sent(whyS)||def.why||'',18,kept),todo:_fit(_sent(todoS)||def.todo||'',18,kept),detail:'',link:null,extra:''};
+  // Split or shortened text is kept whole in Details; a sentence shown whole needs none.
+  r.detail=split||kept.length?raw:'';
+  return _finish(r)}
 function warnHtml(m,cls,def){
   const s=shapeOf(m,def);
-  return `<div class="wbox${cls?' '+cls:''}" role="alert"><p class="w1">${esc(s.what)}</p><p class="w2">${esc(s.why)}</p><p class="w3">${esc(s.todo)}${s.link?` <a href="${esc(s.link.href)}" style="color:var(--act)">${esc(s.link.text)}</a>`:''}</p>${s.detail?`<details class="wdet"><summary>Details</summary><div class="wraw">${esc(s.detail)}</div></details>`:''}${s.extra}</div>`}
+  return `<div class="wbox${cls?' '+cls:''}" role="alert"><p class="w1">${esc(s.what)}</p>${s.why?`<p class="w2">${esc(s.why)}</p>`:''}${s.todo||s.link?`<p class="w3">${esc(s.todo)}${s.link?` <a href="${esc(s.link.href)}" style="color:var(--act)">${esc(s.link.text)}</a>`:''}</p>`:''}${s.detail?`<details class="wdet"><summary>Details</summary><div class="wraw">${esc(s.detail)}</div></details>`:''}${s.extra}</div>`}
 // A warning or refusal shown inline, in the page. cls: 'warn' for amber, 'small' for a smaller type.
 const wbox=(m,cls,def)=>warnHtml(m,'inline'+(cls?' '+cls:''),def);
 const errBox=e=>wbox(e);
@@ -2890,7 +2911,8 @@ function verifyToast(r){
   if(r.message)toast([r.message,r.reason].filter(Boolean).join(' '),!r.verify_ok);
   else if(r.verify_ok&&r.credited===0)toast({what:'The medium read without errors.',why:'It was not counted as verified.',todo:'Open Details to see the reason.',detail:r.not_credited||''},1);
   else if(r.verify_ok)toast('Medium verified ✓');
-  else toast({what:'The check failed.',why:r.reason||'The medium does not match the catalog.',todo:'Repair or write this copy again, then verify.',detail:r.reason||''},1)}
+  else{const reason=r.reason||'The medium does not match the catalog.',sh=shapeOf(reason);
+    toast({what:'The check failed.',why:sh.what,todo:sh.todo||'Check it is the right drive, then see Details for the next step.',detail:reason},1)}}
 async function doVerify(id){try{const r=await api('POST',`/api/chunks/${id}/verify`,{});
   verifyToast(r);route()}catch(e){toast(e,1)}}
 function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
@@ -3215,7 +3237,7 @@ function driveKeyDlg(){dlg(`<h1>Warning: Drive-level encryption key (advanced)</
   <label class="row" style="gap:8px;align-items:center;margin-top:12px"><input id="dkconfirm" type="checkbox"> <span>I understand the drive key is <b>required to ever read these tapes</b> and is <b>not</b> part of the gpg/Recovery-Kit restore story.</span></label>
   <div class="row" style="margin-top:16px"><button class="btn danger" onclick="go()">Apply to drive</button></div>`,
   async()=>{
-    if(!$('#dkconfirm').checked)fail('dkconfirm',{what:'The confirm box is not ticked.',why:'This change cannot be undone by Obelisk.',todo:'Tick the box, then go on.'});
+    if(!$('#dkconfirm').checked)fail('dkconfirm',{what:'The confirm box is not ticked.',why:'It changes how new tapes are written.',todo:'Tick the box, then go on.'});
     const action=$('#dkact').value;
     const b={action,confirm:true};
     if(action==='set'){b.key_file=$('#dkfile').value.trim();b.algorithm=parseInt($('#dkalg').value)||1;
@@ -3302,7 +3324,7 @@ async function loadVolSnapshot(id){
   else if(!s.scan)h+=`<div class="dim" style="font-size:11.5px;margin:3px 0">This snapshot was taken before Obelisk recorded unread folders, so whether it is complete is not known.</div>`;
   // Report warnings (mirror / duplicate / critical-catalog).
   for(const n of (rep.notes||[])){const risk=/AT RISK/i.test(n);
-    h+=risk?wbox(n,'small',{why:'Obelisk flagged this as at risk.',todo:'Open Details for the full note.'}):`<div style="font-size:12.5px;margin:3px 0;color:var(--ink-2)">• ${esc(n)}</div>`;}
+    h+=risk?wbox(n,'small'):`<div style="font-size:12.5px;margin:3px 0;color:var(--ink-2)">• ${esc(n)}</div>`;}
   // Role breakdown bar.
   if((rep.roles||[]).length){h+=`<div style="margin:10px 0">`;
     const tot=s.total_bytes||1;
@@ -3773,7 +3795,7 @@ function destNotes(j){const n=(j&&j.result&&j.result.destination_notes)||[];
 // that matched beside missing repair files.
 function jobMessages(r){
   const says=(Array.isArray(r.results)?r.results:[]).map(x=>x.message).filter(Boolean);
-  const line=t=>wbox(String(t).replace(/^Warning:\s*/,''),'warn small',{why:'The check found something to note.',todo:'Open Details for the full note.'});
+  const line=t=>wbox(String(t).replace(/^Warning:\s*/,''),'warn small');
   return says.slice(0,20).map(line).join('')+(says.length>20?wbox({what:'And '+(says.length-20)+' more notes.',why:'Only the first 20 are shown.',todo:'See each package\'s verify history.'},'warn small'):'')}
 // jobLabel is the job's label without the message jobArtifact shows below it.
 function jobLabel(j){const m=j.kind==='incremental'&&j.status==='COMPLETED'&&j.result&&j.result.message;
@@ -3798,8 +3820,8 @@ function repairedLine(r){return r&&r.repair_note?`<div style="font-size:11.5px;m
 // Each adopted package a check left without credit, why, and what to do; and what a
 // restore has to warn about.
 function lostCredit(r){
-  const line=(name,text,def)=>wbox((name?name+': ':'')+text,'warn small',def);
-  return (r.results||[]).filter(p=>p.reason).map(p=>line(p.chunk,p.reason+'.',{why:'It does not count as a verified copy.',todo:'Open Details for what to do.'})).join('')+(r.warnings||[]).map(w=>line('',w,{why:'The restore finished, with a warning.',todo:'Open Details for the full text.'})).join('')}
+  const line=(name,text)=>wbox((name?name+': ':'')+text,'warn small');
+  return (r.results||[]).filter(p=>p.reason).map(p=>line(p.chunk,p.reason+'.')).join('')+(r.warnings||[]).map(w=>line('',w)).join('')}
 // What an adoption proved. Every package it could not credit is named with the reason.
 function adoptResult(r){
   const name={verified:'✓ verified',not_verified:'not verified',damaged:'✗ DAMAGED'},col={verified:'ok',not_verified:'warn',damaged:'bad'};
@@ -3949,6 +3971,8 @@ function jobRecordingNote(j){
 // and checked. That claim belongs to verify/check jobs and their own results.
 function jobUnrecordedError(j){
   const e=new Error(JOB_UNRECORDED_MSG+(j&&j.persist_error?' ('+j.persist_error+')':''));
+  // The work is done; the lines must never invite a second run.
+  e.shape={what:'The work finished, but it was not saved in the record.',why:'The job board may not show it after a restart.',todo:'Do not run it again; the next job update saves it.',detail:JOB_UNRECORDED_MSG+(j&&j.persist_error?': '+j.persist_error:'')};
   e.unrecorded=true;e.job=j;return e;}
 /* ---------------- Job detail — "what did I just do, to what, where can I see it?" ----
    A single job's plain summary, live counters while running, and an ARTIFACTS list
@@ -4110,7 +4134,7 @@ function renderDock(d){
     h+=`<div class="panel" style="border:2px solid ${bcol};background:rgba(60,180,90,.08)"><div style="font-size:20px;font-weight:700">✓ ${esc(banner.message||'DONE')}</div>
     <div class="dim" style="margin-top:4px">${esc(banner.detail||'')}</div>`;
     for(const n of (banner.notes||[])){const risk=/AT RISK/i.test(n);
-      h+=risk?wbox(n,'small',{why:'Obelisk flagged this as at risk.',todo:'Open Details for the full note.'}):`<div style="margin-top:6px;font-size:12.5px;color:var(--ink-2)">• ${esc(n)}</div>`;}
+      h+=risk?wbox(n,'small'):`<div style="margin-top:6px;font-size:12.5px;color:var(--ink-2)">• ${esc(n)}</div>`;}
     h+=`</div>`;}
   h+=`<div class="panel"><div class="row" style="align-items:center;gap:10px">
     <div style="flex:1"><b>Session #${ds.id}</b> <span class="dim">· started ${esc((ds.started_at||'').slice(0,10))} · ${(ds.drives_processed||[]).length} drive(s)</span></div>
@@ -4250,7 +4274,7 @@ function whereRow(r){
   else if(r.paths&&r.paths.length)paths=`<div class="setinfo" style="margin-top:5px">${r.paths.map(esc).join('<br>')}</div>`;
   else if(r.paths)paths=`<div class="dim" style="font-size:11.5px;margin-top:4px">none registered yet</div>`;
   const note=r.note?`<div class="dim" style="font-size:11.5px;margin-top:4px">${esc(r.note)}</div>`:'';
-  const warn=(r.missing&&r.warn)?wbox(r.warn,'warn small',{why:'Something this program uses is missing.',todo:'Open Details for what to do.'}):'';
+  const warn=(r.missing&&r.warn)?wbox(r.warn,'warn small'):'';
   return `<div class="wrow"><div class="wname">${esc(r.name)}</div><div class="wwhat">${esc(r.what)}</div>${paths}${note}${warn}</div>`;
 }
 
@@ -5093,7 +5117,7 @@ function portableCatalogDlg(){
 }
 function appRestoreDlg(){
   dlg(`<h1>Restore from an app backup</h1>
-    ${wbox({what:'This replaces the current records with the backup\'s.',why:'Your catalog, settings and job history are backed up first.',todo:'Restore only if you want that.',detail:'The current records go to a pre-restore-… folder first, so this can be undone.'},'warn')}
+    ${wbox({what:'This replaces the current records with the backup\'s.',why:'Your catalog, settings and job history are backed up first.',todo:'Restore only if you want that.',detail:'The current records go to a pre-restore-… folder first, so this can be undone.'})}
     <label>Backup file (.tar)</label>
     <input id="arpath" class="full" placeholder="path to obelisk-appbackup-….tar">${pickFileBtn('arpath','.tar','Choose a backup file')}
     <div class="row" style="margin-top:10px"><button class="btn ghost" onclick="appRestoreInspect()">Check this backup</button></div>
@@ -5109,7 +5133,7 @@ function appRestoreDlg(){
 // A restore that was interrupted (restore_notice.go): shown above every page until it
 // is dismissed or a restore finishes.
 async function restoreNotice(){let h=null;try{h=await api('GET','/api/health')}catch(e){return}
-  $('#rnotice').innerHTML=h&&h.restore_notice?`<div style="margin:18px 34px 0;max-width:1092px;overflow-wrap:anywhere">${wbox(h.restore_notice,'warn',{why:'The restore did not finish cleanly.',todo:'Open Details for the next step.'})}
+  $('#rnotice').innerHTML=h&&h.restore_notice?`<div style="margin:18px 34px 0;max-width:1092px;overflow-wrap:anywhere">${wbox(h.restore_notice,'warn')}
     <div style="margin-top:6px"><button class="btn ghost" type="button" onclick="dismissRestoreNotice()">Dismiss</button></div></div>`:'';
   return h}
 async function dismissRestoreNotice(){
@@ -5124,8 +5148,8 @@ async function appRestoreInspect(){
   }catch(e){if(el)el.innerHTML=errBox(e);}
 }
 async function removeAuthToken(){
-  if(!ask3({what:'The stored access token will be removed.',why:'Obelisk will not start for other machines until a token is set.',todo:'Press OK to remove it, or Cancel to keep it.',detail:'Obelisk keeps using the current token until it is next started. After that, on this computer it signs you in through your browser.'}))return;
-  try{const r=await api('POST','/api/config/remove-token',{});toast(r.note||'Token removed',1);vSettings()}catch(e){toast(e,1)}}
+  if(!ask3({what:'The stored access token will be removed.',why:'Obelisk refuses to start when reachable from other machines until a token is set.',todo:'Press OK to remove it, or Cancel to keep it.',detail:'Obelisk keeps using the current token until it is next started. After that, on this computer it signs you in through your browser.'}))return;
+  try{const r=await api('POST','/api/config/remove-token',{});toast(r.note||'Token removed','long');vSettings()}catch(e){toast(e,1)}}
 async function applyHeldSettings(){
   const w=ask3({what:'The backup holds program settings.',why:'They choose which programs run on this computer.',todo:'Type Confirm to apply them.'},1);
   if(w!=='Confirm'){toast({what:'The backup settings were not applied.',why:'Confirm was not typed.',todo:'Try again and type Confirm.'},1);return}

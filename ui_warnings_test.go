@@ -93,13 +93,18 @@ const lines=h=>['w1','w2','w3'].map(k=>{const m=h.match(new RegExp('<p class="'+
 const threeLines=(h,what)=>{const p=parts(h);ck(p.shape&&p.w1===1&&p.w2===1&&p.w3===1,what+': not three lines: '+h);
   for(const l of lines(h))ck(l&&words(l)<=19,what+': a line is empty or long: "'+l+'"')};
 
+// a message the code knows nothing more about is that one sentence, with no filler line
+const oneLine=(h,what)=>{const p=parts(h);ck(p.shape&&p.w1===1&&p.w2===0&&p.w3===0&&p.det===0,what+': not one line alone: '+h)};
+// whatever the input, a line that points to Details comes with a Details block
+for(const m of ['archive not found','A. B.','The disk is full. Open Details to see.',{what:'A.',why:'B.',todo:'Open Details for the reason.'},{what:'A.',why:'B.',todo:'Open Details.',detail:'raw'}]){
+  const x=warnHtml(m);ck(!(/Open Details|see Details/.test(x.replace(/<details[\s\S]*<\/details>/,''))&&parts(x).det===0),'a line points to Details that is not there: '+x)}
 // an authored warning, with detail folded
 let h=warnHtml({what:'The folder is full.',why:'Nothing more can be written.',todo:'Free some space.',detail:'C:/x: no space left on device (28)'});
 threeLines(h,'authored');ck(parts(h).det===1&&h.includes('no space left'),'the detail is folded in Details: '+h);
 h=warnHtml({what:'No folder is chosen.',why:'There is nowhere to write.',todo:'Choose one.'});
 ck(parts(h).det===0,'no detail, no Details block: '+h);
 // a raw server sentence, split only where it is clean
-h=warnHtml('archive not found');threeLines(h,'one sentence');ck(lines(h)[0]==='Archive not found.','a one-sentence error leads with that sentence: '+lines(h)[0]);
+h=warnHtml('archive not found');oneLine(h,'one sentence');ck(lines(h)[0]==='Archive not found.','a one-sentence error leads with that sentence: '+lines(h)[0]);
 h=warnHtml('The disk is read-only. Data cannot be saved there. Choose another folder.');threeLines(h,'three sentences');
 ck(lines(h)[0]==='The disk is read-only.'&&lines(h)[1]==='Data cannot be saved there.'&&lines(h)[2]==='Choose another folder.','three sentences become what, why, todo: '+JSON.stringify(lines(h)));
 h=warnHtml('Obelisk stopped while it was restoring. The catalog open now is the one from the backup. Next: restore the same backup again.');
@@ -112,10 +117,10 @@ const e1=new Error('Choose a folder.');e1.shape={what:'No folder is chosen.',why
 threeLines(warnHtml(e1),'error with shape');
 const e2=new Error('x');e2.body={what:'A.',why:'B.',todo:'C.',detail:'raw text',error:'x'};
 h=warnHtml(e2);threeLines(h,'error with server lines');ck(h.includes('raw text')&&lines(h).join('|')==='A.|B.|C.','the server lines are used: '+h);
-threeLines(warnHtml(new Error('disk is unreadable')),'plain error');
+oneLine(warnHtml(new Error('disk is unreadable')),'plain error');
 // the toast and the window use it
 __toasts.length=0;toast('Saved');ck(__toasts[0].text==='Saved'&&!__toasts[0].bad,'a plain toast stays plain');
-toast(new Error('disk is unreadable'),1);threeLines(__toasts[1].html,'warning toast');ck(__toasts[1].bad,'a warning toast is marked');
+toast(new Error('disk is unreadable'),1);oneLine(__toasts[1].html,'warning toast');ck(__toasts[1].bad,'a warning toast is marked');
 toast('Started — see Jobs','long');ck(!__toasts[2].bad&&__toasts[2].text.startsWith('Started'),'a long notice is not a warning');
 dlgErr({what:'No folder is chosen.',why:'There is nowhere to write.',todo:'Choose one.'});threeLines(__el('#dlgerr').innerHTML,'window error');
 dlgErr('');ck(__el('#dlgerr').innerHTML==='','an empty message clears the window error');
