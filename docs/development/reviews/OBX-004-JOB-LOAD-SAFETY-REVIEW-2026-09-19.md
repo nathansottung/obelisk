@@ -34,13 +34,13 @@ The external TestReviewerJob_ReloadCompletionOrdering additionally holds the pro
 
 ## Candidate identity and preservation
 
-Repository: `C:\Users\nsott\source\repos\obelisk`. Branch: `fix/obx-004-job-load-safety`. Full HEAD and explicit patch base: `da22f1d9895d5350142a6f9b05ac41f0a920e170`. Configuration publication/R1/R2 were not reopened; no remote lookup occurred.
+Repository: `C:\Users\<you>\source\repos\obelisk`. Branch: `fix/obx-004-job-load-safety`. Full HEAD and explicit patch base: `da22f1d9895d5350142a6f9b05ac41f0a920e170`. Configuration publication/R1/R2 were not reopened; no remote lookup occurred.
 
 No AGENTS.md was found in the repository or ancestor chain. Read docs/CONTRIBUTING.md, author implementation report, relevant current handoff/next-actions/status/coverage records, bounded persistence findings and accepted completion/UI records. No completed substantive job-loading review was present; the implementation report was the only job-loading report at review start.
 
 Seven tracked files differ from the explicit base: store.go, appbackup.go, migrate.go and four living development records (CODEX_HANDOFF.md, NEXT_ACTIONS.md, OB_STATUS.md, REVIEW_COVERAGE.csv). Tracked diff: 78 insertions, 69 deletions. New candidate files are job_load.go, job_load_safety_test.go, job_load_boundary_test.go, job_load_cli_test.go and the implementation report. Figma is separately untracked and excluded. Index empty; no active Git operation.
 
-Evidence root: `C:\Users\nsott\AppData\Local\ObeliskDev\obx004-job-review-20260919-220757`.
+Evidence root: `C:\Users\<you>\AppData\Local\ObeliskDev\obx004-job-review-20260919-220757`.
 
 - `initial-identities.json`: actual SHA-256 working-byte manifest of all 235 pre-existing tracked/untracked candidate files, including sources, tests, dependency/build/deployment inputs, development records, historical reports and Figma. Manifest file SHA-256: `c943fe1e4f036aad96c9de5de5cb34c43fbfa3aed98c17d6ca957ff17a96a2f3`.
 - `author-comparison.json`: comparison with author `obx004-job-load-20260919-212813/final-identities.json`; zero added, missing or changed paths. No material drift or missing identity artifact.

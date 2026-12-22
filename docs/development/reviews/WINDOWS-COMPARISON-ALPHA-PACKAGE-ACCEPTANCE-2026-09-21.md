@@ -18,15 +18,15 @@ historical implementation/review reports and non-packaged living-record closeout
 Its own SHA and publication result belong in the external receipt, not this commit.
 
 Accepted comparison archive (unchanged pre-existing bytes):
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-comparison-alpha-20260921-175648\build\0.9.0-dev-comparison-package.e3d9bef998a2-windows-amd64-local.zip`
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-comparison-alpha-20260921-175648\build\0.9.0-dev-comparison-package.e3d9bef998a2-windows-amd64-local.zip`
 SHA-256: `33d1d9e5087c35aca23606957777f3d13ff8267de798c9848c79ada4697f00d2`.
 
 Older inventory archive remains separately accepted and unchanged:
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`
 SHA-256: `f25125c46acca5635b2297305d849888fbded129281708875a64289c4b22c5de`.
 
 Original reviewed candidate manifest:
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-comparison-alpha-20260921-175648\candidate-identities.json`
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-comparison-alpha-20260921-175648\candidate-identities.json`
 SHA-256: `44f01813dc8074428c816b04194da996c1b9612dba75d90181e0cd46755a31fe`.
 Original packaged manifest: author directory `build/stage/package-manifest.json`,
 SHA-256: `9ab8ac95a56cc16686b778070667dbd180a58a5062e21e6699e0c7fb7196c28c`.
@@ -109,7 +109,7 @@ refs/heads/feat/windows-comparison-alpha-package, normal non-force source push.
 Live lookup before publication succeeded and found this branch absent. Actual
 post-push local/tracking/live SHAs and the final evidence commit are recorded only
 after verification in:
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-comparison-publish-20260921-200052\publication-receipt.md`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-comparison-publish-20260921-200052\publication-receipt.md`.
 This record does not pre-claim a push result. The external receipt controls the
 verified next-task base; neither ZIP is uploaded or replaced.
 

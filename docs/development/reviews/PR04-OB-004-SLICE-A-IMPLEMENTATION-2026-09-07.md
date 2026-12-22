@@ -19,7 +19,7 @@ pathname check and are listed by name in §7.
 
 | Item | Value |
 |---|---|
-| Repository | `C:\Users\Nathaniel\Documents\Software Development\Mnemosyne\mnemo-go` |
+| Repository | `C:\Users\<you>\Documents\Software Development\Mnemosyne\mnemo-go` |
 | Branch | `fix/ob-004-source-boundaries` (unchanged; never switched, rebased, or moved) |
 | HEAD / PR-04 base | `0dc7d5399c6889e015aebc9ba02e694a909d6e9c` |
 | Git state at entry | No staged changes; one tracked modification (`docs/development/NEXT_ACTIONS.md`, the prerequisite's note); five untracked paths (the four handoff/prompt folders plus the prerequisite report). **No in-progress rebase, merge, cherry-pick or bisect.** |
@@ -41,7 +41,7 @@ kind was performed.
 |---|---|
 | **Original bundled compiler** | `go1.26.4 windows/amd64`, `GOROOT=C:\Program Files\Go`, `GOTOOLCHAIN=auto` |
 | **Selected compiler** | `go1.26.8 windows/amd64` |
-| **Selected GOROOT** | `C:\Users\Nathaniel\go\pkg\mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64` |
+| **Selected GOROOT** | `C:\Users\<you>\go\pkg\mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64` |
 | **How acquired** | Go's own verified toolchain mechanism: `GOTOOLCHAIN=go1.26.8 go version`, which downloads the toolchain **as a module** into the user-owned module cache |
 | **How verified** | Module-path verification against the public checksum database. `GOSUMDB=sum.golang.org`; `GONOSUMDB`, `GOPRIVATE`, `GOFLAGS`, `GOINSECURE` and `GONOSUMCHECK` all **empty** — no verification was disabled and no third-party build was used. Recorded ziphash: `h1:V1/NuqIEUQV90GemGKR4m+57HDDasNnhxYAnodtku/E=` |
 | **Environment changes** | **Process-scoped only.** `GOTOOLCHAIN=go1.26.8` was passed per command. No MSI was run, the system Go installation was not overwritten, global `PATH` was not edited, and **`go env -w` was never used** — the user's `GOENV` file is still absent/empty |
@@ -227,7 +227,7 @@ retained (`rootprobe268-out.txt`, `rootprobe268-out2.txt`).
 
 [A]  Root.Open(".") yields a handle → the root's own canonical location is derivable
 [C]  GetFinalPathNameByHandle(directory junction) = the junction's TARGET
-[D]  GetFinalPathNameByHandle("C:\Users\NATHAN~1") = "C:\Users\Nathaniel"   ← 8.3 short names resolve
+[D]  GetFinalPathNameByHandle("C:\Users\<you~1>") = "C:\Users\<you>"   ← 8.3 short names resolve
 [E]  bootstrap: ancestor MkdirAll + OpenRoot works, and the child root outlives the ancestor's close
 [F]  stage + Root.Rename over a hard-linked leaf: protected original still "ORIGINAL SOURCE BYTES"
 ```

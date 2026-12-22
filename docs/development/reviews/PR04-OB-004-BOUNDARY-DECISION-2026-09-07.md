@@ -14,7 +14,7 @@ covering **OB-004** and the **OB-007 prerequisite** portion named by
 
 | Item | Value |
 |---|---|
-| Repository | `C:\Users\Nathaniel\Documents\Software Development\Mnemosyne\mnemo-go` |
+| Repository | `C:\Users\<you>\Documents\Software Development\Mnemosyne\mnemo-go` |
 | Branch at entry | `fix/ob-002-durable-completion` |
 | HEAD at entry (PR-04 base) | `0dc7d5399c6889e015aebc9ba02e694a909d6e9c` |
 | New work branch | `fix/ob-004-source-boundaries`, created **from the explicit base SHA**, not from `main` and not from PR-03's parent |
@@ -247,7 +247,7 @@ a truncating one.
 `filepath.Abs` leaves the extended-length prefix in place, so `normPath` yields
 `//?/c:/…/protected`, which matches no source root — while the OS resolves it to the protected
 file. **Confirmed guard bypass by spelling alone.** Windows 8.3 short names were not separately
-exercised; the temp path itself contains `NATHAN~1`, which is consistent throughout and so does
+exercised; the temp path itself contains `<you~1>`, which is consistent throughout and so does
 not test the mixed short/long case. **NOT TESTED.**
 
 ### 3.8 P8 — a method finding that constrains the design

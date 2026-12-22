@@ -15,7 +15,7 @@ against. Nothing was skipped, softened, or turned into a green empty package.
 
 ## 1. Checkpoint
 
-Verified before any work: git root `C:/Users/Nathaniel/Documents/Software
+Verified before any work: git root `C:/Users/<you>/Documents/Software
 Development/Mnemosyne/mnemo-go`, branch `fix/obx-001-windows-fixture`, HEAD
 `c880c7d3afd7e61e367b8ee3aa64068af540c768`, nothing staged, no tracked modifications, no
 rebase/merge/cherry-pick in progress. `fix/obx-006-windows-unicode-tar` did not exist and

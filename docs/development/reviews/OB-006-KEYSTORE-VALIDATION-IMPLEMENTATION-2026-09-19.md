@@ -7,39 +7,39 @@ Branch: fix/ob-006-keystore-validation
 
 Scope: validate all existing sync participants before writes; detect secret conflicts; align status and read-only lookup, preserving first-use initialization. No transactional multi-store publish, prior generations, ACL, config/job repair or GenerateKey/catalog atomicity. No UI change.
 
-Starting identities, retained parent source, raw logs and later candidate artifacts: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9
+Starting identities, retained parent source, raw logs and later candidate artifacts: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9
 
 Prior reproduction: persistence-20260919-131458-90213423/source/persistence_review_probe_test.go and logs/probes.jsonl; defect-reproduction PASS is not repaired behavior. Starting phase was regression and implementation; completed evidence follows.
 
-Check red: FINISHED; native exit 1. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\red-execution.json.
+Check red: FINISHED; native exit 1. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\red-execution.json.
 
-Check targeted: FINISHED; native exit 0. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\targeted-execution.json.
+Check targeted: FINISHED; native exit 0. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\targeted-execution.json.
 
-Check targeted-final: FINISHED; native exit 0. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\targeted-final-execution.json.
+Check targeted-final: FINISHED; native exit 0. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\targeted-final-execution.json.
 
-Check safety: FINISHED; native exit 0. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\safety-execution.json.
+Check safety: FINISHED; native exit 0. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\safety-execution.json.
 
-Check build: FINISHED; native exit 0. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\build-execution.json.
+Check build: FINISHED; native exit 0. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\build-execution.json.
 
-Check vet: FINISHED; native exit 0. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\vet-execution.json.
+Check vet: FINISHED; native exit 0. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\vet-execution.json.
 
-Check format: FINISHED; native exit 0. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\format-execution.json.
+Check format: FINISHED; native exit 0. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\format-execution.json.
 
-Check suite: FINISHED; native exit 1. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\suite-execution.json.
+Check suite: FINISHED; native exit 1. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\suite-execution.json.
 
-Check parent-reopen: FINISHED; native exit 1. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\parent-reopen-execution.json.
+Check parent-reopen: FINISHED; native exit 1. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\parent-reopen-execution.json.
 
-Check candidate-reopen: FINISHED; native exit 1. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\candidate-reopen-execution.json.
+Check candidate-reopen: FINISHED; native exit 1. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\candidate-reopen-execution.json.
 
-Check targeted-ready: FINISHED; native exit 0. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\targeted-ready-execution.json.
+Check targeted-ready: FINISHED; native exit 0. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\targeted-ready-execution.json.
 
-Check build-ready: FINISHED; native exit 0. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\build-ready-execution.json.
+Check build-ready: FINISHED; native exit 0. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\build-ready-execution.json.
 
-Check vet-ready: FINISHED; native exit 0. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\vet-ready-execution.json.
+Check vet-ready: FINISHED; native exit 0. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\vet-ready-execution.json.
 
-Check format-ready: FINISHED; native exit 0. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\format-ready-execution.json.
+Check format-ready: FINISHED; native exit 0. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\format-ready-execution.json.
 
-Check suite-ready: FINISHED; native exit 0. Manifest/logs: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\suite-ready-execution.json.
+Check suite-ready: FINISHED; native exit 0. Manifest/logs: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\suite-ready-execution.json.
 
 ## Final behavior and caller contract
 
@@ -80,7 +80,7 @@ Exact parent: 0dc7d5399c6889e015aebc9ba02e694a909d6e9c. Active branch: fix/ob-00
 | keystore_validation_test.go | 10bb54072f30fe7ce4d088d42bad941ed084c28f1ef6438a6f6d748522c9d7a0 |
 | keystore_validation_boundary_test.go | 2b0122a48d6969336e77fb8657d918c7fe2e1390e6310f0cf394c07c7032db24 |
 
-Full retained final source: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\green. Pristine parent plus the identical portable safety regression file: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\red. The common keystore_validation_test.go has the same bytes in both copies; the per-App seam/first-build boundary tests exist only in the candidate and are not claimed as RED-executed on the parent. All parent production files in red are unchanged Git blobs. Starting identities and final candidate identities are retained as JSON. Intermediate runs preceded final caller/test refinements and are not substituted for final-candidate evidence.
+Full retained final source: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\green. Pristine parent plus the identical portable safety regression file: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-20260919-133203-d7aa49d9\red. The common keystore_validation_test.go has the same bytes in both copies; the per-App seam/first-build boundary tests exist only in the candidate and are not claimed as RED-executed on the parent. All parent production files in red are unchanged Git blobs. Starting identities and final candidate identities are retained as JSON. Intermediate runs preceded final caller/test refinements and are not substituted for final-candidate evidence.
 
 | Run | Native exit | Top-level outcomes | Subtest outcomes |
 |---|---|---|---|

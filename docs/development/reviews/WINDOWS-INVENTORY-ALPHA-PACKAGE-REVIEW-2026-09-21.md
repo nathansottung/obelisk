@@ -14,11 +14,11 @@ Full HEAD and complete packaging-patch parent: **`bfbce891df78d529c6be2d2912dc84
 
 Reviewer evidence directory, abbreviated **R**:
 
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-package-review-20260921-090146`
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-package-review-20260921-090146`
 
 Author evidence directory, abbreviated **T**:
 
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225`
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225`
 
 | Reviewed input | Verified identity |
 |---|---|
@@ -43,7 +43,7 @@ Every extracted content entry matched its manifest and the author stage. All ten
 After inspecting the packager, the reviewer ran it once into **`R/reviewer-build`**, using:
 
 ```text
-C:\Program Files\nodejs\node.exe scripts/windows-alpha/build.mjs R\reviewer-build C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\go.exe C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod
+C:\Program Files\nodejs\node.exe scripts/windows-alpha/build.mjs R\reviewer-build C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\go.exe C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod
 ```
 
 Here and below R/T are the full directories defined above; arguments were passed separately. Exact build subprocess commands, times, exits and outputs are retained in `R/reviewer-build/commands.json` and adjacent files. The build exited 0. Its 92-source manifest, entry set, all text/assets, internal manifest, executable and complete ZIP were **byte-identical** to the original. The separate reviewer ZIP consequently has the same full SHA-256. This is an observed same-machine rebuild result, not a general reproducible-build guarantee or replacement of the primary original artifact. The PE machine is `0x8664`; Go build metadata confirms windows/amd64 and the recorded dependency versions.

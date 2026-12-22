@@ -6,9 +6,9 @@ Author implementation and validation in the current Codex session. Owner visual 
 
 ## Provenance and inputs
 
-Controlling instruction: owner-submitted `C:\Users\nsott\.codex\attachments\a3f01766-e45c-4c29-9e29-e7e7bf747027\pasted-text.txt`, retained byte-for-byte as `submitted-prompt.txt` in the evidence directory below, with hash in the final manifest. The package's older `08_CONTINUE_GUI_FROM_PDF_REFERENCES.md` was hash-verified as package content, not executed as another task. Prior scaffold and safety reports are preserved. The prior scaffold report/living records and repository contribution/style guidance were consulted; no AGENTS.md was found by repository search. The supplied ZIP is new authorized reference input, not a reason to recreate the candidate.
+Controlling instruction: owner-submitted `C:\Users\<you>\.codex\attachments\a3f01766-e45c-4c29-9e29-e7e7bf747027\pasted-text.txt`, retained byte-for-byte as `submitted-prompt.txt` in the evidence directory below, with hash in the final manifest. The package's older `08_CONTINUE_GUI_FROM_PDF_REFERENCES.md` was hash-verified as package content, not executed as another task. Prior scaffold and safety reports are preserved. The prior scaffold report/living records and repository contribution/style guidance were consulted; no AGENTS.md was found by repository search. The supplied ZIP is new authorized reference input, not a reason to recreate the candidate.
 
-Evidence directory: `C:\Users\nsott\AppData\Local\ObeliskDev\gui-alignment-20260920-001358`.
+Evidence directory: `C:\Users\<you>\AppData\Local\ObeliskDev\gui-alignment-20260920-001358`.
 
 Input: `docs/OBELISK_Readable_Design_References.zip`, SHA-256 `72a1f3308e2c4421b62c8bf286f9fab7651393a1dbbbbe1520774feefb331aca`, matching the owner-provided hash. The existing `.gitignore` line 10 already ignores `*.zip`; no ignore rule changed. Original retained in place, untracked. Original Figma remains 219717 bytes, SHA-256 `69c5dd577d262c782ae657ac9538cf4c38530c6ed9af7f79beaeed87f92fddda`, untracked. Root `Untitled.pdf` was also present on entry and preserved; its hash matches the package PDF. No .fig decoding or attachment-folder search was repeated.
 
@@ -56,7 +56,7 @@ Selected tools: Node v24.19.0; installed Chrome 153.0.8010.48 on Windows. No ins
 
 `node --test --test-isolation=none scripts/gui-preview/preview.test.mjs`: 7 top-level passes, 0 failures/skips, no subtests. Final exact-byte log `node-tests-final.txt`; earlier current-task run retained as `node-tests.txt`, also 7 passes. Existing tests exercise search/filter/state semantics and no-I/O guards; server rejection cases now explicitly include ZIP/PDF/reference/evidence paths; CLI still launches on an ephemeral loopback port, refuses an occupied port and is stopped/waited. Final CLI PID 17176 served port 43336; earlier PID 296 served port 43260. Both received forced SIGTERM cleanup and were waited, exit null; not a manual Ctrl+C test. These repeated runs are not summed.
 
-`node scripts/gui-preview/browser-check.mjs 'C:\Program Files\Google\Chrome\Application\chrome.exe' 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-alignment-20260920-001358\browser-final-v2'`: 48 browser assertions passed, no page runtime/console errors, no production or external page requests observed. Checks include navigation/return, keyboard focus, storage/project searches, exact counts/dates, category ambiguity response, HDD expansion, inspector demo actions, original Library inspection, all prior Find behavior, modes, placeholder navigation and narrow page overflow. Accessibility tree retained with named searchbox evidence. Browser PID/version/exit/signal and successful stop/wait/server close recorded in `browser-results.json`.
+`node scripts/gui-preview/browser-check.mjs 'C:\Program Files\Google\Chrome\Application\chrome.exe' 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-alignment-20260920-001358\browser-final-v2'`: 48 browser assertions passed, no page runtime/console errors, no production or external page requests observed. Checks include navigation/return, keyboard focus, storage/project searches, exact counts/dates, category ambiguity response, HDD expansion, inspector demo actions, original Library inspection, all prior Find behavior, modes, placeholder navigation and narrow page overflow. Accessibility tree retained with named searchbox evidence. Browser PID/version/exit/signal and successful stop/wait/server close recorded in `browser-results.json`.
 
 Earlier current-task browser runs are retained: `browser-1` stopped at an old navigation-focus assertion because Find was already active; the harness was corrected to navigate away and back. `browser-2` passed 45 assertions after layout corrections. `browser-final` passed 48 assertions; `browser-final-v2` reran those after category-symbol substitutions and footer SVG cleanup. These overlapping executions are not summed or relabeled as independent review. Browser source records each assertion by name. All runs use a new disposable profile and a 90-second deadline; launched processes were stopped/waited.
 
@@ -68,7 +68,7 @@ This alignment modifies six existing preview files: `scripts/gui-preview/app.mjs
 
 `before.json` records actual entry identities, including the pre-existing untracked PDF and scaffold. The ZIP was already ignored and is verified separately. `final-identities.json` records the whole final preview candidate and living/report paths; `final-checks.json` records manifest digest, input hashes, source-reference verification, preservation differences, HEAD/index and process checks. Exact candidate copies and the actual submitted prompt are retained externally. No self-hash cycle is introduced in this report. Raw evidence and source references are local only, not authorized for publication.
 
-From `C:\Users\nsott\source\repos\obelisk`:
+From `C:\Users\<you>\source\repos\obelisk`:
 
 ```powershell
 node scripts/gui-preview/server.mjs 0

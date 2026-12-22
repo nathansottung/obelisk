@@ -6,9 +6,9 @@ Uncommitted candidate on `feat/gui-preview`, exact parent and unchanged HEAD `05
 
 ## Authorization and starting evidence
 
-The owner submitted the external attachment `C:\Users\nsott\.codex\attachments\5bd86cb1-47b1-4ba4-b2a1-84600a73b9f7\pasted-text.txt` as this task's instruction. Its bounded local preview authorization controls over historical pending-task text. The older revision-2 handoff was referenced by the prompt; it was not separately supplied/read here. No invented task identifier or design approval.
+The owner submitted the external attachment `C:\Users\<you>\.codex\attachments\5bd86cb1-47b1-4ba4-b2a1-84600a73b9f7\pasted-text.txt` as this task's instruction. Its bounded local preview authorization controls over historical pending-task text. The older revision-2 handoff was referenced by the prompt; it was not separately supplied/read here. No invented task identifier or design approval.
 
-Starting branch was `fix/obx-004-job-load-safety`. HEAD and the local origin tracking ref both matched the expected evidence SHA. Direct local ancestry is `da22f1d9895d5350142a6f9b05ac41f0a920e170` -> implementation `58711f5d13132246fe048cd8f749cf16d67c1fc1` -> evidence `05cf50afc004803e1c0de20a6ce444f6a538c24d`. The existing external publication receipt at `C:\Users\nsott\AppData\Local\ObeliskDev\obx004-job-publication-20260919-230517\publication-receipt.md` was read and records ACCEPTED_AND_PUBLISHED plus prior live branch equality. No fresh network lookup or publication was performed here. Configuration and job-loading acceptance loops remain complete for their bounded scopes.
+Starting branch was `fix/obx-004-job-load-safety`. HEAD and the local origin tracking ref both matched the expected evidence SHA. Direct local ancestry is `da22f1d9895d5350142a6f9b05ac41f0a920e170` -> implementation `58711f5d13132246fe048cd8f749cf16d67c1fc1` -> evidence `05cf50afc004803e1c0de20a6ce444f6a538c24d`. The existing external publication receipt at `C:\Users\<you>\AppData\Local\ObeliskDev\obx004-job-publication-20260919-230517\publication-receipt.md` was read and records ACCEPTED_AND_PUBLISHED plus prior live branch equality. No fresh network lookup or publication was performed here. Configuration and job-loading acceptance loops remain complete for their bounded scopes.
 
 Index and tracked worktree were clean; the sole untracked file was `docs/Obelisk.fig`. No merge/rebase/cherry-pick/revert/bisect operation was present. The requested feature branch was absent and was created at the exact parent. Initial sandbox branch creation failed to obtain index.lock; the same explicitly authorized branch command succeeded with filesystem escalation. No reset, stash, clean, fetch, pull or Git setup change.
 
@@ -42,7 +42,7 @@ New files live under `scripts/gui-preview/`, outside Go's `//go:embed ui` tree. 
 PowerShell working directory and launch:
 
 ```powershell
-Set-Location 'C:\Users\nsott\source\repos\obelisk'
+Set-Location 'C:\Users\<you>\source\repos\obelisk'
 node scripts/gui-preview/server.mjs 0
 ```
 
@@ -50,10 +50,10 @@ Open the exact `http://127.0.0.1:<assigned-port>/` printed by the terminal. `0` 
 
 ## Executed validation and limitations
 
-Evidence root: `C:\Users\nsott\AppData\Local\ObeliskDev\gui-preview-20260919-232330`. Initial identities, Figma preservation, raw Node logs, failed and successful browser runs, screenshots and final identities remain local only.
+Evidence root: `C:\Users\<you>\AppData\Local\ObeliskDev\gui-preview-20260919-232330`. Initial identities, Figma preservation, raw Node logs, failed and successful browser runs, screenshots and final identities remain local only.
 
 - Final Node command: `node --test --test-isolation=none scripts/gui-preview/preview.test.mjs`: **7 top-level passes, 0 failures, 0 skips, no subtests**. `node-tests-final-v2.txt`. Covers search, combined filters, semantic states, no-I/O source guard, actual server rejection boundary, CLI launch, occupied-port refusal and stop/wait. Final CLI served `http://127.0.0.1:42850/`, PID 17520; explicitly terminated and waited, signal SIGTERM, exit null. This is forced process cleanup, not manual Ctrl+C validation.
-- Final real-browser command: `node scripts/gui-preview/browser-check.mjs 'C:\Program Files\Google\Chrome\Application\chrome.exe' 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-preview-20260919-232330\browser-final-v2'`: **33 browser assertions passed**, separate from Node test counts. Actual browser version and PID/exit/signal in `browser-results.json`. Disposable profile; loopback preview; browser stopped/waited and server closed. Keyboard Enter activation/focus, heading focus, navigation, filters, no-results, safe markup-like filename, empty/loading/error/partial, all disclosure levels, failure precedence and placeholders exercised. Page requests were only local preview assets; no page runtime exceptions or production API/external requests observed.
+- Final real-browser command: `node scripts/gui-preview/browser-check.mjs 'C:\Program Files\Google\Chrome\Application\chrome.exe' 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-preview-20260919-232330\browser-final-v2'`: **33 browser assertions passed**, separate from Node test counts. Actual browser version and PID/exit/signal in `browser-results.json`. Disposable profile; loopback preview; browser stopped/waited and server closed. Keyboard Enter activation/focus, heading focus, navigation, filters, no-results, safe markup-like filename, empty/loading/error/partial, all disclosure levels, failure precedence and placeholders exercised. Page requests were only local preview assets; no page runtime exceptions or production API/external requests observed.
 - Browser viewports: 1365x1000 desktop and 390x844 narrow, device scale 1, Chromium desktop emulation (not physical mobile testing). Screenshots: `library-desktop.png`, `find-desktop.png`, `find-error-desktop.png`, `activity-desktop.png`, `library-narrow.png` under final browser directory. Desktop/narrow output visually inspected. Narrow page overflow check passed. Accessibility tree retained; named searchbox and focus assertions are limited evidence, not a full accessibility audit or screen-reader qualification.
 - All five `.mjs` files pass `node --check`. Tracked diff whitespace and explicit new-file whitespace checks recorded in `final-checks.json`. No compilation stage exists for this plain JavaScript preview. No Go/shared UI/error-contract code changed, so no Go suite/build/vet or historic safety test rerun was needed for this isolated surface. No cross-platform, hardware, Docker, race, CI, ACL, crash/power-loss or backend integration qualification is claimed.
 

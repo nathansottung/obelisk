@@ -4,12 +4,12 @@ BASELINE RECORDED
 
 Source: 0dc7d5399c6889e015aebc9ba02e694a909d6e9c
 Branch: setup/windows-nsott
-Root: C:\Users\nsott\source\repos\obelisk
+Root: C:\Users\<you>\source\repos\obelisk
 
 PR-04 candidate not yet transferred. Figma design context pending. Repository-wide review not completed. Neither missing item blocks this baseline.
 
-Execution directory: C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9
-Manifest: C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\execution-manifest.json
+Execution directory: C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9
+Manifest: C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\execution-manifest.json
 
 All baseline checks and final summary complete; next stage is bounded persistence source review.
 
@@ -21,8 +21,8 @@ Settings:
 ~~~json
 {
   "GOTOOLCHAIN": "go1.26.8",
-  "GOMODCACHE": "C:\\Users\\nsott\\AppData\\Local\\ObeliskDev\\audit-2026-09-19\\go-mod",
-  "GOCACHE": "C:\\Users\\nsott\\AppData\\Local\\ObeliskDev\\baseline-20260919-125535-898459a9\\go-cache",
+  "GOMODCACHE": "C:\\Users\\<you>\\AppData\\Local\\ObeliskDev\\audit-2026-09-19\\go-mod",
+  "GOCACHE": "C:\\Users\\<you>\\AppData\\Local\\ObeliskDev\\baseline-20260919-125535-898459a9\\go-cache",
   "GOFLAGS": "-mod=readonly",
   "CGO_ENABLED": "0",
   "GOPROXY": "https://proxy.golang.org",
@@ -33,9 +33,9 @@ Settings:
   "GOWORK": "off",
   "GOOS": "windows",
   "GOARCH": "amd64",
-  "TEMP": "C:\\Users\\nsott\\AppData\\Local\\ObeliskDev\\baseline-20260919-125535-898459a9\\tmp",
-  "TMP": "C:\\Users\\nsott\\AppData\\Local\\ObeliskDev\\baseline-20260919-125535-898459a9\\tmp",
-  "GNUPGHOME": "C:\\Users\\nsott\\AppData\\Local\\ObeliskDev\\baseline-20260919-125535-898459a9\\gnupg",
+  "TEMP": "C:\\Users\\<you>\\AppData\\Local\\ObeliskDev\\baseline-20260919-125535-898459a9\\tmp",
+  "TMP": "C:\\Users\\<you>\\AppData\\Local\\ObeliskDev\\baseline-20260919-125535-898459a9\\tmp",
+  "GNUPGHOME": "C:\\Users\\<you>\\AppData\\Local\\ObeliskDev\\baseline-20260919-125535-898459a9\\gnupg",
   "GOTMPDIR": null,
   "GOROOT": null,
   "OBELISK_PERF": null,
@@ -48,12 +48,12 @@ Settings:
 
 | Check | State | Native exit | stdout | stderr |
 |---|---|---|---|---|
-| environment | FINISHED | 0 | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\environment.stdout | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\environment.stderr |
-| packages | FINISHED | 0 | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\packages.stdout | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\packages.stderr |
-| build | FINISHED | 0 | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\build.stdout | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\build.stderr |
-| vet | FINISHED | 0 | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\vet.stdout | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\vet.stderr |
-| format | FINISHED | 0 | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\format.stdout | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\format.stderr |
-| tests | FINISHED | 0 | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\tests.stdout | C:\Users\nsott\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\tests.stderr |
+| environment | FINISHED | 0 | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\environment.stdout | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\environment.stderr |
+| packages | FINISHED | 0 | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\packages.stdout | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\packages.stderr |
+| build | FINISHED | 0 | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\build.stdout | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\build.stderr |
+| vet | FINISHED | 0 | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\vet.stdout | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\vet.stderr |
+| format | FINISHED | 0 | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\format.stdout | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\format.stderr |
+| tests | FINISHED | 0 | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\tests.stdout | C:\Users\<you>\AppData\Local\ObeliskDev\baseline-20260919-125535-898459a9\logs\tests.stderr |
 
 Safety: no TestMain found. newIT/nativeTools/newTestApp use temporary synthetic catalogs, staging, keystores and source fixtures; TEMP/TMP and GNUPGHOME are isolated. No app main launch. Tape/ECC cases use parsers or absent-helper refusal. Synthetic volume tests may query read-only OS device metadata; no raw device or personal-file access. Three explicit hardware probes are excluded with -skip=_SystemDisk$: TestSmartDeviceNode_SystemDisk, TestVolumeHealth_SystemDisk, TestDeviceIdentityAndLabel_SystemDisk. They are NOT TESTED, not counted as emitted skips. Default Go test timeout remains 10m. GOTMPDIR is absent. No helper installation/substitution.
 

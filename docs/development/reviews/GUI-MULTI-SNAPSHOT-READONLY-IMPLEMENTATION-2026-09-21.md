@@ -9,12 +9,12 @@ label, not a repository issue ID. No subagent or independent context was used.
 
 ## Identity, authority and source decision
 
-- Repository: `C:\Users\nsott\source\repos\obelisk`
+- Repository: `C:\Users\<you>\source\repos\obelisk`
 - Parent and unchanged HEAD: `a099ddc7530d81a9f3206e426b81def5172b16ec`
 - Starting branch: `feat/windows-inventory-alpha-package`
 - New branch: `feat/gui-multi-snapshot-readonly`, created at that exact parent.
 - Accepted packaging implementation: `082ae8375130bdb9943d31d7432c87a3c53fbbb8`.
-- Evidence directory **E**: `C:\Users\nsott\AppData\Local\ObeliskDev\gui-multi-snapshot-20260921-130125`.
+- Evidence directory **E**: `C:\Users\<you>\AppData\Local\ObeliskDev\gui-multi-snapshot-20260921-130125`.
 - Submitted instruction: `E\submitted-prompt.txt`; chosen pre-implementation
   contract: `E\implementation-contract.txt`; starting checkpoint and raw hashes:
   `initial-context.json`, `initial-identities.json`.
@@ -43,7 +43,7 @@ The development launcher is `scripts/gui-preview/server.mjs`, not the frozen
 package launcher. Syntax adds a second `--catalog` before the existing `--adapter`:
 
 ```powershell
-$multi = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-multi-snapshot-20260921-130125'
+$multi = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-multi-snapshot-20260921-130125'
 node scripts/gui-preview/server.mjs 0 --catalog "$multi\multi-inputs-v3\a.json" --catalog "$multi\multi-inputs-v3\b.json" --adapter "$multi\output\reader.exe"
 # Send stop followed by Enter; keep stdin open until the complete command acts.
 # Wait for both reader exit records and the closed listener.
@@ -140,10 +140,10 @@ Selected toolchain was explicitly the retained Go1.26.8 Windows amd64 executable
 confirmed in `toolchain.txt`, not PATH Go1.27. Offline process settings:
 
 ```powershell
-$g = 'C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin'
+$g = 'C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin'
 $env:GOTOOLCHAIN='local'; $env:GOPROXY='off'; $env:GOSUMDB='off'
 $env:CGO_ENABLED='0'; $env:GOWORK='off'
-$env:GOMODCACHE='C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod'
+$env:GOMODCACHE='C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod'
 $env:GOCACHE="$multi\go-cache"; $env:TEMP="$multi\tmp"; $env:TMP=$env:TEMP
 & "$g\go.exe" build -mod=readonly -o "$multi\output\reader.exe" .
 & "$g\go.exe" build -mod=readonly -o "$multi\output\double.exe" scripts/gui-preview/testdata/reader-double.go
