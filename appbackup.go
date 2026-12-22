@@ -281,7 +281,10 @@ func (a *App) exportAppBackupInto(out *outFolder, name string, includeKeys bool)
 		return ExportResult{}, err
 	}
 
-	perm := privateFileMode // the catalog and, with keys, keystores: owner-only
+	perm := privateFileMode
+	if includeKeys {
+		perm = 0o600 // carries keystores: owner-only
+	}
 	tmp, f, err := out.Create(name)
 	if err != nil {
 		return ExportResult{}, err

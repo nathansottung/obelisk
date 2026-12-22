@@ -2,6 +2,11 @@
 
 package main
 
-// Folder rights on Windows are ACLs, not modes; nothing is changed there.
-func tightenTopFiles(string) int             { return 0 }
-func tightenOwnedTree(string, ...string) int { return 0 }
+import "os"
+
+// privateFileMode stays 0644 on Windows: folder and file rights there are ACLs, not
+// modes, and nothing about them is changed.
+const privateFileMode os.FileMode = 0o644
+
+func tightenTopFiles(string) int           { return 0 }
+func tightenDataFolder(string, string) int { return 0 }

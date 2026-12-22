@@ -82,12 +82,15 @@ func TestPrivateModes_NewDataFolder(t *testing.T) {
 	}
 }
 
-// An existing data folder made with the old modes is tightened, once, and only what
-// Obelisk keeps in it; a symlink is left alone and not followed.
+// An existing data folder made with the old modes is tightened, once: the folder,
+// its plain files and the folders Obelisk keeps in it. Staging, an export folder and
+// a symlink's target are left as they are.
 func TestPrivateModes_ExistingFolderIsTightened(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "data")
 	sub := filepath.Join(dir, "scans")
-	for _, d := range []string{dir, sub} {
+	staging := filepath.Join(dir, "staging")
+	exports := filepath.Join(dir, "exports")
+	for _, d := range []string{dir, sub, staging, exports} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -95,44 +98,55 @@ func TestPrivateModes_ExistingFolderIsTightened(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	files := []string{filepath.Join(dir, "catalog.json"), filepath.Join(sub, "s1.json")}
-	for _, f := range files {
-		if err := os.WriteFile(f, []byte("{}"), 0o644); err != nil {
+	mk := func(p string) string {
+		if err := os.WriteFile(p, []byte("{}"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(f, 0o644); err != nil {
+		if err := os.Chmod(p, 0o644); err != nil {
 			t.Fatal(err)
 		}
+		return p
 	}
-	outside := filepath.Join(t.TempDir(), "elsewhere.txt")
-	if err := os.WriteFile(outside, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	cat, scan := mk(filepath.Join(dir, "catalog.json")), mk(filepath.Join(sub, "s1.json"))
+	pkg, exp := mk(filepath.Join(staging, "pkg.tar")), mk(filepath.Join(exports, "b.tar"))
+	outside := mk(filepath.Join(t.TempDir(), "elsewhere.txt"))
 	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
 	}
-	staging := filepath.Join(dir, "staging")
-	pkg := filepath.Join(staging, "pkg.tar")
-	if err := os.MkdirAll(staging, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(pkg, []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(pkg, 0o644); err != nil {
-		t.Fatal(err)
-	}
 
-	if n := tightenOwnedTree(dir, staging); n != 4 {
+	if n := tightenDataFolder(dir, ""); n != 4 {
 		t.Errorf("tightened %d entries, want 4 (the folder, scans, catalog.json, scans/s1.json)", n)
 	}
-	if n := tightenOwnedTree(dir, staging); n != 0 {
+	if n := tightenDataFolder(dir, ""); n != 0 {
 		t.Errorf("a second pass changed %d entries, want 0", n)
 	}
-	for p, want := range map[string]os.FileMode{dir: 0o700, sub: 0o700, files[0]: 0o600, files[1]: 0o600, pkg: 0o644, outside: 0o644, staging: 0o755} {
+	for p, want := range map[string]os.FileMode{dir: 0o700, sub: 0o700, cat: 0o600, scan: 0o600,
+		pkg: 0o644, exp: 0o644, outside: 0o644, staging: 0o755, exports: 0o755} {
 		if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != want {
 			t.Errorf("%s: %v, %v, want %v", p, fi, err, want)
 		}
+	}
+}
+
+// The escrow cache is tightened only where it is configured: a cache set elsewhere
+// is left to the code that fills it.
+func TestPrivateModes_EscrowCacheOnlyWhereConfigured(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	cache := filepath.Join(dir, "escrow-cache")
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if n := tightenDataFolder(dir, filepath.Join(t.TempDir(), "other")); n != 0 {
+		t.Errorf("changed %d entries with the cache configured elsewhere, want 0", n)
+	}
+	if n := tightenDataFolder(dir, ""); n != 1 {
+		t.Errorf("changed %d entries for the default cache, want 1", n)
 	}
 }
 
