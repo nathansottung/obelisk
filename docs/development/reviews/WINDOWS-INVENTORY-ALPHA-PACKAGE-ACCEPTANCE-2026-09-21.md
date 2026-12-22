@@ -13,7 +13,7 @@ The owner separately submitted Prompt 19 accepting the reviewed bounded Windows 
 - Implementation tree: a08fcf1f76e658cb896b615d16fd345eb1f7795d
 - Historical accepted runtime implementation: 8eb178bcb6f8f7367d2cb9aa75d2f4059d92a85c
 - Frozen artifact label: 0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local
-- ACCEPTED_LOCAL_ZIP_PATH: C:\Users\nsott\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip
+- ACCEPTED_LOCAL_ZIP_PATH: C:\Users\<you>\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip
 - ACCEPTED_LOCAL_ZIP_SHA256: f25125c46acca5635b2297305d849888fbded129281708875a64289c4b22c5de (14,394,065 bytes)
 - Original internal package-manifest SHA-256: 6fc6aca29d187b2487eef86a55859dbff6c1273975d81e113a1b99f7af02c98a
 - REVIEWED_SOURCE_MANIFEST_SHA256: 60ea696a91f4c467b543b381a93e6294813ed5030e557386722e55b1de6713a0
@@ -37,7 +37,7 @@ New scoped outputs require the corrected compatible packaged reader. The specifi
 
 The evidence commit follows the actual implementation above and adds only the explicit evidence/acceptance allowlist. Its own SHA, final local/tracking/live branch identities and NEXT_TASK_BASE_SHA are recorded after verification in the external receipt; this committed record does not claim advance remote success.
 
-Checkpoint evidence: C:\Users\nsott\AppData\Local\ObeliskDev\windows-package-publish-20260921-093258. The submitted instruction, initial identities/status/diff, two allowlists, source-to-blob mappings and exact commit/network outcomes are retained there. publication-receipt.md is the subsequent output. Raw reviewed source copies remain in the verified reviewer directory windows-package-review-20260921-090146; no wholesale historical evidence copy was needed. ZIPs/binaries, caches, runtime catalogs, screenshots/evidence trees, Figma/PDF/design exports and private data are excluded from new committed paths.
+Checkpoint evidence: C:\Users\<you>\AppData\Local\ObeliskDev\windows-package-publish-20260921-093258. The submitted instruction, initial identities/status/diff, two allowlists, source-to-blob mappings and exact commit/network outcomes are retained there. publication-receipt.md is the subsequent output. Raw reviewed source copies remain in the verified reviewer directory windows-package-review-20260921-090146; no wholesale historical evidence copy was needed. ZIPs/binaries, caches, runtime catalogs, screenshots/evidence trees, Figma/PDF/design exports and private data are excluded from new committed paths.
 
 The owner reported a negative scan; the prior alert remains unclassified. No false-positive or malware-free certification is made. Security controls remain unchanged; no old receipt helper, bypass, quarantine restore, installation or upload is authorized. Stop on a new detection or blocked required action.
 

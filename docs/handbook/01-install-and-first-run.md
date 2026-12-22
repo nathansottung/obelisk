@@ -57,11 +57,12 @@ Use the image built from this corrected source checkout, not an older release
 that may lack this initialization behavior. From the checkout directory:
 
 ```bash
-docker build -t ghcr.io/nathansottung/obelisk:latest .
+docker build -t ghcr.io/nathansottung/obelisk:local .
 ```
 
 Put your long random token in a private `.env` file as `OBELISK_AUTH_TOKEN=` followed
-by the token; keep it out of version control. Choose ONE storage mapping below.
+by the token, and add the line `OBELISK_VERSION=local` (the tag you just built; the
+Compose file refuses to start without it). Keep the file out of version control. Choose ONE storage mapping below.
 First-use publication requires a filesystem supporting hard links; unsupported
 storage is refused without replacing anything.
 
@@ -70,7 +71,7 @@ For **Docker run**, initialize the same named volumes that normal startup will u
 ```bash
 docker run --rm --name obelisk-init --pull never --env-file .env \
   -v mnemo-data:/data -v mnemo-staging:/staging \
-  ghcr.io/nathansottung/obelisk:latest \
+  ghcr.io/nathansottung/obelisk:local \
   -listen 127.0.0.1:7821 -data /data -init-config
 ```
 
@@ -81,7 +82,7 @@ another terminal and wait for the foreground command to return. Then run normall
 ```bash
 docker run -d --name obelisk --pull never --env-file .env -p 7821:7821 \
   -v mnemo-data:/data -v mnemo-staging:/staging \
-  ghcr.io/nathansottung/obelisk:latest \
+  ghcr.io/nathansottung/obelisk:local \
   -listen 0.0.0.0:7821 -data /data
 ```
 

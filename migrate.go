@@ -147,7 +147,7 @@ func (a *App) migrateDataDir(legacy, target string) (map[string]any, error) {
 		}
 		dst := filepath.Join(target, rel)
 		if d.IsDir() {
-			return os.MkdirAll(dst, 0o755)
+			return os.MkdirAll(dst, privateDirMode)
 		}
 		if !d.Type().IsRegular() {
 			return nil // skip symlinks / sockets / devices

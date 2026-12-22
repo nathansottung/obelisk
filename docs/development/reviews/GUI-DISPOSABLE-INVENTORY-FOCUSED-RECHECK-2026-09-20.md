@@ -17,9 +17,9 @@ This is a same-conversation Codex tool-assisted review, with source inspection, 
 Branch: `feat/gui-disposable-inventory`. Full HEAD and explicit complete inventory-patch parent: **`5bc3a58d7ea9ad8f6a963859e0b3e52be06b122b`**. The reviewed implementation is uncommitted working bytes, including untracked source/tests; HEAD alone is not this candidate. Index empty; no merge, rebase, cherry-pick, revert, sequencer or index-lock marker. No branch operation or remote lookup. No matching completed INVENTORY focused recheck existed at start.
 
 Reviewer evidence root **R**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-focused-20260920-191824`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-focused-20260920-191824`.
 
-Successful fixture/browser campaign **V** is `R/verified-run`. Author correction evidence **E** remains `C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-fix-20260920-163849`.
+Successful fixture/browser campaign **V** is `R/verified-run`. Author correction evidence **E** remains `C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-fix-20260920-163849`.
 
 Read the actual [implementation report](GUI-DISPOSABLE-INVENTORY-IMPLEMENTATION-2026-09-20.md), [substantive review](GUI-DISPOSABLE-INVENTORY-REVIEW-2026-09-20.md), [correction follow-up](GUI-DISPOSABLE-INVENTORY-REVIEW-FOLLOWUP-2026-09-20.md), relevant current handoff/next-actions/status/coverage entries, preview README, native representation/callers and CONTRIBUTING schema/build rules. No applicable AGENTS.md was found in the repository or checked ancestor locations.
 

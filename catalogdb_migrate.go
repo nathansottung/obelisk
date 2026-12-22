@@ -338,7 +338,7 @@ func catalogJSONUnchanged(jsonPath string, raw []byte) error {
 // if the process dies; the lock file is removed on release.
 func lockCatalogMove(dataDir string) (func(), error) {
 	path := filepath.Join(dataDir, catalogMoveLock)
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, privateFileMode)
 	if err != nil {
 		return nil, fmt.Errorf("cannot lock %s for the move: %w", dataDir, err)
 	}
@@ -866,7 +866,7 @@ func keepCatalogJSON(dataDir string, raw []byte, from int) (string, error) {
 		}
 	}
 	final := filepath.Join(dataDir, fmt.Sprintf("%s%d-%s", catalogPreSQLite, from, time.Now().UTC().Format("20060102-150405.000000000")))
-	tmp, err := writeStage(final, raw, 0o644)
+	tmp, err := writeStage(final, raw, privateFileMode)
 	if err != nil {
 		return "", err
 	}
@@ -888,7 +888,7 @@ func writeCatalogStub(jsonPath, backup string) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := writeStage(jsonPath, append(b, '\n'), 0o644)
+	tmp, err := writeStage(jsonPath, append(b, '\n'), privateFileMode)
 	if err != nil {
 		return err
 	}

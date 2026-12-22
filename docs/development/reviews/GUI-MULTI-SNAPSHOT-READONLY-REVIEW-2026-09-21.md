@@ -9,8 +9,8 @@ This is a same-session Codex review under the owner's submitted Prompt 23, with 
 - Branch: `feat/gui-multi-snapshot-readonly`.
 - Full HEAD and complete patch parent: `a099ddc7530d81a9f3206e426b81def5172b16ec`.
 - Index empty; no operation markers at entry. The candidate is uncommitted working bytes, not HEAD alone.
-- Author evidence root (`A`): `C:\Users\nsott\AppData\Local\ObeliskDev\gui-multi-snapshot-20260921-130125`.
-- Reviewer evidence root (`R`): `C:\Users\nsott\AppData\Local\ObeliskDev\gui-multi-snapshot-review-20260921-140103`.
+- Author evidence root (`A`): `C:\Users\<you>\AppData\Local\ObeliskDev\gui-multi-snapshot-20260921-130125`.
+- Reviewer evidence root (`R`): `C:\Users\<you>\AppData\Local\ObeliskDev\gui-multi-snapshot-review-20260921-140103`.
 - `A/candidate-identities.json` SHA-256: `481deb4373f7480b2fc2fa14f59c04583fcac31200d53afe503a87ddf69caa78`. All 308 listed current files matched. This is an identity inventory, not 308 audited implementation files.
 - `R/source` preserves those 308 actual candidate files before reviewer execution. Final rehash found no source-copy drift. Builds and runtime execution used this copy; it has no `.git` directory. Build-path/VCS differences from the author's binary are not asserted reproducible.
 - `R/complete-tracked.diff` preserves the complete tracked diff against the explicit parent. New files are preserved in `R/source`; `initial-context.json` and `initial-identities.json` retain the original checkout state.

@@ -92,7 +92,7 @@ func TestStageFiles_AreUniqueAndExclusive(t *testing.T) {
 		t.Cleanup(srv.Close)
 		dest := filepath.Join(t.TempDir(), "par2.tar.gz")
 		victim := plantAtStageName(t, dest+".part")
-		if err := fetchEscrowArtifact(srv.URL, dest, ""); err != nil {
+		if err := fetchEscrowArtifact(srv.URL, dest, sha256Hex([]byte("artifact"))); err != nil {
 			t.Fatal(err)
 		}
 		requireUntouched(t, victim, dest+".part")

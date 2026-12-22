@@ -15,7 +15,7 @@ operation was active. The new task branch was created at that parent. No remote
 lookup or publication replay was performed.
 
 Evidence root, abbreviated **R** below:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-recorded-comparison-20260921-153523`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-recorded-comparison-20260921-153523`.
 `submitted-prompt.txt` retains the complete authorization. `starting-checkpoint.json`,
 `starting-identities.json` and `starting-source/` retain the starting identity and
 actual tracked source bytes. The existing publication receipt under
@@ -217,7 +217,7 @@ services used ephemeral loopback ports; no owner process or workspace was used.
 Launch from the repository:
 
 ```powershell
-$r = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-recorded-comparison-20260921-153523'
+$r = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-recorded-comparison-20260921-153523'
 node scripts/gui-preview/server.mjs 0 --catalog "$r\comparison-inputs\a.json" --catalog "$r\comparison-inputs\b.json" --adapter "$r\output\reader.exe"
 # Open the printed URL; select Compare recorded snapshots and a reference.
 # Type stop followed by Enter, and wait for the reported server/reader exits.
@@ -233,7 +233,7 @@ Runtime/build evidence stays under R. No installations, network dependency fetch
 security changes/detections, private-data probes or media operations occurred.
 
 Frozen ZIP:
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`.
 Unchanged SHA-256: `f25125c46acca5635b2297305d849888fbded129281708875a64289c4b22c5de`.
 It contains neither this feature nor the preceding multi-snapshot development;
 new readers are not replacements for it.

@@ -12,7 +12,7 @@ This is the authorized correction and author validation in the same Codex conver
 
 Branch remains `feat/gui-catalog-readonly`; full HEAD/complete integration patch base remains `433cedac0a0f8a4e9dc67e3a1722b52c39c7cc6e`. Index empty. No merge/rebase/cherry-pick/revert/sequencer operation or index.lock found. No branch creation/switch, Git setup, remote lookup, staging, commit, push or merge.
 
-Task evidence root **E**: `C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-fix-20260920-131810`.
+Task evidence root **E**: `C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-fix-20260920-131810`.
 
 Before editing, the 261 working paths from the review's repo-before.json matched, and the separately added review report matched SHA-256 `ac4d75037745d1cf733571fabd0834297efb79ea9f343b5c249d67a1f9d3dc50`. All 262 starting files were copied and hash-verified into E/baseline, including new/untracked source/tests and excluded design inputs. E/before.json, status-before.txt, operations.json and before.patch retain the starting identities/status/diff. No existing matching correction was found; no applicable AGENTS.md was found. Current reports/README/living records and retained prompt history were consulted; embedded historical tasks were not replayed. The actual new submitted instruction is E/submitted-prompt.txt.
 
@@ -95,7 +95,7 @@ Inputs are copied or generated separately under E/inputs and E/inputs-regression
 From the repository root, use the retained corrected pair:
 
 ```powershell
-$task = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-fix-20260920-131810'
+$task = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-fix-20260920-131810'
 $reader = "$task\output\corrected-reader.exe"
 node scripts/gui-preview/server.mjs 0 --catalog "$task\inputs\alpha.json" --adapter $reader
 ```

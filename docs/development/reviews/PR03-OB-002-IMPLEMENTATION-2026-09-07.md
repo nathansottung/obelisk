@@ -18,7 +18,7 @@ redesign or file moves.
 
 ## 1. Checkpoint
 
-Verified before any edit: root `C:/Users/Nathaniel/Documents/Software Development/Mnemosyne/mnemo-go`,
+Verified before any edit: root `C:/Users/<you>/Documents/Software Development/Mnemosyne/mnemo-go`,
 branch `fix/obx-006-windows-unicode-tar` at HEAD `f98eedf3…`, **nothing staged**, no
 in-progress Git operation, and a clean tree apart from the expected untracked handoff and
 prompt bundles — which were left untouched and are not a reason to clean or stash.

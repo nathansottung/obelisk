@@ -28,6 +28,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -136,6 +137,14 @@ func keySheet(ref, note, fingerprint, pass string) string {
 
 var keySheetLineRe = regexp.MustCompile(`(?i)^\s*L\d+\s+(.*?)\s*\[([0-9a-f]{4})\]\s*$`)
 
+// keySheetNumRe reads a payload line's own number; the header lines carry the
+// total length and the fingerprint, which a pasted whole sheet checks the lines against.
+var (
+	keySheetNumRe    = regexp.MustCompile(`(?i)^\s*L(\d+)\s`)
+	keySheetLengthRe = regexp.MustCompile(`(?i)^\s*length:\s*(\d+)\s+characters\s*$`)
+	keySheetFprRe    = regexp.MustCompile(`(?i)^\s*fingerprint:\s*([0-9a-f]{64})\b`)
+)
+
 // KeySheetResult reports a parsed/verified sheet without ever returning the
 // secret itself.
 type KeySheetResult struct {
@@ -145,6 +154,10 @@ type KeySheetResult struct {
 	Fingerprint string   `json:"fingerprint"` // SHA-256 of the reconstructed passphrase
 	Length      int      `json:"length"`      // reconstructed passphrase length
 	Notes       []string `json:"notes,omitempty"`
+	// Complete is true when the sheet itself shows that no line is missing: its
+	// header gave a length and fingerprint and they agree with the lines. Payload
+	// lines alone cannot show that the last line is there.
+	Complete bool `json:"complete"`
 }
 
 // parseKeySheet reconstructs the passphrase from a typed/retyped sheet and
@@ -154,12 +167,27 @@ type KeySheetResult struct {
 func parseKeySheet(text string) (pass string, res KeySheetResult) {
 	var sb strings.Builder
 	n := 0
+	hdrLen, hdrFpr := -1, ""
+	var gaps []int // numbers the lines should have had, in the order read
 	for _, raw := range strings.Split(text, "\n") {
+		if m := keySheetLengthRe.FindStringSubmatch(raw); m != nil {
+			hdrLen, _ = strconv.Atoi(m[1])
+			continue
+		}
+		if m := keySheetFprRe.FindStringSubmatch(raw); m != nil {
+			hdrFpr = strings.ToLower(m[1])
+			continue
+		}
 		m := keySheetLineRe.FindStringSubmatch(raw)
 		if m == nil {
 			continue
 		}
 		n++
+		if nm := keySheetNumRe.FindStringSubmatch(raw); nm != nil {
+			if got, _ := strconv.Atoi(nm[1]); got != n {
+				gaps = append(gaps, n)
+			}
+		}
 		payload := strings.ReplaceAll(strings.ReplaceAll(m[1], " ", ""), "\t", "")
 		sb.WriteString(payload)
 		if !strings.EqualFold(lineCode(payload), m[2]) {
@@ -170,7 +198,19 @@ func parseKeySheet(text string) (pass string, res KeySheetResult) {
 	pass = sb.String()
 	res.Length = len(pass)
 	res.Fingerprint = passFingerprint(pass)
-	res.OK = n > 0 && len(res.BadLines) == 0
+	res.OK = n > 0 && len(res.BadLines) == 0 && len(gaps) == 0
+	if len(gaps) > 0 {
+		res.Notes = append(res.Notes, "the line numbers do not run L01, L02, … in order — a line is missing or out of place")
+	}
+	if n > 0 && hdrLen >= 0 && hdrLen != res.Length {
+		res.OK = false
+		res.Notes = append(res.Notes, fmt.Sprintf("the sheet says %d characters but the lines hold %d — a line is missing or cut short", hdrLen, res.Length))
+	}
+	if n > 0 && hdrFpr != "" && !strings.EqualFold(hdrFpr, res.Fingerprint) {
+		res.OK = false
+		res.Notes = append(res.Notes, "the lines do not match the fingerprint printed on the sheet")
+	}
+	res.Complete = res.OK && hdrLen == res.Length && hdrFpr != ""
 	if n == 0 {
 		res.Notes = append(res.Notes, "no payload lines found — paste the L01/L02/… PAYLOAD lines of the sheet")
 	} else if len(res.BadLines) > 0 {

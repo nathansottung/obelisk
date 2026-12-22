@@ -9,7 +9,7 @@ go 1.27.2
 
 // The Go toolchain for CI, release binaries, the container image and the Windows
 // package. The CI and release workflows read this line, CI checks that the
-// Dockerfile's GO_VERSION default matches it, and the Windows package builder
+// Dockerfile's golang base tag matches it, and the Windows package builder
 // refuses any other `go version`.
 toolchain go1.27.5
 

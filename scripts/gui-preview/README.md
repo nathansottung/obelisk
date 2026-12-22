@@ -8,7 +8,7 @@ inspect both full A/B labels, roots, recorded times and scopes, and explicitly
 accept relative-root alignment. No input is authoritative by default.
 
 ```powershell
-$comparison = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-recorded-comparison-20260921-153523'
+$comparison = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-recorded-comparison-20260921-153523'
 node scripts/gui-preview/server.mjs 0 --catalog "$comparison\comparison-inputs\a.json" --catalog "$comparison\comparison-inputs\b.json" --adapter "$comparison\output\reader.exe"
 # Open the printed loopback URL, then Compare recorded snapshots.
 # Type stop and press Enter; wait for the server and both reader exits.
@@ -48,7 +48,7 @@ The development server now accepts exactly two fixed startup inputs. This does
 not update the frozen Windows package. From the repository in PowerShell:
 
 ```powershell
-$multi = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-multi-snapshot-20260921-130125'
+$multi = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-multi-snapshot-20260921-130125'
 node scripts/gui-preview/server.mjs 0 --catalog "$multi\multi-inputs-v3\a.json" --catalog "$multi\multi-inputs-v3\b.json" --adapter "$multi\output\reader.exe"
 # Type stop and press Enter; wait for both reader exits and listener shutdown.
 ```
@@ -116,7 +116,7 @@ Requires preinstalled Node.js 24 (executed here with 24.19.0). No package instal
 From PowerShell:
 
 ```powershell
-Set-Location 'C:\Users\nsott\source\repos\obelisk'
+Set-Location 'C:\Users\<you>\source\repos\obelisk'
 node scripts/gui-preview/server.mjs 0
 ```
 
@@ -139,7 +139,7 @@ node --test --test-isolation=none scripts/gui-preview/preview.test.mjs
 Optional rendering check with an already installed Chrome (no package installation). Supply a **new**, absolute evidence directory under AppData; the harness refuses to reuse an existing directory. It starts a loopback server and headless browser with a disposable profile, captures screenshots and a browser accessibility tree, then stops and waits. A 90-second deadline bounds the run. Example:
 
 ```powershell
-node scripts/gui-preview/browser-check.mjs 'C:\Program Files\Google\Chrome\Application\chrome.exe' 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-preview-owner-check-NEW-TIMESTAMP'
+node scripts/gui-preview/browser-check.mjs 'C:\Program Files\Google\Chrome\Application\chrome.exe' 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-preview-owner-check-NEW-TIMESTAMP'
 ```
 
 The preview lives outside Go's embedded UI tree. The server serves an explicit asset allowlist (HTML, application, fixtures, stylesheet, catalog view and mode bootstrap), refuses other methods and unknown paths, and has no filesystem browsing or production API proxy. Static mode blocks browser connections; catalog mode permits its same-origin bounded query endpoint. Test harnesses and the process bridge are never served.
@@ -150,15 +150,15 @@ The current shell/Library/project references are readable and have been applied.
 
 The static launch above remains supported. The owner accepted its bounded visual milestone in the published GUI evidence commit; the historical implementation reports retain their original dispositions. Catalog mode is an uncommitted candidate with R1-R3 author corrections awaiting targeted reviewer recheck.
 
-Use only task-owned synthetic inputs. The correction task copied fixtures into `C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-fix-20260920-131810\inputs`, separately from its `output` directory, and prepared exact-ID/fault controls in `inputs-regression`. Original author/reviewer evidence remains unchanged. Native schema 8 is required; populated advanced sections (including profiles, assignments, events, snapshots and keys), retained file versions and spanned chunks are refused in this initial slice. Supported: collections, folders, current files, nonspanned chunks/copies, volumes and locations. File IDs are native logical-record identities, not deduplicated content IDs. A copy is shown for a current file only when chunk membership records the same file ID and hash.
+Use only task-owned synthetic inputs. The correction task copied fixtures into `C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-fix-20260920-131810\inputs`, separately from its `output` directory, and prepared exact-ID/fault controls in `inputs-regression`. Original author/reviewer evidence remains unchanged. Native schema 8 is required; populated advanced sections (including profiles, assignments, events, snapshots and keys), retained file versions and spanned chunks are refused in this initial slice. Supported: collections, folders, current files, nonspanned chunks/copies, volumes and locations. File IDs are native logical-record identities, not deduplicated content IDs. A copy is shown for a current file only when chunk membership records the same file ID and hash.
 
 Reader limits: 4 MiB input; 1000 files; 100 rows per collection/folder/chunk/volume/location table; 1000 potential membership-copy combinations; 4096-byte strings; native file size must be explicit. Queries reuse native `Store.Search`: relative-path substring (256 UTF-8 bytes) and SHA-256 prefix (64 bytes), combined as AND, up to 1000 results. Retired collections are excluded from the native default search. A busy reader refuses a concurrent request with 503 instead of mixing responses. Queries do not read the input again or search source folders. No automatic reload or browser input picker exists; stop/relaunch to select another file.
 
 Build and fixture setup, from repository root, using the already installed toolchain/cache (no downloads):
 
 ```powershell
-$task = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-fix-20260920-131810'
-$env:GOMODCACHE = 'C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod'
+$task = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-fix-20260920-131810'
+$env:GOMODCACHE = 'C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod'
 # go.mod now requires Go 1.27.2 or newer: for a rebuild, use the path of one.
 $go = "$env:GOMODCACHE\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\go.exe"
 $env:GOTOOLCHAIN = 'local'
@@ -238,7 +238,7 @@ Use **only newly generated expendable directories**, with separate source and ou
 Executed checkpoint (from repository root):
 
 ```powershell
-$task = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-20260920-145714'
+$task = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-20260920-145714'
 $reader = "$task\output\inventory-reader-bounded.exe"
 # A completed, retained snapshot is ready for read-only viewing:
 node scripts/gui-preview/server.mjs 0 --catalog "$task\snapshots\alpha-final.json" --adapter $reader
@@ -300,7 +300,7 @@ Each new snapshot records its effective policy and observed entry/regular/includ
 Current retained output and viewer command, from the repository root:
 
 ```powershell
-$task = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-fix-20260920-163849'
+$task = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-fix-20260920-163849'
 $reader = "$task\output\corrected-reader.exe"
 node scripts/gui-preview/server.mjs 0 --catalog "$task\snapshots\on.json" --adapter $reader
 # Open the printed loopback URL. Type stop, press Enter, and wait.
@@ -327,7 +327,7 @@ Genuine older no-history forms (missing `audit`, `audit:null`, `audit:[]`) still
 Actual newly built binary and retained generated snapshot:
 
 ```powershell
-$task = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-scope-fix-20260920-194852'
+$task = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-scope-fix-20260920-194852'
 $reader = "$task\output\corrected-reader.exe"
 node scripts/gui-preview/server.mjs 0 --catalog "$task\snapshots\on.json" --adapter $reader
 # Open the printed loopback URL. Type stop, press Enter, and wait for termination.
@@ -342,7 +342,7 @@ Publication closeout documentation: owner accepted the bounded Windows milestone
 
 Newly scoped catalogs require the corrected compatible inventory/preview reader from implementation 8eb178bcb6f8f7367d2cb9aa75d2f4059d92a85c. The previously identified pre-correction uncommitted reader (SHA-256 bc7e1fc73ec1121fa8c4523b8ae3b6917db91abf1760138089cd82433b374a69) refuses populated Audit scope; this documented refusal is not corruption or universal backward compatibility. Supported older unscoped catalogs remain readable with scope UNKNOWN, never inferred OFF/zero. Pair outputs and readers by their documented source/build identities; an earlier prepared executable is not automatically suitable. Do not remove or rewrite scope metadata to make an older reader accept a catalog. No automatic catalog migration is performed.
 
-Use the retained corrected reader and output identities in the closing report, or build this exact implementation with the already documented go build -o <new-reader-output.exe> . command and isolated offline build environment. The finite producer syntax and new-output prerequisites above remain unchanged. Never overwrite retained binaries or snapshots. No executable was rebuilt during this publication. The final evidence tip and live remote verification are recorded in C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-publish-20260920-212106\publication-receipt.md.
+Use the retained corrected reader and output identities in the closing report, or build this exact implementation with the already documented go build -o <new-reader-output.exe> . command and isolated offline build environment. The finite producer syntax and new-output prerequisites above remain unchanged. Never overwrite retained binaries or snapshots. No executable was rebuilt during this publication. The final evidence tip and live remote verification are recorded in C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-publish-20260920-212106\publication-receipt.md.
 
 
 ## Local Windows developer-alpha package candidate - 2026-09-20

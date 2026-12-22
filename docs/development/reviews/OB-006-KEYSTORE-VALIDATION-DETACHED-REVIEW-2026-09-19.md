@@ -4,12 +4,12 @@ READY_FOR_OWNER_REVIEW
 
 Provenance: AI review with new source inspection and command executions under the current user request, continuing the existing conversation. Not a separate model context or human certification. The previous same-session review is preserved as evidence; its verdict is not adopted as this review conclusion.
 
-Root: C:\Users\nsott\source\repos\obelisk
+Root: C:\Users\<you>\source\repos\obelisk
 Branch: fix/ob-006-keystore-validation
 Full HEAD / explicit review base: 0dc7d5399c6889e015aebc9ba02e694a909d6e9c
 No staged entries or Git operation found. No AGENTS.md found in the repository or ancestor chain.
 
-Evidence directory: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919
+Evidence directory: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919
 
 ## Candidate identities (SHA-256)
 
@@ -22,25 +22,25 @@ All four match the implementation report and retained green bytes. Hashes identi
 
 The retained parent red/ copy was verified against all 208 explicit-base Git blobs; its extra portable regression file matches the candidate. That disposable copy will be used for new parent-control execution, with fresh temporary directories/logs. No parent source or checkout reversal.
 
-Check list-target: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919\list-target-execution.json; raw logs logs/list-target.stdout and .stderr.
+Check list-target: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919\list-target-execution.json; raw logs logs/list-target.stdout and .stderr.
 
-Check list-safety: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919\list-safety-execution.json; raw logs logs/list-safety.stdout and .stderr.
+Check list-safety: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919\list-safety-execution.json; raw logs logs/list-safety.stdout and .stderr.
 
-Check list-red: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919\list-red-execution.json; raw logs logs/list-red.stdout and .stderr.
+Check list-red: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919\list-red-execution.json; raw logs logs/list-red.stdout and .stderr.
 
-Check target: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919\target-execution.json; raw logs logs/target.stdout and .stderr.
+Check target: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919\target-execution.json; raw logs logs/target.stdout and .stderr.
 
-Check safety: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919\safety-execution.json; raw logs logs/safety.stdout and .stderr.
+Check safety: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919\safety-execution.json; raw logs logs/safety.stdout and .stderr.
 
-Check red: FINISHED, native exit 1; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919\red-execution.json; raw logs logs/red.stdout and .stderr.
+Check red: FINISHED, native exit 1; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919\red-execution.json; raw logs logs/red.stdout and .stderr.
 
-Check build: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919\build-execution.json; raw logs logs/build.stdout and .stderr.
+Check build: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919\build-execution.json; raw logs logs/build.stdout and .stderr.
 
-Check vet: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919\vet-execution.json; raw logs logs/vet.stdout and .stderr.
+Check vet: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919\vet-execution.json; raw logs logs/vet.stdout and .stderr.
 
-Check format: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919\format-execution.json; raw logs logs/format.stdout and .stderr.
+Check format: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919\format-execution.json; raw logs logs/format.stdout and .stderr.
 
-Check version: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919\version-execution.json; raw logs logs/version.stdout and .stderr.
+Check version: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919\version-execution.json; raw logs logs/version.stdout and .stderr.
 
 ## Contract review
 
@@ -106,7 +106,7 @@ All three list commands completed before tests. Exact enumerated names are in lo
     "C:\Program Files\Go\bin\go.exe" test -mod=readonly -count=1 -json -run ^(TestKeystoreValidation_|TestRenameCompat_KeystoreMarkers$|TestRecoveryKitWritesKeyPages$|TestAppBackup_IncludeKeys$) -timeout 3m .
     "C:\Program Files\Go\bin\go.exe" test -mod=readonly -count=1 -json -run ^(TestOpenStore_|TestAtomicRename_|TestDurableCompletion_|TestJobsUI_|TestCatalog|TestWriteCatalog_) -skip TestCatalogScale$ -timeout 3m .
     "C:\Program Files\Go\bin\go.exe" test -mod=readonly -count=1 -json -run ^TestKeystoreValidation_ -timeout 3m .
-    "C:\Program Files\Go\bin\go.exe" build -mod=readonly -o C:\Users\nsott\AppData\Local\ObeliskDev\ob006-detached-review-20260919\build\obelisk.exe .
+    "C:\Program Files\Go\bin\go.exe" build -mod=readonly -o C:\Users\<you>\AppData\Local\ObeliskDev\ob006-detached-review-20260919\build\obelisk.exe .
     "C:\Program Files\Go\bin\go.exe" vet -mod=readonly ./...
     gofmt -l [all root Go files; exact list in format-execution.json]
     "C:\Program Files\Go\bin\go.exe" version
