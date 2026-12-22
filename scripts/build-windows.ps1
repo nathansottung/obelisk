@@ -128,7 +128,7 @@ foreach ($n in 'CGO_ENABLED', 'GOOS', 'GOARCH', 'GOTOOLCHAIN') {
 }
 try {
     Write-Output "Building Obelisk $stamp (windows/amd64)"
-    Invoke-Git archive --format=tar.gz "--prefix=obelisk-$stamp/" -o $escrowFile HEAD | Out-Null
+    Invoke-Git archive --format=tar.gz "--prefix=obelisk-$stamp/" "--output=$escrowFile" HEAD | Out-Null
 
     $env:CGO_ENABLED = '0'
     $env:GOOS = 'windows'
