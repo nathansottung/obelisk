@@ -29,143 +29,153 @@ import (
 	"testing"
 )
 
+// writeEntry is one allow-list entry: why the function may write, and the
+// watched functions it may reach (space-separated, as the scan names them). Any
+// other watched call in the function fails the test, and so does a listed one
+// that is no longer reached, so an entry that covers a large function (an API
+// handler) cannot hide a new write.
+type writeEntry struct {
+	why     string
+	callees string
+}
+
 // writableOpenAllowed lists "file:Function" -> why that function opens for
 // writing. One entry covers every writable open in the function.
-var writableOpenAllowed = map[string]string{
+var writableOpenAllowed = map[string]writeEntry{
 	// Obelisk's own data folder (catalog, locks, new data folder).
-	"catalog_recover.go:installRecoveredCatalog": "claims a new data folder with its owner file (O_EXCL) during catalog recovery",
-	"catalogdb_backup.go:stageRestoreDB":         "stages a backup's catalog.db beside the catalog in the data folder (O_EXCL, a new stage name)",
-	"catalogdb_backup.go:vacuumCopy":             "writes a new copy of the catalog database to a destination that must not exist (O_EXCL)",
-	"catalogdb_backup.go:syncFile":               "opens a file just written, to flush it to disk; writes no bytes",
-	"catalogdb_copy_values.go:checkOlderDBCopy":  "makes a private temporary copy of a database copy so the original is not changed",
-	"catalogdb_migrate.go:lockCatalogMove":       "creates the data folder's move lock file (no bytes written)",
-	"dataowner.go:lockDataDir":                   "creates the data folder's owner and lock file (no bytes written to a source)",
-	"keystore_lock.go:lockKeystores":             "creates the lock file beside each keystore the user set (no bytes written)",
-	"keystore_lock.go:flushFile":                 "opens a keystore just written, to flush it to disk; writes no bytes",
+	"catalog_recover.go:installRecoveredCatalog": {"claims a new data folder with its owner file (O_EXCL) during catalog recovery", "main.acquireDataDir main.trialCatalogOpen main.writeStage os.OpenFile"},
+	"catalogdb_backup.go:stageRestoreDB":         {"stages a backup's catalog.db beside the catalog in the data folder (O_EXCL, a new stage name)", "main.checkDBCopy os.OpenFile"},
+	"catalogdb_backup.go:vacuumCopy":             {"writes a new copy of the catalog database to a destination that must not exist (O_EXCL)", "os.OpenFile"},
+	"catalogdb_backup.go:syncFile":               {"opens a file just written, to flush it to disk; writes no bytes", "os.OpenFile"},
+	"catalogdb_copy_values.go:checkOlderDBCopy":  {"makes a private temporary copy of a database copy so the original is not changed", "main.checkDBCopy os.CreateTemp"},
+	"catalogdb_migrate.go:lockCatalogMove":       {"creates the data folder's move lock file (no bytes written)", "os.OpenFile"},
+	"dataowner.go:lockDataDir":                   {"creates the data folder's owner and lock file (no bytes written to a source)", "os.OpenFile"},
+	"keystore_lock.go:lockKeystores":             {"creates the lock file beside each keystore the user set (no bytes written)", "os.OpenFile"},
+	"keystore_lock.go:flushFile":                 {"opens a keystore just written, to flush it to disk; writes no bytes", "os.OpenFile"},
 	// Files written for the user, always a new name and never over an existing file.
-	"tarpkg.go:writePackageTar":            "writes the package tar to a new name (O_EXCL) in the staging folder; the source is only read",
-	"tarpkg.go:extractTarFile":             "restores a tar member into the restore folder's held root, a new name only (O_EXCL), never outside the root",
-	"outfolder.go:outFolder.Create":        "a new staged file (O_EXCL) in a held output folder; the folder was checked against the sources when it was opened",
-	"scratch.go:writeNewFile":              "writes a new file (O_EXCL) in a folder the same operation just made",
-	"gui_inventory.go:produceGUIInventory": "stages the inventory file under a new temporary name (os.CreateTemp) in the output's parent folder, after the output path was checked",
+	"tarpkg.go:writePackageTar":            {"writes the package tar to a new name (O_EXCL) in the staging folder; the source is only read", "os.OpenFile"},
+	"tarpkg.go:extractTarFile":             {"restores a tar member into the restore folder's held root, a new name only (O_EXCL), never outside the root", "(*os.Root).OpenFile"},
+	"outfolder.go:outFolder.Create":        {"a new staged file (O_EXCL) in a held output folder; the folder was checked against the sources when it was opened", "(*os.Root).OpenFile"},
+	"scratch.go:writeNewFile":              {"writes a new file (O_EXCL) in a folder the same operation just made", "os.OpenFile"},
+	"gui_inventory.go:produceGUIInventory": {"stages the inventory file under a new temporary name (os.CreateTemp) in the output's parent folder, after the output path was checked", "os.CreateTemp"},
 	// Staging that is renamed into place by a gated publish.
-	"rename_retry.go:createStage":              "a new, uniquely named staging file (os.CreateTemp, O_EXCL) beside its final name; renamed into place by renameReplacing",
-	"ownerfile_other.go:createOwnerOnlyTemp":   "a new owner-only (0600) temporary file in the folder given; os.CreateTemp is O_EXCL",
-	"ownerfile_windows.go:createOwnerOnlyTemp": "a new owner-only temporary file, CREATE_NEW with a private ACL set at creation",
-	"deststage_unix.go:createDestStage":        "the destination's staging file, created O_EXCL inside a private (0700) staging folder held by handle",
-	"deststage_windows.go:createDestStage":     "the destination's staging file, FILE_CREATE inside a private staging folder held by handle",
+	"rename_retry.go:createStage":              {"a new, uniquely named staging file (os.CreateTemp, O_EXCL) beside its final name; renamed into place by renameReplacing", "main.createOwnerOnlyTemp os.CreateTemp"},
+	"ownerfile_other.go:createOwnerOnlyTemp":   {"a new owner-only (0600) temporary file in the folder given; os.CreateTemp is O_EXCL", "os.CreateTemp"},
+	"ownerfile_windows.go:createOwnerOnlyTemp": {"a new owner-only temporary file, CREATE_NEW with a private ACL set at creation", "golang.org/x/sys/windows.CreateFile"},
+	"deststage_unix.go:createDestStage":        {"the destination's staging file, created O_EXCL inside a private (0700) staging folder held by handle", "(*os.Root).OpenFile"},
+	"deststage_windows.go:createDestStage":     {"the destination's staging file, FILE_CREATE inside a private staging folder held by handle", "golang.org/x/sys/windows.NtCreateFile"},
 	// Opens that write nothing.
-	"durable_publish.go:flushFileIn":               "Windows only: FlushFileBuffers needs write access; opens a file already there and writes no bytes",
-	"deststage_windows.go:flushFolder":             "reopens a folder already there with FILE_WRITE_DATA only so FlushFileBuffers is allowed; writes no bytes",
-	"destprivate_windows.go:openFolderForSecurity": "opens a folder for WRITE_DAC only when asked to set its permissions; no file data is written",
+	"durable_publish.go:flushFileIn":               {"Windows only: FlushFileBuffers needs write access; opens a file already there and writes no bytes", "(*os.Root).OpenFile"},
+	"deststage_windows.go:flushFolder":             {"reopens a folder already there with FILE_WRITE_DATA only so FlushFileBuffers is allowed; writes no bytes", "golang.org/x/sys/windows.NtCreateFile"},
+	"destprivate_windows.go:openFolderForSecurity": {"opens a folder for WRITE_DAC only when asked to set its permissions; no file data is written", "golang.org/x/sys/windows.CreateFile"},
 	// Callers of the program's own file-creating helpers (createStage,
 	// createOwnerOnlyTemp, createDestStage, writeNewFile, outFolder.Create): each
 	// one writes a new name only, in a folder it was given or has just made.
-	"appbackup.go:App.exportAppBackupInto":            "outFolder.Create: the app backup's files, in an output folder checked against the sources",
-	"catalog_export.go:App.ExportPortableCatalog":     "outFolder.Create: the portable catalog export, in an output folder checked against the sources",
-	"outfolder.go:outFolder.WriteFile":                "outFolder.Create: a new file in the held output folder",
-	"outfolder.go:outFolder.CopyIn":                   "outFolder.Create: a copy of a file into the held output folder",
-	"span.go:App.spanWriteNext":                       "outFolder.Create: the next span segment, in the destination folder held and checked against the sources",
-	"writer.go:App.writeChunk":                        "outFolder.Create: a package's files, in the destination folder held and checked against the sources",
-	"bagit.go:writeBagItTags":                         "writeNewFile: the bag's tag files, in the new bag folder the export just made",
-	"catalog_recover.go:trialCatalogOpenOn":           "writeNewFile: a trial copy of the catalog in a scratch folder made for the check",
-	"catalogdb_backup.go:stageRestoreImport":          "writeNewFile: a copy of the backup's catalog in the work folder this operation made",
-	"pipeline.go:App.BuildChunk":                      "writeNewFile: build files, in the build's own new staging folder",
-	"pipeline.go:writeManifest":                       "writeNewFile: the manifest, in the build's own new staging folder",
-	"pipeline.go:writeRestoreTxt":                     "writeNewFile: RESTORE.txt and its sidecars, in the build's own new staging folder",
-	"store.go:Store.backupBeforeMigrate":              "writeNewFile: a copy of the catalog beside it before a migration, a new name",
-	"store.go:Store.dailyBackup":                      "writeNewFile: the day's copy of the catalog beside it, a new name",
-	"compare.go:App.saveCompareRun":                   "createStage: the saved comparison run, in the data folder's compare folder",
-	"escrow.go:fetchEscrowArtifact":                   "createStage: a download into the escrow cache folder",
-	"mirror.go:mirrorCopyFile":                        "createStage: a mirror copy on the destination, whose folder is checked against the sources first",
-	"rename_retry.go:writeStage":                      "createStage: stages bytes beside their final name; renamed into place by renameReplacing",
-	"session_signin.go:sessionAuth.publishSigninFile": "createStage: this run's sign-in file in Obelisk's private sign-in folder",
-	"span.go:rejoinSegments":                          "createStage: the rejoined file, in the output folder the caller gave",
-	"store.go:Store.writeCatalogJSON":                 "createStage: the catalog (catalog.json) in the data folder",
-	"writer.go:copyFileAs":                            "createStage: a file copy on the destination, folder checked against the sources first",
-	"writer.go:ringCopy":                              "createStage: a copy through the ring buffer to its destination, folder checked against the sources first",
-	"config.go:App.publishConfig":                     "createOwnerOnlyTemp: the settings file, in the data folder",
-	"session_signin.go:openSignInLink":                "createOwnerOnlyTemp: the sign-in page, in Obelisk's private sign-in folder",
-	"destroot_stage.go:DestRoot.stagingFor":           "createDestStage: the staging file of a destination root that was checked against the sources",
-	"writecheck.go:runWriteProbe":                     "probeFS.OpenFile: the write check's own probe file, removed after",
-	"appbackup.go:preRestoreWriteFile":                "writeSecretFile: the safety copy of a file taken before an app-backup restore, in the data folder",
-	"appbackup.go:App.RestoreAppBackup":               "writeStage: restored members staged beside the live files in the data folder (gate-only)",
-	"burner.go:App.BurnNextOn":                        "writeStage: COPY-ID.txt in a staged package Obelisk built",
-	"catalogdb_migrate.go:keepCatalogJSON":            "writeStage: keeps catalog.json's bytes beside it in the data folder",
-	"catalogdb_migrate.go:writeCatalogStub":           "writeStage: the catalog.json pointer in the data folder",
-	"escrow.go:writeEscrowDownloads":                  "writeStage: the escrow cache's record of its downloads",
-	"heldsettings.go:App.saveHeldSettings":            "writeStage: settings held from a restore, in the data folder",
-	"keystore_lock.go:App.publishKeystore":            "writeStage: a keystore and its previous generation, at the paths the user set (checked against the sources when saved)",
-	"migrate.go:App.migrateDataDir":                   "copyFile: copies Obelisk's own files into the new data folder",
-	"per_copy.go:App.refillFrom":                      "rejoinSegments: the rejoined payload in the staging folder being refilled",
-	"per_copy.go:copyFolderInto":                      "copyFile: files from a copy into the staging folder being refilled",
-	"per_copy.go:copyOwnFiles":                        "copyFile: Obelisk's own files from a copy into the staging folder being refilled",
-	"per_copy.go:copyNamedFrom":                       "copyFile: named sidecars from a copy into the staging folder being refilled",
-	"pipeline.go:writeStoreObserved":                  "writeStage: a keystore, at the path the user set (checked against the sources when saved)",
-	"repair_make.go:App.makeRepairSet":                "copyFile: a second name for the payload in the repair work folder made inside the staged package",
-	"restore_guard.go:copyForRepair":                  "copyFile: the payload and its par2 files into a work folder the restore made; the copy's folder is only read",
-	"restore_notice.go:App.saveRestoreNote":           "writeSecretFile: the restore note, in the data folder",
-	"scanhistory.go:App.recordScan":                   "writeStage: the scan history, in the data folder",
-	"store.go:Store.writeJobsRows":                    "writeStage: the job board, in the data folder",
-	"writer.go:App.RestoreChunk":                      "rejoinSegments: the rejoined payload in the restore's own work folder",
-	"writer.go:copyFile":                              "copyFileAs: a copy to a destination path the caller gives (no replace)",
-	"writer.go:copyFileOver":                          "copyFileAs: replaces only through the delete gate (copyFileOverCallers)",
-	"rename_retry.go:writeSecretFile":                 "writeStage: owner-only (0600) file; callers are listed",
-	"appbackup.go:App.ExportAppBackup":                "exportAppBackupInto: a new app-backup file in the folder the user chose (checked against the sources)",
-	"appbackup.go:App.autoExportInto":                 "exportAppBackupInto: a new app-backup file in the automatic export folder (checked against the sources)",
-	"appbackup.go:App.exportAppBackupTo":              "exportAppBackupInto: a new app-backup file at the path given (checked against the sources)",
-	"appbackup.go:App.maybeAutoExport":                "autoExportInto: the automatic export folder (checked against the sources)",
-	"appbackup.go:finishAutoExport":                   "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
-	"appbackup.go:App.copyPreRestore":                 "preRestoreWriteFile: a safety copy of a file in the data folder before a restore",
-	"bagit.go:App.exportBagForChunks":                 "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
-	"burner.go:App.carryEccToNextDisc":                "copyFileOver: replaces a staged .ecc file Obelisk made (copyFileOverCallers)",
-	"catalog_recover.go:runCatalogRecovery":           "installRecoveredCatalog: a new data folder the user named, claimed with its owner file",
-	"catalog_upgrade.go:App.runCatalogUpgrade":        "migrateCatalogToDB: moves the data folder's own catalog into catalog.db",
-	"catalogdb_backup.go:checkDBCopy":                 "checkOlderDBCopy: a private temporary copy beside the file checked",
-	"catalogdb_backup.go:dbBackend.dailyBackup":       "snapshot: a new copy of the catalog database in the data folder",
-	"catalogdb_backup.go:dbBackend.snapshot":          "vacuumCopy and checkDBCopy: a new catalog database copy in the data folder",
-	"catalogdb_backup.go:init":                        "stageRestoreImport is stored as a value for the app-backup restore (gate-only)",
-	"catalogdb_migrate.go:finishCatalogMove":          "keepCatalogJSON, replaceWithStub: the data folder's own catalog files",
-	"catalogdb_migrate.go:migrateCatalogToDB":         "moveCatalog, finishCatalogMove: the data folder's own catalog files",
-	"catalogdb_migrate.go:moveCatalog":                "keepCatalogJSON, replaceWithStub: the data folder's own catalog files",
-	"catalogdb_migrate.go:replaceWithStub":            "writeCatalogStub: the catalog.json pointer in the data folder",
-	"catalogdb_store.go:init":                         "openDBBackend is stored as the opener of the catalog database in the data folder",
-	"catalogdb_store.go:openDBBackend":                "migrateCatalogToDB: the data folder's own catalog files",
-	"copy_id.go:writeCopyIDFile":                      "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
-	"escrow.go:App.FetchEscrowCache":                  "fetchEscrowArtifact: downloads into the escrow cache folder",
-	"escrow.go:App.WriteEscrowBundle":                 "writeEscrowBundleIn, outFolder.WriteFile: a new bundle folder in the output folder (checked against the sources)",
-	"escrow.go:App.placeEscrowFile":                   "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
-	"escrow.go:App.writeEscrowBundleIn":               "placeEscrowFile and outFolder.WriteFile: into the new bundle folder in a held output folder",
-	"escrow.go:App.writeEscrowBundleTo":               "writeEscrowBundleIn: a new bundle in the output folder given (checked against the sources)",
-	"escrow.go:publishEscrowDownload":                 "writeEscrowDownloads: the cache's record of its downloads",
-	"finalize.go:App.writeFinalizeSidecar":            "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened; and writeSidecarEscrow",
-	"finalize.go:App.writeSidecarEscrow":              "writeEscrowBundleTo: the seal sidecar's folder on the medium (checked against the sources)",
-	"keystore_lock.go:App.recoverKeystore":            "publishKeystore: a keystore at a path the user set (checked against the sources when saved)",
-	"migrate.go:App.MigrateLegacyDataDir":             "migrateDataDir: copies Obelisk's own files into the new data folder",
-	"pipeline.go:App.GenerateKey":                     "publishKeystore, recoverKeystore: the keystores at the paths the user set (checked against the sources when saved)",
-	"pipeline.go:App.syncKeystores":                   "publishKeystore, recoverKeystore: the keystores at the paths the user set (checked against the sources when saved)",
-	"pipeline.go:writeStore":                          "writeStoreObserved: a keystore at the given path (only the keystore paths the user set)",
-	"recoverykit.go:App.BuildRecoveryKit":             "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened; and writeEscrowBundleTo",
-	"removal.go:App.writeStructureExportTo":           "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
-	"repair_make.go:App.makeRepairFiles":              "makeRepairSet: a work folder inside the staged package",
-	"span.go:copyPar2Set":                             "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
-	"span.go:copySidecars":                            "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
-	"tarpkg.go:extractTarRecording":                   "extractTarFile: members restored into the held restore root",
-	"appbackup.go:App.reopenAfterRefusal":             "OpenStore: reopens the app's own data folder",
-	"bagit.go:App.ExportBag":                          "exportBagForChunks: a new bag in a held output folder, checked against the sources",
-	"bagit.go:App.ExportPackageBag":                   "exportBagForChunks: a new bag in a held output folder, checked against the sources",
-	"catalog_recover.go:trialCatalogOpen":             "trialCatalogOpenOn: a scratch folder made for the check (the system temp folder, or inside the new data folder being recovered)",
-	"dataowner.go:acquireDataDir":                     "lockDataDir: the owner and lock file of the data folder",
-	"gui_inventory.go:runGUIInventory":                "produceGUIInventory: the inventory file at the absolute output path given on the command line; checked for shape and same-folder, not against registered sources (a disposable run with no catalog)",
-	"main.go:main":                                    "OpenStore, acquireDataDir: the app's own data folder; runGUIInventory: the command-line inventory",
-	"main.go:api":                                     "API handlers: RestoreChunk and RestoreFileVersion (restore guard), ExportBag, ExportPackageBag, ExportAppBackup and BuildRecoveryKit (outFolderGate); each user-chosen folder is checked against the sources before the call. One entry covers the whole handler, so review any new write call added there",
-	"store.go:OpenStore":                              "openStore: the app's own data folder",
-	"store.go:openStore":                              "openStoreOn: the app's own data folder",
-	"store.go:openStoreOn":                            "acquireDataDir: the app's own data folder",
-	"versions.go:App.RestoreFileVersion":              "RestoreChunk: restores into a folder checked by the restore guard (openRestoreTarget)",
+	"appbackup.go:App.exportAppBackupInto":            {"outFolder.Create: the app backup's files, in an output folder checked against the sources", "(*main.outFolder).Create (*main.outFolder).WriteFile"},
+	"catalog_export.go:App.ExportPortableCatalog":     {"outFolder.Create: the portable catalog export, in an output folder checked against the sources", "(*main.outFolder).Create (*main.outFolder).WriteFile"},
+	"outfolder.go:outFolder.WriteFile":                {"outFolder.Create: a new file in the held output folder", "(*main.outFolder).Create"},
+	"outfolder.go:outFolder.CopyIn":                   {"outFolder.Create: a copy of a file into the held output folder", "(*main.outFolder).Create"},
+	"span.go:App.spanWriteNext":                       {"outFolder.Create: the next span segment, in the destination folder held and checked against the sources", "(*main.outFolder).Create main.writeCopyIDFile"},
+	"writer.go:App.writeChunk":                        {"outFolder.Create: a package's files, in the destination folder held and checked against the sources", "(*main.outFolder).CopyIn (*main.outFolder).Create main.writeCopyIDFile"},
+	"bagit.go:writeBagItTags":                         {"writeNewFile: the bag's tag files, in the new bag folder the export just made", "main.writeNewFile"},
+	"catalog_recover.go:trialCatalogOpenOn":           {"writeNewFile: a trial copy of the catalog in a scratch folder made for the check", "main.migrateCatalogToDB main.openStoreOn main.writeNewFile"},
+	"catalogdb_backup.go:stageRestoreImport":          {"writeNewFile: a copy of the backup's catalog in the work folder this operation made", "main.checkDBCopy main.migrateCatalogToDB main.vacuumCopy main.writeNewFile"},
+	"pipeline.go:App.BuildChunk":                      {"writeNewFile: build files, in the build's own new staging folder", "main.writeBagItTags main.writeManifest main.writeNewFile main.writePackageTar main.writeRestoreTxt"},
+	"pipeline.go:writeManifest":                       {"writeNewFile: the manifest, in the build's own new staging folder", "main.writeNewFile"},
+	"pipeline.go:writeRestoreTxt":                     {"writeNewFile: RESTORE.txt and its sidecars, in the build's own new staging folder", "main.writeNewFile"},
+	"store.go:Store.backupBeforeMigrate":              {"writeNewFile: a copy of the catalog beside it before a migration, a new name", "main.writeNewFile"},
+	"store.go:Store.dailyBackup":                      {"writeNewFile: the day's copy of the catalog beside it, a new name", "main.writeNewFile"},
+	"compare.go:App.saveCompareRun":                   {"createStage: the saved comparison run, in the data folder's compare folder", "main.createStage"},
+	"escrow.go:fetchEscrowArtifact":                   {"createStage: a download into the escrow cache folder", "main.createStage main.publishEscrowDownload"},
+	"mirror.go:mirrorCopyFile":                        {"createStage: a mirror copy on the destination, whose folder is checked against the sources first", "main.createStage"},
+	"rename_retry.go:writeStage":                      {"createStage: stages bytes beside their final name; renamed into place by renameReplacing", "main.createStage"},
+	"session_signin.go:sessionAuth.publishSigninFile": {"createStage: this run's sign-in file in Obelisk's private sign-in folder", "main.createStage"},
+	"span.go:rejoinSegments":                          {"createStage: the rejoined file, in the output folder the caller gave", "main.copyFile main.createStage"},
+	"store.go:Store.writeCatalogJSON":                 {"createStage: the catalog (catalog.json) in the data folder", "main.createStage"},
+	"writer.go:copyFileAs":                            {"createStage: a file copy on the destination, folder checked against the sources first", "main.createStage"},
+	"writer.go:ringCopy":                              {"createStage: a copy through the ring buffer to its destination, folder checked against the sources first", "main.createStage"},
+	"config.go:App.publishConfig":                     {"createOwnerOnlyTemp: the settings file, in the data folder", "main.createOwnerOnlyTemp"},
+	"session_signin.go:openSignInLink":                {"createOwnerOnlyTemp: the sign-in page, in Obelisk's private sign-in folder", "main.createOwnerOnlyTemp"},
+	"destroot_stage.go:DestRoot.stagingFor":           {"createDestStage: the staging file of a destination root that was checked against the sources", "main.createDestStage"},
+	"writecheck.go:runWriteProbe":                     {"probeFS.OpenFile: the write check's own probe file, removed after", "(main.probeFS).OpenFile"},
+	"appbackup.go:preRestoreWriteFile":                {"writeSecretFile: the safety copy of a file taken before an app-backup restore, in the data folder", "main.writeSecretFile"},
+	"appbackup.go:App.RestoreAppBackup":               {"writeStage: restored members staged beside the live files in the data folder (gate-only)", "main.OpenStore main.acquireDataDir main.writeStage"},
+	"burner.go:App.BurnNextOn":                        {"writeStage: COPY-ID.txt in a staged package Obelisk built", "main.writeStage"},
+	"catalogdb_migrate.go:keepCatalogJSON":            {"writeStage: keeps catalog.json's bytes beside it in the data folder", "main.writeStage"},
+	"catalogdb_migrate.go:writeCatalogStub":           {"writeStage: the catalog.json pointer in the data folder", "main.writeStage"},
+	"escrow.go:writeEscrowDownloads":                  {"writeStage: the escrow cache's record of its downloads", "main.writeStage"},
+	"heldsettings.go:App.saveHeldSettings":            {"writeStage: settings held from a restore, in the data folder", "main.writeStage"},
+	"keystore_lock.go:App.publishKeystore":            {"writeStage: a keystore and its previous generation, at the paths the user set (checked against the sources when saved)", "main.writeStage"},
+	"migrate.go:App.migrateDataDir":                   {"copyFile: copies Obelisk's own files into the new data folder", "main.OpenStore main.acquireDataDir main.copyFile"},
+	"per_copy.go:App.refillFrom":                      {"rejoinSegments: the rejoined payload in the staging folder being refilled", "main.copyFolderInto main.copyNamedFrom main.copyOwnFiles main.rejoinSegments"},
+	"per_copy.go:copyFolderInto":                      {"copyFile: files from a copy into the staging folder being refilled", "main.copyFile"},
+	"per_copy.go:copyOwnFiles":                        {"copyFile: Obelisk's own files from a copy into the staging folder being refilled", "main.copyFile main.copyNamedFrom"},
+	"per_copy.go:copyNamedFrom":                       {"copyFile: named sidecars from a copy into the staging folder being refilled", "main.copyFile"},
+	"pipeline.go:writeStoreObserved":                  {"writeStage: a keystore, at the path the user set (checked against the sources when saved)", "main.writeStage"},
+	"repair_make.go:App.makeRepairSet":                {"copyFile: a second name for the payload in the repair work folder made inside the staged package", "main.copyFile"},
+	"restore_guard.go:copyForRepair":                  {"copyFile: the payload and its par2 files into a work folder the restore made; the copy's folder is only read", "main.copyFile"},
+	"restore_notice.go:App.saveRestoreNote":           {"writeSecretFile: the restore note, in the data folder", "main.writeSecretFile"},
+	"scanhistory.go:App.recordScan":                   {"writeStage: the scan history, in the data folder", "main.writeStage"},
+	"store.go:Store.writeJobsRows":                    {"writeStage: the job board, in the data folder", "main.writeStage"},
+	"writer.go:App.RestoreChunk":                      {"rejoinSegments: the rejoined payload in the restore's own work folder", "main.copyForRepair main.rejoinSegments"},
+	"writer.go:copyFile":                              {"copyFileAs: a copy to a destination path the caller gives (no replace)", "main.copyFileAs"},
+	"writer.go:copyFileOver":                          {"copyFileAs: replaces only through the delete gate (copyFileOverCallers)", "main.copyFileAs"},
+	"rename_retry.go:writeSecretFile":                 {"writeStage: owner-only (0600) file; callers are listed", "main.writeStage"},
+	"appbackup.go:App.ExportAppBackup":                {"exportAppBackupInto: a new app-backup file in the folder the user chose (checked against the sources)", "(*main.App).exportAppBackupInto"},
+	"appbackup.go:App.autoExportInto":                 {"exportAppBackupInto: a new app-backup file in the automatic export folder (checked against the sources)", "(*main.App).exportAppBackupInto main.finishAutoExport"},
+	"appbackup.go:App.exportAppBackupTo":              {"exportAppBackupInto: a new app-backup file at the path given (checked against the sources)", "(*main.App).exportAppBackupInto"},
+	"appbackup.go:App.maybeAutoExport":                {"autoExportInto: the automatic export folder (checked against the sources)", "(*main.App).autoExportInto"},
+	"appbackup.go:finishAutoExport":                   {"outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened", "(*main.outFolder).WriteFile"},
+	"appbackup.go:App.copyPreRestore":                 {"preRestoreWriteFile: a safety copy of a file in the data folder before a restore", "main.preRestoreWriteFile"},
+	"bagit.go:App.exportBagForChunks":                 {"outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened", "(*main.outFolder).WriteFile"},
+	"burner.go:App.carryEccToNextDisc":                {"copyFileOver: replaces a staged .ecc file Obelisk made (copyFileOverCallers)", "main.copyFileOver"},
+	"catalog_recover.go:runCatalogRecovery":           {"installRecoveredCatalog: a new data folder the user named, claimed with its owner file", "main.installRecoveredCatalog main.trialCatalogOpen"},
+	"catalog_upgrade.go:App.runCatalogUpgrade":        {"migrateCatalogToDB: moves the data folder's own catalog into catalog.db", "main.OpenStore main.migrateCatalogToDB"},
+	"catalogdb_backup.go:checkDBCopy":                 {"checkOlderDBCopy: a private temporary copy beside the file checked", "main.checkOlderDBCopy"},
+	"catalogdb_backup.go:dbBackend.dailyBackup":       {"snapshot: a new copy of the catalog database in the data folder", "(*main.dbBackend).snapshot"},
+	"catalogdb_backup.go:dbBackend.snapshot":          {"vacuumCopy and checkDBCopy: a new catalog database copy in the data folder", "main.checkDBCopy main.vacuumCopy"},
+	"catalogdb_backup.go:init":                        {"stageRestoreImport is stored as a value for the app-backup restore (gate-only)", "main.stageRestoreDB main.stageRestoreImport"},
+	"catalogdb_migrate.go:finishCatalogMove":          {"keepCatalogJSON, replaceWithStub: the data folder's own catalog files", "main.keepCatalogJSON main.replaceWithStub"},
+	"catalogdb_migrate.go:migrateCatalogToDB":         {"moveCatalog, finishCatalogMove: the data folder's own catalog files", "main.acquireDataDir main.finishCatalogMove main.lockCatalogMove main.moveCatalog"},
+	"catalogdb_migrate.go:moveCatalog":                {"keepCatalogJSON, replaceWithStub: the data folder's own catalog files", "main.keepCatalogJSON main.replaceWithStub"},
+	"catalogdb_migrate.go:replaceWithStub":            {"writeCatalogStub: the catalog.json pointer in the data folder", "main.writeCatalogStub"},
+	"catalogdb_store.go:init":                         {"openDBBackend is stored as the opener of the catalog database in the data folder", "main.openDBBackend"},
+	"catalogdb_store.go:openDBBackend":                {"migrateCatalogToDB: the data folder's own catalog files", "main.migrateCatalogToDB"},
+	"copy_id.go:writeCopyIDFile":                      {"outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened", "(*main.outFolder).WriteFile"},
+	"escrow.go:App.FetchEscrowCache":                  {"fetchEscrowArtifact: downloads into the escrow cache folder", "main.fetchEscrowArtifact"},
+	"escrow.go:App.WriteEscrowBundle":                 {"writeEscrowBundleIn, outFolder.WriteFile: a new bundle folder in the output folder (checked against the sources)", "(*main.App).writeEscrowBundleIn (*main.outFolder).WriteFile"},
+	"escrow.go:App.placeEscrowFile":                   {"outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened", "(*main.outFolder).CopyIn (*main.outFolder).WriteFile"},
+	"escrow.go:App.writeEscrowBundleIn":               {"placeEscrowFile and outFolder.WriteFile: into the new bundle folder in a held output folder", "(*main.App).placeEscrowFile (*main.outFolder).WriteFile"},
+	"escrow.go:App.writeEscrowBundleTo":               {"writeEscrowBundleIn: a new bundle in the output folder given (checked against the sources)", "(*main.App).writeEscrowBundleIn"},
+	"escrow.go:publishEscrowDownload":                 {"writeEscrowDownloads: the cache's record of its downloads", "main.writeEscrowDownloads"},
+	"finalize.go:App.writeFinalizeSidecar":            {"outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened; and writeSidecarEscrow", "(*main.App).writeSidecarEscrow (*main.outFolder).WriteFile"},
+	"finalize.go:App.writeSidecarEscrow":              {"writeEscrowBundleTo: the seal sidecar's folder on the medium (checked against the sources)", "(*main.App).writeEscrowBundleTo"},
+	"keystore_lock.go:App.recoverKeystore":            {"publishKeystore: a keystore at a path the user set (checked against the sources when saved)", "(*main.App).publishKeystore"},
+	"migrate.go:App.MigrateLegacyDataDir":             {"migrateDataDir: copies Obelisk's own files into the new data folder", "(*main.App).migrateDataDir"},
+	"pipeline.go:App.GenerateKey":                     {"publishKeystore, recoverKeystore: the keystores at the paths the user set (checked against the sources when saved)", "(*main.App).publishKeystore (*main.App).recoverKeystore"},
+	"pipeline.go:App.syncKeystores":                   {"publishKeystore, recoverKeystore: the keystores at the paths the user set (checked against the sources when saved)", "(*main.App).publishKeystore (*main.App).recoverKeystore"},
+	"pipeline.go:writeStore":                          {"writeStoreObserved: a keystore at the given path (only the keystore paths the user set)", "main.writeStoreObserved"},
+	"recoverykit.go:App.BuildRecoveryKit":             {"outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened; and writeEscrowBundleTo", "(*main.App).writeEscrowBundleTo (*main.outFolder).WriteFile"},
+	"removal.go:App.writeStructureExportTo":           {"outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened", "(*main.outFolder).WriteFile"},
+	"repair_make.go:App.makeRepairFiles":              {"makeRepairSet: a work folder inside the staged package", "(*main.App).makeRepairSet"},
+	"span.go:copyPar2Set":                             {"outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened", "(*main.outFolder).CopyIn"},
+	"span.go:copySidecars":                            {"outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened", "(*main.outFolder).CopyIn"},
+	"tarpkg.go:extractTarRecording":                   {"extractTarFile: members restored into the held restore root", "main.extractTarFile"},
+	"appbackup.go:App.reopenAfterRefusal":             {"OpenStore: reopens the app's own data folder", "main.OpenStore"},
+	"bagit.go:App.ExportBag":                          {"exportBagForChunks: a new bag in a held output folder, checked against the sources", "(*main.App).exportBagForChunks"},
+	"bagit.go:App.ExportPackageBag":                   {"exportBagForChunks: a new bag in a held output folder, checked against the sources", "(*main.App).exportBagForChunks"},
+	"catalog_recover.go:trialCatalogOpen":             {"trialCatalogOpenOn: a scratch folder made for the check (the system temp folder, or inside the new data folder being recovered)", "main.trialCatalogOpenOn"},
+	"dataowner.go:acquireDataDir":                     {"lockDataDir: the owner and lock file of the data folder", "main.lockDataDir"},
+	"gui_inventory.go:runGUIInventory":                {"produceGUIInventory: the inventory file at the absolute output path given on the command line; checked for shape and same-folder, not against registered sources (a disposable run with no catalog)", "main.produceGUIInventory"},
+	"main.go:main":                                    {"OpenStore, acquireDataDir: the app's own data folder; runGUIInventory: the command-line inventory", "main.OpenStore main.acquireDataDir main.runGUIInventory"},
+	"main.go:api":                                     {"API handlers: ExportAppBackup, ExportBag, ExportPackageBag and BuildRecoveryKit run after outFolderGate checks the folder against the sources; RestoreChunk and RestoreFileVersion check their target inside openRestoreTarget. The callees list is exact: any other write call in a handler fails the test", "(*main.App).BuildRecoveryKit (*main.App).ExportAppBackup (*main.App).ExportBag (*main.App).ExportPackageBag (*main.App).RestoreChunk (*main.App).RestoreFileVersion"},
+	"store.go:OpenStore":                              {"openStore: the app's own data folder", "main.openStore"},
+	"store.go:openStore":                              {"openStoreOn: the app's own data folder", "main.openStoreOn"},
+	"store.go:openStoreOn":                            {"acquireDataDir: the app's own data folder", "main.acquireDataDir"},
+	"versions.go:App.RestoreFileVersion":              {"RestoreChunk: restores into a folder checked by the restore guard (openRestoreTarget)", "(*main.App).RestoreChunk"},
 	// The write check: it creates a throwaway file in the folder it is testing.
-	"writecheck.go:pathProbe.OpenFile": "the write check's own probe file, in the folder being tested; removed after",
-	"writecheck.go:rootProbe.OpenFile": "the write check's own probe file, through a held folder handle; removed after",
+	"writecheck.go:pathProbe.OpenFile": {"the write check's own probe file, in the folder being tested; removed after", "os.OpenFile"},
+	"writecheck.go:rootProbe.OpenFile": {"the write check's own probe file, through a held folder handle; removed after", "(*os.Root).OpenFile"},
 }
 
 // writableOpenFuncs gives, for each open function the test watches, the
@@ -197,6 +207,9 @@ var writableOpenFuncs = map[string]int{
 // ends in one of the seeds or helpers below, each listed by its own function,
 // so such a path is caught at the function that finally writes; the rule only
 // adds the string-parameter wrappers so that new callers of them are reviewed.
+// A *outFolder or *DestRoot is followed only as a call's result or an argument
+// (so a path-returning helper and a function handed a held folder are caught);
+// a method called on one (out.WriteFile) does not carry the flow.
 //
 // pathParam gives, for each seed, the position of the argument that names where
 // it writes. A function that passes one of its own string (or []string)
@@ -240,7 +253,8 @@ var pathFuncs = map[string]bool{
 
 // pathCarrier reports whether a parameter of this type can carry a path.
 func pathCarrier(t types.Type) bool {
-	// A held output folder or destination root stands for the path it was opened on.
+	// A held output folder or destination root stands for the path it was opened on,
+	// but only as a value or argument: a method called on one (out.WriteFile) is not followed.
 	if ptr, ok := t.(*types.Pointer); ok {
 		if n, ok := ptr.Elem().(*types.Named); ok {
 			switch n.Obj().Name() {
@@ -602,6 +616,7 @@ func TestWritableOpens_AreAllListed(t *testing.T) {
 	bad := map[string][]string{} // site -> platforms
 	used := map[string]bool{}
 	parsed := map[string]bool{}
+	reached := map[string]map[string]bool{}
 	derivedAll := map[string]bool{}
 	for _, goos := range []string{"linux", "windows", "darwin"} {
 		fset, files, info := typeCheckFor(t, goos)
@@ -662,8 +677,16 @@ func TestWritableOpens_AreAllListed(t *testing.T) {
 					}
 					where := name + ":" + fn
 					sites++
-					if _, ok := writableOpenAllowed[where]; ok {
+					if e, ok := writableOpenAllowed[where]; ok {
 						used[where] = true
+						if reached[where] == nil {
+							reached[where] = map[string]bool{}
+						}
+						reached[where][key] = true
+						if !strings.Contains(" "+e.callees+" ", " "+key+" ") && os.Getenv("WRITABLE_OPENS_DUMP") == "" {
+							at := fmt.Sprintf("%s:%d (%s): %s%s", name, fset.Position(id.Pos()).Line, fn, key, how)
+							bad[at] = append(bad[at], goos)
+						}
 						return true
 					}
 					at := fmt.Sprintf("%s:%d (%s): %s%s", name, fset.Position(id.Pos()).Line, fn, key, how)
@@ -690,8 +713,29 @@ func TestWritableOpens_AreAllListed(t *testing.T) {
 	for _, m := range msgs {
 		t.Error(m)
 	}
-	for k, why := range writableOpenAllowed {
+	if dump := os.Getenv("WRITABLE_OPENS_DUMP"); dump != "" {
+		var lines []string
+		for k, set := range reached {
+			var ks []string
+			for c := range set {
+				ks = append(ks, c)
+			}
+			sort.Strings(ks)
+			lines = append(lines, k+"\t"+strings.Join(ks, " "))
+		}
+		sort.Strings(lines)
+		if err := os.WriteFile(dump, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for k, e := range writableOpenAllowed {
+		why := e.why
 		file, _, _ := strings.Cut(k, ":")
+		for _, c := range strings.Fields(e.callees) {
+			if parsed[file] && !reached[k][c] && os.Getenv("WRITABLE_OPENS_DUMP") == "" {
+				t.Errorf("writableOpenAllowed lists %s as reaching %s, which it no longer does; remove it from the entry", k, c)
+			}
+		}
 		if strings.TrimSpace(why) == "" {
 			t.Errorf("writableOpenAllowed lists %s without a reason", k)
 		}
