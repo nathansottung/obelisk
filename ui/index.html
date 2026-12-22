@@ -3692,7 +3692,8 @@ async function removeKeptRun(dest,run){
 // not confirm (for example that the names of new files are stored).
 function destNotes(j){const n=(j&&j.result&&j.result.destination_notes)||[];
   const b=j&&j.result&&j.result.buffer_note;
-  return (b?`<div style="font-size:11px;margin-top:3px">${esc(b)}.</div>`:'')+(n.length?`<div style="font-size:11px;margin-top:3px">About the destination: ${n.map(esc).join('; ')}.</div>`:'')}
+  const rb=j&&j.result&&j.result.read_back;
+  return (rb?`<div style="font-size:11px;margin-top:3px">After writing, each file was ${esc(rb)}.</div>`:'')+(b?`<div style="font-size:11px;margin-top:3px">${esc(b)}.</div>`:'')+(n.length?`<div style="font-size:11px;margin-top:3px">About the destination: ${n.map(esc).join('; ')}.</div>`:'')}
 // jobMessages is what a finished check has to say about single packages, such as data
 // that matched beside missing repair files.
 function jobMessages(r){

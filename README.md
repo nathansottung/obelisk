@@ -481,8 +481,11 @@ Obelisk backs up two ways, and they are peers — every archive can have both:
 - **Throttle (MB/s)** caps the write rate — *because sustained writes cook
   cheap SSDs; pegging at ~35 MB/s keeps them cool, and the buffer proves the
   read side still ran fast.*
-- **Read-back verify** re-hashes what actually landed on the medium — *because
+- **Read-back verify** re-hashes what landed on the medium — *because
   "the write returned success" is not the same as "the bytes are on the disc."*
+  The read goes past the system's cache where the system allows it (Windows,
+  macOS and Linux each ask in their own way; Linux and macOS can only ask), and
+  the job says which kind of read it did.
 
 ### ✓ Verify
 

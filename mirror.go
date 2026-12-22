@@ -63,7 +63,8 @@ var errCopySource = errors.New("source read failed")
 
 // mirrorCopyFile streams src -> dst, hashing the bytes on the way through
 // (so the returned hash proves what left the source), pacing the writer, and
-// fsyncing before return so a subsequent read-back sees the medium, not cache.
+// fsyncing before return. The read-back that follows reads past the system's cache where the
+// system allows it, and records which it did (readback.go).
 //
 // The source is opened before anything is created, so a source that cannot be
 // read costs the destination nothing. The bytes go into a new staging file beside
