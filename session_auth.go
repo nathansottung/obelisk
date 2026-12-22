@@ -85,6 +85,8 @@ type sessionAuth struct {
 	codes    map[[32]byte]time.Time // hash of each unused link code, with its expiry
 	tickets  map[[32]byte]downloadTicket
 	reentrys map[string]struct{} // re-entry nonces already used in this run
+
+	badTokens failureLimiter // wrong access tokens, on any route
 }
 
 func newSessionAuth(token string, port int) (*sessionAuth, error) {
@@ -264,7 +266,21 @@ func (s *sessionAuth) middleware(next http.Handler, public func(path string) boo
 			next.ServeHTTP(w, r)
 			return
 		}
-		if _, ok := s.sessionBody(r); ok || s.validBearer(r) || s.redeemTicket(r) {
+		if _, ok := s.sessionBody(r); ok {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if s.token != "" && r.Header.Get("Authorization") != "" {
+			valid, blocked := s.checkToken(w, r)
+			if blocked {
+				return
+			}
+			if valid {
+				next.ServeHTTP(w, r)
+				return
+			}
+		}
+		if s.redeemTicket(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -377,7 +393,16 @@ func (s *sessionAuth) handleExchange(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	if !s.validBearer(r) {
+	if s.token != "" && r.Header.Get("Authorization") != "" {
+		valid, blocked := s.checkToken(w, r)
+		if blocked {
+			return
+		}
+		if !valid {
+			s.refuse(w)
+			return
+		}
+	} else {
 		s.refuse(w)
 		return
 	}
