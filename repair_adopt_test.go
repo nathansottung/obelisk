@@ -240,8 +240,8 @@ for(const [got,want] of [[label(lost),'REPAIR FILES'],[label(lost,unproven),'REP
 ck(!/REPAIR|NOT VERIFIED|MEDIA/.test(rail({status:'VERIFIED',verify_ok:true,copies:[{verify_ok:true}]})),'a good copy has no label');
 const row=jobArtifact(job('verify',{checked:4,skipped:1,results:[{chunk:'BUSY',ok:false,skipped:'busy'},{chunk:'OLD',ok:true,message:'OLD matches. Warning: no record.',reason:''},
   {chunk:'LOST',ok:false,message:'LOST lacks repair files.',reason:''},{chunk:'BAD',ok:false,reason:'it does not match'}]}));
-for(const w of ['BUSY','OLD matches','LOST lacks','it does not match'])ck(count(row,w)===1,w+' is said once: '+row);
-ck(count(row,'Warning:')===2,'each warning is marked once: '+row);
+for(const w of ['BUSY','OLD matches','LOST lacks','it does not match'])ck(count(row.replace(/<details[\s\S]*?<\/details>/g,''),w)===1,w+' is said once outside Details: '+row);
+ck(count(row,'class="wbox')===3,'each message and each reason is one warning box: '+row);
 ck(count(jobArtifact(job('restore',{warnings:['Check the files']})),'Check the files')===1,'a restore says its warning once');
 {const rep=jobArtifact(job('restore',{repaired:true,output:'C:/out <b>',files:3,repair_note:'It was <i>damaged</i> and NOT changed.'}));
 ck(rep.includes('Repaired.')&&rep.includes('NOT changed')&&rep.includes('&lt;i&gt;damaged&lt;/i&gt;')&&!rep.includes('<i>'),'the repair note is shown and escaped: '+rep);
@@ -255,8 +255,8 @@ ck(say({verify_ok:false,reason:'it does not match its manifest'}).includes('does
 ck(say({verify_ok:true,credited:0,not_credited:'nothing recorded'}).includes('nothing recorded'),'no credit');
 ck(say({verify_ok:true,credited:1,message:'Warning: not recorded.',reason:''})==='Warning: not recorded.','an old copy');
 const adopted=jobArtifact(job('adopt',{verified:2,adopted:[{id:1,name:'A',state:'verified',repair_files:'unrecorded'},{id:2,name:'B',state:'verified'}]}));
-ck(count(adopted,'Warning:')===1&&adopted.includes('1 verified package(s)'),'an adoption says repair files are not on record: '+adopted);
-ck(!jobArtifact(job('adopt',{verified:1,adopted:[{id:2,name:'B',state:'verified'}]})).includes('Warning'),'no repair files, no warning');
+ck(count(adopted,'class="wbox')===1&&adopted.includes('1 verified package(s)'),'an adoption says repair files are not on record: '+adopted);
+ck(!jobArtifact(job('adopt',{verified:1,adopted:[{id:2,name:'B',state:'verified'}]})).includes('wbox'),'no repair files, no warning');
 for(const kind of ['write','burn'])ck(jobArtifact(job(kind,{repair_set:'kept in <X>'})).includes('kept in &lt;X&gt;'),kind+' says what was made');
 if(__fail.length){console.error('FAIL: '+__fail.join(' | '));process.exit(1)}
 console.log('PASS');process.exit(0);
