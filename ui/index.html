@@ -604,6 +604,8 @@ function stagingNeedHTML(dir,free,need,verdict){
 // sentence, with a sentence that starts with a verb of instruction as the third line.
 const _IMPER=/^(try|check|choose|pick|set|run|start|allow|type|open|wait|move|free|use|make|enter|create|reconnect|remove|write|verify|restore|add|fix|press|click|select|retry|re-?run|connect|plug|keep|give|ask|stop|close|change|turn|untick|tick|rescan|refresh|register|scan|paste|put|look|see|re-?write|rebuild|build|download|install|upgrade|delete|clear|unlock|sign|leave|contact|read|do not|don't|never)\b/i;
 const _sent=s=>{s=String(s||'').trim();if(!s)return s;if(/^[a-z]+( |$)/.test(s))s=s.charAt(0).toUpperCase()+s.slice(1);return /[.!?…]$/.test(s)?s:s+'.'};
+// True when every sentence of the raw text is already on screen in the three lines, so Details would only repeat it.
+const _covered=(sents,shown)=>{const t=shown.join(' ');return sents.every(p=>{p=p.trim().replace(/^next:\s*/i,'');return t.includes(_sent(p))||t.toLowerCase().includes(p.toLowerCase())})};
 const _clip=(s,n)=>{const w=String(s||'').trim().split(/\s+/).filter(Boolean);return w.length>n?w.slice(0,n).join(' ')+'…':w.join(' ')};
 const _WHY_DEFAULT='What you asked for did not happen.';
 const _TODO_DEFAULT='Open Details, fix the cause, then try again.';
@@ -615,6 +617,7 @@ function shapeOf(m,def){
     m=m.message!==undefined?m.message:String(m)}
   const raw=String(m==null?'':m).replace(/\s+/g,' ').trim();
   const parts=raw.match(/.+?(?:[.!?](?=\s+[A-Z“"'(])|$)/g)||[raw];
+  const sents=parts.slice();
   let first=parts.shift().trim(),extra=[];
   if(first.split(/\s+/).length>14){
     const cut=first.search(/[:;]\s|\s—\s/);
@@ -624,7 +627,8 @@ function shapeOf(m,def){
   for(let i=rest.length-1;i>=0;i--)if(_IMPER.test(rest[i])||/^next:/i.test(rest[i])){ti=i;break}
   if(ti>=0){todo=rest[ti].replace(/^next:\s*/i,'');rest.splice(ti,1)}
   const what=_clip(_sent(first.replace(/[:;]$/,'')||'Something went wrong.'),16);
-  return{what,why:_clip(_sent(rest[0])||def.why||_WHY_DEFAULT,18),todo:_clip(_sent(todo)||def.todo||_TODO_DEFAULT,18),detail:_sent(raw)===what?'':raw,link:null,extra:''}}
+  const why=_clip(_sent(rest[0])||def.why||_WHY_DEFAULT,18),todoL=_clip(_sent(todo)||def.todo||_TODO_DEFAULT,18);
+  return{what,why,todo:todoL,detail:_covered(sents,[what,why,todoL])?'':raw,link:null,extra:''}}
 function warnHtml(m,cls,def){
   const s=shapeOf(m,def);
   return `<div class="wbox${cls?' '+cls:''}" role="alert"><p class="w1">${esc(s.what)}</p><p class="w2">${esc(s.why)}</p><p class="w3">${esc(s.todo)}${s.link?` <a href="${esc(s.link.href)}" style="color:var(--act)">${esc(s.link.text)}</a>`:''}</p>${s.detail?`<details class="wdet"><summary>Details</summary><div class="wraw">${esc(s.detail)}</div></details>`:''}${s.extra}</div>`}

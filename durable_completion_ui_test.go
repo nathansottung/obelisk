@@ -408,7 +408,7 @@ ck(!claimsSuccess(jobRecordingNote(interruptedUnrecSynthetic)),'SYNTHETIC: an in
   let texts=__toasts.map(t=>t.text).join(' | ');
   ck(!texts.includes('Destination adopted'),'a FAILED job whose record was not saved must not produce an ordinary success toast; got: '+texts);
   ck(!claimsSuccess(texts),'no notification may say a failed job finished with real results; got: '+texts);
-  ck(texts.includes('source unreadable'),'the operation error must reach the user; got: '+texts);
+  ck(/source unreadable/i.test(texts),'the operation error must reach the user; got: '+texts);
   ck(__toasts.length>0&&__toasts.every(t=>t.bad),'the failure must use the warning/error toast path only; got: '+JSON.stringify(__toasts));
 
   __toasts.length=0;
