@@ -89,3 +89,69 @@ func TestCompose_NoLatestTagAndAHealthcheck(t *testing.T) {
 		t.Errorf("compose healthcheck does not use /healthz")
 	}
 }
+
+// With a digest the tag is ignored by the builder, so the tag written in the
+// Dockerfile must be the Go version go.mod names.
+func TestDockerfile_GoTagMatchesToolchain(t *testing.T) {
+	mod, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tc := regexp.MustCompile(`(?m)^toolchain go(\d+\.\d+\.\d+)\r?$`).FindSubmatch(mod)
+	if tc == nil {
+		t.Fatal("go.mod has no toolchain line")
+	}
+	df, err := os.ReadFile("Dockerfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^FROM\s+golang:(\S+?)-alpine@sha256:`).FindSubmatch(df)
+	if m == nil {
+		t.Fatal("Dockerfile has no literal FROM golang:<version>-alpine@sha256 line")
+	}
+	if string(m[1]) != string(tc[1]) {
+		t.Errorf("Dockerfile builds on Go %s, go.mod toolchain is %s", m[1], tc[1])
+	}
+	if strings.Contains(string(df), "ARG GO_VERSION") {
+		t.Errorf("Dockerfile still has a GO_VERSION argument the digest would ignore")
+	}
+}
+
+// Every written-out install path pins a version, never the moving tag.
+func TestDocs_DockerPathsNeverUseLatest(t *testing.T) {
+	for _, f := range []string{"README.md", "docs/handbook/01-install-and-first-run.md", "docs/DOGFOOD.md"} {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, "obelisk:latest") {
+				t.Errorf("%s line %d uses obelisk:latest", f, i+1)
+			}
+			if strings.Contains(line, "alpine:3.20") {
+				t.Errorf("%s line %d uses alpine:3.20", f, i+1)
+			}
+		}
+	}
+	b, _ := os.ReadFile("docs/handbook/01-install-and-first-run.md")
+	if !strings.Contains(string(b), "OBELISK_VERSION") {
+		t.Errorf("handbook install steps never mention OBELISK_VERSION")
+	}
+}
+
+func TestCompose_VersionErrorSaysHowToSetIt(t *testing.T) {
+	b, _ := os.ReadFile("docker-compose.yml")
+	if !strings.Contains(string(b), "(for example 0.9.2, no leading v)") {
+		t.Errorf("compose version message lacks the example")
+	}
+}
+
+func TestDependabot_WatchesDockerImages(t *testing.T) {
+	b, err := os.ReadFile(".github/dependabot.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `package-ecosystem: "docker"`) || !strings.Contains(string(b), "weekly") {
+		t.Errorf("dependabot.yml has no weekly docker entry")
+	}
+}

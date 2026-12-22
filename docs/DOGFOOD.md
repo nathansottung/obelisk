@@ -490,7 +490,7 @@ test and mount only that one.
 for the restore. Run, with the two paths replaced and checked:
 
 ```bash
-docker run --rm -it --mount type=bind,source=/PATH/TO/THE/MOUNTED/DRIVE,target=/drive,readonly --mount type=bind,source=/PATH/TO/A/NEW/RESTORE/FOLDER,target=/out alpine:3.20 sh -c 'test -z "$(ls -A /out)" || { echo "STOP: the restore folder is not empty"; exit 1; }; apk add --no-cache par2cmdline tar && par2 verify /drive/Dogfood-C0001/Dogfood-C0001.tar.par2 && tar -xf /drive/Dogfood-C0001/Dogfood-C0001.tar -C /out'
+docker run --rm -it --mount type=bind,source=/PATH/TO/THE/MOUNTED/DRIVE,target=/drive,readonly --mount type=bind,source=/PATH/TO/A/NEW/RESTORE/FOLDER,target=/out alpine:3.24 sh -c 'test -z "$(ls -A /out)" || { echo "STOP: the restore folder is not empty"; exit 1; }; apk add --no-cache par2cmdline tar && par2 verify /drive/Dogfood-C0001/Dogfood-C0001.tar.par2 && tar -xf /drive/Dogfood-C0001/Dogfood-C0001.tar -C /out'
 ```
 
 The drive's mount must end in `readonly`. Docker stops with an error if either path

@@ -14,7 +14,7 @@ services:
   obelisk:
     # Pull the released multi-arch image. Set OBELISK_VERSION in .env to a release
     # tag from the Releases page, without the leading "v" (for example 0.9.2).
-    image: ghcr.io/nathansottung/obelisk:${OBELISK_VERSION:?set OBELISK_VERSION in .env to a release tag}
+    image: ghcr.io/nathansottung/obelisk:${OBELISK_VERSION:?set OBELISK_VERSION in .env to a release tag (for example 0.9.2, no leading v)}
     # …or build locally instead:
     # build: .
     container_name: obelisk

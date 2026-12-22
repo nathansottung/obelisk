@@ -10,13 +10,14 @@
 # the three external tools the restore story depends on (tar, gpg, par2).
 
 # ---- build ----------------------------------------------------------------
-# GO_VERSION must equal the `toolchain` line in go.mod; CI checks this.
+# The Go tag must equal the `toolchain` line in go.mod; CI checks this.
 # Both base images are pinned by digest (the multi-arch index), so a build uses
-# the exact bytes that were checked. The digest belongs to GO_VERSION's default:
-# when you change that, change the digest with it (docker buildx imagetools
-# inspect golang:<version>-alpine).
-ARG GO_VERSION=1.27.5
-FROM golang:${GO_VERSION}-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
+# the exact bytes that were checked. With a digest the builder ignores the tag,
+# so the tag below is written out and must be the Go version in go.mod; the CI
+# script scripts/ci/go-version.sh fails when they differ. To move Go, change the
+# tag and the digest together (docker buildx imagetools inspect
+# golang:<version>-alpine).
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

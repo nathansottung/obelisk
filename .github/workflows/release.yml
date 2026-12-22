@@ -165,6 +165,5 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             VERSION=${{ github.ref_name }}
-            GO_VERSION=${{ steps.go.outputs.version }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
