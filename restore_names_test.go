@@ -328,21 +328,31 @@ func TestRestoreNames_EncryptedPackageEndToEnd(t *testing.T) {
 	assertFileBytes(t, filepath.Join(out2, "z", "ok.txt"), "z/ok.txt")
 }
 
-// Where the destination guard is not used (macOS, the BSDs), a restore unpacks
-// straight into the new folder it made. The name probe must stay inside that
-// folder and never touch the folder it sits in, which is the user's.
+// Where the destination guard is not used (macOS, the BSDs), a restore makes a
+// new folder and a private work folder inside it. The name probe must go in that
+// work folder, and the folder around the new one, which is the user's, must not
+// change.
 func TestRestoreNames_ProbeStaysInFoldersTheRestoreMade(t *testing.T) {
+	orig := destGuardAvailable
+	destGuardAvailable = false
+	t.Cleanup(func() { destGuardAvailable = orig })
+	app, _ := newTestApp(t, nativeTools(t))
 	parent := t.TempDir()
-	out := filepath.Join(parent, "restored")
-	if err := os.Mkdir(out, 0o700); err != nil {
+	tgt, err := app.openRestoreTarget(filepath.Join(parent, "restored"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	tgt := &restoreTarget{out: out, into: out, created: true, made: map[string]fileIdent{}}
-	if got := tgt.probeDir(); got != out {
-		t.Fatalf("probe folder %q, want the new folder %q", got, out)
+	if tgt.work.abs == "" || tgt.probeDir() != tgt.work.abs {
+		t.Fatalf("probe folder %q, want the restore's work folder %q", tgt.probeDir(), tgt.work.abs)
 	}
-	if err := extractTarGuarded(tarOfNames(t, "a.txt", "sub/b.txt"), tgt.into, nil, tgt.made, tgt.probeDir()); err != nil {
-		t.Fatal(err)
+	xerr := extractTarGuarded(tarOfNames(t, "a.txt", "sub/b.txt"), tgt.into, nil, tgt.madeSet(), tgt.probeDir())
+	if xerr != nil {
+		t.Fatal(xerr)
+	}
+	n, _, perr := tgt.publish()
+	app.closeRestoreTarget(tgt, perr == nil)
+	if perr != nil || n != 2 {
+		t.Fatalf("published %d files, err %v; want the 2 files and no probe file", n, perr)
 	}
 	ents, _ := os.ReadDir(parent)
 	if len(ents) != 1 || ents[0].Name() != "restored" {
@@ -352,14 +362,9 @@ func TestRestoreNames_ProbeStaysInFoldersTheRestoreMade(t *testing.T) {
 		}
 		t.Errorf("the folder around the restore changed: %v", names)
 	}
-	inside, _ := os.ReadDir(out)
-	for _, e := range inside {
-		if strings.HasPrefix(e.Name(), ".obelisk-case-probe") {
-			t.Errorf("probe file left in the restore: %s", e.Name())
+	for _, f := range treeOf(t, filepath.Join(parent, "restored")) {
+		if strings.Contains(f, ".obelisk-case-probe") {
+			t.Errorf("probe file among the restored files: %s", f)
 		}
-	}
-	guarded := &restoreTarget{work: restoreWork{abs: parent}, into: out}
-	if guarded.probeDir() != parent {
-		t.Errorf("under the guard the probe belongs in the work folder")
 	}
 }
