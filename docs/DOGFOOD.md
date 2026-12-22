@@ -78,7 +78,7 @@ C (Mac) and D (NAS). Do them in order; later steps need the drive from A.
 
 ### 1.2 One build from one commit
 
-The published pre-releases and the `latest` image in `docker-compose.yml` are old. Do
+The published pre-releases and any image published earlier are old. Do
 not use them.
 
 1. On the laptop: `git clone https://github.com/nathansottung/obelisk.git`, then in the
