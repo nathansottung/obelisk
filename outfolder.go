@@ -520,6 +520,34 @@ func (o *outFolder) CopyIn(src, rel string, perm fs.FileMode) (string, error) {
 	return sum, nil
 }
 
+// CopyInExpect is CopyIn for a source that must hash to want: on a different
+// hash the staged copy is discarded and nothing is published.
+func (o *outFolder) CopyInExpect(src, rel string, perm fs.FileMode, want string) (string, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	tmp, f, err := o.Create(rel)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(f, h), in); err != nil {
+		o.Discard(tmp)
+		return "", err
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	if !strings.EqualFold(sum, want) {
+		o.Discard(tmp)
+		return "", fmt.Errorf("the cached file does not match its sha256 pin; it was not written")
+	}
+	if err := o.Commit(tmp, rel, perm, sum); err != nil {
+		return "", err
+	}
+	return sum, nil
+}
+
 // Hash is the SHA-256 of rel, read back through the folder's handle.
 func (o *outFolder) Hash(rel string) (string, error) {
 	v, err := destRel(filepath.ToSlash(rel))

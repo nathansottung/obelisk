@@ -93,3 +93,203 @@ func TestFetchEscrowArtifact_MismatchLeavesNothing(t *testing.T) {
 		t.Fatalf("a matching pin should be accepted: %v", err)
 	}
 }
+
+// ---- cached files are checked before they are used ----
+
+func cacheWith(t *testing.T, name, payload string) (string, escrowArtifact) {
+	t.Helper()
+	cache := t.TempDir()
+	if err := os.WriteFile(filepath.Join(cache, name), []byte(payload), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return cache, escrowArtifact{Name: "Widget", Version: "1.2", File: name, URL: "https://example.invalid/w", SHA256: sha256Hex([]byte("the right bytes"))}
+}
+
+func TestEscrowComponent_WrongCachedFileIsNotPresent(t *testing.T) {
+	cache, art := cacheWith(t, "w.tar.gz", "some other bytes")
+	c := artifactComponent(cache, art, "toolchain-source", "restore-toolchain")
+	if c.Present || c.cachePath != "" || !strings.Contains(c.Refused, "Widget") {
+		t.Fatalf("a wrong cached file must be refused by name: %+v", c)
+	}
+	cache, art = cacheWith(t, "w.tar.gz", "the right bytes")
+	if c := artifactComponent(cache, art, "toolchain-source", "restore-toolchain"); !c.Present || c.Refused != "" {
+		t.Fatalf("a matching cached file was refused: %+v", c)
+	}
+}
+
+// A wrong file at a pinned name never reaches the bundle or its SUMS.
+func TestEscrowBundle_WrongCachedFileIsLeftOut(t *testing.T) {
+	a := escrowApp(t)
+	seedEscrowCache(t, a, struct{ binaries, toolchain, readers bool }{binaries: true, toolchain: true})
+	cache := a.escrowCacheDir(mustConfig(t, a))
+	if err := os.WriteFile(filepath.Join(cache, "par2cmdline-0.8.1.tar.gz"), []byte("swapped"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plan := a.planEscrow(EscrowFull, false, Census{}, mustConfig(t, a))
+	found := false
+	for _, n := range plan.MissingNames {
+		found = found || strings.Contains(n, "par2cmdline")
+	}
+	if !found {
+		t.Fatalf("the plan should report par2cmdline as missing: %v", plan.MissingNames)
+	}
+	sum, err := a.WriteEscrowBundle(t.TempDir(), plan, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, _ := sum["dir"].(string)
+	if _, err := os.Stat(filepath.Join(root, "restore-toolchain", "par2cmdline-0.8.1.tar.gz")); err == nil {
+		t.Error("the wrong file was written to the bundle")
+	}
+	if strings.Contains(readFile(t, filepath.Join(root, "SHA-256SUMS")), "par2cmdline") {
+		t.Error("the bundle's SUMS names the wrong file")
+	}
+}
+
+// A file swapped after the plan was made is refused at write time.
+func TestEscrowBundle_SwapAfterPlanIsRefused(t *testing.T) {
+	a := escrowApp(t)
+	seedEscrowCache(t, a, struct{ binaries, toolchain, readers bool }{binaries: true, toolchain: true})
+	cache := a.escrowCacheDir(mustConfig(t, a))
+	plan := a.planEscrow(EscrowFull, false, Census{}, mustConfig(t, a))
+	if err := os.WriteFile(filepath.Join(cache, "par2cmdline-0.8.1.tar.gz"), []byte("swapped after the plan"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	if _, err := a.WriteEscrowBundle(dest, plan, nil); err == nil || !strings.Contains(err.Error(), "par2cmdline") {
+		t.Fatalf("want a refusal naming the entry, got %v", err)
+	}
+}
+
+func TestOutFolderCopyInExpect_WrongHashLeavesNothing(t *testing.T) {
+	a := escrowApp(t)
+	src := filepath.Join(t.TempDir(), "in.bin")
+	if err := os.WriteFile(src, []byte("content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	destDir := t.TempDir()
+	out, err := a.openOutFolder(destDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if _, err := out.CopyInExpect(src, "x/in.bin", 0o644, strings.Repeat("0", 64)); err == nil {
+		t.Fatal("a wrong hash was accepted")
+	}
+	var left []string
+	_ = filepath.WalkDir(destDir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			left = append(left, p)
+		}
+		return nil
+	})
+	if len(left) != 0 {
+		t.Errorf("files left behind: %v", left)
+	}
+	if _, err := out.CopyInExpect(src, "x/in.bin", 0o644, sha256Hex([]byte("content"))); err != nil {
+		t.Fatalf("the right hash was refused: %v", err)
+	}
+}
+
+// ---- release zips are checked against the release SHA-256SUMS.txt ----
+
+func TestEscrowZips_CheckedAgainstReleaseSums(t *testing.T) {
+	a := escrowApp(t)
+	seedEscrowCache(t, a, struct{ binaries, toolchain, readers bool }{binaries: true})
+	cache := a.escrowCacheDir(mustConfig(t, a))
+	verDir := filepath.Join(cache, fsSafe(appVersion))
+	zip := "obelisk-linux-amd64.zip"
+	// a wrong zip
+	if err := os.WriteFile(filepath.Join(verDir, zip), []byte("tampered"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range obeliskBinaryComponents(cache, appVersion) {
+		if c.File == zip && (c.Present || c.Refused == "") {
+			t.Errorf("a zip that differs from SHA-256SUMS.txt must be refused: %+v", c)
+		}
+		if c.File == "obelisk-windows-amd64.zip" && !c.Present {
+			t.Errorf("a matching zip was refused: %+v", c)
+		}
+	}
+	// no SUMS file: no zips
+	if err := os.Remove(filepath.Join(verDir, "SHA-256SUMS.txt")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range obeliskBinaryComponents(cache, appVersion) {
+		if c.Kind == "obelisk-binary" && c.Present {
+			t.Errorf("%s was kept without a SHA-256SUMS.txt", c.File)
+		}
+	}
+}
+
+// ---- FetchEscrowCache reports what it refuses ----
+
+func fetchResultFor(res map[string]any, file string) map[string]any {
+	rs, _ := res["results"].([]map[string]any)
+	for _, r := range rs {
+		if r["file"] == file {
+			return r
+		}
+	}
+	return nil
+}
+
+func TestFetchEscrowCache_ReportsWrongCachedFile(t *testing.T) {
+	prev := appVersion
+	appVersion = "v9.9.9"
+	t.Cleanup(func() { appVersion = prev })
+	a := escrowApp(t)
+	seedEscrowCache(t, a, struct{ binaries, toolchain, readers bool }{toolchain: true})
+	cache := a.escrowCacheDir(mustConfig(t, a))
+	wrong := filepath.Join(cache, "par2cmdline-0.8.1.tar.gz")
+	if err := os.WriteFile(wrong, []byte("not the real one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Point every download at a server that fails, so only the check is exercised.
+	res, err := a.fetchEscrowCacheNoNet(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := fetchResultFor(res, "par2cmdline-0.8.1.tar.gz")
+	if r == nil || !strings.Contains(r["error"].(string), "par2cmdline") {
+		t.Fatalf("the wrong cached file should be reported by name: %v", res["results"])
+	}
+	if b, _ := os.ReadFile(wrong); string(b) != "not the real one" {
+		t.Error("the cached file was changed or deleted")
+	}
+}
+
+// An unpinned registry entry is reported, with its file, by FetchEscrowCache.
+func TestFetchEscrowCache_ReportsUnpinnedEntry(t *testing.T) {
+	prev := appVersion
+	appVersion = "v9.9.9"
+	t.Cleanup(func() { appVersion = prev })
+	a := escrowApp(t)
+	old := escrowManifestJSON
+	escrowManifestJSON = []byte(`{"toolchain":[{"name":"Widget","version":"1","file":"w.tar.gz","url":"https://example.invalid/w","sha256":"","license":"MIT"}],"readers":[]}`)
+	t.Cleanup(func() { escrowManifestJSON = old })
+	res, err := a.fetchEscrowCacheNoNet(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := fetchResultFor(res, "w.tar.gz")
+	if r == nil || !strings.Contains(r["error"].(string), "Widget") {
+		t.Fatalf("the unpinned entry should be reported by name and file: %v", res["results"])
+	}
+}
+
+// fetchEscrowCacheNoNet runs FetchEscrowCache with the default HTTP client
+// pointed at a transport that refuses every request.
+func (a *App) fetchEscrowCacheNoNet(t *testing.T) (map[string]any, error) {
+	t.Helper()
+	prev := http.DefaultClient.Transport
+	http.DefaultClient.Transport = failingTransport{}
+	defer func() { http.DefaultClient.Transport = prev }()
+	return a.FetchEscrowCache(false, Census{}, nil)
+}
+
+type failingTransport struct{}
+
+func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, os.ErrPermission
+}
