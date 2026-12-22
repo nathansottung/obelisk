@@ -35,6 +35,10 @@ globalThis.__fetch=async(u,o)=>{
 const baseFetch=globalThis.__fetch;
 const dlgEl=__el('#dlg');let closed=0;dlgEl.close=()=>{closed++};
 const errEl=__el('#dlgerr');
+// The window's error line holds a warning built as HTML. Reading textContent gives the plain
+// text of that markup; writing '' clears it. __starts checks the message leads with the text.
+{let held='';Object.defineProperty(errEl,'textContent',{get(){return errEl.innerHTML?__plain({innerHTML:errEl.innerHTML}):held},set(v){held=String(v);errEl.innerHTML=''},configurable:true})}
+const __starts=(t,x)=>t===x||t.startsWith(x+' ');
 // the page itself must insert the alert line: record what it puts before the buttons
 let inserted='';
 dlgEl.querySelector=sel=>({insertAdjacentHTML:(w,h)=>{if(sel==='.dlgfoot')inserted+=h},prepend(){},children:[],remove(){}});
@@ -43,11 +47,11 @@ const hook=id=>{const e=__el('#'+id);e.focus=()=>focused.push(id)};
 const cases=[
  ['verifyCampaignDlg()','d1',/drive or folder/],
  ['bagExportDlg(1,"A")','d1',/folder/],
- ['scanDlg(1,"A")','d1',/folder to scan/],
+ ['scanDlg(1,"A")','d1',/folder is chosen to scan/],
  ['bagPackageDlg(1,"A")','d1',/folder/],
  ['writeDlg(1,"P",0)','d1',/drive or folder/],
  ['spanWriteDlg(1,"P")','d1',/folder/],
- ['restoreDlg(1,"P")','d2',/folder to restore into/],
+ ['restoreDlg(1,"P")','d2',/folder is chosen to restore into/],
  ['healthDlg(1)','d1',/mounted/],
  ['identifyDlg(1)','d1',/mounted/],
  ['readMediumDlg(1,"P")','d1',/mounted/],
@@ -106,7 +110,7 @@ const cases=[
     ck(closed===0&&!__calls.includes('POST /api/mirror'),label+': the mirror went on');
   };
   __over['GET /api/volumes']=()=>J([{volume:{id:5,label:'V'}}]);
-  await rowsCase([],/Add a target/,'no rows');
+  await rowsCase([],/No mirror target/,'no rows');
   await rowsCase([row('C:/a','5',1),row('','5',2)],/every row/,'a blank row among good ones');
   await rowsCase([row('C:/a','',1)],/Choose a volume/,'no volume');
   delete __over['GET /api/volumes'];
@@ -114,20 +118,20 @@ const cases=[
   // Back up changes: the new volume's name is named too
   __el('#bcvol').value='__new';__el('#bcnewlabel').value='';focused.length=0;hook('bcnewlabel');
   await backupChangesDlg(1,'A');__el('#bcvol').value='__new';__el('#bcnewlabel').value='';go();await tick();
-  ck(/name for the new volume/.test(errEl.textContent)&&focused.includes('bcnewlabel'),'new volume name: "'+errEl.textContent+'"');
+  ck(/new volume has no name/.test(errEl.textContent)&&focused.includes('bcnewlabel'),'new volume name: "'+errEl.textContent+'"');
 
   // errors clear on a new try and on close
   let n=0;
   dlg('<h1>x</h1>',async()=>{n++;if(n===1)throw new Error('first');});
   closed=0;go();await tick();
-  ck(errEl.textContent==='first','a thrown error is shown in the window: '+errEl.textContent);
+  ck(__starts(errEl.textContent,'first'),'a thrown error is shown in the window: '+errEl.textContent);
   go();await tick();
-  ck(errEl.textContent==='','a new try did not clear the last error');
+  ck(__starts(errEl.textContent,''),'a new try did not clear the last error');
   ck(closed===1,'the window did not close after a good try');
   dlg('<h1>x</h1>',async()=>{throw new Error('again')});go();await tick();
-  ck(errEl.textContent==='again','second error not shown');
+  ck(__starts(errEl.textContent,'again'),'second error not shown');
   dlgEl.onclose();
-  ck(errEl.textContent==='','closing the window did not clear the error');
+  ck(__starts(errEl.textContent,''),'closing the window did not clear the error');
 
   // H1: a late answer from an earlier window does not close, or write into, a later one
   let release;const slow=new Promise(r=>{release=r});
@@ -141,8 +145,8 @@ const cases=[
   const goA2=dlgGo;goA2();errEl.textContent='';globalThis.__toasts.length=0;
   dlg('<h1>B2</h1>',async()=>{});
   rel2();await tick();
-  ck(errEl.textContent==='','a late error was written into another window: '+errEl.textContent);
-  ck(globalThis.__toasts.some(t=>t.bad&&t.text==='late failure'),'a late error from a closed window was lost');
+  ck(__starts(errEl.textContent,''),'a late error was written into another window: '+errEl.textContent);
+  ck(globalThis.__toasts.some(t=>t.bad&&__starts(t.text,'late failure')),'a late error from a closed window was lost');
   // "Records restored": the window onGo opens is not closed by the one that opened it
   closed=0;
   dlg('<h1>first</h1>',async()=>{dlg('<h1>Records restored</h1>',async()=>{})});
@@ -242,7 +246,7 @@ const cases=[
   __el('#d1').value='CUSTOM';__el('#d2').value='';planDriveHint();
   ck(__el('#d2row').style.display==='','the custom size box stays hidden for Custom');
   go();await tick();
-  ck(errEl.textContent==='Enter a custom size in GB.','empty custom size: "'+errEl.textContent+'"');
+  ck(__starts(errEl.textContent,'The custom size is empty.'),'empty custom size: "'+errEl.textContent+'"');
   ck(closed===0,'the plan window closed on an empty custom size');
   __el('#d1').value='LTO8';planDriveHint();
   ck(__el('#d2row').style.display==='none','the custom size box did not hide again');
@@ -255,15 +259,15 @@ const cases=[
   __over['POST /api/destinations/check']=()=>J({status:'refuse',reason:'That drive is not allowed: reason X'});
   __el('#fz_mount').value='C:/x';errEl.textContent='';globalThis.__toasts.length=0;
   await doFinalize(1,false);
-  ck(errEl.textContent==='That drive is not allowed: reason X','finalize refusal reason: "'+errEl.textContent+'"');
+  ck(__starts(errEl.textContent,'That drive is not allowed: reason X'),'finalize refusal reason: "'+errEl.textContent+'"');
   ck(!globalThis.__toasts.some(t=>t.bad),'finalize put its refusal in a toast too');
   // ... and the same reason for a write window
   writeDlg(1,'P',0);await tick();__el('#d1').value='C:/x';__el('#vol').value='';errEl.textContent='';
   go();await tick();
-  ck(/^Choose the volume/.test(errEl.textContent),'write with no volume chosen: "'+errEl.textContent+'"');
+  ck(/^No volume is chosen/.test(errEl.textContent),'write with no volume chosen: "'+errEl.textContent+'"');
   __el('#vol').value='none';errEl.textContent='';
   go();await tick();
-  ck(errEl.textContent==='That drive is not allowed: reason X','write refusal reason: "'+errEl.textContent+'"');
+  ck(__starts(errEl.textContent,'That drive is not allowed: reason X'),'write refusal reason: "'+errEl.textContent+'"');
   delete __over['POST /api/destinations/check'];
 
   // Adopt a folder: the new volume is made once, and two clicks send one request
@@ -272,7 +276,7 @@ const cases=[
   __over['POST /api/collections/1/adopt-folder']=()=>{adoptTries++;if(adoptTries===1)return {status:500,ok:false,statusText:'x',json:async()=>({error:'first try failed'})};return J({})};
   await adoptFolderDlg(1,'A');__el('#afpath').value='C:/old';__el('#afvol').value='new';__el('#afkind').value='HDD';
   go();go();await tick();
-  ck(errEl.textContent==='first try failed','first adopt failure: '+errEl.textContent);
+  ck(__starts(errEl.textContent,'first try failed'),'first adopt failure: '+errEl.textContent);
   go();await tick();
   ck(__calls.filter(c=>c==='POST /api/volumes').length===1,'the new volume was made again on retry: '+__calls);
   ck(__calls.filter(c=>c==='POST /api/collections/1/adopt-folder').length===2,'two clicks sent more than one request: '+__calls);
@@ -365,7 +369,7 @@ const cases=[
   __over['POST /api/destinations/check']=()=>J({status:'ok'});
   __over['POST /api/volumes/1/finalize']=()=>{fin++;return fin===1?{status:500,ok:false,statusText:'x',json:async()=>({error:'the seal could not be written'})}:J({})};
   await doFinalize(1,false);
-  ck(errEl.textContent==='the seal could not be written','a failing Finalize: "'+errEl.textContent+'"');
+  ck(__starts(errEl.textContent,'the seal could not be written'),'a failing Finalize: "'+errEl.textContent+'"');
   let relF;const slowF=new Promise(r=>{relF=r});
   __over['POST /api/volumes/1/finalize']=async()=>{await slowF;return J({})};
   const first=doFinalize(1,false);await tick();
@@ -382,7 +386,7 @@ const cases=[
   await adoptFolderDlg(1,'A');
   __el('#afpath').value='C:/old';__el('#afvol').value='new';__el('#afkind').value='HDD';__el('#afvloc').value='3';__el('#afvlabel').value='One';
   go();await tick();
-  ck(errEl.textContent==='location failed','first adopt attempt: '+errEl.textContent);
+  ck(__starts(errEl.textContent,'location failed'),'first adopt attempt: '+errEl.textContent);
   ck(__el('#afvlabel').disabled===true&&__el('#afkind').disabled===true,'label and kind were not locked once the volume existed');
   __el('#afvlabel').value='Two';
   go();await tick();

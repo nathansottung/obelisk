@@ -86,7 +86,11 @@ globalThis.fetch=(u,o)=>globalThis.__fetch?globalThis.__fetch(u,o):new Promise((
 // Toasts are the evidence in one case, so they are recorded rather than dropped —
 // through the page's own toast(), which appends a real element to #toast.
 globalThis.__toasts=[];
-el('#toast').append=d=>{globalThis.__toasts.push({text:d.textContent,bad:d.className==='bad'})};
+// A warning is built as HTML (three lines and a folded Details block), so its text is read
+// back as the plain text of that markup. __plain does the same for any element.
+globalThis.__plain=e=>{const t=e&&e.textContent;if(t)return String(t);
+  return String((e&&e.innerHTML)||'').replace(/<[^>]*>/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim()};
+el('#toast').append=d=>{globalThis.__toasts.push({text:__plain(d),bad:/(^| )bad( |$)/.test(d.className),html:d.innerHTML})};
 `
 
 const uiAssertions = `

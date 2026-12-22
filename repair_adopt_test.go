@@ -250,7 +250,7 @@ const plain=jobArtifact(job('restore',{repaired:false,output:'C:/out',files:1}))
 ck(!plain.includes('Repaired')&&plain.includes('Restored 1 file to'),'no note, no Repaired: '+plain)}
 ck(jobLabel({kind:'incremental',status:'COMPLETED',label:'Back up — done',result:{message:'done'}})==='Back up','the label of a backup does not repeat its message');
 const say=r=>{__toasts.length=0;verifyToast(r);return __toasts.map(t=>t.text).join('|')};
-ck(say({verify_ok:false,message:'Data matches.',reason:''})==='Data matches.','repair files: '+JSON.stringify(__toasts));
+ck(say({verify_ok:false,message:'Data matches.',reason:''}).startsWith('Data matches.'),'repair files: '+JSON.stringify(__toasts));
 ck(say({verify_ok:false,reason:'it does not match its manifest'}).includes('does not match its manifest'),'bad data');
 ck(say({verify_ok:true,credited:0,not_credited:'nothing recorded'}).includes('nothing recorded'),'no credit');
 ck(say({verify_ok:true,credited:1,message:'Warning: not recorded.',reason:''})==='Warning: not recorded.','an old copy');

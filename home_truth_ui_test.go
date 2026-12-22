@@ -34,7 +34,7 @@ ck(/Loading/.test(view()),'Home shows nothing while it loads: '+view());
 await p;HOME_DELAY=0;
 // 2. M4: a failed Home says so and how to retry
 HOME_FAIL=true;await vHome();HOME_FAIL=false;
-ck(/Home could not be read: disk is unreadable\. Open Home again to retry\./.test(text())&&!/Loading Home/.test(view()),'a failed Home leaves "Loading": '+text());
+ck(/Home could not be read\..*Open Home again to retry\..*disk is unreadable/.test(text())&&!/Loading Home/.test(view()),'a failed Home leaves "Loading": '+text());
 // 3. an adopted package short of its goal, no scanned files: never "all clear"
 HOME=base();HOME.health.packages.short=1;HOME.archives[0].packages_due=1;HOME.archives[0].package_goal=2;HOME.archives[0].goal_from='settings';
 await vHome();
@@ -137,7 +137,7 @@ ck(!/id="hgs"/.test(view())&&!/Getting started:/.test(text()),'the checklist lin
 // 9b. an empty data folder whose tool check fails says so, the same way
 HOME=base();HOME.empty=true;PRE_FAIL=true;
 await vHome();PRE_FAIL=false;
-ck(/Home could not be read: .*Open Home again to retry\./.test(text())&&!/Loading Home/.test(view()),'a failed tool check on an empty data folder leaves "Loading": '+text().slice(0,200));
+ck(/Home could not be read\..*Open Home again to retry\./.test(text())&&!/Loading Home/.test(view()),'a failed tool check on an empty data folder leaves "Loading": '+text().slice(0,200));
 // 10. L4: a late Home answer must not draw over another page
 HOME=base();HOME_DELAY=200;
 p=vHome();await wait(20);
