@@ -44,6 +44,7 @@ type outFolder struct {
 	seq    atomic.Uint64
 	mu     sync.Mutex
 	stages map[string]*os.File // elsewhere: staging files this folder owns
+	reads  readBackStats       // elsewhere: how its read-backs were done
 	names  nameFlush           // elsewhere: which names are flushed
 	// replace lets a publish give its name to a new file over an existing one.
 	// Only openOutFolderOver sets it, and only the delete gate's overwrite
@@ -341,12 +342,13 @@ func (o *outFolder) Commit(tmp, rel string, perm fs.FileMode, sum string) error 
 	if err == nil {
 		err = f.Sync()
 	}
-	if err == nil {
-		_, err = f.Seek(0, io.SeekStart)
-	}
 	var got string
 	if err == nil {
-		got, err = hashReader(f)
+		var kind readBackKind
+		got, kind, err = hashReadBack(f)
+		if err == nil {
+			o.noteRead(kind)
+		}
 	}
 	if err == nil && got != sum {
 		err = fmt.Errorf("%s: %w", rel, errStageMismatch)
@@ -422,6 +424,15 @@ func (o *outFolder) flushPresent(rel, v string) error {
 	return nil
 }
 
+// readKind is how the read-backs of this folder's writes were done, the weakest
+// of them; "" when none was.
+func (o *outFolder) readKind() readBackKind {
+	if o.dest != nil {
+		return o.dest.reads.kind()
+	}
+	return o.reads.kind()
+}
+
 // sameAt reports whether the file at rel holds exactly the bytes with SHA-256 sum.
 func (o *outFolder) sameAt(rel, sum string) bool {
 	f, err := o.openRel(rel)
@@ -432,8 +443,21 @@ func (o *outFolder) sameAt(rel, sum string) bool {
 	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
 		return false
 	}
-	h, err := hashReader(f)
-	return err == nil && h == sum
+	h, kind, err := hashReadBack(f)
+	if err != nil {
+		return false
+	}
+	o.noteRead(kind) // the file is credited on this read, so it counts
+	return h == sum
+}
+
+// noteRead counts a read-back done for this folder's writes.
+func (o *outFolder) noteRead(k readBackKind) {
+	if o.dest != nil {
+		o.dest.reads.add(k)
+		return
+	}
+	o.reads.add(k)
 }
 
 // ownAt reports whether the file at rel is Obelisk's own by keepOwn's check of

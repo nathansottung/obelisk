@@ -44,7 +44,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -555,7 +554,8 @@ type DestRoot struct {
 	seq         atomic.Uint64
 	mu          sync.Mutex
 	stages      map[string]*destStage
-	names       nameFlush // which names are flushed (durable_publish.go)
+	reads       readBackStats // how this folder's read-backs were done (readback.go)
+	names       nameFlush     // which names are flushed (durable_publish.go)
 	// beforeReplace: see outFolder.onReplace.
 	beforeReplace func() error
 	closeOnce     sync.Once
@@ -1191,10 +1191,11 @@ func (d *DestRoot) Stat(rel string) (fs.FileInfo, error) {
 // authorized handle rather than reopened by absolute name.
 func (d *DestRoot) HashRel(rel string) (string, error) {
 	if stage := d.stage(rel); stage != nil {
-		if _, err := stage.file.Seek(0, io.SeekStart); err != nil {
-			return "", err
+		h, kind, err := hashReadBack(stage.file)
+		if err == nil {
+			d.reads.add(kind)
 		}
-		return hashReader(stage.file)
+		return h, err
 	}
 	f, err := d.Open(rel)
 	if err != nil {

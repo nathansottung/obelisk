@@ -5,6 +5,9 @@ package main
 // Windows owns staging from FILE_CREATE through rename/disposition by retaining
 // a read/write/delete handle that shares neither writes nor deletes. The kernel
 // refuses name substitution and competing writes while that handle is held.
+// The one share granted is read: the read-back reopens this same handle (ReOpenFile,
+// readback_windows.go) past the system's cache, and a reopen needs the original to
+// allow reading. Nobody else can write to it, delete it or rename it.
 // Publication targets a single leaf under an already-confined parent handle.
 // No reopened staging name, delete-destination fallback, or absolute mutation.
 
@@ -40,7 +43,7 @@ func createDestStage(parent *os.Root, name string) (*destStage, error) {
 	var h windows.Handle
 	var iosb windows.IO_STATUS_BLOCK
 	err = windows.NtCreateFile(&h, windows.GENERIC_READ|windows.GENERIC_WRITE|windows.DELETE|windows.SYNCHRONIZE,
-		&oa, &iosb, nil, windows.FILE_ATTRIBUTE_NORMAL, 0, windows.FILE_CREATE,
+		&oa, &iosb, nil, windows.FILE_ATTRIBUTE_NORMAL, windows.FILE_SHARE_READ, windows.FILE_CREATE,
 		windows.FILE_NON_DIRECTORY_FILE|windows.FILE_SYNCHRONOUS_IO_NONALERT|windows.FILE_OPEN_REPARSE_POINT, 0, 0)
 	runtime.KeepAlive(p)
 	runtime.KeepAlive(sd)
