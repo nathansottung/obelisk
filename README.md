@@ -170,8 +170,13 @@ Obelisk also ships as a small multi-arch container image on GHCR, built by the
 same release tag:
 
 ```
-ghcr.io/nathansottung/obelisk:latest   # or pin a release tag from the Releases page
+ghcr.io/nathansottung/obelisk:<release tag>   # a tag from the Releases page, no leading "v"
 ```
+
+The committed Compose file takes the tag from `OBELISK_VERSION` and refuses to
+start without it, so a restart never pulls a different version by surprise. The
+base images in the `Dockerfile` are pinned by digest. The container reports it is
+up at `/healthz`, which needs no sign-in and answers only `ok`.
 
 The image is multi-stage: a static, CGO-free binary on top of Alpine with the
 three restore-story tools baked in (`apk add tar gnupg par2cmdline` — Alpine's
@@ -245,16 +250,17 @@ needs.
 ### One-time container initialization
 
 Use an image built from this corrected source checkout; do not assume a previously
-published `latest` image contains `-init-config` or the no-replace repair. From this
-checkout, build the tag used by the committed Compose file:
+published image contains `-init-config` or the no-replace repair. From this
+checkout, build a local tag. The committed Compose file uses it through
+`OBELISK_VERSION=local`:
 
 ```bash
-docker build -t ghcr.io/nathansottung/obelisk:latest .
+docker build -t ghcr.io/nathansottung/obelisk:local .
 ```
 
 Create a private `.env` file containing `OBELISK_AUTH_TOKEN=` followed by your long
-random token. Keep that file out of version control. Both examples below reuse it
-without printing the token. The `--pull never` options keep using the local build.
+random token, and `OBELISK_VERSION=local`. Keep that file out of version control.
+Both examples below reuse it without printing the token. The `--pull never` options keep using the local build.
 The `/data` filesystem must support hard links for first-use publication (for
 example, NTFS on Windows or a supporting Linux filesystem); unsupported storage
 fails closed without a replacement fallback.
@@ -265,7 +271,7 @@ no published ports and binds only to container loopback:
 ```bash
 docker run --rm --name obelisk-init --pull never --env-file .env \
   -v mnemo-data:/data -v mnemo-staging:/staging \
-  ghcr.io/nathansottung/obelisk:latest \
+  ghcr.io/nathansottung/obelisk:local \
   -listen 127.0.0.1:7821 -data /data -init-config
 ```
 
@@ -278,7 +284,7 @@ service on the SAME named volumes, without the initialization flag:
 docker run -d --name obelisk --pull never -p 7821:7821 --env-file .env \
   -v mnemo-data:/data -v mnemo-staging:/staging \
   -v /mnt/tank/photos:/sources/photos:ro \
-  ghcr.io/nathansottung/obelisk:latest \
+  ghcr.io/nathansottung/obelisk:local \
   -listen 0.0.0.0:7821 -data /data
 ```
 
@@ -339,7 +345,7 @@ brain:
 
 1. **Apps → Discover Apps → Custom App** (or *Install via YAML* and paste the
    compose above).
-2. **Image:** `ghcr.io/nathansottung/obelisk:latest`.
+2. **Image:** `ghcr.io/nathansottung/obelisk:<release tag>`.
 3. **Environment:** add `OBELISK_AUTH_TOKEN` = a long random secret.
 4. **Storage / host-path volumes:**
    - a dataset → **`/data`** (read-write; this is your catalog — snapshot it),

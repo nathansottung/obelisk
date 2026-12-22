@@ -593,7 +593,21 @@ func uiPublicPaths() map[string]bool {
 func serverHandler(app *App, auth *sessionAuth) http.Handler {
 	mux, _ := newAppMux(app)
 	public := uiPublicPaths()
-	return denyFraming(apiGuard(auth.middleware(app.swapGate(mux), func(p string) bool { return public[p] })))
+	return denyFraming(healthz(apiGuard(auth.middleware(app.swapGate(mux), func(p string) bool { return public[p] }))))
+}
+
+// healthz answers GET and HEAD /healthz with a plain "ok" and no data, so a
+// container check can ask whether the server is up without a sign-in.
+func healthz(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" && isSafeMethod(r.Method) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = io.WriteString(w, "ok\n")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // securityPolicy is sent with every response. The page is one file with its own
