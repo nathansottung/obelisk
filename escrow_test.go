@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,21 +25,27 @@ func escrowApp(t *testing.T) *App {
 // writer only copies bytes, so the exact content is irrelevant here.
 func seedEscrowCache(t *testing.T, a *App, opts struct{ binaries, toolchain, readers bool }) {
 	t.Helper()
+	pinSeededManifest(t)
 	cache := a.escrowCacheDir(mustConfig(t, a))
 	verDir := filepath.Join(cache, fsSafe(appVersion))
 	write := func(dir, name string) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("fake-"+name+"-payload"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(seedPayload(name)), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if opts.binaries {
+		var sums strings.Builder
 		for _, tg := range escrowBinTargets {
-			write(verDir, "obelisk-"+tg.GOOS+"-"+tg.GOARCH+".zip")
+			name := "obelisk-" + tg.GOOS + "-" + tg.GOARCH + ".zip"
+			write(verDir, name)
+			sums.WriteString(sha256Hex([]byte(seedPayload(name))) + "  " + name + "\n")
 		}
-		write(verDir, "SHA-256SUMS.txt")
+		if err := os.WriteFile(filepath.Join(verDir, "SHA-256SUMS.txt"), []byte(sums.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	m := loadEscrowManifest()
 	if opts.toolchain {
@@ -51,6 +58,31 @@ func seedEscrowCache(t *testing.T, a *App, opts struct{ binaries, toolchain, rea
 			write(cache, art.File)
 		}
 	}
+}
+
+func seedPayload(name string) string { return "fake-" + name + "-payload" }
+
+// pinSeededManifest swaps the embedded registry for a copy whose pins match the
+// placeholder files seedEscrowCache writes, and restores it afterwards.
+func pinSeededManifest(t *testing.T) {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(escrowManifestJSON, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, sect := range []string{"toolchain", "readers"} {
+		for _, e := range m[sect].([]any) {
+			ent := e.(map[string]any)
+			ent["sha256"] = sha256Hex([]byte(seedPayload(ent["file"].(string))))
+		}
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := escrowManifestJSON
+	escrowManifestJSON = b
+	t.Cleanup(func() { escrowManifestJSON = old })
 }
 
 func TestNormEscrowMode(t *testing.T) {
