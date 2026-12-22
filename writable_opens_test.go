@@ -151,6 +151,18 @@ var writableOpenAllowed = map[string]string{
 	"span.go:copyPar2Set":                             "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
 	"span.go:copySidecars":                            "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
 	"tarpkg.go:extractTarRecording":                   "extractTarFile: members restored into the held restore root",
+	"appbackup.go:App.reopenAfterRefusal":             "OpenStore: reopens the app's own data folder",
+	"bagit.go:App.ExportBag":                          "exportBagForChunks: a new bag in a held output folder, checked against the sources",
+	"bagit.go:App.ExportPackageBag":                   "exportBagForChunks: a new bag in a held output folder, checked against the sources",
+	"catalog_recover.go:trialCatalogOpen":             "trialCatalogOpenOn: a scratch folder made for the check (the system temp folder, or inside the new data folder being recovered)",
+	"dataowner.go:acquireDataDir":                     "lockDataDir: the owner and lock file of the data folder",
+	"gui_inventory.go:runGUIInventory":                "produceGUIInventory: the inventory file at the absolute output path given on the command line; checked for shape and same-folder, not against registered sources (a disposable run with no catalog)",
+	"main.go:main":                                    "OpenStore, acquireDataDir: the app's own data folder; runGUIInventory: the command-line inventory",
+	"main.go:api":                                     "API handlers: RestoreChunk and RestoreFileVersion (restore guard), ExportBag, ExportPackageBag, ExportAppBackup and BuildRecoveryKit (outFolderGate); each user-chosen folder is checked against the sources before the call. One entry covers the whole handler, so review any new write call added there",
+	"store.go:OpenStore":                              "openStore: the app's own data folder",
+	"store.go:openStore":                              "openStoreOn: the app's own data folder",
+	"store.go:openStoreOn":                            "acquireDataDir: the app's own data folder",
+	"versions.go:App.RestoreFileVersion":              "RestoreChunk: restores into a folder checked by the restore guard (openRestoreTarget)",
 	// The write check: it creates a throwaway file in the folder it is testing.
 	"writecheck.go:pathProbe.OpenFile": "the write check's own probe file, in the folder being tested; removed after",
 	"writecheck.go:rootProbe.OpenFile": "the write check's own probe file, through a held folder handle; removed after",
@@ -179,6 +191,13 @@ var writableOpenFuncs = map[string]int{
 	"(main.pathProbe).OpenFile": 1, "(main.rootProbe).OpenFile": 1, "(main.probeFS).OpenFile": 1,
 }
 
+// Not followed: a path held in a struct field, reached through a method
+// receiver, or passed as a non-string parameter (a struct, a handle, an
+// interface). That is acceptable here because every write the program makes
+// ends in one of the seeds or helpers below, each listed by its own function,
+// so such a path is caught at the function that finally writes; the rule only
+// adds the string-parameter wrappers so that new callers of them are reviewed.
+//
 // pathParam gives, for each seed, the position of the argument that names where
 // it writes. A function that passes one of its own string (or []string)
 // parameters there, directly or through a local variable, filepath.Join,
@@ -197,13 +216,19 @@ var pathParam = map[string]int{
 	"(main.pathProbe).OpenFile": 0, "(main.rootProbe).OpenFile": 0, "(main.probeFS).OpenFile": 0,
 }
 
-// flowStops are listed functions that open a file only to flush it, or to take
-// a lock on an empty file in the data folder. The path flow does not continue
+// flowStops are listed functions that open a file only to flush it. The path flow does not continue
 // through them, and they are not watched as wrappers (they are listed on their
 // own).
 var flowStops = map[string]bool{
 	"main.flushFileIn": true, "main.syncFile": true, "main.flushFile": true,
-	"main.lockDataDir": true, "main.lockCatalogMove": true,
+}
+
+// flowEnds are calls whose string result does not carry a path on, even when a
+// path is passed in (a base name, an extension, a number, a hash, a message).
+var flowEnds = map[string]bool{
+	"path/filepath.Base": true, "path.Base": true, "path/filepath.Ext": true, "path.Ext": true,
+	"encoding/hex.EncodeToString": true, "fmt.Errorf": true, "fmt.Sprint": true, "fmt.Sprintln": true,
+	"main.sha256Hex": true, "main.randomHex": true,
 }
 
 // pathFuncs build a path from their arguments; the flow runs through them.
@@ -215,6 +240,15 @@ var pathFuncs = map[string]bool{
 
 // pathCarrier reports whether a parameter of this type can carry a path.
 func pathCarrier(t types.Type) bool {
+	// A held output folder or destination root stands for the path it was opened on.
+	if ptr, ok := t.(*types.Pointer); ok {
+		if n, ok := ptr.Elem().(*types.Named); ok {
+			switch n.Obj().Name() {
+			case "outFolder", "DestRoot":
+				return true
+			}
+		}
+	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		return u.Kind() == types.String
@@ -324,8 +358,28 @@ func derivedWritableFuncs(files []*ast.File, info *types.Info) map[string][]int 
 					}
 					isConv := info.Types[e.Fun].IsType()
 					if id != nil && !isConv {
-						if o := info.Uses[id]; o == nil || !pathFuncs[objKey(o)] {
+						o := info.Uses[id]
+						if o == nil {
 							return 0
+						}
+						k := objKey(o)
+						if flowEnds[k] || strings.HasPrefix(k, "strconv.") {
+							return 0
+						}
+						// The path flows through the path functions, and through any
+						// other call (the program's own helpers included) whose
+						// first result is a string or a list of strings.
+						if !pathFuncs[k] {
+							rt := info.Types[e].Type
+							if tup, ok := rt.(*types.Tuple); ok {
+								if tup.Len() == 0 {
+									return 0
+								}
+								rt = tup.At(0).Type()
+							}
+							if rt == nil || !pathCarrier(rt) {
+								return 0
+							}
 						}
 					}
 					var m uint64
