@@ -111,7 +111,8 @@ func nearestReadable(file, root string) bool {
 // do not wait.
 var driveRetryWait = 2 * time.Second
 
-// driveWaitCap is the most a check waits in all, whatever driveRetryWait is.
+// driveWaitCap is the most one check waits in all, whatever driveRetryWait is: one pause for a
+// check of one file, and the sum of the pauses for a check that reads many.
 var driveWaitCap = 10 * time.Second
 
 // sleepFn is time.Sleep, so a test can count the waits instead of timing them.
@@ -120,14 +121,26 @@ var sleepFn = time.Sleep
 // driveRetry is shared by the reads of one check that reads many files. Once a file has
 // failed twice with a drive error the drive is known to be dying: later files are read once,
 // with no wait and no retry, so a check of 100,000 files does not wait 2 seconds for each.
-type driveRetry struct{ dying bool }
+// waited adds up the pauses; once it reaches driveWaitCap a flaky drive is read again at
+// once, with no pause.
+type driveRetry struct {
+	dying  bool
+	waited time.Duration
+}
 
 // decideCheck is the one function every check of a copy uses to say what it met.
 func decideCheck(m checkMeet) checkOutcome {
 	matches, err := m.Read()
 	firstDriveErr := err != nil && isDriveReadError(err) && (m.Retry == nil || !m.Retry.dying)
-	if firstDriveErr && (m.Retry == nil || !m.Retry.dying) {
-		sleepFn(min(driveRetryWait, driveWaitCap))
+	if firstDriveErr {
+		pause := min(driveRetryWait, driveWaitCap)
+		if m.Retry != nil {
+			pause = max(0, min(pause, driveWaitCap-m.Retry.waited))
+			m.Retry.waited += pause
+		}
+		if pause > 0 {
+			sleepFn(pause)
+		}
 		matches, err = m.Read() // once more: a loose cable is not a bad drive
 		if m.Retry != nil && err != nil && isDriveReadError(err) {
 			m.Retry.dying = true

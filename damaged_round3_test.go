@@ -7,7 +7,10 @@ package main
 // checked; a drive error is retried after a wait and any other error then is not checked.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -336,5 +339,44 @@ func (a *App) mirrorChunkAtForTest(t *testing.T, collID, volID int) {
 	vol := a.Store.Volume(volID)
 	if _, err := a.upsertMirrorChunkAt(collID, vol, "D:/some folder", "D:/some folder", []ChunkFileRef{{FileID: 1, RelPath: "x.txt", SizeBytes: 1, Hash: strings.Repeat("0", 64)}}, "mirror", nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A flaky drive, whose first read of each file fails and whose second passes, must not cost a
+// pause for every file: the pauses of one check add up to at most driveWaitCap. Files still
+// get their second read after that, so they can pass.
+func TestDamaged_FlakyDriveWaitsAtMostTheCapPerCheck(t *testing.T) {
+	defer func() { readFault, sleepFn = nil, time.Sleep }()
+	waitWas, capWas := driveRetryWait, driveWaitCap
+	defer func() { driveRetryWait, driveWaitCap = waitWas, capWas }()
+	root := t.TempDir()
+	sum := sha256.Sum256([]byte("x"))
+	xHash := hex.EncodeToString(sum[:])
+	var files []ChunkFileRef
+	for i := 0; i < 50; i++ {
+		name := fmt.Sprintf("f%02d.txt", i)
+		os.WriteFile(filepath.Join(root, name), []byte("x"), 0o644)
+		files = append(files, ChunkFileRef{RelPath: name, SizeBytes: 1, Hash: xHash})
+	}
+	var total time.Duration
+	sleepFn = func(d time.Duration) { total += d }
+	driveRetryWait, driveWaitCap = 2*time.Second, 10*time.Second
+	for _, second := range []error{nil, os.ErrPermission} {
+		total = 0
+		seen := map[string]int{}
+		readFault = func(p string) error {
+			seen[p]++
+			if seen[p] == 1 {
+				return sampleDriveErr
+			}
+			return second
+		}
+		m := checkMirror(files, root, "B")
+		if total > 10*time.Second {
+			t.Errorf("second read %v: waited %v in all, want at most 10s", second, total)
+		}
+		if second == nil && (m.Bad != 0 || m.ReadErrors != 0) {
+			t.Errorf("files that read on the second try should pass: %+v", m)
+		}
 	}
 }
