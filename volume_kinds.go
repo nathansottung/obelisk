@@ -28,3 +28,19 @@ func normalizeKinds(ks []string) []string {
 	}
 	return out
 }
+
+// isUnknownKind says a volume's kind is not known: OTHER, or none. Such drives do
+// not count as a kind of media of their own.
+func isUnknownKind(k string) bool {
+	k = normalizeKind(k)
+	return k == "" || k == "OTHER"
+}
+
+// validVolumeKind returns the stored value for a kind a person may set, or false.
+func validVolumeKind(k string) (string, bool) {
+	switch n := normalizeKind(k); n {
+	case "HDD", "SSD", "FLASH", "TAPE", "OPTICAL", "OTHER":
+		return n, true
+	}
+	return "", false
+}

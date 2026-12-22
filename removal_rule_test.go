@@ -76,7 +76,7 @@ var replaceAllowed = map[string]string{
 	"escrow.go:writeEscrowDownloads":                  "the cache's record of what it downloaded",
 	"escrow.go:publishEscrowDownload":                 "replaces only a file the cache downloaded itself, checked by identity first",
 	"dvdisaster.go:App.generateDiscEcc":               "the .ecc of a staged package Obelisk built, replaced only by a finished one",
-	"burner.go:App.BurnNext":                          "COPY-ID.txt, a name Obelisk keeps for itself in a staged package it built",
+	"burner.go:App.BurnNextOn":                        "COPY-ID.txt, a name Obelisk keeps for itself in a staged package it built",
 	"writer.go:copyFileAs":                            "replaces only through copyFileOver (see copyFileOverCallers)",
 	"mirror.go:atomicRename":                          "used only by the app-backup restore (gateOnly)",
 	"mirror.go:renameFile":                            "the rename primitive behind renameReplacing",

@@ -581,7 +581,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 // (input), and its arguments as JSON in data-args, built with callArgs (escaped
 // as an attribute value, so the browser hands back exactly the JSON). Only the
 // functions listed in UI_CALLS can be called this way.
-const UI_CALLS=new Set(['stagingCreate','adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','sysPickCancel','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
+const UI_CALLS=new Set(['stagingCreate','burnNextDlg','setVolKindDlg','adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','sysPickCancel','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
 const callArgs=(...a)=>esc(JSON.stringify(a));
 function _uiDispatch(attr,e){
   const el=e&&e.target&&e.target.closest?e.target.closest('['+attr+']'):null;if(!el)return;
@@ -733,6 +733,13 @@ function repairUnrecorded(cp,c){if(!c)return cp.repair_files==='unrecorded';
   if(!(c.par2_redundancy>0||(c.adopted&&!c.tar_hash))||c.mirror)return false;
   const kept=(cp.payload_hash||cp.key_ref?cp.sidecars:c.sidecars)||{};
   return !Object.keys(kept).some(n=>n.endsWith('.par2'))}
+// What to do about a copy whose repair files are not on record. No advice when the
+// package is not known here (a Search row), or is spanned, which has no single step.
+function repairAdvice(c){if(!c||c.spanned)return '';
+  const step=' To make a copy that has them on record: if the package is no longer in staging, use Refill staging on this copy first, then use Write to volume…';
+  if(c.par2_redundancy>0)return step;
+  if(!c.adopted)return ' This package was made without repair files (par2 is 0%), so a new copy would not have them either.';
+  return ' Obelisk does not know whether this package has repair files. Restore it to a folder and back those files up as a new package.'}
 function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEVELS[lvl]||{}).name||lvl;
   // A copy earns credit only once the medium is known to hold its copy ID.
   if(cp.unidentified==='conflict')return `<span style="color:var(--bad)">two media hold this copy's ID: choose which one is the copy</span>`;
@@ -740,7 +747,7 @@ function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEV
   const laterAdvisory=lvl!=='B'&&cp.last_check_at&&(!cp.last_verified_at||cp.last_check_at>cp.last_verified_at);
   if(cp.verify_ok===true){let s=`<span style="color:var(--ok)">✓ verified (B, full)${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
     if(laterAdvisory)s+=` <span style="color:var(--warn)">· checked (${lvl}, ${esc(ln.toLowerCase())}) ${cp.last_check_at.slice(0,10)}</span>`;
-    if(repairUnrecorded(cp,c))s+=` <span style="color:var(--warn)" title="Written before Obelisk recorded repair files (par2), or adopted. It counts as a copy. They are not checked, so damage to it may not be repairable. A new copy has them on record.">Warning: repair files not recorded</span>`;
+    if(repairUnrecorded(cp,c))s+=` <span style="color:var(--warn)" title="Written before Obelisk recorded repair files (par2), or adopted. It counts as a copy. They are not checked, so damage to it may not be repairable.${repairAdvice(c)}">Warning: repair files not recorded</span>`;
     return s}
   if(repairLost(cp))return `<span style="color:var(--warn)" title="The data can be restored today. Damage to this copy could not be repaired later, so it does not count.">Warning: data matches, but its repair files (par2) are missing or damaged; not counted${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
   if(cp.verify_ok===false&&cp.repairable)return `<span style="color:var(--warn)">repairable with par2${cp.last_verified_at?' · '+cp.last_verified_at.slice(0,10):''}</span>`;
@@ -2163,9 +2170,11 @@ async function backupChangesDlg(id,name,scope){
     <select id="bcvol" class="full" onchange="bcVolChange()">${volOpts}<option value="__new">+ register a new volume…</option></select>
     <div id="bcnew" style="display:none;margin-top:6px" class="row">
       <input id="bcnewlabel" placeholder="new volume label (e.g. ARCH-03)" style="flex:2" oninput="bcPreview()">
-      <select id="bcnewkind" style="flex:1" onchange="this.dataset.touched=1;bcPreview()">${kindOpts('')}</select>
+      <select id="bcnewkind" style="flex:1" onchange="this.dataset.touched=1;bcDiscSync();bcPreview()">${kindOpts('')}</select>
       <div id="bcnewnote" class="dim" style="font-size:11.5px;flex-basis:100%"></div>
     </div>
+    <div id="bcmedia" style="display:none;margin-top:8px"><label>Disc size, so packages fit one disc</label>
+      <select id="bcmedia_sel" class="full"><option value="DVD-R" selected>DVD-R 4.7 GB (the default; fits any disc)</option><option value="DVD-DL">DVD-DL 8.5 GB</option><option value="BD-R25">Blu-ray 25 GB</option><option value="BD-R50">Blu-ray 50 GB</option><option value="BD-R100">Blu-ray 100 GB</option></select></div>
     <div id="bcdestrow"><label style="margin-top:10px">Folder on that volume to write into</label>
       <input id="bcdest" class="full" placeholder="T:\\Backups\\Archive  or  /mnt/backup" oninput="bcPreview();kindDetectSoon('bcdest','bcnewkind','bcnewnote')">${bcBrowse}</div>
     <details class="adv" style="margin-top:8px"><summary>Limit to specific folders (default: the whole archive)</summary>
@@ -2176,6 +2185,7 @@ async function backupChangesDlg(id,name,scope){
     const base=(document.querySelector('input[name=bcbase]:checked')||{}).value||'volume';
     const folder_ids=bcScopedFolders();
     const payload={base,dest_dir:(($('#bcdest')||{}).value||'').trim(),folder_ids,scope_prefix:window._bcscope||''};
+    if(($('#bcmedia')||{style:{}}).style.display==='block')payload.media_kind=($('#bcmedia_sel')||{}).value||'';
     const vsel=$('#bcvol').value;
     if(vsel==='__new'){const lbl=($('#bcnewlabel').value||'').trim();if(!lbl)fail('bcnewlabel','Enter a name for the new volume.');
       payload.new_volume={label:lbl,kind:needKind($('#bcnewkind').value)};}
@@ -2184,14 +2194,18 @@ async function backupChangesDlg(id,name,scope){
     await api('POST','/api/collections/'+id+'/backup-changes',payload);
     toast('Back up changes started — see Jobs');loc('jobs');
   });
-  bcPreview();
+  bcDiscSync();bcPreview();
 }
 function bcScopedFolders(){
   const checked=[...document.querySelectorAll('.bcfolder:checked')].map(e=>parseInt(e.value));
   const all=document.querySelectorAll('.bcfolder').length;
   return (checked.length&&checked.length<all)?checked:[]; // [] = whole archive
 }
-function bcVolChange(){const isNew=($('#bcvol')||{}).value==='__new';const n=$('#bcnew');if(n)n.style.display=isNew?'flex':'none';bcPreview();}
+function bcDiscSync(){const el=$('#bcmedia');if(!el)return;const vsel=($('#bcvol')||{}).value;let k='';
+  if(vsel==='__new')k=(($('#bcnewkind')||{}).value||'').toUpperCase();
+  else{const sel=$('#bcvol');const opt=sel&&sel.selectedOptions&&sel.selectedOptions[0];k=((opt&&opt.dataset.kind)||'').toUpperCase()}
+  el.style.display=k==='OPTICAL'?'block':'none'}
+function bcVolChange(){bcDiscSync();const isNew=($('#bcvol')||{}).value==='__new';const n=$('#bcnew');if(n)n.style.display=isNew?'flex':'none';bcPreview();}
 function bcCurrentMode(){
   const vsel=($('#bcvol')||{}).value;
   let k='';
@@ -2366,7 +2380,7 @@ function searchCopies(r){const cps=r.copies||[];
   if(!cps.length&&(r.retired_copies||[]).length)return `<span style="font-size:11.5px">no current copy · older copies, restore by hand: ${r.retired_copies.map(cp=>`${esc(cp.volume_label||cp.path||'unregistered')}${cp.location?' ('+esc(cp.location)+')':''}`).join(' · ')}</span>`;
   if(!cps.length)return r.chunk?'<span class="dim">no copies recorded</span>':'<span class="dim">—</span>';
   const parts=cps.map(cp=>`${esc(cp.volume_label||'vol#'+cp.volume_id)}${cp.location?' ('+esc(cp.location)+')':''} — ${copyVerifyLabel(cp)}`);
-  return `<span style="font-size:11.5px">${r.verified_copies}/${cps.length} B-verified · ${parts.join(' · ')}</span>`}
+  return `<span style="font-size:11.5px">verified on ${r.verified_copies} volume${r.verified_copies===1?'':'s'}, ${cps.length} cop${cps.length===1?'y':'ies'} listed · ${parts.join(' · ')}</span>`}
 let _evFilterFilled=false;
 async function fillEventFilter(){if(_evFilterFilled)return;_evFilterFilled=true;
   const sel=$('#qevent');if(!sel)return;
@@ -2655,23 +2669,32 @@ async function doBuild(id){
     if(!(await keyDriveRetry({},b=>api('POST',`/api/chunks/${id}/build`,b))))return;
     toast('Build started — see Jobs');loc('jobs')});
 }
+// The write window's speed and buffer boxes are for tape. They sit under "Advanced", which opens
+// itself when the volume is a tape. A value the person typed is never cleared or hidden away.
+function wadvSync(){const adv=document.querySelector('#wadv'),sel=document.querySelector('#vol');if(!adv||!sel)return;
+  const kind=sel.value==='new'?String((document.querySelector('#nvkind')||{}).value||''):String(((window._wkinds||{})[sel.value])||'');
+  const typed=['#d2','#d4','#d5'].some(q=>{const e=document.querySelector(q);return e&&String(e.value||'').trim()!==''});
+  if(/^(TAPE|LTO)/i.test(kind)||typed)adv.open=true}
 async function writeDlg(id,name,payload){
-  const [vols,tape,sys,cfgr]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/tape/status').catch(()=>({})),api('GET','/api/sysinfo').catch(()=>({})),api('GET','/api/config').catch(()=>({}))]);
+  const [vols,tape,sys,cfgr,chk]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/tape/status').catch(()=>({})),api('GET','/api/sysinfo').catch(()=>({})),api('GET','/api/config').catch(()=>({})),api('GET','/api/chunks/'+id).catch(()=>null)]);
+  window._wkinds={};for(const r of vols||[]){const v=r.volume||r;window._wkinds[v.id]=v.kind}
   // The server never uses more RAM buffer than a safe share of free memory; say what that is now.
   const bufCap=(sys&&sys.buffer_cap_gb)||0,bufSet=((cfgr&&cfgr.config)||{}).buffer_gb||0;
   const bufShown=bufCap?Math.min(bufCap,bufSet||bufCap):bufSet;
   const bufFmt=n=>(Math.round(n*10)/10)+'';
   dlg(`<h1>Write ${esc(name)}</h1>
-  <label>Destination (LTFS tape mount, archive drive, burn folder)</label>
-  <input id="d1" class="full" placeholder="T:\\  or  /mnt/ltfs  or  E:\\archive" oninput="checkDest(${id});kindDetectSoon('d1')">${browseBtn('d1')}
+  <label>Drive or folder to write to</label>
+  <input id="d1" class="full" placeholder="E:\\backups  or  /mnt/backup" oninput="checkDest(${id});kindDetectSoon('d1')">${browseBtn('d1')}
   <div id="dwarn"></div>
   <div id="tapenudge">${tapeNudge(tape)}</div>
-  ${volPicker(vols)}
+  ${volPicker(vols,chk?heldVolumes(chk):[])}
+  <details id="wadv" style="margin-top:8px"><summary class="dim" style="cursor:pointer">Advanced: speed and buffer (mostly for tape)</summary>
   <div class="row"><div style="flex:1"><label>RAM buffer GB (blank = the setting)</label><input id="d2" class="full" type="number" step="0.5" ${bufCap?`max="${bufFmt(bufCap)}"`:''} placeholder="${bufShown?bufFmt(bufShown):''}">
       <div class="dim" style="font-size:11.5px;margin-top:3px">${bufCap?(sys.buffer_cap_known?`At most ${bufFmt(bufCap)} GB now: half of the free memory.`:`Free memory could not be read, so at most ${bufFmt(bufCap)} GB is used.`):''}</div></div>
     <div style="flex:1"><label>Block size MB (blank = setting)</label><input id="d4" class="full" type="number" step="1" placeholder="64"></div></div>
   <label>Throttle MB/s (blank/0 = setting; caps write speed to keep destination drives cool)</label>
   <input id="d5" class="full" type="number" step="1" placeholder="0 = unthrottled">
+  </details>
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Write + read-back verify</button></div>`,
   async()=>{const d=need('d1','Choose the drive or folder to write to.');
     const body={dest_dir:d,buffer_gb:parseFloat($('#d2').value)||0,block_mb:parseInt($('#d4').value)||0,throttle_mbps:parseFloat($('#d5').value)||0};
@@ -2719,7 +2742,8 @@ let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
   const p=$('#d1')&&$('#d1').value.trim();const el=$('#dwarn');if(!el)return;
   if(!p){el.innerHTML='';return}
   try{const adv=await api('GET',`/api/space-advice?chunk_id=${id}&dest=${encodeURIComponent(p)}`);const d=adv.dest||{};
-    el.innerHTML=`<div class="dim" style="font:12px var(--mono);margin:4px 0">destination · needs ≥ <b>${GBn(d.package_bytes)} GB</b> · has ${GBn(d.free_bytes)} GB ${spaceChip(d.verdict)}</div>`
+    el.innerHTML=(d.same_disk_as_source?`<div style="color:var(--warn);font-size:12px;margin:4px 0">This is the same disk as your original files. If it fails, you lose both. Pick another drive.</div>`:'')
+      +`<div class="dim" style="font:12px var(--mono);margin:4px 0">destination · needs ≥ <b>${GBn(d.package_bytes)} GB</b> · has ${GBn(d.free_bytes)} GB ${spaceChip(d.verdict)}</div>`
       +(d.verdict==='red'?`<div style="color:var(--bad);font-size:12px">Not enough room on the destination — free space, or pick another drive.</div>`:'');
   }catch(e){el.innerHTML=''}
 },300)}
@@ -2771,12 +2795,13 @@ async function vBurn(){
     for(const d of discs)h+=`<div class="disc ${DISC_CLS[d.status]||'pending'}" role="img" aria-label="disc ${esc(nm(d))} ${esc(d.status)}" title="${esc(nm(d))} — ${esc(d.status)}${d.detail?': '+esc(d.detail):''}"></div>`;
     h+='</div>';
     for(const d of discs.filter(d=>d.status==='FAILED'))h+=`<div class="err">✗ ${esc(nm(d))}: ${esc(d.detail||'failed')}</div>`;
+    for(const d of discs.filter(d=>d.status==='DONE'&&d.detail))h+=`<div class="dim" style="font-size:11.5px;margin-top:4px">${esc(nm(d))}: ${esc(d.detail)}</div>`;
     if(active){
       h+=`<div class="dim">Burning <b>${esc(nm(active))}</b> — ${esc(active.status.toLowerCase())}… watch Jobs for progress.</div>`;
     }else if(next){
       const pos=discs.indexOf(next)+1;
-      h+=`<div class="dim" style="margin:2px 0 10px">Next: <b>${esc(nm(next))}</b> (${sz(next)} GB). After it burns, <b>write “${esc(nm(next))}” on the disc</b> with a marker before moving on.</div>
-        <button class="btn" onclick="doBurnNext(${q.id})">Insert blank → Burn next disc (${pos}/${discs.length})</button>`;
+      h+=`<div class="dim" style="margin:2px 0 10px">Next: <b>${esc(nm(next))}</b> (${sz(next)} GB). After it burns, <b>write its label on the disc</b> with a marker before moving on. Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>
+        <button class="btn" data-call="burnNextDlg" data-args="${callArgs(q.id,nm(next),next.chunk_id)}">Insert blank → Burn next disc (${pos}/${discs.length})</button>`;
     }else{
       h+=`<div class="dim" style="margin-bottom:8px">All discs burned ✓</div>`;
     }
@@ -2803,8 +2828,37 @@ async function burnQueueDlg(){
       media_kind:$('#d2').value,name:$('#d3').value.trim()});
     toast(`Queue “${esc(r.name)}” created — ${(r.discs||[]).length} disc(s)`);vBurn()});
 }
-async function doBurnNext(id){try{await api('POST',`/api/burnqueues/${id}/next`);
-  toast('Burn started — see Jobs. Label the disc with the package name once it finishes.',1);vBurn()}catch(e){toast(e.message,1)}}
+/* A disc can be given a volume of its own, an existing one or a new one made only once the burn
+   is done. Without one it is recorded on "(unregistered)" and counts with the other such discs. */
+// A volume kind as the server reads it ("disc" is OPTICAL); disc presets such as BD-R25 stay as they are.
+function normKind(k){k=String(k||'').trim().toUpperCase();const f=VOL_KINDS.find(x=>x[1].toUpperCase()===k);return f?f[0]:k}
+function isDiscKind(k){k=normKind(k);return k==='OPTICAL'||k==='OTHER'||/^(BD-R|DVD)/.test(k)}
+async function burnNextDlg(qid,name,chunkID){
+  const [all,chk]=await Promise.all([api('GET','/api/volumes'),chunkID?api('GET','/api/chunks/'+chunkID).catch(()=>null):null]);
+  const vols=(all||[]).filter(r=>{const v=r.volume||r;return v.label!=='(unregistered)'&&isDiscKind(v.kind)});
+  window._burnName=name;
+  dlg(`<h1>Burn next disc: ${esc(name)}</h1>
+    <div class="dim" style="margin-bottom:6px">Insert a blank disc.</div>
+    ${volPicker(vols,chk?heldVolumes(chk):[],{none:'No volume of its own (counts with other such discs)'})}
+    <div class="dim" style="font-size:11.5px;margin:6px 0">Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>
+    <div id="burnlabel" class="panel" style="margin:8px 0">Write on the disc: <b>${esc(name)}</b></div>
+    <div class="row"><button class="btn" onclick="go()">Burn this disc</button></div>`,
+  async()=>{const body=volChoice();
+    if(body.new_volume&&!body.new_volume.kind)throw new Error('Choose a kind for the new volume.');
+    await burnStart(qid,body,burnLabelText())});
+  const k=$('#nvkind');if(k)k.value='OPTICAL';
+}
+function burnLabelText(){const sel=document.querySelector('#vol');
+  let l=window._burnName||'';
+  if(sel&&sel.value==='new'){l=(((document.querySelector('#nvlabel')||{}).value)||'').trim()||l}
+  else if(sel&&sel.value&&sel.value!=='none'){const o=sel.selectedOptions&&sel.selectedOptions[0];if(o&&o.textContent)l=o.textContent.split(' · ')[0]}
+  return l}
+function burnLabelSync(){const el=document.querySelector('#burnlabel');if(!el)return;
+  el.innerHTML='Write on the disc: <b>'+esc(burnLabelText())+'</b>'}
+// An error (a name already taken, a sealed volume) is thrown, so the dialog stays open with what was typed.
+async function burnStart(id,body,label){await api('POST',`/api/burnqueues/${id}/next`,body||{});
+  toast('Burn started — see Jobs. When it finishes, write “'+(label||'the package name')+'” on the disc.',1);vBurn()}
+async function doBurnNext(id,body,label){try{await burnStart(id,body,label)}catch(e){toast(e.message,1)}}
 async function doResetQueue(id){if(!confirm('Reset all FAILED discs in this queue back to pending for re-burning?'))return;
   try{const r=await api('POST',`/api/burnqueues/${id}/reset`);
   toast(`Reset ${r.reset} failed disc(s) to pending`);vBurn()}catch(e){toast(e.message,1)}}
@@ -2817,7 +2871,20 @@ function ageStr(iso){if(!iso)return 'never';const d=new Date(iso);const days=Mat
 // Superseded copies are history of a failed-then-rewritten medium; they never
 // count toward redundancy, only appear in the per-package history line.
 function currentCopies(c){return (c.copies||[]).filter(x=>!x.superseded)}
-function verifiedCopies(c){return currentCopies(c).filter(x=>x.verify_ok===true).length}
+// Protection means surviving a drive failing, so two copies on one volume count once, a spanned
+// set counts once whatever its tapes, and a set counts only if it shares no volume with one already
+// counted (smallest first, then by key, so the order of the copies does not matter). This is the same
+// rule as the server's (disjointPlaces in store.go).
+function copyPlace(x){const segs=(x.segments||[]).length;
+  const ids=[...new Set(segs?x.segments.map(g=>g.volume_id||0):[x.volume_id])].sort((a,b)=>a-b);
+  return {key:(segs?'span:':'v')+ids.join('-'),vols:ids}}
+function verifiedCopies(c){const sets=currentCopies(c).filter(x=>x.verify_ok===true).map(copyPlace)
+    .sort((p,q)=>p.vols.length-q.vols.length||(p.key<q.key?-1:p.key>q.key?1:0));
+  const used=new Set();let n=0;
+  for(const p of sets){if(p.vols.some(v=>used.has(v)))continue;p.vols.forEach(v=>used.add(v));n++}
+  return n}
+// Volumes (not spanned sets) that already hold a verified copy of c.
+function heldVolumes(c){return [...new Set(currentCopies(c).filter(x=>x.verify_ok===true&&!(x.segments||[]).length).map(x=>x.volume_id))]}
 function copyMark(v){return v===true?'✓':v===false?'✗':'?'}
 function copyIDReason(why){return ({no_id:'Written before copy IDs.',
   missing:'Its folder holds no copy ID file.',unreadable:'Its copy ID file cannot be read.',
@@ -2839,6 +2906,8 @@ function copiesLine(c,volmap){const cur=currentCopies(c);const sup=(c.copies||[]
         ` <button class="btn ghost" style="font-size:10px;padding:1px 7px" title="${esc(cp.conflict.path)}" data-call="doSettleCopy" data-args="${callArgs(c.id,cp.copy_id,'found')}">Keep the one found</button>`;
     return s});
   let h=`<div class="dim" style="font-size:11px">copies: ${parts.join(' · ')||'<span class="dim">none current</span>'}</div>`;
+  const unreg=cur.filter(cp=>(volmap[cp.volume_id]||{}).label==='(unregistered)').length;
+  if(unreg>1)h+=`<div class="dim" style="font-size:11px">${unreg} discs are on “(unregistered)”. Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>`;
   if(sup.length)h+=`<div class="dim" style="font-size:10.5px;opacity:.65">superseded: ${sup.map(cp=>{const v=volmap[cp.volume_id]||{};return esc(v.label||'vol#'+cp.volume_id)+' '+copyMark(cp.verify_ok)}).join(' · ')}</div>`;
   return h}
 async function doSettleCopy(id,copyID,keep){
@@ -2872,23 +2941,34 @@ function kindDetectSoon(pathId,kindId,noteId){clearTimeout(_kindT);_kindT=setTim
   if(sel.dataset.touched||((($('#'+pathId)||{}).value)||'').trim()!==p)return;
   if(r&&r.kind){sel.value=r.kind;if(note)note.textContent='Looks like: '+kindName(r.kind).toLowerCase()+' ('+r.why+'). Change it if that is wrong.'}
   else{sel.value='';if(note)note.textContent='Obelisk cannot tell what kind of drive this is. Choose one.'}
-  if((kindId||'nvkind')==='bcnewkind')bcPreview(); // Back up changes shows a different preview for a mirror and a package
+  if(typeof wadvSync==='function')wadvSync();
+  if((kindId||'nvkind')==='bcnewkind'){if(typeof bcDiscSync==='function')bcDiscSync();bcPreview()} // Back up changes shows a different preview for a mirror and a package
 },350)}
 function needKind(v){if(!v)throw new Error('Choose what kind of volume this is: hard drive, SSD, flash drive, tape, disc or other.');return v}
-function volPicker(vols){
+function volPicker(vols,held,o){
   const opts=(vols||[]).map(r=>{const v=r.volume||r;return `<option value="${v.id}">${esc(v.label)}${v.barcode?' · '+esc(v.barcode):''}${v.location?' · '+esc(v.location):''}</option>`}).join('');
   return `<label>Volume this copy lands on</label>
-    <select id="vol" class="full" onchange="document.querySelector('#newvol').style.display=this.value==='new'?'block':'none'">
-      ${opts||''}<option value="new">+ register new volume…</option></select>
-    <div id="newvol" style="display:${opts?'none':'block'};border-left:2px solid var(--line);padding-left:10px;margin-top:6px">
-      <label>Label</label><input id="nvlabel" class="full" placeholder="e.g. NSP-0007">
+    <select id="vol" class="full" data-held="${(held||[]).join(',')}" onchange="volChanged(this)">
+      ${opts||(o&&o.none)?'<option value="" selected disabled>Choose…</option>':''}${o&&o.none?'<option value="none">'+esc(o.none)+'</option>':''}${opts||''}<option value="new">+ register new volume…</option></select>
+    <div id="volnote" class="dim" style="font-size:11.5px;margin-top:3px"></div>
+    <div id="newvol" style="display:${opts||(o&&o.none)?'none':'block'};border-left:2px solid var(--line);padding-left:10px;margin-top:6px">
+      <label>Label</label><input id="nvlabel" class="full" placeholder="e.g. BACKUP-01" oninput="if(typeof burnLabelSync==='function')burnLabelSync()">
       <label>Barcode (scan or type)</label><input id="nvbc" class="full" placeholder="scan…">
-      <div class="row"><div style="flex:1"><label>Kind</label><select id="nvkind" class="full" onchange="this.dataset.touched=1">${kindOpts('')}</select><div id="nvkindnote" class="dim" style="font-size:11.5px;margin-top:3px"></div></div>
+      <div class="row"><div style="flex:1"><label>Kind</label><select id="nvkind" class="full" onchange="this.dataset.touched=1;if(typeof wadvSync==='function')wadvSync()">${kindOpts('')}</select><div id="nvkindnote" class="dim" style="font-size:11.5px;margin-top:3px"></div></div>
       <div style="flex:1"><label>Location</label><input id="nvloc" class="full" placeholder="office safe"></div></div>
       <label class="row" style="gap:6px;margin-top:8px"><input id="nvoff" type="checkbox" style="width:auto"> Offsite (the “1” in 3-2-1 — a different physical location)</label>
     </div>`}
+// A second copy on a volume that already holds a verified one adds no protection: one failed drive loses both.
+function volChanged(sel){const nv=document.querySelector('#newvol');if(nv)nv.style.display=sel.value==='new'?'block':'none';
+  const note=document.querySelector('#volnote');
+  if(note)note.textContent=(sel.dataset&&sel.dataset.held||'').split(',').includes(String(sel.value))
+    ?'This volume already holds a verified copy of this package. A second copy here adds no protection: if the drive fails, both are lost. You can still write it.':'';
+  if(typeof wadvSync==='function')wadvSync();
+  if(typeof burnLabelSync==='function')burnLabelSync()}
 function volChoice(){const sel=$('#vol');if(!sel)return {};
-  if(sel.value==='new'){const label=($('#nvlabel').value.trim())||($('#nvbc').value.trim());if(!label)throw new Error('New volume needs a label or barcode');
+  if(sel.value==='none')return {};
+  if(sel.value==='')fail('vol','Choose the volume this copy lands on, or register a new one.');
+  if(sel.value==='new'){const label=($('#nvlabel').value.trim())||($('#nvbc').value.trim());if(!label)fail('nvlabel','New volume needs a label or barcode');
     return {new_volume:{label,barcode:$('#nvbc').value.trim(),kind:needKind($('#nvkind').value),location:$('#nvloc').value.trim(),offsite:!!($('#nvoff')&&$('#nvoff').checked)}}}
   return {volume_id:parseInt(sel.value)||0}}
 
@@ -3040,6 +3120,7 @@ async function volDetail(id){const d=await api('GET','/api/volumes/'+id);const v
     <button class="btn ghost" onclick="identifyDlg(${v.id})">Detect drive identity…</button>
     ${hasMirror?`<button class="btn ghost" data-call="verifyMirrorDlg" data-args="${callArgs(v.id,v.label)}">Re-verify mirror…</button>`:''}
     <button class="btn ghost" onclick="setVolLocationDlg(${v.id},${v.location_id||0})">Location…</button>
+    <button class="btn ghost" data-call="setVolKindDlg" data-args="${callArgs(v.id,v.kind||'')}" title="What kind of media this is. It decides whether two copies count as two kinds.">Kind: ${esc(kindName(v.kind)||'not set')}…</button>
     <button class="btn ghost" data-call="driveEncDlg" data-args="${callArgs(v.id,v.drive_encrypted?true:false,v.drive_enc_note||'')}">${v.drive_encrypted?'Drive encryption ':'Drive encryption…'}</button>
     ${v.sealed?`<button class="btn danger" data-call="unsealDlg" data-args="${callArgs(v.id,v.label)}">Unseal…</button>`:`<button class="btn ghost" data-call="finalizeDlg" data-args="${callArgs(v.id,v.label)}">Finalize (seal)…</button>`}
     ${v.barcode?'':`<button class="btn ghost" onclick="assignBarcode(${v.id})">Assign barcode</button>`}</div>
@@ -3137,6 +3218,16 @@ async function printLabel(id,barcode){
   }
   openMedia('/api/volumes/'+id+'/label');
 }
+/* A volume's kind decides whether two copies count as two kinds of media. A drive found with its
+   kind unknown stays "Other" (counted as no kind of its own) until it is set here. */
+function setVolKindDlg(vid,cur){
+  dlg(`<h1>What kind of media is this volume?</h1>
+    <div class="dim" style="font-size:11.5px;margin-bottom:8px">Two copies count as two kinds of media only when both kinds are known. "Other" counts as no kind of its own.</div>
+    <label>Kind</label><div class="dim" style="font-size:11.5px;margin-bottom:6px">Set only what you know: a wrong kind can make files look better protected than they are.</div>
+    <select id="svk" class="full">${kindOpts(VOL_KINDS.some(x=>x[0]===String(cur||'').toUpperCase())?String(cur).toUpperCase():'')}</select>
+    <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Save</button></div>`,
+  async()=>{const k=$('#svk').value;if(!k)throw new Error('Choose a kind first.');
+    const r=await api('POST','/api/volumes/'+vid+'/kind',{kind:k});recomputeToast(r);volDetail(vid)});}
 /* A volume's offsite status comes from its Location (the "1" in 3-2-1). */
 async function setVolLocationDlg(vid,cur){
   const locs=await api('GET','/api/locations');

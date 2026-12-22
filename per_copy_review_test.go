@@ -213,8 +213,8 @@ func TestPerCopy_RemountedDriveChecksTheCopyItRead(t *testing.T) {
 			t.Fatalf("folder %s: %v", sub, r)
 		}
 	}
-	if got := app.Store.Chunk(c.ID); got.VerifiedCopyCount() != 2 {
-		t.Fatalf("verified = %d: %+v", got.VerifiedCopyCount(), got.Copies)
+	if got := app.Store.Chunk(c.ID); verifiedRows(got) != 2 {
+		t.Fatalf("verified = %d: %+v", verifiedRows(got), got.Copies)
 	}
 }
 

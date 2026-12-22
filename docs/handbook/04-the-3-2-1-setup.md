@@ -134,8 +134,8 @@ Tip: update the volume's **location** text to match where it now lives (for exam
 
 - **Status still shows PARTIAL (amber).** Read the message. It tells you exactly what is missing — for example `2/3 copies` means make one more copy; `0/1 offsite` means mark a copy's volume Offsite (and physically move it).
 - **Status shows OUT_OF_POLICY (purple).** Something breaks the rules — for example, a required copy's volume can no longer be verified, or two copies are on the same kind of media when two kinds are required. Open the archive on the Protection tab to see the detail, then add or fix a copy.
-- **A new copy did not raise the count.** Check the **Jobs** tab — the write may still be running or may have failed verify. Only a **VERIFIED** copy counts. Re-run **Write to volume…** if needed.
-- **"kinds ok" never appears.** Both your copies may be the same kind of media (for example two HDDs). Make one copy on a genuinely different kind — SSD, tape, or optical discs.
+- **A new copy did not raise the count.** Two copies on the same volume count as one, because one failed drive loses both. Write the second copy to a different volume. Also check the **Jobs** tab — the write may still be running or may have failed verify. Only a **VERIFIED** copy counts. Re-run **Write to volume…** if needed.
+- **"kinds ok" never appears.** Both your copies may be the same kind of media (for example two HDDs). Make one copy on a genuinely different kind — SSD, tape, or optical discs. A drive whose kind is **Other** (what Obelisk records when it cannot tell) does not count as a kind; open the volume's page and set its kind with **Kind…** if you know it.
 - **You cannot mark a volume Offsite.** Make sure you opened the volume's **detail page** first, then look for **Mark offsite**. You can also set Onsite/Offsite when registering a volume during a write.
 - Need a reminder on any screen? Click the small **i** help button.
 

@@ -221,8 +221,8 @@ a number above your data (`50` for 2 GB), **par2 redundancy %** `10`. **Encrypt 
 staging folder `Dogfood-C0001` holds the `.tar`, `.tar.par2`, `.tar.vol…par2`,
 `.manifest.json`, `RESTORE.txt`, `bagit.txt`, `bag-info.txt`, `manifest-sha256.txt`.
 
-**A10.** Plug in the drive. **Write to volume…**, **Destination** **Browse…** to the
-drive. Under **Volume this copy lands on** choose **+ register new volume…**: **Label**
+**A10.** Plug in the drive. **Write to volume…**, **Drive or folder to write to** **Browse…** to the
+drive. Under **Volume this copy lands on** (it starts on **Choose…**) choose **+ register new volume…**: **Label**
 `DOGFOOD-0001`, **Location** `test shelf`. **Kind** starts on **Choose…**; Obelisk may
 fill it in from the drive and write "Looks like: … Change it if that is wrong." The
 kinds are **Hard drive**, **SSD**, **Flash drive**, **Tape**, **Disc** and **Other**.

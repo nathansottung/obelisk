@@ -1462,6 +1462,21 @@ func api(mux routeRegistrar, app *App) {
 			return
 		}
 		b := body(r)
+		// A chosen media type is checked before a volume is made for it.
+		if mk := s(b, "media_kind"); mk != "" {
+			vk := ""
+			if vid := int(f(b, "volume_id")); vid > 0 {
+				if v := app.Store.Volume(vid); v != nil {
+					vk = v.Kind
+				}
+			} else if nv, ok := b["new_volume"].(map[string]any); ok {
+				vk = normalizeKind(s(nv, "kind"))
+			}
+			if err := checkMediaKind(mk, vk, normMode(s(b, "mode"), &Volume{Kind: vk})); err != nil {
+				jsonErr(w, 400, err)
+				return
+			}
+		}
 		vol := resolveVolume(app, b)
 		if vol <= 0 {
 			jsonErr(w, 400, fmt.Errorf("volume_id or new_volume required"))
@@ -1484,7 +1499,7 @@ func api(mux routeRegistrar, app *App) {
 			label = fmt.Sprintf("Back up changes — %s → %s", disp, volLabel)
 		}
 		resp, jerr := runJob(app, "incremental", label, func(p func(float64, string)) (map[string]any, error) {
-			res, err := app.BackupChanges(id, folderIDs, vol, base, mode, dest, throttle, scope, p)
+			res, err := app.BackupChangesSized(s(b, "media_kind"), id, folderIDs, vol, base, mode, dest, throttle, scope, p)
 			if res == nil {
 				return nil, err
 			}
@@ -2694,8 +2709,29 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 404, fmt.Errorf("burn queue not found"))
 			return
 		}
+		// The volume the person gave the disc: an existing one, or a new one made only
+		// after the burn is done. With none, the disc counts with the other unlabelled ones.
+		b := body(r)
+		bv := BurnVolume{ID: int(f(b, "volume_id"))}
+		if nv, ok := b["new_volume"].(map[string]any); ok && s(nv, "label") != "" {
+			bv.New = &Volume{Label: s(nv, "label"), Barcode: s(nv, "barcode"), Kind: normalizeKind(s(nv, "kind")), Location: s(nv, "location"), Offsite: bl(nv, "offsite")}
+			if app.Store.VolumeLabelTaken(bv.New.Label) {
+				jsonErr(w, 409, fmt.Errorf("a volume named %q already exists: choose it from the list, or use another name", strings.TrimSpace(bv.New.Label)))
+				return
+			}
+		}
+		if err := sealGuard(app, bv.ID); err != nil {
+			jsonErr(w, 409, err)
+			return
+		}
+		if bv.ID > 0 {
+			if v := app.Store.Volume(bv.ID); v == nil {
+				jsonErr(w, 404, fmt.Errorf("volume not found"))
+				return
+			}
+		}
 		startedOn(w).write(runJob(app, "burn", "Burn next disc in "+q.Name, func(p func(float64, string)) (map[string]any, error) {
-			return app.BurnNext(id, p)
+			return app.BurnNextOn(id, bv, p)
 		}))
 	})
 	mux.HandleFunc("POST /api/burnqueues/{id}/reset", func(w http.ResponseWriter, r *http.Request) {
@@ -3396,6 +3432,23 @@ func api(mux routeRegistrar, app *App) {
 		v.Offsite = bl(body(r), "offsite")
 		app.Store.UpdateVolume(v)
 		app.Store.Log("volume", fmt.Sprintf("%s: marked %s", v.Label, offsiteWord(v.Offsite)))
+		jsonOut(w, map[string]any{"volume": v, "recompute": app.recomputeJob()})
+	})
+
+	// Set what kind of media a volume is. A drive found with its kind unknown can only
+	// meet "2 kinds" or an allowed-kinds list once this is settled. Recompute rides back.
+	mux.HandleFunc("POST /api/volumes/{id}/kind", func(w http.ResponseWriter, r *http.Request) {
+		before := app.Store.Volume(pathID(r))
+		was := ""
+		if before != nil {
+			was = before.Kind
+		}
+		v, err := app.Store.SetVolumeKind(pathID(r), s(body(r), "kind"))
+		if err != nil {
+			jsonErr(w, 400, err)
+			return
+		}
+		app.Store.Log("volume", fmt.Sprintf("%s: kind changed from %s to %s", v.Label, nonEmpty(was, "none"), v.Kind))
 		jsonOut(w, map[string]any{"volume": v, "recompute": app.recomputeJob()})
 	})
 

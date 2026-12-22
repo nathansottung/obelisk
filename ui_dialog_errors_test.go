@@ -258,7 +258,10 @@ const cases=[
   ck(errEl.textContent==='That drive is not allowed: reason X','finalize refusal reason: "'+errEl.textContent+'"');
   ck(!globalThis.__toasts.some(t=>t.bad),'finalize put its refusal in a toast too');
   // ... and the same reason for a write window
-  writeDlg(1,'P',0);await tick();__el('#d1').value='C:/x';errEl.textContent='';
+  writeDlg(1,'P',0);await tick();__el('#d1').value='C:/x';__el('#vol').value='';errEl.textContent='';
+  go();await tick();
+  ck(/^Choose the volume/.test(errEl.textContent),'write with no volume chosen: "'+errEl.textContent+'"');
+  __el('#vol').value='none';errEl.textContent='';
   go();await tick();
   ck(errEl.textContent==='That drive is not allowed: reason X','write refusal reason: "'+errEl.textContent+'"');
   delete __over['POST /api/destinations/check'];
