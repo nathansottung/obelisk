@@ -156,6 +156,7 @@ tr:last-child td{border-bottom:none}
 #toast div.bad{background:var(--bad)}
 /* One shape for every warning and refusal: what happened, why it matters, what to do,
    and a folded Details block for paths, codes and the raw error. See warnHtml(). */
+#toast .wbox,#toast .wbox div,#toast .wbox details{background:none;padding:0;border-radius:0}
 .wbox{display:flex;flex-direction:column;gap:2px;font-size:13px;line-height:1.35;text-align:left;font-weight:400}
 .wbox p{margin:0}
 .wbox .w1{font-weight:600}
@@ -204,6 +205,8 @@ label{display:block;font:600 12px var(--sans);color:var(--ink-2);margin:12px 0 4
 /* A radio button or checkbox sits beside its text, never on a line above it: the box keeps its own size and the text takes the rest of the line. */
 input[type=radio],input[type=checkbox]{width:auto;padding:0;margin:3px 0 0;flex:none}
 label.row{flex-wrap:nowrap}
+/* Any label that holds a radio button keeps the button on its left, on the same line as the text. */
+label:has(>input[type=radio]){display:flex;flex-wrap:nowrap;gap:8px;align-items:flex-start}
 label.row>*:not(input){min-width:0;overflow-wrap:anywhere}
 .full{width:100%}
 @media (min-width:761px){nav{position:sticky;top:0;height:100vh;overflow:hidden}nav #navgroups{overflow-y:auto;overscroll-behavior:contain}}
@@ -600,6 +603,7 @@ function stagingNeedHTML(dir,free,need,verdict){
 // text), or a plain string. A plain string is split only where the split is clean: by
 // sentence, with a sentence that starts with a verb of instruction as the third line.
 const _IMPER=/^(try|check|choose|pick|set|run|start|allow|type|open|wait|move|free|use|make|enter|create|reconnect|remove|write|verify|restore|add|fix|press|click|select|retry|re-?run|connect|plug|keep|give|ask|stop|close|change|turn|untick|tick|rescan|refresh|register|scan|paste|put|look|see|re-?write|rebuild|build|download|install|upgrade|delete|clear|unlock|sign|leave|contact|read|do not|don't|never)\b/i;
+const _sent=s=>{s=String(s||'').trim();if(!s)return s;if(/^[a-z]+( |$)/.test(s))s=s.charAt(0).toUpperCase()+s.slice(1);return /[.!?…]$/.test(s)?s:s+'.'};
 const _clip=(s,n)=>{const w=String(s||'').trim().split(/\s+/).filter(Boolean);return w.length>n?w.slice(0,n).join(' ')+'…':w.join(' ')};
 const _WHY_DEFAULT='What you asked for did not happen.';
 const _TODO_DEFAULT='Open Details, fix the cause, then try again.';
@@ -619,7 +623,8 @@ function shapeOf(m,def){
   let todo='',ti=-1;
   for(let i=rest.length-1;i>=0;i--)if(_IMPER.test(rest[i])||/^next:/i.test(rest[i])){ti=i;break}
   if(ti>=0){todo=rest[ti].replace(/^next:\s*/i,'');rest.splice(ti,1)}
-  return{what:_clip(first.replace(/[:;]$/,'')||'Something went wrong.',16),why:_clip(rest[0]||def.why||_WHY_DEFAULT,18),todo:_clip(todo||def.todo||_TODO_DEFAULT,18),detail:raw,link:null,extra:''}}
+  const what=_clip(_sent(first.replace(/[:;]$/,'')||'Something went wrong.'),16);
+  return{what,why:_clip(_sent(rest[0])||def.why||_WHY_DEFAULT,18),todo:_clip(_sent(todo)||def.todo||_TODO_DEFAULT,18),detail:_sent(raw)===what?'':raw,link:null,extra:''}}
 function warnHtml(m,cls,def){
   const s=shapeOf(m,def);
   return `<div class="wbox${cls?' '+cls:''}" role="alert"><p class="w1">${esc(s.what)}</p><p class="w2">${esc(s.why)}</p><p class="w3">${esc(s.todo)}${s.link?` <a href="${esc(s.link.href)}" style="color:var(--act)">${esc(s.link.text)}</a>`:''}</p>${s.detail?`<details class="wdet"><summary>Details</summary><div class="wraw">${esc(s.detail)}</div></details>`:''}${s.extra}</div>`}
@@ -3977,7 +3982,7 @@ function jobDuration(j){
 async function vJobDetail(id){
   id=parseInt(id,10);
   let j,cfg={};
-  try{j=await api('GET','/api/jobs/'+id);}catch(e){$('#view').innerHTML=hdr('Job','','jobs')+`<div class="panel"><div class="err">${esc(e.message)}</div><button class="btn ghost" onclick="loc('jobs')">← All jobs</button></div>`;return;}
+  try{j=await api('GET','/api/jobs/'+id);}catch(e){$('#view').innerHTML=hdr('Job','','jobs')+`<div class="panel">${errBox(e)}<button class="btn ghost" onclick="loc('jobs')">← All jobs</button></div>`;return;}
   try{const c=await api('GET','/api/config');cfg=(c&&c.config)||{};}catch(e){}
   const r=j.result||{};
   const dur=jobDuration(j);
@@ -4216,7 +4221,7 @@ function advOpen(label){return _uiMode==='complete'?'':`<details class="adv"><su
 function advClose(){return _uiMode==='complete'?'':'</details>'}
 /* ================= Where your data lives (honesty surface) ================= */
 async function vWhere(){
-  let dm;try{dm=await api('GET','/api/data-map');}catch(e){$('#view').innerHTML=hdr('Where your data lives','','settings')+`<div class="panel"><div class="err">${esc(e.message)}</div></div>`;return;}
+  let dm;try{dm=await api('GET','/api/data-map');}catch(e){$('#view').innerHTML=hdr('Where your data lives','','settings')+`<div class="panel">${errBox(e)}</div>`;return;}
   let h=hdr('Where your data lives','what this app reads, and what it writes','where');
   h+=`<div class="purpose">The whole truth about where Obelisk puts things — and what it only ever reads. Nothing is hidden and nothing here is guesswork; every path is read straight from your live settings.</div>`;
   // Two plainly-headed lists — each row states ONE thing.
