@@ -172,8 +172,7 @@ jobs:
   # What a second account on the same machine can and cannot read. A test run by
   # the runner's account makes a data folder, keystores and a package on a
   # destination, then asks a second account (useradd, sudo -u) to read them: the
-  # keystores must be refused, and so must the catalog and settings once the
-  # private-file-modes change is in (set OBELISK_SECOND_USER_PRIVATE to 1 then);
+  # keystores, the catalog, the settings and the data folder must be refused;
   # a package on a destination must always be readable, so it restores by hand.
   # The test skips itself when OBELISK_SECOND_USER is not set, so this step must
   # not skip: it fails unless the top-level test passed.
@@ -213,34 +212,10 @@ jobs:
         shell: bash
         env:
           OBELISK_SECOND_USER: obelisk2
-          # Not yet "1": the catalog, settings and data folder are private only
-          # after the private-file-modes change. The next step shows that state.
-          OBELISK_SECOND_USER_PRIVATE: "0"
         run: |
           log=$(mktemp)
           go test -count=1 -v -timeout 8m -run '^TestSecondUser_' . | tee "$log"
           grep -q '^--- PASS: TestSecondUser_PrivateFilesAndPackages' "$log"
-
-      # Visible, not blocking: the same test with the data folder, catalog and
-      # settings required to be private. It fails until the private-file-modes
-      # change is in; make it the step above (and drop this one) when it lands.
-      - name: second-account tests, private data folder (expected to fail until private modes land)
-        continue-on-error: true
-        shell: bash
-        env:
-          OBELISK_SECOND_USER: obelisk2
-          OBELISK_SECOND_USER_PRIVATE: "1"
-        run: |
-          log=$(mktemp)
-          status=0
-          go test -count=1 -v -timeout 8m -run '^TestSecondUser_' . | tee "$log" || status=$?
-          grep -q '^--- PASS: TestSecondUser_PrivateFilesAndPackages' "$log" || status=1
-          {
-            echo "### Second-account test with a private data folder required"
-            if [ "$status" = 0 ]; then echo "Passed: the data folder, catalog and settings are private."; else
-              echo "Failed, as expected until the private-file-modes change lands:"; echo '```'; grep -m 40 -E '^\s+(second_user|---)' "$log" || true; echo '```'; fi
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit $status
 
   # Branch protection requires this check by name. It passes only when all three Linux
   # jobs passed; it runs even when one failed or was cancelled, so a failure never
