@@ -158,6 +158,13 @@ func extractTar(r io.Reader, into string, members []string) error {
 // every file and folder it creates (by slash path relative to into), so a
 // cleanup can remove only what this extraction made.
 func extractTarRecording(r io.Reader, into string, members []string, made map[string]fileIdent) error {
+	return extractTarGuarded(r, into, members, made, false)
+}
+
+// extractTarGuarded is extractTarRecording that, when check is set, finds out
+// what the folder does with names and leaves out any member it cannot hold as it
+// is. The whole package is still read, so the error names every such member.
+func extractTarGuarded(r io.Reader, into string, members []string, made map[string]fileIdent, check bool) error {
 	root, err := os.OpenRoot(into)
 	if err != nil {
 		return err
@@ -180,6 +187,10 @@ func extractTarRecording(r io.Reader, into string, members []string, made map[st
 		}
 		return hit
 	}
+	var guard *nameGuard
+	if check {
+		guard = newNameGuard(probeNameRules(root))
+	}
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
@@ -193,10 +204,13 @@ func extractTarRecording(r io.Reader, into string, members []string, made map[st
 			continue
 		}
 		name := strings.TrimSuffix(strings.TrimPrefix(hdr.Name, "./"), "/")
-		if !fs.ValidPath(name) || name == "." || (runtime.GOOS == "windows" && strings.ContainsAny(name, `:\`)) {
+		if !fs.ValidPath(name) || name == "." || (guard == nil && runtime.GOOS == "windows" && strings.ContainsAny(name, `:\`)) {
 			return fmt.Errorf("refusing member %q: it is not a relative path inside the restore", hdr.Name)
 		}
 		if !selected(name) {
+			continue
+		}
+		if guard != nil && !guard.ok(name, hdr.Typeflag == tar.TypeDir) {
 			continue
 		}
 		switch hdr.Typeflag {
@@ -210,6 +224,11 @@ func extractTarRecording(r io.Reader, into string, members []string, made map[st
 			}
 		default:
 			return fmt.Errorf("refusing member %q: type %q is not a file or folder", hdr.Name, hdr.Typeflag)
+		}
+	}
+	if guard != nil {
+		if err := guard.err(); err != nil {
+			return err
 		}
 	}
 	var missing []string
