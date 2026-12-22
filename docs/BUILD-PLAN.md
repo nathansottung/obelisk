@@ -68,7 +68,7 @@ Slotted before M3, so the dogfood runs on a build that has been through it. Plac
 | S.7 | Warnings rewrite: every warning says what happened, what it means and one step that works, and never claims more than was checked | none yet | D53, D54 |
 | S.8 | Remove local user folder names from old files in `docs/development` | none yet | no ruling yet |
 
-**Exit test:** each item has a test that failed first; the re-check lists every finding as fixed, open with a reason, or changed; a release is published with signatures and the notes say how to check them.
+**Exit test:** each code item has a test that failed first; S.8 is checked by a search that finds no local folder names; the re-check lists every finding as fixed, open with a reason, or changed; a release is published with signatures and the notes say how to check them.
 
 ## M3 Dogfood on several machines
 

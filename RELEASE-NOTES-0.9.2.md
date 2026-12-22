@@ -12,7 +12,7 @@ Read [KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) before you rely on any copy it make
 
 ## What changed since v0.9.1
 
-About 620 commits, in these themes. Pull request numbers are in the merged pull requests.
+About 620 commits, in these themes. Each theme names its pull requests.
 
 - **The catalog is now a database** (SQLite, pure Go) by default, with a proven one-way move from
   `catalog.json` on first start. `OBELISK_CATALOG_ENGINE=json` keeps the old file
