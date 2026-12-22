@@ -681,6 +681,7 @@ func api(mux routeRegistrar, app *App) {
 	mirrorPreviousRoutes(mux, app)
 	exportRoutes(mux, app)
 	pickerRoutes(mux, app)
+	stagingRoutes(mux, app)
 	mux.HandleFunc("POST /api/restore-notice/dismiss", func(w http.ResponseWriter, r *http.Request) {
 		jsonResult(w, map[string]any{"dismissed": true}, app.dismissRestoreNotice())
 	})
@@ -716,7 +717,13 @@ func api(mux routeRegistrar, app *App) {
 			return
 		}
 		free, err := pathFree(p)
-		out := map[string]any{"path": p, "free_bytes": free, "exists": err == nil}
+		// free_bytes is read from the nearest folder that exists; "exists" is about p itself,
+		// and only a folder counts.
+		st, statErr := os.Stat(p)
+		out := map[string]any{"path": p, "free_bytes": free, "exists": statErr == nil && st.IsDir()}
+		if statErr == nil && !st.IsDir() {
+			out["is_file"] = true
+		}
 		if err != nil {
 			out["error"] = err.Error()
 		}

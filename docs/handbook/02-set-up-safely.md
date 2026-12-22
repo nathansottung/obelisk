@@ -25,6 +25,7 @@ Here is how to set it:
 
 3. Pick a folder on a big, fast drive with plenty of free space. If you are not sure, make a new folder named something like `Obelisk-Staging` on your main drive and choose that.
    The folder's path now appears in the box.
+   If you type a folder that does not exist yet, Obelisk says so under the box and offers **Create this folder**. That button makes the empty folder (and any empty folders above it that are missing), then saves your settings. Nothing is created until you click it, and nothing that already exists is changed.
 
 4. Click **Save settings** at the bottom of that section.
    You should now see a "Settings saved" message, and the staging folder path stays filled in.
