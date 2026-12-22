@@ -23,8 +23,9 @@ type nameRules struct {
 
 // probeNameRules finds out what the folder behind root does with letter case, by
 // asking it: it makes a file and looks for it under the same name in other case,
-// then removes it. It is called on the restore's work folder, beside the folder
-// that gets published, so the probe file is never among the restored files. On
+// then removes it. It is called on a folder the restore made (probeDir): the work
+// folder beside the folder that gets published under the destination guard, or
+// else the new restore folder, before anything is unpacked into it. On
 // Windows the answer is fixed (folding). If the probe cannot be made, the answer
 // is the cautious one (folding). The reserved-name and bad-character rules apply
 // on Windows, and on Linux when the folder folds case (an exFAT or NTFS drive);

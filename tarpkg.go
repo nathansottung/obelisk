@@ -158,13 +158,13 @@ func extractTar(r io.Reader, into string, members []string) error {
 // every file and folder it creates (by slash path relative to into), so a
 // cleanup can remove only what this extraction made.
 func extractTarRecording(r io.Reader, into string, members []string, made map[string]fileIdent) error {
-	return extractTarGuarded(r, into, members, made, false)
+	return extractTarGuarded(r, into, members, made, "")
 }
 
-// extractTarGuarded is extractTarRecording that, when check is set, finds out
-// what the folder does with names and leaves out any member it cannot hold as it
+// extractTarGuarded is extractTarRecording that, when probeDir is set, finds out
+// (by a probe file in probeDir, a folder this restore made) what the folder does with names and leaves out any member it cannot hold as it
 // is. The whole package is still read, so the error names every such member.
-func extractTarGuarded(r io.Reader, into string, members []string, made map[string]fileIdent, check bool) error {
+func extractTarGuarded(r io.Reader, into string, members []string, made map[string]fileIdent, probeDir string) error {
 	root, err := os.OpenRoot(into)
 	if err != nil {
 		return err
@@ -188,9 +188,9 @@ func extractTarGuarded(r io.Reader, into string, members []string, made map[stri
 		return hit
 	}
 	var guard *nameGuard
-	if check {
-		// Probed beside the folder that gets published, not inside it.
-		wroot, werr := os.OpenRoot(filepath.Dir(into))
+	if probeDir != "" {
+		// Probed in a folder this restore made, never in a folder of the user's.
+		wroot, werr := os.OpenRoot(probeDir)
 		if werr != nil {
 			return werr
 		}

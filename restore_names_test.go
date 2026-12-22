@@ -48,7 +48,7 @@ func restoreNamesInto(t *testing.T, names ...string) (error, []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	xerr := extractTarGuarded(tarOfNames(t, names...), tgt.into, nil, tgt.madeSet(), true)
+	xerr := extractTarGuarded(tarOfNames(t, names...), tgt.into, nil, tgt.madeSet(), tgt.probeDir())
 	app.closeRestoreTarget(tgt, false)
 	return xerr, treeOf(t, out)
 }
@@ -127,7 +127,7 @@ func TestRestoreNames_CaseSensitiveFolderKeepsBoth(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer app.closeRestoreTarget(tgt, false)
-	if err := extractTarGuarded(tarOfNames(t, "a.txt", "A.txt"), tgt.into, nil, tgt.madeSet(), true); err != nil {
+	if err := extractTarGuarded(tarOfNames(t, "a.txt", "A.txt"), tgt.into, nil, tgt.madeSet(), tgt.probeDir()); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range []string{"a.txt", "A.txt"} {
@@ -176,7 +176,7 @@ func TestRestoreNames_NothingWrittenAfterTheFirstClash(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer app.closeRestoreTarget(tgt, false)
-	err = extractTarGuarded(tarOfNames(t, "a.txt", "A.txt", "z/after.txt", "b.txt", "B.txt"), tgt.into, nil, tgt.madeSet(), true)
+	err = extractTarGuarded(tarOfNames(t, "a.txt", "A.txt", "z/after.txt", "b.txt", "B.txt"), tgt.into, nil, tgt.madeSet(), tgt.probeDir())
 	if !isNameClash(err) || !strings.Contains(err.Error(), `"B.txt"`) {
 		t.Fatalf("the later clash is not named: %v", err)
 	}
@@ -212,7 +212,7 @@ func TestRestoreNames_CleanPackageStillRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer app.closeRestoreTarget(tgt, false)
-	if err := extractTarGuarded(tarOfNames(t, "a.txt", "sub/b.txt"), tgt.into, nil, tgt.madeSet(), true); err != nil {
+	if err := extractTarGuarded(tarOfNames(t, "a.txt", "sub/b.txt"), tgt.into, nil, tgt.madeSet(), tgt.probeDir()); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range []string{"a.txt", "sub/b.txt"} {
@@ -326,4 +326,40 @@ func TestRestoreNames_EncryptedPackageEndToEnd(t *testing.T) {
 		t.Fatalf("a good member of a clashing package was refused: %v", err)
 	}
 	assertFileBytes(t, filepath.Join(out2, "z", "ok.txt"), "z/ok.txt")
+}
+
+// Where the destination guard is not used (macOS, the BSDs), a restore unpacks
+// straight into the new folder it made. The name probe must stay inside that
+// folder and never touch the folder it sits in, which is the user's.
+func TestRestoreNames_ProbeStaysInFoldersTheRestoreMade(t *testing.T) {
+	parent := t.TempDir()
+	out := filepath.Join(parent, "restored")
+	if err := os.Mkdir(out, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	tgt := &restoreTarget{out: out, into: out, created: true, made: map[string]fileIdent{}}
+	if got := tgt.probeDir(); got != out {
+		t.Fatalf("probe folder %q, want the new folder %q", got, out)
+	}
+	if err := extractTarGuarded(tarOfNames(t, "a.txt", "sub/b.txt"), tgt.into, nil, tgt.made, tgt.probeDir()); err != nil {
+		t.Fatal(err)
+	}
+	ents, _ := os.ReadDir(parent)
+	if len(ents) != 1 || ents[0].Name() != "restored" {
+		var names []string
+		for _, e := range ents {
+			names = append(names, e.Name())
+		}
+		t.Errorf("the folder around the restore changed: %v", names)
+	}
+	inside, _ := os.ReadDir(out)
+	for _, e := range inside {
+		if strings.HasPrefix(e.Name(), ".obelisk-case-probe") {
+			t.Errorf("probe file left in the restore: %s", e.Name())
+		}
+	}
+	guarded := &restoreTarget{work: restoreWork{abs: parent}, into: out}
+	if guarded.probeDir() != parent {
+		t.Errorf("under the guard the probe belongs in the work folder")
+	}
 }

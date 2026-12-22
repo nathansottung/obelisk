@@ -1144,7 +1144,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 		if err != nil {
 			return nil, err
 		}
-		xerr := extractTarGuarded(bufio.NewReaderSize(pf, 1<<20), tgt.into, members, tgt.madeSet(), true)
+		xerr := extractTarGuarded(bufio.NewReaderSize(pf, 1<<20), tgt.into, members, tgt.madeSet(), tgt.probeDir())
 		pf.Close()
 		if isNameClash(xerr) {
 			return nil, xerr
@@ -1179,7 +1179,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 		return nil, err
 	}
 	counted := &countingReader{r: pipe}
-	terr := extractTarGuarded(bufio.NewReaderSize(counted, 1<<20), tgt.into, members, tgt.madeSet(), true)
+	terr := extractTarGuarded(bufio.NewReaderSize(counted, 1<<20), tgt.into, members, tgt.madeSet(), tgt.probeDir())
 	killed := false
 	if terr != nil && counted.n > 0 && !isNameClash(terr) {
 		// The tar failed partway: stop decrypting what will not be unpacked.
