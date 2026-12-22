@@ -169,6 +169,55 @@ jobs:
           node scripts/ci/slowest-tests.mjs go-test-race.json 30
           exit $status
 
+  # What a second account on the same machine can and cannot read. A test run by
+  # the runner's account makes a data folder, keystores and a package on a
+  # destination, then asks a second account (useradd, sudo -u) to read them: the
+  # keystores must be refused, and so must the catalog and settings once the
+  # private-file-modes change is in (set OBELISK_SECOND_USER_PRIVATE to 1 then);
+  # a package on a destination must always be readable, so it restores by hand.
+  # The test skips itself when OBELISK_SECOND_USER is not set, so this step must
+  # not skip: it fails if the top-level test did. Not part of the Linux gate.
+  linux-second-user:
+    name: Linux (second OS account)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Go version from go.mod
+        id: go
+        run: bash scripts/ci/go-version.sh >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        timeout-minutes: 10
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+
+      - name: Install restore tools
+        timeout-minutes: 10
+        run: sudo apt-get update && sudo apt-get install -y gnupg par2
+
+      - name: Make the second account
+        run: |
+          sudo useradd --create-home --shell /bin/bash obelisk2
+          sudo -n -u obelisk2 id
+          # The runner account may run commands as the second account, nothing more.
+          sudo -n -u obelisk2 -- true
+
+      - name: second-account tests (no skips)
+        env:
+          OBELISK_SECOND_USER: obelisk2
+          # Set to "1" once the catalog, settings and data folder are private (the
+          # private-file-modes change); until then those checks skip with a message.
+          OBELISK_SECOND_USER_PRIVATE: "0"
+        run: |
+          log=$(mktemp)
+          go test -count=1 -v -timeout 8m -run '^TestSecondUser_' . | tee "$log"
+          if grep -Eq '^--- SKIP:' "$log"; then
+            echo "the second-account test skipped; it must run in this job" >&2
+            exit 1
+          fi
+
   # Branch protection requires this check by name. It passes only when both Linux
   # jobs passed; it runs even when one failed or was cancelled, so a failure never
   # shows here as a skip, which would count as passing.
