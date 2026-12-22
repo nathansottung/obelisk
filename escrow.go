@@ -235,9 +235,16 @@ func obeliskBinaryComponents(cacheDir, version string) []escrowComponent {
 				c.Refused = fmt.Sprintf("%s: left out because SHA-256SUMS.txt is not cached, so the file cannot be checked", file)
 			case !listed:
 				c.Refused = fmt.Sprintf("%s: left out because it is not listed in the cached SHA-256SUMS.txt", file)
-			case cachedSHA256(p, sz) != want:
-				c.Refused = fmt.Sprintf("%s: the cached file does not match the cached SHA-256SUMS.txt; it was left out", file)
 			default:
+				got, herr := cachedSHA256(p, sz)
+				if herr != nil {
+					c.Refused = fmt.Sprintf("%s: the cached file at %s could not be read (%v); it was left out", file, p, herr)
+					break
+				}
+				if got != want {
+					c.Refused = fmt.Sprintf("%s: the cached file at %s does not match the release's SHA-256SUMS.txt; it was left out. Move it out of the cache folder, then fetch again.", file, p)
+					break
+				}
 				c.Present, c.cachePath, c.Bytes, c.Source, c.sha256 = true, p, sz, "cached release artifact", want
 			}
 		}
@@ -248,7 +255,11 @@ func obeliskBinaryComponents(cacheDir, version string) []escrowComponent {
 	c := escrowComponent{Kind: "obelisk-sums", Name: "Release SHA-256SUMS", File: sumsFile, Subdir: "obelisk",
 		URL: fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", escrowRepo, version, sumsFile)}
 	if p, sz, ok := cachedFile(verDir, sumsFile); ok {
-		c.Present, c.cachePath, c.Bytes, c.Source = true, p, sz, "cached release artifact"
+		if got, herr := cachedSHA256(p, sz); herr != nil {
+			c.Refused = fmt.Sprintf("%s: the cached file at %s could not be read (%v); it was left out", sumsFile, p, herr)
+		} else {
+			c.Present, c.cachePath, c.Bytes, c.Source, c.sha256 = true, p, sz, "cached release artifact", got
+		}
 	}
 	comps = append(comps, c)
 	return comps
@@ -299,8 +310,14 @@ func artifactComponent(cacheDir string, a escrowArtifact, kind, subdir string) e
 	}
 	c.sha256 = strings.ToLower(strings.TrimSpace(a.SHA256))
 	if p, sz, ok := cachedFile(cacheDir, a.File); ok {
-		if cachedSHA256(p, sz) != c.sha256 {
-			c.Refused = fmt.Sprintf("escrow entry %s %s (%s): the cached file does not match its sha256 pin; it was not used", a.Name, a.Version, a.File)
+		got, herr := cachedSHA256(p, sz)
+		if herr != nil {
+			c.Refused = fmt.Sprintf("escrow entry %s %s (%s): the cached file at %s could not be read (%v); it was not used", a.Name, a.Version, a.File, p, herr)
+			c.Source = "refused: cached file could not be read"
+			return c
+		}
+		if got != c.sha256 {
+			c.Refused = fmt.Sprintf("escrow entry %s %s (%s): the cached file at %s does not match its sha256 pin; it was not used. Move it out of the cache folder, then fetch again.", a.Name, a.Version, a.File, p)
 			c.Source = "refused: cached file does not match its pin"
 			return c
 		}
@@ -316,33 +333,32 @@ var (
 
 // cachedSHA256 is the SHA-256 of the file at p (size sz), remembered by path,
 // size and modification time so the status page does not re-read it each time.
-// It returns "" when the file cannot be read.
-func cachedSHA256(p string, sz int64) string {
+func cachedSHA256(p string, sz int64) (string, error) {
 	fi, err := os.Stat(p)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	key := fmt.Sprintf("%s|%d|%d", p, sz, fi.ModTime().UnixNano())
 	hashMemoMu.Lock()
 	v, ok := hashMemo[key]
 	hashMemoMu.Unlock()
 	if ok {
-		return v
+		return v, nil
 	}
 	f, err := os.Open(p)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer f.Close()
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return ""
+		return "", err
 	}
 	v = hex.EncodeToString(h.Sum(nil))
 	hashMemoMu.Lock()
 	hashMemo[key] = v
 	hashMemoMu.Unlock()
-	return v
+	return v, nil
 }
 
 // readReleaseSums reads a release SHA-256SUMS.txt ("hash  name" lines) into
@@ -486,6 +502,13 @@ func (a *App) writeEscrowBundleIn(out *outFolder, root string, plan EscrowPlan, 
 			continue
 		}
 		sum, err := a.placeEscrowFile(c, out, path.Join(root, filepath.ToSlash(c.Subdir), c.File))
+		if errors.Is(err, errCachedFileChanged) {
+			// Changed since the plan: leave this one out and finish the bundle, so
+			// what is on the media still has its SUMS, README and MANIFEST.
+			plan.MissingCount++
+			plan.MissingNames = append(append([]string{}, plan.MissingNames...), fmt.Sprintf("%s (the cached file changed after the plan and no longer matches its hash; it was not written)", c.Name))
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("writing %s: %w", c.File, err)
 		}

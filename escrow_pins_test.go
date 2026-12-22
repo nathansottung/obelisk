@@ -155,10 +155,24 @@ func TestEscrowBundle_SwapAfterPlanIsRefused(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cache, "par2cmdline-0.8.1.tar.gz"), []byte("swapped after the plan"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	dest := t.TempDir()
-	if _, err := a.WriteEscrowBundle(dest, plan, nil); err == nil || !strings.Contains(err.Error(), "par2cmdline") {
-		t.Fatalf("want a refusal naming the entry, got %v", err)
+	sum, err := a.WriteEscrowBundle(t.TempDir(), plan, nil)
+	if err != nil {
+		t.Fatalf("a swapped file must be left out, not abort the bundle: %v", err)
 	}
+	root, _ := sum["dir"].(string)
+	if _, err := os.Stat(filepath.Join(root, "restore-toolchain", "par2cmdline-0.8.1.tar.gz")); err == nil {
+		t.Error("the swapped file was written")
+	}
+	sums := readFile(t, filepath.Join(root, "SHA-256SUMS"))
+	if strings.Contains(sums, "par2cmdline") || !strings.Contains(sums, "gnupg-2.4.5") || !strings.Contains(sums, "MANIFEST.json") {
+		t.Errorf("the SUMS must cover exactly what is there:\n%s", sums)
+	}
+	for _, f := range []string{"ESCROW_README.md", "MANIFEST.json"} {
+		if !strings.Contains(readFile(t, filepath.Join(root, f)), "par2cmdline") {
+			t.Errorf("%s does not name the entry that was left out", f)
+		}
+	}
+	verifySums(t, root)
 }
 
 func TestOutFolderCopyInExpect_WrongHashLeavesNothing(t *testing.T) {
@@ -292,4 +306,25 @@ type failingTransport struct{}
 
 func (failingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, os.ErrPermission
+}
+
+func TestEscrowComponent_UnreadableAndMismatchWording(t *testing.T) {
+	cache, art := cacheWith(t, "w.tar.gz", "other")
+	c := artifactComponent(cache, art, "toolchain-source", "restore-toolchain")
+	if !strings.Contains(c.Refused, filepath.Join(cache, "w.tar.gz")) || !strings.Contains(c.Refused, "Move it out of the cache folder, then fetch again.") {
+		t.Errorf("a mismatch should name the path and the next step: %q", c.Refused)
+	}
+	if _, err := cachedSHA256(filepath.Join(cache, "gone"), 1); err == nil {
+		t.Error("an unreadable file must give an error, not an empty hash")
+	}
+}
+
+func TestEscrowSums_CopiedWithItsHash(t *testing.T) {
+	a := escrowApp(t)
+	seedEscrowCache(t, a, struct{ binaries, toolchain, readers bool }{binaries: true})
+	for _, c := range obeliskBinaryComponents(a.escrowCacheDir(mustConfig(t, a)), appVersion) {
+		if c.Kind == "obelisk-sums" && (!c.Present || c.sha256 == "") {
+			t.Errorf("SHA-256SUMS.txt should carry its hash from the plan: %+v", c)
+		}
+	}
 }

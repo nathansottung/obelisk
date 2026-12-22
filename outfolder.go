@@ -20,6 +20,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -520,6 +521,10 @@ func (o *outFolder) CopyIn(src, rel string, perm fs.FileMode) (string, error) {
 	return sum, nil
 }
 
+// errCachedFileChanged is CopyInExpect's refusal of a source that hashes to
+// something other than what was expected.
+var errCachedFileChanged = errors.New("the cached file does not match its expected sha256; it was not written")
+
 // CopyInExpect is CopyIn for a source that must hash to want: on a different
 // hash the staged copy is discarded and nothing is published.
 func (o *outFolder) CopyInExpect(src, rel string, perm fs.FileMode, want string) (string, error) {
@@ -540,7 +545,7 @@ func (o *outFolder) CopyInExpect(src, rel string, perm fs.FileMode, want string)
 	sum := hex.EncodeToString(h.Sum(nil))
 	if !strings.EqualFold(sum, want) {
 		o.Discard(tmp)
-		return "", fmt.Errorf("the cached file does not match its sha256 pin; it was not written")
+		return "", errCachedFileChanged
 	}
 	if err := o.Commit(tmp, rel, perm, sum); err != nil {
 		return "", err
