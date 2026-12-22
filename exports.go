@@ -38,6 +38,11 @@ type ExportLocation struct {
 	Path         string     `json:"path,omitempty"`
 	Location     string     `json:"location,omitempty"`
 	LastVerified *time.Time `json:"last_verified,omitempty"`
+	// CheckFailed says the last check of this copy failed, and CheckFailedAt when (left
+	// out when not known). A copy that failed has no LastVerified: the date of a failed
+	// check is not a date it was verified.
+	CheckFailed   bool       `json:"check_failed,omitempty"`
+	CheckFailedAt *time.Time `json:"check_failed_at,omitempty"`
 }
 
 type ExportFile struct {
@@ -197,7 +202,13 @@ func (a *App) fileExportLocations() (map[int][]ExportLocation, error) {
 				continue
 			}
 			v := vols[cp.VolumeID]
-			base := ExportLocation{LastVerified: cp.LastVerifiedAt}
+			base := ExportLocation{LastVerified: copyPassedAt(&cp)}
+			if at, failed := copyFailedAt(&cp); failed {
+				base.CheckFailed = true
+				if !at.IsZero() {
+					base.CheckFailedAt = &at
+				}
+			}
 			if v != nil {
 				base.VolumeSerial, base.VolumeLabel = v.Serial, v.Label
 				base.Location = a.volumeLocationName(v.ID)
@@ -281,12 +292,24 @@ func StructureCSV(exp StructureExport) []byte {
 			if l.Location != "" {
 				s += " (" + l.Location + ")"
 			}
+			if l.CheckFailed {
+				s += " [last check failed" + failedOn(l) + "]"
+			}
 			locs = append(locs, s)
 		}
 		_ = w.Write([]string{f.Hash, fmt.Sprint(f.Size), f.RelPath, f.Role, f.Event, f.EventType, cap, f.PlannedPath, strings.Join(locs, " ; ")})
 	}
 	w.Flush()
 	return buf.Bytes()
+}
+
+// failedOn is " on DATE" for a location whose last check failed, or "" when the date
+// is not known.
+func failedOn(l ExportLocation) string {
+	if l.CheckFailedAt == nil {
+		return ""
+	}
+	return " on " + l.CheckFailedAt.UTC().Format("2006-01-02")
 }
 
 // StructureMarkdown renders the printable "what should exist and where" companion,
@@ -331,6 +354,9 @@ func StructureMarkdown(exp StructureExport) string {
 				if l.Location != "" {
 					w += " (" + l.Location + ")"
 				}
+				if l.CheckFailed {
+					w += " — last check failed" + failedOn(l)
+				}
 				where = append(where, w)
 			}
 			w := strings.Join(where, ", ")
@@ -348,6 +374,10 @@ func StructureMarkdown(exp StructureExport) string {
 }
 
 // ---- structure import --------------------------------------------------
+
+// importedUnverifiedRoot is the root of the mirror record an import makes of locations it did
+// not credit: listed, so a check at a mount can read and credit them.
+const importedUnverifiedRoot = "(imported, not verified)"
 
 // ImportStructure reconstructs an archive's KNOWLEDGE (not its data) from a
 // Structure Export into the current catalog: the archive, its events, the physical
@@ -417,7 +447,8 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 		vol  *Volume
 		refs []ChunkFileRef
 	}
-	byVol := map[string]*volRefs{}
+	byVol, listedOnly := map[string]*volRefs{}, map[string]*volRefs{}
+	credited, uncredited := 0, 0
 	for i, f := range exp.Files {
 		for _, l := range f.Locations {
 			v := volBySerial[l.VolumeSerial]
@@ -427,11 +458,21 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 			if v == nil {
 				continue
 			}
+			// Only a location with a verified date, and no failed check, is credited as a
+			// copy. The rest is listed, so the file shows where it was, but no copy is
+			// counted: an export from an older version cannot tell a failed copy apart.
+			into := byVol
+			if l.LastVerified == nil || l.CheckFailed {
+				into = listedOnly
+				uncredited++
+			} else {
+				credited++
+			}
 			key := fmt.Sprint(v.ID)
-			vr := byVol[key]
+			vr := into[key]
 			if vr == nil {
 				vr = &volRefs{vol: v}
-				byVol[key] = vr
+				into[key] = vr
 			}
 			vr.refs = append(vr.refs, ChunkFileRef{FileID: ids[i], RelPath: nonEmpty(l.Path, f.RelPath), SizeBytes: f.Size, Hash: f.Hash})
 		}
@@ -442,11 +483,23 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 			return nil, err
 		}
 	}
+	for _, vr := range listedOnly {
+		sort.Slice(vr.refs, func(i, j int) bool { return vr.refs[i].RelPath < vr.refs[j].RelPath })
+		c, err := a.upsertMirrorChunkAt(coll.ID, vr.vol, importedUnverifiedRoot, "(imported)", vr.refs, "mirror", nil)
+		if err != nil {
+			return nil, err
+		}
+		a.Store.ClearCopyCredits(c)
+		a.refreshChunkStatus(c)
+		a.Store.UpdateChunk(c)
+	}
 
 	a.Store.Log("export", fmt.Sprintf("imported structure %q: %d file(s), %d event(s), %d volume(s)",
 		exp.Archive, len(exp.Files), len(exp.Events), len(exp.Volumes)))
 	return map[string]any{"archive_id": coll.ID, "archive": coll.Name,
-		"files": len(exp.Files), "events": len(exp.Events), "volumes": len(exp.Volumes)}, nil
+		"files": len(exp.Files), "events": len(exp.Events), "volumes": len(exp.Volumes),
+		"credited_locations": credited, "uncredited_locations": uncredited,
+		"credit_note": "Only a location with a verified date and no failed check was counted as a copy. The rest is listed without credit. An export made by an older version cannot tell a failed copy apart from a good one."}, nil
 }
 
 func derefT(t *time.Time) time.Time {
