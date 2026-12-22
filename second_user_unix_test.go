@@ -10,9 +10,6 @@ package main
 //
 //	OBELISK_SECOND_USER=<name>          the second account (the runner account must be able to run
 //	                                    "sudo -n -u <name> cat" and "ls" without a password)
-//	OBELISK_SECOND_USER_PRIVATE=1       also require the catalog, settings and data folder to be
-//	                                    private (needs the private-file-modes change; without it
-//	                                    those checks are skipped with a message)
 //
 // What goes on the media stays readable by any account: a package written to a
 // destination must open with par2, gpg and tar, so it is not made private.
@@ -55,7 +52,6 @@ func TestSecondUser_PrivateFilesAndPackages(t *testing.T) {
 	if user == "" {
 		t.Skip("OBELISK_SECOND_USER is not set; this test runs in the CI job that makes a second account")
 	}
-	strict := os.Getenv("OBELISK_SECOND_USER_PRIVATE") == "1"
 	tools := nativeTools(t)
 
 	// A base folder every account may enter, so a refusal below is about the
@@ -125,9 +121,6 @@ func TestSecondUser_PrivateFilesAndPackages(t *testing.T) {
 	})
 
 	t.Run("data folder", func(t *testing.T) {
-		if !strict {
-			t.Skip("OBELISK_SECOND_USER_PRIVATE is not 1: the catalog and settings are not private until the private-file-modes change is in")
-		}
 		// The product made the folder private. Check that, and that the second
 		// account is refused at the folder.
 		if fi, err := os.Stat(dataDir); err != nil {
