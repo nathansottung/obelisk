@@ -169,20 +169,93 @@ jobs:
           node scripts/ci/slowest-tests.mjs go-test-race.json 30
           exit $status
 
-  # Branch protection requires this check by name. It passes only when both Linux
+  # What a second account on the same machine can and cannot read. A test run by
+  # the runner's account makes a data folder, keystores and a package on a
+  # destination, then asks a second account (useradd, sudo -u) to read them: the
+  # keystores must be refused, and so must the catalog and settings once the
+  # private-file-modes change is in (set OBELISK_SECOND_USER_PRIVATE to 1 then);
+  # a package on a destination must always be readable, so it restores by hand.
+  # The test skips itself when OBELISK_SECOND_USER is not set, so this step must
+  # not skip: it fails unless the top-level test passed.
+  linux-second-user:
+    name: Linux (second OS account)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Go version from go.mod
+        id: go
+        run: bash scripts/ci/go-version.sh >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        timeout-minutes: 10
+        with:
+          go-version: ${{ steps.go.outputs.version }}
+
+      - name: Install restore tools
+        timeout-minutes: 10
+        run: sudo apt-get update && sudo apt-get install -y gnupg par2
+
+      - name: Make the second account
+        shell: bash
+        run: |
+          sudo useradd --create-home --shell /bin/bash obelisk2
+          sudo -n -u obelisk2 id
+          # The runner has passwordless sudo; the test uses it only to run cat and ls
+          # as the second account.
+          sudo -n -u obelisk2 -- true
+
+      # shell: bash runs with -eo pipefail, so a failing go test fails the step
+      # even though its output goes through tee. The step also requires the PASS
+      # line, so a run where nothing ran (or that skipped) cannot pass.
+      - name: second-account tests (no skips)
+        shell: bash
+        env:
+          OBELISK_SECOND_USER: obelisk2
+          # Not yet "1": the catalog, settings and data folder are private only
+          # after the private-file-modes change. The next step shows that state.
+          OBELISK_SECOND_USER_PRIVATE: "0"
+        run: |
+          log=$(mktemp)
+          go test -count=1 -v -timeout 8m -run '^TestSecondUser_' . | tee "$log"
+          grep -q '^--- PASS: TestSecondUser_PrivateFilesAndPackages' "$log"
+
+      # Visible, not blocking: the same test with the data folder, catalog and
+      # settings required to be private. It fails until the private-file-modes
+      # change is in; make it the step above (and drop this one) when it lands.
+      - name: second-account tests, private data folder (expected to fail until private modes land)
+        continue-on-error: true
+        shell: bash
+        env:
+          OBELISK_SECOND_USER: obelisk2
+          OBELISK_SECOND_USER_PRIVATE: "1"
+        run: |
+          log=$(mktemp)
+          status=0
+          go test -count=1 -v -timeout 8m -run '^TestSecondUser_' . | tee "$log" || status=$?
+          grep -q '^--- PASS: TestSecondUser_PrivateFilesAndPackages' "$log" || status=1
+          {
+            echo "### Second-account test with a private data folder required"
+            if [ "$status" = 0 ]; then echo "Passed: the data folder, catalog and settings are private."; else
+              echo "Failed, as expected until the private-file-modes change lands:"; echo '```'; grep -m 40 -E '^\s+(second_user|---)' "$log" || true; echo '```'; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+
+  # Branch protection requires this check by name. It passes only when all three Linux
   # jobs passed; it runs even when one failed or was cancelled, so a failure never
   # shows here as a skip, which would count as passing.
   linux-gate:
     name: Linux (vet, build, test, race)
-    needs: [linux, linux-race]
+    needs: [linux, linux-race, linux-second-user]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Both Linux jobs passed
+      - name: All three Linux jobs passed
         run: |
-          echo "tests: ${{ needs.linux.result }}, race detector: ${{ needs.linux-race.result }}"
-          test "${{ needs.linux.result }}" = success && test "${{ needs.linux-race.result }}" = success
+          echo "tests: ${{ needs.linux.result }}, race detector: ${{ needs.linux-race.result }}, second account: ${{ needs.linux-second-user.result }}"
+          test "${{ needs.linux.result }}" = success && test "${{ needs.linux-race.result }}" = success && test "${{ needs.linux-second-user.result }}" = success
 
   windows:
     name: Windows (test with known-failure gate, guionly build and vet)
