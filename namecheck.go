@@ -11,22 +11,26 @@ import (
 )
 
 // nameRules say which package names the folder being restored into cannot hold
-// as they are. foldCase: it treats names that differ only by letter case (or by
-// Unicode form) as one. windowsNames: it refuses the names Windows reserves and
-// the characters Windows does not allow.
+// as they are. foldCase: it treats names that differ only by letter case as one.
+// normalize: it treats names that differ only by Unicode form (NFC or NFD) as
+// one (macOS). windowsNames: it refuses the names Windows reserves and the
+// characters Windows does not allow.
 type nameRules struct {
 	foldCase     bool
+	normalize    bool
 	windowsNames bool
 }
 
-// probeNameRules finds out what the folder behind root does with names, by
-// asking it: it makes a file and looks for it under the same name in other case.
-// The platform alone does not decide (a Linux or macOS machine may restore to an
-// exFAT or NTFS drive, and Windows may use a folder that tells case apart). If
-// the probe cannot be made, the answer is the cautious one.
+// probeNameRules finds out what the folder behind root does with letter case, by
+// asking it: it makes a file and looks for it under the same name in other case,
+// then removes it. It is called on the restore's work folder, beside the folder
+// that gets published, so the probe file is never among the restored files. On
+// Windows the answer is fixed (folding). If the probe cannot be made, the answer
+// is the cautious one (folding). The reserved-name and bad-character rules apply
+// on Windows, and on Linux when the folder folds case (an exFAT or NTFS drive);
+// a Mac restores such names as they are.
 func probeNameRules(root *os.Root) nameRules {
-	host := runtime.GOOS == "windows" || runtime.GOOS == "darwin"
-	fold := host
+	fold := runtime.GOOS == "windows"
 	if !fold {
 		var b [6]byte
 		_, _ = rand.Read(b[:])
@@ -45,14 +49,19 @@ func probeNameRules(root *os.Root) nameRules {
 			}
 		}
 	}
-	return nameRules{foldCase: fold, windowsNames: runtime.GOOS == "windows" || fold}
+	return nameRules{foldCase: fold, normalize: runtime.GOOS == "darwin",
+		windowsNames: runtime.GOOS == "windows" || (runtime.GOOS == "linux" && fold)}
 }
 
 var windowsReserved = func() map[string]bool {
-	m := map[string]bool{"CON": true, "PRN": true, "AUX": true, "NUL": true}
+	m := map[string]bool{"CON": true, "PRN": true, "AUX": true, "NUL": true, "CONIN$": true, "CONOUT$": true}
 	for i := '1'; i <= '9'; i++ {
 		m["COM"+string(i)] = true
 		m["LPT"+string(i)] = true
+	}
+	for _, sup := range []string{"\u00b9", "\u00b2", "\u00b3"} {
+		m["COM"+sup] = true
+		m["LPT"+sup] = true
 	}
 	return m
 }()
@@ -94,7 +103,7 @@ type nameGuard struct {
 }
 
 func newNameGuard(r nameRules) *nameGuard {
-	return &nameGuard{rules: r, rule: PathRules{FoldCase: r.foldCase, Normalize: r.foldCase}, seen: map[string]seenName{}}
+	return &nameGuard{rules: r, rule: PathRules{FoldCase: r.foldCase, Normalize: r.normalize}, seen: map[string]seenName{}}
 }
 
 // ok reports whether the member can be written as it is; if not, it is noted.
@@ -109,7 +118,7 @@ func (g *nameGuard) ok(name string, isDir bool) bool {
 			}
 		}
 	}
-	if !g.rules.foldCase {
+	if !g.rules.foldCase && !g.rules.normalize {
 		return good
 	}
 	parts := strings.Split(name, "/")

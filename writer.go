@@ -1181,7 +1181,7 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	counted := &countingReader{r: pipe}
 	terr := extractTarGuarded(bufio.NewReaderSize(counted, 1<<20), tgt.into, members, tgt.madeSet(), true)
 	killed := false
-	if terr != nil && counted.n > 0 {
+	if terr != nil && counted.n > 0 && !isNameClash(terr) {
 		// The tar failed partway: stop decrypting what will not be unpacked.
 		killed = gpg.Process.Kill() == nil
 	}

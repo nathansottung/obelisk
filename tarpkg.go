@@ -189,7 +189,13 @@ func extractTarGuarded(r io.Reader, into string, members []string, made map[stri
 	}
 	var guard *nameGuard
 	if check {
-		guard = newNameGuard(probeNameRules(root))
+		// Probed beside the folder that gets published, not inside it.
+		wroot, werr := os.OpenRoot(filepath.Dir(into))
+		if werr != nil {
+			return werr
+		}
+		guard = newNameGuard(probeNameRules(wroot))
+		wroot.Close()
 	}
 	tr := tar.NewReader(r)
 	for {
@@ -210,7 +216,9 @@ func extractTarGuarded(r io.Reader, into string, members []string, made map[stri
 		if !selected(name) {
 			continue
 		}
-		if guard != nil && !guard.ok(name, hdr.Typeflag == tar.TypeDir) {
+		// After the first name that cannot be held, the rest are only read
+		// (to name them all); nothing more is written.
+		if guard != nil && (!guard.ok(name, hdr.Typeflag == tar.TypeDir) || len(guard.problems) > 0) {
 			continue
 		}
 		switch hdr.Typeflag {
