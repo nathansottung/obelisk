@@ -238,7 +238,7 @@ func (a *App) ExecuteDestructive(session, token, confirm string) (any, error) {
 
 // needsConfirmation answers an old direct route for a gated action.
 func needsConfirmation(w http.ResponseWriter, op string) {
-	jsonErr(w, 428, fmt.Errorf("this action needs confirmation: prepare it with POST /api/destructive/prepare (op %q), then execute it with the typed word", op))
+	jsonErr(w, 428, refusalNeedsConfirmation(op))
 }
 
 // destructiveHTTPError answers a refusal with its status (400 otherwise).

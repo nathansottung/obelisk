@@ -429,7 +429,7 @@ func (s *sessionAuth) handleTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(s.tickets) >= maxPendingTickets {
 		s.mu.Unlock()
-		jsonErr(w, http.StatusTooManyRequests, errors.New("too many downloads are waiting; try again shortly"))
+		jsonErr(w, http.StatusTooManyRequests, refusalTooManyDownloads())
 		return
 	}
 	s.tickets[sha256.Sum256([]byte(ticket))] = downloadTicket{

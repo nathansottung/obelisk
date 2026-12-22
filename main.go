@@ -379,7 +379,7 @@ func jsonOut(w http.ResponseWriter, v any) {
 func jsonErr(w http.ResponseWriter, code int, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": storedErrorText(err.Error())})
+	_ = json.NewEncoder(w).Encode(refusalBody(err))
 }
 
 // configResponse is the /api/config body. The auth token is never returned; the
@@ -1210,7 +1210,7 @@ func api(mux routeRegistrar, app *App) {
 			return
 		}
 		if c.IsSourceless() {
-			jsonErr(w, 400, fmt.Errorf("%q is a sourceless archive — it has no source folder to scan. Its files come from the media you adopt into it (Adopt a drive…)", c.Name))
+			jsonErr(w, 400, refusalSourcelessScan(c.Name))
 			return
 		}
 		if root == "" {
@@ -1262,7 +1262,7 @@ func api(mux routeRegistrar, app *App) {
 			return
 		}
 		if c.IsSourceless() {
-			jsonErr(w, 400, fmt.Errorf("%q is a sourceless archive — there is no source folder to reconcile against; its truth is the union of adopted media", c.Name))
+			jsonErr(w, 400, refusalSourcelessReconcile(c.Name))
 			return
 		}
 		scope := s(body(r), "scope_prefix")
@@ -2290,10 +2290,10 @@ func api(mux routeRegistrar, app *App) {
 			d, ok := targetDriveByPath(dp, par2, app.sourceFolders(cid))
 			switch {
 			case !ok:
-				jsonErr(w, 400, fmt.Errorf("that drive is not plugged in any more: refresh the list and choose it again"))
+				jsonErr(w, 400, refusalDriveGone())
 				return
 			case d.TargetBytes <= 0:
-				jsonErr(w, 400, fmt.Errorf("cannot plan for %s: %s; choose another medium or a custom size", dp, d.Reason))
+				jsonErr(w, 400, refusalCannotPlan(dp, d.Reason))
 				return
 			}
 			drive = &d
@@ -2727,7 +2727,7 @@ func api(mux routeRegistrar, app *App) {
 		if nv, ok := b["new_volume"].(map[string]any); ok && s(nv, "label") != "" {
 			bv.New = &Volume{Label: s(nv, "label"), Barcode: s(nv, "barcode"), Kind: normalizeKind(s(nv, "kind")), Location: s(nv, "location"), Offsite: bl(nv, "offsite")}
 			if app.Store.VolumeLabelTaken(bv.New.Label) {
-				jsonErr(w, 409, fmt.Errorf("a volume named %q already exists: choose it from the list, or use another name", strings.TrimSpace(bv.New.Label)))
+				jsonErr(w, 409, refusalVolumeExists(bv.New.Label))
 				return
 			}
 		}
@@ -2933,7 +2933,7 @@ func api(mux routeRegistrar, app *App) {
 			app.Store.Log("volume", fmt.Sprintf("%s: device identity resolved (serial=%q model=%q)", v.Label, v.Serial, v.Model))
 		}
 		if !id.resolved() {
-			jsonErr(w, 422, fmt.Errorf("could not resolve a physical device for %s (external docks/USB bridges can mask this; nothing changed)", mp))
+			jsonErr(w, 422, refusalNoDevice(mp))
 			return
 		}
 		jsonOut(w, map[string]any{"volume": v, "detected": id, "changed": changed})
@@ -3316,7 +3316,7 @@ func api(mux routeRegistrar, app *App) {
 		}
 		b := body(r)
 		if !bl(b, "confirm") {
-			jsonErr(w, 400, fmt.Errorf("refusing to change the drive key without explicit confirmation (confirm:true)"))
+			jsonErr(w, 400, refusalDriveKeyUnconfirmed())
 			return
 		}
 		action := strings.ToLower(strings.TrimSpace(s(b, "action")))
