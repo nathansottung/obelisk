@@ -688,7 +688,7 @@ func (a *App) planDeltaPackages(coll *Collection, files []*File, vol *Volume, de
 		}
 		byRoot[f.FolderID] = append(byRoot[f.FolderID], f)
 	}
-	safe := safeName(coll.Name)
+	safe := a.archiveStem(coll)
 	if safe == "" {
 		safe = "COLL"
 	}

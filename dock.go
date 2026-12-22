@@ -28,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -806,7 +807,7 @@ func (a *App) upsertMirrorChunkAt(archiveID int, vol *Volume, root, mountPath st
 	coll := a.Store.Collection(archiveID)
 	safe := "ARCHIVE"
 	if coll != nil {
-		safe = safeName(coll.Name)
+		safe = a.archiveStem(coll)
 	}
 	name := fmt.Sprintf("MIRROR-%s-V%d", safe, vol.ID)
 	if root != "" {
@@ -1075,6 +1076,26 @@ func safeName(name string) string {
 		s = "ARCHIVE"
 	}
 	return s
+}
+
+// archiveStem is safeName for an archive, kept unique among archives: the
+// archive with the lowest ID keeps the plain readable stem (so names made by
+// earlier versions stay valid), and any other archive whose stem is the same
+// (ignoring case) gets "-<id>" added. Stable as archives are added.
+func (a *App) archiveStem(c *Collection) string {
+	return safeName(c.Name) + a.archiveStemSuffix(c)
+}
+
+// archiveStemSuffix is "" for an archive whose short name is its own, else
+// "-<id>" (see archiveStem).
+func (a *App) archiveStemSuffix(c *Collection) string {
+	stem := safeName(c.Name)
+	for _, o := range a.Store.Collections() {
+		if o.ID < c.ID && strings.EqualFold(safeName(o.Name), stem) {
+			return "-" + strconv.Itoa(c.ID)
+		}
+	}
+	return ""
 }
 
 // skipDockDir lists directory names the drive walk ignores: our own sidecar and

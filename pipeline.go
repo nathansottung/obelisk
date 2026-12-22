@@ -1027,6 +1027,7 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 	if safe == "" {
 		safe = "COLL"
 	}
+	safe += a.archiveStemSuffix(coll)
 
 	res := &PlanResult{Payload: payload}
 	fids := make([]int, 0, len(byRoot))
