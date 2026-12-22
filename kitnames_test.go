@@ -160,3 +160,69 @@ func TestArchiveStem_NoDoubleDash(t *testing.T) {
 		t.Errorf("doubled dash: %s", s)
 	}
 }
+
+func addNewFile(t *testing.T, app *App, c *Collection, rel, ch string) {
+	t.Helper()
+	fold := app.Store.FoldersOf(c.ID)[0]
+	app.Store.UpsertFile(File{CollectionID: c.ID, FolderID: fold.ID, RelPath: rel,
+		SizeBytes: 5, HashAlg: "SHA256", Hash: strings.Repeat(ch, 64)})
+}
+
+func chunkNames(app *App, c *Collection) []string {
+	var out []string
+	for _, k := range app.Store.Chunks(c.ID) {
+		out = append(out, k.Name)
+	}
+	return out
+}
+
+// Each archive keeps one series: planning A, B, B, A again never mixes stems.
+func TestPlanSized_EachArchiveKeepsOneSeries(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	a := seedArchive(t, app, "Family photos 2019 summer trip A", "a.txt", "a")
+	b := seedArchive(t, app, "Family photos 2019 summer trip B", "b.txt", "b")
+	plan := func(c *Collection) {
+		t.Helper()
+		if _, err := app.planSized(c.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan(a)
+	plan(b)
+	addNewFile(t, app, b, "b2.txt", "e")
+	plan(b)
+	addNewFile(t, app, a, "a2.txt", "f")
+	plan(a)
+	wantA := []string{"Family-photos-2019-summe-C0001", "Family-photos-2019-summe-C0002"}
+	wantB := []string{"Family-photos-2019-summe-2-C0001", "Family-photos-2019-summe-2-C0002"}
+	if got := chunkNames(app, a); strings.Join(got, ",") != strings.Join(wantA, ",") {
+		t.Errorf("A: %v want %v", got, wantA)
+	}
+	if got := chunkNames(app, b); strings.Join(got, ",") != strings.Join(wantB, ",") {
+		t.Errorf("B: %v want %v", got, wantB)
+	}
+	// the kit file name uses the stem of the packages
+	if s := app.archiveStem(b); !strings.HasPrefix(chunkNames(app, b)[0], s+"-C") {
+		t.Errorf("kit stem %q is not the package stem of %v", s, chunkNames(app, b))
+	}
+	if s := app.archiveStem(a); !strings.HasPrefix(chunkNames(app, a)[0], s+"-C") {
+		t.Errorf("kit stem %q is not the package stem of %v", s, chunkNames(app, a))
+	}
+}
+
+// An archive that already has plain-stem packages (made by an earlier version)
+// keeps that series even though a lower archive shares the stem.
+func TestPlanSized_OldSeriesIsKept(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	seedArchive(t, app, "Family photos 2019 summer trip A", "a.txt", "a")
+	b := seedArchive(t, app, "Family photos 2019 summer trip B", "b.txt", "b")
+	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "Family-photos-2019-summe-C0001", Status: "PLANNED"})
+	addNewFile(t, app, b, "b2.txt", "e")
+	if _, err := app.planSized(b.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+		t.Fatal(err)
+	}
+	got := chunkNames(app, b)
+	if len(got) != 2 || got[1] != "Family-photos-2019-summe-C0002" {
+		t.Errorf("old series not kept: %v", got)
+	}
+}

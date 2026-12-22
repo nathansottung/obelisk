@@ -41,56 +41,86 @@ func (a *App) takenPackageNames() map[string]bool {
 	return m
 }
 
-// packageNamer picks new package names. A name never equals (ignoring case) the
-// name of a package already in the catalog: if the plain stem would clash, the
-// stem with "-<id>" is used, and if that is taken too the number moves on.
+// packageNamer picks new package names for one archive. The stem is chosen
+// once: the stem of the archive's existing packages of this kind, so an old
+// archive keeps its series, else the stem its kit and export names use. A name
+// never equals (ignoring case) the name of a package already in the catalog:
+// on a clash only the number moves on.
 type packageNamer struct {
-	taken     map[string]bool
-	stem, alt string
-	tag       string
-	seq       int
+	taken map[string]bool
+	stem  string
+	tag   string
+	seq   int
 }
 
 func (a *App) newPackageNamer(coll *Collection, stem, tag string) *packageNamer {
-	return &packageNamer{taken: a.takenPackageNames(), stem: stem, alt: stemWithID(stem, coll.ID),
-		tag: tag, seq: len(a.Store.Chunks(coll.ID))}
+	chosen := stemWithSuffix(stem, a.archiveStemSuffix(coll))
+	for _, c := range a.Store.Chunks(coll.ID) {
+		for _, cand := range []string{stemWithID(stem, coll.ID), stem} {
+			if inSeries(c.Name, cand+"-"+tag) {
+				chosen = cand
+			}
+		}
+	}
+	return &packageNamer{taken: a.takenPackageNames(), stem: chosen, tag: tag, seq: len(a.Store.Chunks(coll.ID))}
+}
+
+// inSeries reports whether name is prefix followed only by digits (ignoring case).
+func inSeries(name, prefix string) bool {
+	n, p := strings.ToLower(name), strings.ToLower(prefix)
+	if !strings.HasPrefix(n, p) || len(n) == len(p) {
+		return false
+	}
+	for _, r := range n[len(p):] {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func (n *packageNamer) next() string {
 	for {
 		n.seq++
-		for _, s := range []string{n.stem, n.alt} {
-			name := fmt.Sprintf("%s-%s%04d", s, n.tag, n.seq)
-			if !n.taken[strings.ToLower(name)] {
-				n.taken[strings.ToLower(name)] = true
-				return name
-			}
+		name := fmt.Sprintf("%s-%s%04d", n.stem, n.tag, n.seq)
+		if !n.taken[strings.ToLower(name)] {
+			n.taken[strings.ToLower(name)] = true
+			return name
 		}
 	}
 }
 
-// mirrorPackageName names a new mirror package, with the same rule: never the
-// name of a package already in the catalog.
+// mirrorPackageName names a new mirror package with the same rule: the stem of
+// the archive's existing mirror packages, else its kit/export stem, and on a
+// clash with any package in the catalog only a number is added.
 func (a *App) mirrorPackageName(coll *Collection, archiveID, volID int, root string) string {
 	stem := "ARCHIVE"
 	if coll != nil {
 		stem = safeName(coll.Name)
 	}
-	build := func(s string) string {
-		name := fmt.Sprintf("MIRROR-%s-V%d", s, volID)
+	chosen := stem
+	if coll != nil {
+		chosen = stemWithSuffix(stem, a.archiveStemSuffix(coll))
+	}
+	for _, c := range a.Store.Chunks(archiveID) {
+		for _, cand := range []string{stemWithID(stem, archiveID), stem} {
+			if strings.HasPrefix(strings.ToLower(c.Name), strings.ToLower("MIRROR-"+cand+"-V")) {
+				chosen = cand
+			}
+		}
+	}
+	build := func() string {
+		name := fmt.Sprintf("MIRROR-%s-V%d", chosen, volID)
 		if root != "" {
 			name += "-" + safeName(filepath.Base(root)) + "-" + sha256Hex([]byte(normPath(root)))[:6]
 		}
 		return name
 	}
 	taken := a.takenPackageNames()
-	name := build(stem)
-	if taken[strings.ToLower(name)] {
-		alt := stemWithID(stem, archiveID)
-		name = build(alt)
-		for n := 2; taken[strings.ToLower(name)]; n++ {
-			name = build(alt) + "-" + strconv.Itoa(n)
-		}
+	name := build()
+	base := name
+	for n := 2; taken[strings.ToLower(name)]; n++ {
+		name = base + "-" + strconv.Itoa(n)
 	}
 	return name
 }
@@ -133,7 +163,8 @@ func (a *App) archiveStemSuffix(c *Collection) string {
 		}
 	}
 	for _, k := range a.Store.Chunks(0) {
-		if k.CollectionID == c.ID {
+		// only packages of a lower-ID archive, or of one since removed, count
+		if k.CollectionID == c.ID || (k.CollectionID > c.ID && a.Store.Collection(k.CollectionID) != nil) {
 			continue
 		}
 		n := strings.ToLower(k.Name)
