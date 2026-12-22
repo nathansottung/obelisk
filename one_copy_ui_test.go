@@ -30,7 +30,7 @@ ck(!/e\.g\. NSP-0007/.test(h),'the label example must not be a tape barcode');
 ck(!/<option value="1" selected/.test(h),'no volume is preselected');
 ck(!/id="vol"[^>]*>\s*<option value="" selected/.test(volPicker([],[])),'with no volumes there is nothing to choose');
 let threw='';try{__el('#vol').value='';volChoice()}catch(e){threw=e.message}
-ck(/Choose the volume/.test(threw),'leaving Choose… must stop the write: '+threw);
+ck(/No volume is chosen/.test(threw),'leaving Choose… must stop the write: '+threw);
 __el('#vol').value='1';__el('#vol').dataset={held:'1'};volChanged(__el('#vol'));
 ck(/already holds a verified copy/.test(__el('#volnote').textContent)&&/no protection/.test(__el('#volnote').textContent),'chosen volume that holds a copy must say so: '+__el('#volnote').textContent);
 __el('#vol').value='2';volChanged(__el('#vol'));
@@ -85,7 +85,7 @@ ck(/<option value="" selected disabled>Choose…<\/option>\s*<option value="none
 ck(/style="display:none;border-left/.test(bp),'the new-volume form is hidden until chosen');
 ck(/id="vol"[^>]*>\s*<option value="" selected disabled>Choose…<\/option>\s*<option value="none"/.test(volPicker([],[],{none:'x'})),'with no disc volumes the burn picker still starts on Choose…');
 __el('#vol').value='none';ck(JSON.stringify(volChoice())==='{}','no volume means nothing is sent');
-__el('#vol').value='';let t2='';try{volChoice()}catch(e){t2=e.message}ck(/Choose the volume/.test(t2),'no choice stops the burn');
+__el('#vol').value='';let t2='';try{volChoice()}catch(e){t2=e.message}ck(/No volume is chosen/.test(t2),'no choice stops the burn');
 window._burnName='PKG-1';__el('#vol').value='none';burnLabelSync();ck(/PKG-1/.test(__el('#burnlabel').innerHTML),'the label to write is the package name');
 __el('#vol').value='new';__el('#nvlabel').value='DISC-7';burnLabelSync();ck(/DISC-7/.test(__el('#burnlabel').innerHTML),'the label to write follows a new volume: '+__el('#burnlabel').innerHTML);
 // --- discs on (unregistered) are said to count as one

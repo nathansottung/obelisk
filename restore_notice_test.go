@@ -555,7 +555,7 @@ globalThis.__fetch=async(u,o)=>{const m=(o&&o.method)||'GET';sent.push(m+' '+u);
 (async()=>{
   await restoreNotice();
   let h=__el('#rnotice').innerHTML;
-  ck(h.includes('It stopped &lt;b&gt;x&lt;/b&gt;')&&h.includes('<b>Warning:</b>')&&h.includes('Dismiss'),'the notice is not shown (escaped, with its button): '+h);
+  ck(h.includes('It stopped &lt;b&gt;x&lt;/b&gt;')&&h.includes('class="wbox')&&h.includes('Dismiss'),'the notice is not shown (escaped, with its button): '+h);
   await dismissRestoreNotice();
   ck(sent.includes('POST /api/restore-notice/dismiss'),'dismissing does not reach the server: '+sent);
   ck(__el('#rnotice').innerHTML==='','the notice stays after it is dismissed: '+__el('#rnotice').innerHTML);

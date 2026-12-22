@@ -10,7 +10,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -184,13 +183,11 @@ func (d *DestRoot) VerifyStage(rel, expected string) error {
 		return fmt.Errorf("verify: expected source digest is empty")
 	}
 	stage.expected = expected // retain even when this read-back fails
-	if _, err := stage.file.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	got, err := hashReader(stage.file)
+	got, kind, err := hashReadBack(stage.file)
 	if err != nil {
 		return err
 	}
+	d.reads.add(kind)
 	if got != expected {
 		return errStageMismatch
 	}

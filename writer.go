@@ -585,7 +585,14 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	// Awareness: if this landed on a tape whose drive is actively encrypting (stenc),
 	// record it on the volume so kits/inventories shout about the drive-key risk.
 	a.noteTapeDriveEncryption(volumeID, cfg)
+	readWords := ""
+	if k := out.readKind(); k != "" {
+		readWords = k.Words()
+	}
 	note := "write read-back"
+	if readWords != "" {
+		note += " (" + readWords + ")"
+	}
 	if n := out.unconfirmedNames(); n != "" {
 		note += "; " + n
 	}
@@ -603,6 +610,9 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	}
 	res := map[string]any{"chunk": c.Name, "dest": dest, "verify_ok": ok,
 		"status": c.Status, "verified_copies": c.VerifiedCopyCount(), "ring_buffer": stats, "volume_id": volumeID}
+	if readWords != "" {
+		res["read_back"] = readWords
+	}
 	if copyID != "" {
 		res["copy_id"] = copyID // which copy this write made: a later check of it is told from one of another
 	}

@@ -86,7 +86,11 @@ globalThis.fetch=(u,o)=>globalThis.__fetch?globalThis.__fetch(u,o):new Promise((
 // Toasts are the evidence in one case, so they are recorded rather than dropped —
 // through the page's own toast(), which appends a real element to #toast.
 globalThis.__toasts=[];
-el('#toast').append=d=>{globalThis.__toasts.push({text:d.textContent,bad:d.className==='bad'})};
+// A warning is built as HTML (three lines and a folded Details block), so its text is read
+// back as the plain text of that markup. __plain does the same for any element.
+globalThis.__plain=e=>{const t=e&&e.textContent;if(t)return String(t);
+  return String((e&&e.innerHTML)||'').replace(/<[^>]*>/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim()};
+el('#toast').append=d=>{globalThis.__toasts.push({text:__plain(d),bad:/(^| )bad( |$)/.test(d.className),html:d.innerHTML})};
 `
 
 const uiAssertions = `
@@ -404,7 +408,7 @@ ck(!claimsSuccess(jobRecordingNote(interruptedUnrecSynthetic)),'SYNTHETIC: an in
   let texts=__toasts.map(t=>t.text).join(' | ');
   ck(!texts.includes('Destination adopted'),'a FAILED job whose record was not saved must not produce an ordinary success toast; got: '+texts);
   ck(!claimsSuccess(texts),'no notification may say a failed job finished with real results; got: '+texts);
-  ck(texts.includes('source unreadable'),'the operation error must reach the user; got: '+texts);
+  ck(/source unreadable/i.test(texts),'the operation error must reach the user; got: '+texts);
   ck(__toasts.length>0&&__toasts.every(t=>t.bad),'the failure must use the warning/error toast path only; got: '+JSON.stringify(__toasts));
 
   __toasts.length=0;

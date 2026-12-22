@@ -94,7 +94,7 @@ globalThis.__fetch=async(u,o)=>({status:200,ok:true,statusText:'OK',json:async()
   __body={ok:false,lines:3,bad_lines:[],key_ref:'K-1',fingerprint_matches:false,fingerprint:'ab',notes:[]};
   await keySheetCheck();
   h=__el('#ksout').innerHTML;
-  ck(h.includes('does NOT match'),'mismatch message lost: '+h);
+  ck(/does not match/.test(h),'mismatch message lost: '+h);
   console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
   process.exit(__fail.length?1:0);
 })();

@@ -548,7 +548,7 @@ must(copyVerifyLabel({verify_ok:false, last_check_ok:true, last_check_level:'B',
 must(copyVerifyLabel({verify_ok:false, last_check_ok:false, last_check_level:'B'}), 'FAILED');
 must(jobArtifact({kind:'verify', status:'COMPLETED', result:{checked:1, ok:0, results:[{chunk:'A', ok:false, message:'The data matches <b>.'}]}}), 'The data matches &lt;b&gt;.');
 const seen = [];
-__el("#toast").append = node => seen.push([node.textContent, node.className === "bad"]);
+__el("#toast").append = node => seen.push([__plain(node), /(^| )bad( |$)/.test(node.className)]);
 vChunks = () => {};
 (async () => {
   for (const [result, message, bad] of [
