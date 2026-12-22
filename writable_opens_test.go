@@ -111,6 +111,46 @@ var writableOpenAllowed = map[string]string{
 	"writer.go:copyFile":                              "copyFileAs: a copy to a destination path the caller gives (no replace)",
 	"writer.go:copyFileOver":                          "copyFileAs: replaces only through the delete gate (copyFileOverCallers)",
 	"rename_retry.go:writeSecretFile":                 "writeStage: owner-only (0600) file; callers are listed",
+	"appbackup.go:App.ExportAppBackup":                "exportAppBackupInto: a new app-backup file in the folder the user chose (checked against the sources)",
+	"appbackup.go:App.autoExportInto":                 "exportAppBackupInto: a new app-backup file in the automatic export folder (checked against the sources)",
+	"appbackup.go:App.exportAppBackupTo":              "exportAppBackupInto: a new app-backup file at the path given (checked against the sources)",
+	"appbackup.go:App.maybeAutoExport":                "autoExportInto: the automatic export folder (checked against the sources)",
+	"appbackup.go:finishAutoExport":                   "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
+	"appbackup.go:App.copyPreRestore":                 "preRestoreWriteFile: a safety copy of a file in the data folder before a restore",
+	"bagit.go:App.exportBagForChunks":                 "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
+	"burner.go:App.carryEccToNextDisc":                "copyFileOver: replaces a staged .ecc file Obelisk made (copyFileOverCallers)",
+	"catalog_recover.go:runCatalogRecovery":           "installRecoveredCatalog: a new data folder the user named, claimed with its owner file",
+	"catalog_upgrade.go:App.runCatalogUpgrade":        "migrateCatalogToDB: moves the data folder's own catalog into catalog.db",
+	"catalogdb_backup.go:checkDBCopy":                 "checkOlderDBCopy: a private temporary copy beside the file checked",
+	"catalogdb_backup.go:dbBackend.dailyBackup":       "snapshot: a new copy of the catalog database in the data folder",
+	"catalogdb_backup.go:dbBackend.snapshot":          "vacuumCopy and checkDBCopy: a new catalog database copy in the data folder",
+	"catalogdb_backup.go:init":                        "stageRestoreImport is stored as a value for the app-backup restore (gate-only)",
+	"catalogdb_migrate.go:finishCatalogMove":          "keepCatalogJSON, replaceWithStub: the data folder's own catalog files",
+	"catalogdb_migrate.go:migrateCatalogToDB":         "moveCatalog, finishCatalogMove: the data folder's own catalog files",
+	"catalogdb_migrate.go:moveCatalog":                "keepCatalogJSON, replaceWithStub: the data folder's own catalog files",
+	"catalogdb_migrate.go:replaceWithStub":            "writeCatalogStub: the catalog.json pointer in the data folder",
+	"catalogdb_store.go:init":                         "openDBBackend is stored as the opener of the catalog database in the data folder",
+	"catalogdb_store.go:openDBBackend":                "migrateCatalogToDB: the data folder's own catalog files",
+	"copy_id.go:writeCopyIDFile":                      "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
+	"escrow.go:App.FetchEscrowCache":                  "fetchEscrowArtifact: downloads into the escrow cache folder",
+	"escrow.go:App.WriteEscrowBundle":                 "writeEscrowBundleIn, outFolder.WriteFile: a new bundle folder in the output folder (checked against the sources)",
+	"escrow.go:App.placeEscrowFile":                   "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
+	"escrow.go:App.writeEscrowBundleIn":               "placeEscrowFile and outFolder.WriteFile: into the new bundle folder in a held output folder",
+	"escrow.go:App.writeEscrowBundleTo":               "writeEscrowBundleIn: a new bundle in the output folder given (checked against the sources)",
+	"escrow.go:publishEscrowDownload":                 "writeEscrowDownloads: the cache's record of its downloads",
+	"finalize.go:App.writeFinalizeSidecar":            "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened; and writeSidecarEscrow",
+	"finalize.go:App.writeSidecarEscrow":              "writeEscrowBundleTo: the seal sidecar's folder on the medium (checked against the sources)",
+	"keystore_lock.go:App.recoverKeystore":            "publishKeystore: a keystore at a path the user set (checked against the sources when saved)",
+	"migrate.go:App.MigrateLegacyDataDir":             "migrateDataDir: copies Obelisk's own files into the new data folder",
+	"pipeline.go:App.GenerateKey":                     "publishKeystore, recoverKeystore: the keystores at the paths the user set (checked against the sources when saved)",
+	"pipeline.go:App.syncKeystores":                   "publishKeystore, recoverKeystore: the keystores at the paths the user set (checked against the sources when saved)",
+	"pipeline.go:writeStore":                          "writeStoreObserved: a keystore at the given path (only the keystore paths the user set)",
+	"recoverykit.go:App.BuildRecoveryKit":             "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened; and writeEscrowBundleTo",
+	"removal.go:App.writeStructureExportTo":           "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
+	"repair_make.go:App.makeRepairFiles":              "makeRepairSet: a work folder inside the staged package",
+	"span.go:copyPar2Set":                             "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
+	"span.go:copySidecars":                            "outFolder.WriteFile/CopyIn: into a held output folder, checked against the sources when it was opened",
+	"tarpkg.go:extractTarRecording":                   "extractTarFile: members restored into the held restore root",
 	// The write check: it creates a throwaway file in the folder it is testing.
 	"writecheck.go:pathProbe.OpenFile": "the write check's own probe file, in the folder being tested; removed after",
 	"writecheck.go:rootProbe.OpenFile": "the write check's own probe file, through a held folder handle; removed after",
@@ -137,6 +177,264 @@ var writableOpenFuncs = map[string]int{
 	// ringCopy and mirrorCopyFile have callers only in tests today, so no caller is listed for them.
 	"main.ringCopy": -1, "main.rejoinSegments": -1, "main.mirrorCopyFile": -1,
 	"(main.pathProbe).OpenFile": 1, "(main.rootProbe).OpenFile": 1, "(main.probeFS).OpenFile": 1,
+}
+
+// pathParam gives, for each seed, the position of the argument that names where
+// it writes. A function that passes one of its own string (or []string)
+// parameters there, directly or through a local variable, filepath.Join,
+// path.Join, +, Dir, Clean, FromSlash, ToSlash or Sprintf, is watched too, and
+// so on until nothing new is added (derivedWritableFuncs). Its callers must then
+// be listed like the seeds' callers.
+var pathParam = map[string]int{
+	"os.OpenFile": 0, "(*os.Root).OpenFile": 0, "os.Create": 0, "(*os.Root).Create": 0, "os.CreateTemp": 0,
+	"os.WriteFile": 0, "(*os.Root).WriteFile": 0, "os.CopyFS": 0, "io/ioutil.WriteFile": 0, "io/ioutil.TempFile": 0,
+	"syscall.Open": 0, "golang.org/x/sys/unix.Open": 0, "syscall.Openat": 1, "golang.org/x/sys/unix.Openat": 1,
+	"golang.org/x/sys/windows.Open": 0, "syscall.Creat": 0, "golang.org/x/sys/unix.Creat": 0,
+	"syscall.CreateFile": 0, "golang.org/x/sys/windows.CreateFile": 0,
+	"main.createOwnerOnlyTemp": 0, "main.createStage": 0, "main.writeNewFile": 0, "(*main.outFolder).Create": 0,
+	"main.writeStage": 0, "main.writeSecretFile": 0, "main.copyFileAs": 1, "main.copyFile": 1, "main.ringCopy": 1,
+	"main.rejoinSegments": 1, "main.mirrorCopyFile": 1,
+	"(main.pathProbe).OpenFile": 0, "(main.rootProbe).OpenFile": 0, "(main.probeFS).OpenFile": 0,
+}
+
+// flowStops are listed functions that open a file only to flush it, or to take
+// a lock on an empty file in the data folder. The path flow does not continue
+// through them, and they are not watched as wrappers (they are listed on their
+// own).
+var flowStops = map[string]bool{
+	"main.flushFileIn": true, "main.syncFile": true, "main.flushFile": true,
+	"main.lockDataDir": true, "main.lockCatalogMove": true,
+}
+
+// pathFuncs build a path from their arguments; the flow runs through them.
+var pathFuncs = map[string]bool{
+	"path/filepath.Join": true, "path/filepath.Dir": true, "path/filepath.Clean": true,
+	"path/filepath.FromSlash": true, "path/filepath.ToSlash": true,
+	"path.Join": true, "path.Dir": true, "path.Clean": true, "fmt.Sprintf": true,
+}
+
+// pathCarrier reports whether a parameter of this type can carry a path.
+func pathCarrier(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Kind() == types.String
+	case *types.Slice:
+		b, ok := u.Elem().Underlying().(*types.Basic)
+		return ok && b.Kind() == types.String
+	}
+	return false
+}
+
+// derivedWritableFuncs returns the functions (and package-level func variables
+// holding a function literal) that pass a path parameter into a watched call,
+// by key, with the positions of those parameters. It repeats until no function
+// is added.
+func derivedWritableFuncs(files []*ast.File, info *types.Info) map[string][]int {
+	type fnInfo struct {
+		key    string
+		params []*types.Var
+		body   ast.Node
+	}
+	paramsOf := func(ft *ast.FuncType) []*types.Var {
+		var out []*types.Var
+		if ft.Params == nil {
+			return out
+		}
+		for _, f := range ft.Params.List {
+			if len(f.Names) == 0 {
+				out = append(out, nil)
+			}
+			for _, n := range f.Names {
+				v, _ := info.Defs[n].(*types.Var)
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	var fns []fnInfo
+	for _, f := range files {
+		for _, decl := range f.Decls {
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				if d.Body == nil {
+					continue
+				}
+				if o := info.Defs[d.Name]; o != nil {
+					fns = append(fns, fnInfo{objKey(o), paramsOf(d.Type), d.Body})
+				}
+			case *ast.GenDecl:
+				for _, sp := range d.Specs {
+					vs, ok := sp.(*ast.ValueSpec)
+					if !ok {
+						continue
+					}
+					for i, name := range vs.Names {
+						if i >= len(vs.Values) {
+							continue
+						}
+						if lit, ok := vs.Values[i].(*ast.FuncLit); ok {
+							if o := info.Defs[name]; o != nil {
+								fns = append(fns, fnInfo{objKey(o), paramsOf(lit.Type), lit.Body})
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	pos := map[string][]int{}
+	for k, v := range pathParam {
+		pos[k] = []int{v}
+	}
+	for changed := true; changed; {
+		changed = false
+		for _, fn := range fns {
+			// Which parameters reach which local variables.
+			env := map[*types.Var]uint64{}
+			for i, p := range fn.params {
+				if p != nil && i < 64 && pathCarrier(p.Type()) {
+					env[p] |= 1 << uint(i)
+				}
+			}
+			var derive func(e ast.Expr) uint64
+			derive = func(e ast.Expr) uint64 {
+				switch e := e.(type) {
+				case *ast.Ident:
+					if v, ok := info.Uses[e].(*types.Var); ok {
+						return env[v]
+					}
+					if v, ok := info.Defs[e].(*types.Var); ok {
+						return env[v]
+					}
+				case *ast.ParenExpr:
+					return derive(e.X)
+				case *ast.BinaryExpr:
+					if e.Op == token.ADD {
+						return derive(e.X) | derive(e.Y)
+					}
+				case *ast.IndexExpr:
+					return derive(e.X)
+				case *ast.CallExpr:
+					var id *ast.Ident
+					switch fun := e.Fun.(type) {
+					case *ast.SelectorExpr:
+						id = fun.Sel
+					case *ast.Ident:
+						id = fun
+					}
+					isConv := info.Types[e.Fun].IsType()
+					if id != nil && !isConv {
+						if o := info.Uses[id]; o == nil || !pathFuncs[objKey(o)] {
+							return 0
+						}
+					}
+					var m uint64
+					for _, a := range e.Args {
+						m |= derive(a)
+					}
+					return m
+				}
+				return 0
+			}
+			envChanged := false
+			assign := func(lhs ast.Expr, m uint64) {
+				if id, ok := lhs.(*ast.Ident); ok && m != 0 {
+					v, _ := info.Defs[id].(*types.Var)
+					if v == nil {
+						v, _ = info.Uses[id].(*types.Var)
+					}
+					if v != nil && env[v]|m != env[v] {
+						env[v] |= m
+						envChanged = true
+					}
+				}
+			}
+			for again := true; again; {
+				envChanged = false
+				ast.Inspect(fn.body, func(n ast.Node) bool {
+					switch n := n.(type) {
+					case *ast.AssignStmt:
+						if len(n.Lhs) == len(n.Rhs) {
+							for i := range n.Lhs {
+								assign(n.Lhs[i], derive(n.Rhs[i]))
+							}
+						} else if len(n.Rhs) == 1 {
+							for _, l := range n.Lhs {
+								assign(l, derive(n.Rhs[0]))
+							}
+						}
+					case *ast.RangeStmt:
+						m := derive(n.X)
+						if n.Key != nil {
+							assign(n.Key, m)
+						}
+						if n.Value != nil {
+							assign(n.Value, m)
+						}
+					case *ast.ValueSpec:
+						for i, name := range n.Names {
+							if i < len(n.Values) {
+								assign(name, derive(n.Values[i]))
+							}
+						}
+					}
+					return true
+				})
+				again = envChanged
+			}
+			// Calls to watched functions whose path argument comes from a parameter.
+			var reach uint64
+			ast.Inspect(fn.body, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				var id *ast.Ident
+				switch fun := call.Fun.(type) {
+				case *ast.SelectorExpr:
+					id = fun.Sel
+				case *ast.Ident:
+					id = fun
+				}
+				if id == nil {
+					return true
+				}
+				o := info.Uses[id]
+				if o == nil {
+					return true
+				}
+				if flowStops[objKey(o)] {
+					return true
+				}
+				for _, p := range pos[objKey(o)] {
+					if p < len(call.Args) {
+						reach |= derive(call.Args[p])
+					}
+				}
+				return true
+			})
+			for i := 0; i < 64; i++ {
+				if reach&(1<<uint(i)) == 0 {
+					continue
+				}
+				have := false
+				for _, p := range pos[fn.key] {
+					have = have || p == i
+				}
+				if !have {
+					pos[fn.key] = append(pos[fn.key], i)
+					changed = true
+				}
+			}
+		}
+	}
+	out := map[string][]int{}
+	for k, v := range pos {
+		if _, isSeed := pathParam[k]; !isSeed && !flowStops[k] {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // The Windows access bits that are plain reading.
@@ -228,7 +526,7 @@ func typeCheckFor(t *testing.T, goos string) (*token.FileSet, []*ast.File, *type
 		}
 		files = append(files, f)
 	}
-	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}, Defs: map[*ast.Ident]types.Object{}}
 	conf := types.Config{Importer: importer.ForCompiler(fset, "gc", func(path string) (io.ReadCloser, error) {
 		file, ok := exports[path]
 		if !ok {
@@ -250,9 +548,14 @@ func TestWritableOpens_AreAllListed(t *testing.T) {
 	bad := map[string][]string{} // site -> platforms
 	used := map[string]bool{}
 	parsed := map[string]bool{}
+	derivedAll := map[string]bool{}
 	for _, goos := range []string{"linux", "windows", "darwin"} {
 		fset, files, info := typeCheckFor(t, goos)
 		sites := 0
+		derived := derivedWritableFuncs(files, info)
+		for k := range derived {
+			derivedAll[k] = true
+		}
 		for _, f := range files {
 			name := fset.Position(f.Pos()).Filename
 			parsed[name] = true
@@ -292,10 +595,11 @@ func TestWritableOpens_AreAllListed(t *testing.T) {
 						return true
 					}
 					key := objKey(o)
-					if _, watched := writableOpenFuncs[key]; !watched {
+					_, watched := writableOpenFuncs[key]
+					if _, isDerived := derived[key]; !watched && !isDerived {
 						return true
 					}
-					if call != nil && !writableOpenCall(info, goos, key, call) {
+					if watched && call != nil && !writableOpenCall(info, goos, key, call) {
 						return true
 					}
 					how := ""
@@ -318,6 +622,12 @@ func TestWritableOpens_AreAllListed(t *testing.T) {
 			t.Errorf("GOOS=%s: the scan found only %d writable opens; it is not seeing the code", goos, sites)
 		}
 	}
+	var names []string
+	for k := range derivedAll {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	t.Logf("%d functions are watched because they pass a path parameter into a watched call: %s", len(names), strings.Join(names, " "))
 	var msgs []string
 	for at, platforms := range bad {
 		msgs = append(msgs, fmt.Sprintf("%s [%s]: opens for writing and is not listed in writableOpenAllowed; say why it may write there", at, strings.Join(platforms, ",")))

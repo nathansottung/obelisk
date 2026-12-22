@@ -238,7 +238,7 @@ jobs:
           {
             echo "### Second-account test with a private data folder required"
             if [ "$status" = 0 ]; then echo "Passed: the data folder, catalog and settings are private."; else
-              echo "Failed, as expected until the private-file-modes change lands:"; echo '```'; grep -E '^\s+(second_user|---)' "$log" | head -40; echo '```'; fi
+              echo "Failed, as expected until the private-file-modes change lands:"; echo '```'; grep -m 40 -E '^\s+(second_user|---)' "$log" || true; echo '```'; fi
           } >> "$GITHUB_STEP_SUMMARY"
           exit $status
 
