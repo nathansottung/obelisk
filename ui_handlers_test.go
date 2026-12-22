@@ -68,3 +68,41 @@ func TestUI_EscEscapesTheApostrophe(t *testing.T) {
 	runUIHarness(t, "ui_esc_harness.js", uiEscAssertions,
 		"SKIPPED, NOT PASSED: node is not on PATH, so esc() in ui/index.html was NOT executed here.")
 }
+
+const uiQueueAndSheetAssertions = `
+const __fail=[];
+const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
+process.on('unhandledRejection',e=>{});
+let __body={};
+globalThis.__fetch=async(u,o)=>({status:200,ok:true,statusText:'OK',json:async()=>__body});
+(async()=>{
+  // The queue-created toast is plain text: a name with an apostrophe shows as typed.
+  let go=null;const realDlg=dlg;dlg=(h,fn)=>{go=fn};
+  __body=[];await burnQueueDlg();dlg=realDlg;
+  __el('#d1').value='1';__el('#d2').value='BD-R25';__el('#d3').value="Bob's \"set\" <b>";
+  __body={name:"Bob's \"set\" <b>",discs:[1,2]};
+  __toasts.length=0;
+  try{await go()}catch(e){__fail.push("go threw: "+e.message+" go="+typeof go)}
+  ck(__toasts.some(t=>t.text==='Queue “Bob\'s "set" <b>” created — 2 disc(s)'),'queue toast text: '+JSON.stringify(__toasts));
+  // A sheet with a missing line and the right reference shows the server's notes.
+  __el('#kstext').value='x';__el('#ksref').value='K-1';
+  __body={ok:false,lines:2,bad_lines:[],key_ref:'K-1',fingerprint_matches:false,fingerprint:'ab',notes:['the sheet says 48 characters but the lines hold 40 — a line is missing or cut short']};
+  await keySheetCheck();
+  let h=__el('#ksout').innerHTML;
+  ck(h.includes('a line is missing or cut short')&&!h.includes('does NOT match'),'notes not shown for a missing line: '+h);
+  // A plain fingerprint mismatch (no notes) keeps its own message.
+  __body={ok:false,lines:3,bad_lines:[],key_ref:'K-1',fingerprint_matches:false,fingerprint:'ab',notes:[]};
+  await keySheetCheck();
+  h=__el('#ksout').innerHTML;
+  ck(h.includes('does NOT match'),'mismatch message lost: '+h);
+  console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');
+  process.exit(__fail.length?1:0);
+})();
+`
+
+// TestUI_QueueToastAndKeySheetNotes: the queue-created toast is not double-escaped,
+// and a key sheet that is not whole shows why.
+func TestUI_QueueToastAndKeySheetNotes(t *testing.T) {
+	runUIHarness(t, "ui_queue_sheet_harness.js", uiQueueAndSheetAssertions,
+		"SKIPPED, NOT PASSED: node is not on PATH, so the queue toast and key sheet messages were NOT executed here.")
+}

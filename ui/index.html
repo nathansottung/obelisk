@@ -2894,7 +2894,7 @@ async function burnQueueDlg(){
   async()=>{if(!confirm('Create a burn queue? This gathers every eligible package of the chosen media kind into a new queue.'))return;
     const r=await api('POST','/api/burnqueues',{collection_id:parseInt($('#d1').value)||0,
       media_kind:$('#d2').value,name:$('#d3').value.trim()});
-    toast(`Queue “${esc(r.name)}” created — ${(r.discs||[]).length} disc(s)`);vBurn()});
+    toast(`Queue “${r.name}” created — ${(r.discs||[]).length} disc(s)`);vBurn()});
 }
 /* A disc can be given a volume of its own, an existing one or a new one made only once the burn
    is done. Without one it is recorded on "(unregistered)" and counts with the other such discs. */
@@ -3534,6 +3534,7 @@ async function keySheetCheck(){
     if(r.lines===0){msg='<span class="err">No PAYLOAD lines found — paste the L01/L02/… lines.</span>';}
     else if((r.bad_lines||[]).length){msg=`<span class="err">✗ ${r.bad_lines.length} line(s) failed their checksum — fix a typo on line(s): <b>${r.bad_lines.join(', ')}</b>.</span>`;}
     else if(r.needs_reference){msg=`<span class="err">The lines pass their checks, but whether a line is missing cannot be checked without the key's reference. Enter it above and check again.</span>`;}
+    else if((r.notes||[]).length&&!r.ok){msg=`<span class="err">✗ ${esc(r.notes.join(' '))}</span>`;}
     else if(r.key_ref!==undefined&&!r.fingerprint_matches){msg=`<span class="err">✗ All ${r.lines} lines pass, but the reconstructed fingerprint does NOT match key <b>${esc(r.key_ref)}</b> — wrong sheet, or a typo that still checksums. Fingerprint: <span class="mono">${esc((r.fingerprint||'').slice(0,24))}…</span></span>`;}
     else if(!r.ok){msg=`<span class="err">✗ ${esc((r.notes||['The sheet did not verify.']).join(' '))}</span>`;}
     else{msg=`<span style="color:var(--ok)">✓ All ${r.lines} lines verified${r.key_ref!==undefined?' and the fingerprint matches key <b>'+esc(r.key_ref)+'</b>':''}. You typed it right.</span> <span class="dim">Length ${r.length} · SHA-256 ${esc((r.fingerprint||'').slice(0,16))}…</span>`;}

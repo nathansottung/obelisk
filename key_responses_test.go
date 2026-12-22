@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"testing"
 )
@@ -64,8 +63,15 @@ func TestServer_SecurityHeadersOnEveryResponse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/", "/api/config", "/api/keys/" + ref + "/qr.png", "/no-such-page"} {
-		res, err := signInClient().Do(uiCall(http.MethodGet, ts.URL+path, sess))
+	// Signed in, and with no cookie at all (the 401, the sign-in page, the redirect).
+	cases := []struct {
+		path string
+		sess *browserSession
+	}{{"/", sess}, {"/api/config", sess}, {"/api/keys/" + ref + "/qr.png", sess}, {"/no-such-page", sess},
+		{"/api/config", nil}, {"/api/keys/" + ref + "/qr.png", nil}, {signInPath, nil}, {"/index.html", nil}}
+	for _, c := range cases {
+		path := c.path
+		res, err := signInClient().Do(uiCall(http.MethodGet, ts.URL+path, c.sess))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,11 +91,10 @@ func TestServer_SecurityHeadersOnEveryResponse(t *testing.T) {
 				t.Errorf("%s: Content-Security-Policy %q lacks %q", path, csp, part)
 			}
 		}
-		if strings.Contains(path, "qr.png") {
+		if strings.Contains(path, "qr.png") && c.sess != nil {
 			mustNoStore(t, path, res.Header)
 		}
 	}
-	_ = url.QueryEscape
 }
 
 func TestKeySheetVerify_IncompleteSheetNeverPasses(t *testing.T) {
