@@ -27,9 +27,11 @@ func planStem(name string) string {
 }
 
 // stemWithID adds "_<id>" to a stem. safeName and planStem only ever produce
-// letters, digits and dashes, so this form never equals another archive's plain stem.
+// letters, digits and dashes, so this form never equals another archive's plain
+// stem. The stem is cut so the whole stays within 24 characters, which keeps
+// package names (the disc label) within 32 characters.
 func stemWithID(stem string, id int) string {
-	return strings.TrimRight(stem, "-") + "_" + strconv.Itoa(id)
+	return stemWithSuffix(stem, "_"+strconv.Itoa(id))
 }
 
 // takenPackageNames is every package name in the catalog (lower case), whatever
@@ -151,6 +153,13 @@ func stemWithSuffix(stem, suffix string) string {
 	if suffix == "" {
 		return stem
 	}
+	n := 24 - len(suffix)
+	if n < 1 {
+		n = 1
+	}
+	if len(stem) > n {
+		stem = stem[:n]
+	}
 	return strings.TrimRight(stem, "-") + suffix
 }
 
@@ -180,7 +189,7 @@ func (a *App) archiveStemSuffix(c *Collection) string {
 	for _, k := range all {
 		if k.CollectionID == c.ID {
 			for _, s := range stems {
-				if usesStem(strings.ToLower(k.Name), strings.TrimRight(s, "-")+"_"+strconv.Itoa(c.ID)) {
+				if usesStem(strings.ToLower(k.Name), stemWithID(s, c.ID)) {
 					return "_" + strconv.Itoa(c.ID)
 				}
 			}

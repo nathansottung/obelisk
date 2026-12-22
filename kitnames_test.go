@@ -194,7 +194,7 @@ func TestPlanSized_EachArchiveKeepsOneSeries(t *testing.T) {
 	addNewFile(t, app, a, "a2.txt", "f")
 	plan(a)
 	wantA := []string{"Family-photos-2019-summe-C0001", "Family-photos-2019-summe-C0002"}
-	wantB := []string{"Family-photos-2019-summe_2-C0001", "Family-photos-2019-summe_2-C0002"}
+	wantB := []string{"Family-photos-2019-sum_2-C0001", "Family-photos-2019-sum_2-C0002"}
 	if got := chunkNames(app, a); strings.Join(got, ",") != strings.Join(wantA, ",") {
 		t.Errorf("A: %v want %v", got, wantA)
 	}
@@ -238,10 +238,10 @@ func TestPlanSized_UpgradeKeepsSeriesApart(t *testing.T) {
 	if _, err := app.planSized(a.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := chunkNames(app, a); len(got) != 1 || got[0] != "Family-photos-2019-summe_1-C0001" {
+	if got := chunkNames(app, a); len(got) != 1 || got[0] != "Family-photos-2019-sum_1-C0001" {
 		t.Errorf("A: %v", got)
 	}
-	if s := app.archiveStem(a); s != "Family-photos-2019-summe_1" {
+	if s := app.archiveStem(a); s != "Family-photos-2019-sum_1" {
 		t.Errorf("A kit stem %q", s)
 	}
 	// B keeps its plain series
@@ -257,7 +257,7 @@ func TestPlanSized_UpgradeKeepsSeriesApart(t *testing.T) {
 	_ = b2
 	vol := app.Store.AddVolume(Volume{Label: "D1", Kind: "HDD"})
 	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "MIRROR-Family-photos-2019-summe-V9", Status: "PLANNED"})
-	if n := app.mirrorPackageName(a, a.ID, vol.ID, ""); n != "MIRROR-Family-photos-2019-summe_1-V"+strconv.Itoa(vol.ID) {
+	if n := app.mirrorPackageName(a, a.ID, vol.ID, ""); n != "MIRROR-Family-photos-2019-sum_1-V"+strconv.Itoa(vol.ID) {
 		t.Errorf("mirror name %s", n)
 	}
 }
@@ -267,13 +267,13 @@ func TestPlanSized_KitStemWinsOverLatest(t *testing.T) {
 	app, _ := newTestApp(t, nativeTools(t))
 	seedArchive(t, app, "Family photos 2019 summer trip A", "a.txt", "a")
 	b := seedArchive(t, app, "Family photos 2019 summer trip B", "b.txt", "b")
-	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "Family-photos-2019-summe_2-C0001", Status: "PLANNED"})
+	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "Family-photos-2019-sum_2-C0001", Status: "PLANNED"})
 	app.Store.AddChunk(Chunk{CollectionID: b.ID, Name: "Family-photos-2019-summe-C0002", Status: "PLANNED"})
 	addNewFile(t, app, b, "b2.txt", "e")
 	if _, err := app.planSized(b.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := chunkNames(app, b); got[len(got)-1] != "Family-photos-2019-summe_2-C0003" {
+	if got := chunkNames(app, b); got[len(got)-1] != "Family-photos-2019-sum_2-C0003" {
 		t.Errorf("B: %v", got)
 	}
 }
@@ -350,5 +350,51 @@ func TestArchiveStem_KeptWhenLowerArchiveRemoved(t *testing.T) {
 	}
 	if after := app.archiveStem(b); after != before {
 		t.Errorf("kit stem changed from %q to %q", before, after)
+	}
+}
+
+// A name with the id added stays within the disc label limit: a package name is
+// at most 30 characters (C) or 32 (INC), also for large ids, and two such
+// archives never share a name.
+func TestPackageNames_IDFormStaysWithinDiscLabel(t *testing.T) {
+	app, _ := newTestApp(t, nativeTools(t))
+	long := "Family photos 2019 summer trip "
+	var arch []*Collection
+	for len(app.Store.Collections()) < 11 {
+		app.Store.AddCollection("filler " + strconv.Itoa(len(app.Store.Collections())))
+	}
+	arch = append(arch, seedArchive(t, app, long+"A", "a.txt", "a")) // id 12
+	arch = append(arch, seedArchive(t, app, long+"B", "b.txt", "b"))
+	for len(app.Store.Collections()) < 122 {
+		app.Store.AddCollection("filler " + strconv.Itoa(len(app.Store.Collections())))
+	}
+	arch = append(arch, seedArchive(t, app, long+"C", "c.txt", "c")) // id 123
+	seen := map[string]bool{}
+	for _, c := range arch {
+		if _, err := app.planSized(c.ID, "CUSTOM", 1, 5, false, "", false); err != nil {
+			t.Fatal(err)
+		}
+		vol := app.Store.AddVolume(Volume{Label: "DISC-" + strconv.Itoa(c.ID), Kind: "OPTICAL"})
+		addNewFile(t, app, c, "delta.txt", "d")
+		files, _ := collectFiles(app.Store.FilesOf(c.ID))
+		if _, _, err := app.planDeltaPackages(c, files, vol, "", "", noProg); err != nil {
+			t.Fatal(err)
+		}
+		for _, k := range app.Store.Chunks(c.ID) {
+			limit := 30
+			if strings.Contains(k.Name, "-INC") {
+				limit = 32
+			}
+			if len(k.Name) > limit {
+				t.Errorf("%s is %d characters, limit %d", k.Name, len(k.Name), limit)
+			}
+			if seen[strings.ToLower(k.Name)] {
+				t.Errorf("%s is used twice", k.Name)
+			}
+			seen[strings.ToLower(k.Name)] = true
+			if !strings.HasPrefix(k.Name, app.archiveStem(c)+"-") {
+				t.Errorf("kit stem %q is not the stem of %s", app.archiveStem(c), k.Name)
+			}
+		}
 	}
 }
