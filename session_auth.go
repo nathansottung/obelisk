@@ -42,6 +42,9 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -311,7 +314,16 @@ func (s *sessionAuth) refuse(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusUnauthorized)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg, "sign_in": mode})
+	out := map[string]any{"error": msg, "sign_in": mode}
+	if mode == "owner" {
+		// Only what the sign-in window needs to print a command that runs as typed:
+		// the program's own file name, and whether this is Windows. Never a folder.
+		if exe, err := os.Executable(); err == nil {
+			out["program"] = filepath.Base(exe)
+		}
+		out["windows"] = runtime.GOOS == "windows"
+	}
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // handleSignIn swaps a one-time link for a session. It sets the cookie, stores the

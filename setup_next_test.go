@@ -136,3 +136,25 @@ func TestSetupUI_StepsOnSettingsGoToTheirField(t *testing.T) {
 	runUIHarness(t, "setup_go_ui_harness.js", uiSetupGoAssertions,
 		"SKIPPED, NOT PASSED: node is not on PATH, so ui/index.html's setup steps were NOT executed here.")
 }
+
+// "Planned" counts only packages planned here for an archive that is still active:
+// not mirrors, not packages adopted from a drive, and not those of a removed archive.
+func TestSetupFacts_PlannedCountsOnlyPlannedPackages(t *testing.T) {
+	app := newHomeApp(t)
+	coll := app.Store.AddCollection("A")
+	gone := app.Store.AddCollection("B")
+	app.Store.AddChunk(Chunk{Name: "mirror", CollectionID: coll.ID, Status: "WRITTEN", Mirror: true, HashAlg: "SHA256"})
+	app.Store.AddChunk(Chunk{Name: "adopted", CollectionID: coll.ID, Status: "ADOPTED-VERIFIED", Adopted: true, HashAlg: "SHA256"})
+	app.Store.AddChunk(Chunk{Name: "orphan", CollectionID: 99999, Status: "PLANNED", HashAlg: "SHA256"})
+	app.Store.AddChunk(Chunk{Name: "ofgone", CollectionID: gone.ID, Status: "PLANNED", HashAlg: "SHA256"})
+	if _, err := app.Store.RemoveCollection(gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f := app.setupFacts(); f.Planned != 0 || f.Packages != 4 {
+		t.Fatalf("mirrors, adopted, orphaned and removed packages must not count as planned: %+v", f)
+	}
+	app.Store.AddChunk(Chunk{Name: "P1", CollectionID: coll.ID, Status: "PLANNED", HashAlg: "SHA256"})
+	if f := app.setupFacts(); f.Planned != 1 {
+		t.Fatalf("a planned package counts: %+v", f)
+	}
+}

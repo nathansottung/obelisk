@@ -51,10 +51,12 @@ You should now see a new queue with one square for each disc to burn. Each squar
 ### Step 3: Burn the discs one at a time
 
 1. Put a blank disc of the right type into your burner.
-2. Click **Insert blank → Burn next disc**.
+2. If the disc was used before, wait until its contents show in the verify folder (Settings) before you click. A blank disc shows nothing; that is fine. Take any other disc out. Click **Insert blank → Burn next disc**. A window asks which volume this disc is. Pick one, or give the disc a new volume of its own; discs with no volume of their own count as one copy, because Obelisk cannot tell them apart.
 3. Wait. The **Jobs** tab shows the progress bar and speed.
-4. When the disc finishes, take it out and write the package name on it with a marker.
+4. When the disc finishes, take it out and write on it, with a marker, the label the window showed: the volume's name, or the package name if you gave the disc no volume.
 5. Insert the next blank and repeat until every square is done.
+
+**Before you reuse a rewritable disc,** make sure it shows in the verify folder when you click Burn. Obelisk then sees which package it held and stops counting that copy. If the disc is not shown, Obelisk cannot know what it held: a copy of another package that was on it may still read as verified. Verify the other package before you rely on it.
 
 ![Burn tab showing coloured disc squares](../img/06-discs-and-drives-squares.png)
 

@@ -171,6 +171,7 @@ type physCopy struct {
 	kinds      map[string]bool
 	offsite    bool
 	locations  map[int]bool // distinct Location IDs this copy touches (0 = unassigned)
+	vols       []int        // the volumes this copy sits on, sorted, for the shares-no-volume rule across packages
 	verifiedAt *time.Time
 }
 
@@ -183,6 +184,8 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 	if ch.Spanned {
 		// A spanned set is ONE logical copy spread across its segment media. A rebuild
 		// leaves older sets standing, each its own copy.
+		byKey := map[string]physCopy{}
+		var found []placeSet
 		for _, set := range ch.spanSets() {
 			allVerified := len(set) > 0
 			kinds := map[string]bool{}
@@ -203,13 +206,18 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 				}
 			}
 			if allVerified && len(kinds) > 0 {
-				sort.Ints(segVols)
-				parts := make([]string, len(segVols))
-				for i, id := range segVols {
-					parts[i] = strconv.Itoa(id)
+				ps := newPlaceSet(segVols, true)
+				if _, dup := byKey[ps.Key]; !dup {
+					byKey[ps.Key] = physCopy{kinds: kinds, offsite: offsite, locations: locationSet, verifiedAt: ch.VerifiedAt}
+					found = append(found, ps)
 				}
-				out["span:"+strings.Join(parts, "-")] = physCopy{kinds: kinds, offsite: offsite, locations: locationSet, verifiedAt: ch.VerifiedAt}
 			}
+		}
+		// A set counts only if it shares no tape's volume with one already counted.
+		for _, ps := range disjointPlaces(found) {
+			pc := byKey[ps.Key]
+			pc.vols = ps.Vols
+			out[ps.Key] = pc
 		}
 		return out
 	}
@@ -225,6 +233,7 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 			kinds:      map[string]bool{normalizeKind(v.Kind): true},
 			offsite:    volumeOffsite(v, locs),
 			locations:  map[int]bool{v.LocationID: true},
+			vols:       []int{cp.VolumeID},
 			verifiedAt: cp.LastVerifiedAt,
 		}
 	}
@@ -248,7 +257,9 @@ func dimsFromCopies(cps map[string]physCopy, prof *Profile) fileDims {
 	// still matter for display but the profile-relative checks are skipped, and
 	// statusFor(nil, …) short-circuits to UNASSIGNED. Guarding here keeps every
 	// caller (Search, Protection) crash-safe for archives with no assignment.
+	cps = disjointCopies(cps)
 	kindSet := map[string]bool{}
+	unknownKind := false
 	locSet := map[int]bool{}
 	for _, pc := range cps {
 		d.copies++
@@ -262,15 +273,43 @@ func dimsFromCopies(cps map[string]physCopy, prof *Profile) fileDims {
 			d.stale = true
 		}
 		for k := range pc.kinds {
-			kindSet[k] = true
+			if isUnknownKind(k) {
+				unknownKind = true
+			} else {
+				kindSet[k] = true
+			}
 			if prof != nil && len(prof.MediaKindsAllowed) > 0 && !containsFold(normalizeKinds(prof.MediaKindsAllowed), k) {
 				d.disallowed = true
 			}
 		}
 	}
 	d.kinds = len(kindSet)
+	// Drives of unknown kind (OTHER) are not a kind of their own: they never make a
+	// second kind. With no known kind they count as one, so a goal of one kind is met.
+	if d.kinds == 0 && unknownKind {
+		d.kinds = 1
+	}
 	d.locations = len(locSet)
 	return d
+}
+
+// disjointCopies keeps, of the verified copies a file has across all its packages,
+// those that share no volume with one already kept (disjointPlaces), so a mirror on
+// volume 1 and a spanned set on volumes 1 and 2 in another package are one place.
+// The same rule as within one package, and independent of order.
+func disjointCopies(cps map[string]physCopy) map[string]physCopy {
+	if len(cps) < 2 {
+		return cps
+	}
+	in := make([]placeSet, 0, len(cps))
+	for k, pc := range cps {
+		in = append(in, placeSet{Key: k, Vols: pc.vols})
+	}
+	out := make(map[string]physCopy, len(cps))
+	for _, p := range disjointPlaces(in) {
+		out[p.Key] = cps[p.Key]
+	}
+	return out
 }
 
 // statusFor derives the single canonical status for a resolved profile + dims.
@@ -367,6 +406,8 @@ type ProtectionResult struct {
 	FolderCounts   map[string]int    `json:"folder_counts"`   // emitted-folder status counts
 	Nodes          []*ProtectionNode `json:"nodes"`
 	TotalFiles     int               `json:"total_files"`
+	// UnassignedNoCopy is how many UNASSIGNED files also have no copy at all.
+	UnassignedNoCopy int `json:"unassigned_no_copy,omitempty"`
 }
 
 type dirAgg struct {
@@ -405,6 +446,7 @@ func (s *Store) Protection(collectionID int) (ProtectionResult, error) {
 		}
 	}
 
+	unassignedNoCopy := 0
 	summary := map[string]int{}
 	dirs := map[string]*dirAgg{}
 	total := 0
@@ -474,6 +516,9 @@ func (s *Store) Protection(collectionID int) (ProtectionResult, error) {
 		st := statusFor(prof, dims)
 		summary[st]++
 		total++
+		if st == StatusUnassigned && dims.copies == 0 {
+			unassignedNoCopy++
+		}
 		var detail string
 		for _, ag := range di.ancestors {
 			ag.counts[st]++
@@ -515,12 +560,13 @@ func (s *Store) Protection(collectionID int) (ProtectionResult, error) {
 	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Path < nodes[j].Path })
 
 	return ProtectionResult{
-		CollectionID:   collectionID,
-		ArchiveProfile: s.resolveProfileLocked(collectionID, ""),
-		Summary:        summary,
-		FolderCounts:   folderCounts,
-		Nodes:          nodes,
-		TotalFiles:     total,
+		CollectionID:     collectionID,
+		ArchiveProfile:   s.resolveProfileLocked(collectionID, ""),
+		Summary:          summary,
+		UnassignedNoCopy: unassignedNoCopy,
+		FolderCounts:     folderCounts,
+		Nodes:            nodes,
+		TotalFiles:       total,
 	}, nil
 }
 

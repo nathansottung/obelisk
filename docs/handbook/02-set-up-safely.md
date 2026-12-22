@@ -2,7 +2,7 @@
 
 This guide gets Obelisk ready before you make your first backup. Take your time. None of these steps touch your original photos or files. Obelisk only ever reads your files, never changes or deletes them, and never sends anything over the internet.
 
-Before you start, make sure Obelisk is running and open in your web browser at http://127.0.0.1:7821. On the left you will see tabs: Home, Archives, Profiles, Verify, Packages, Burn, Volumes, Dock, Keys, Jobs, and Settings. At the bottom-left there is a small status "lamp" (a little indicator that tells you if the app is ready).
+Before you start, make sure Obelisk is running and open in your web browser at http://127.0.0.1:7821. On the left you will see tabs: Home, Archives, Profiles, Verify, Packages, Burn, Volumes, Inventory drives, Restore, Keys, Jobs, and Settings (some sit in folded groups; click a group's name to open it). At the bottom-left there is a small status "lamp" (a little indicator that tells you if the app is ready).
 
 ---
 
@@ -25,6 +25,7 @@ Here is how to set it:
 
 3. Pick a folder on a big, fast drive with plenty of free space. If you are not sure, make a new folder named something like `Obelisk-Staging` on your main drive and choose that.
    The folder's path now appears in the box.
+   If you type a folder that does not exist yet, Obelisk says so under the box and offers **Create this folder**. That button makes the empty folder (and any empty folders above it that are missing), then saves your settings. Nothing is created until you click it, and nothing that already exists is changed.
 
 4. Click **Save settings** at the bottom of that section.
    You should now see a "Settings saved" message, and the staging folder path stays filled in.

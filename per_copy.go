@@ -281,6 +281,9 @@ func (a *App) refillFrom(id, volumeID int, copyPath, sourceDir string, progress 
 	if cfg.StagingDir == "" {
 		return nil, fmt.Errorf("staging_dir is not configured (Settings)")
 	}
+	if err := checkStagingExists(cfg.StagingDir); err != nil {
+		return nil, err
+	}
 	if err := a.Store.CheckOutsideSources(cfg.StagingDir); err != nil {
 		return nil, err
 	}

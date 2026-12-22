@@ -32,7 +32,7 @@ Use this when you deleted or lost a single file and you know which package it li
    A restore window opens.
    ![The restore window](../img/08-restore-window.png)
 
-4. In the box labeled **Source (package folder on the medium; blank = recorded location)**, click **Browse…** and point to the package folder on your drive. If you leave it blank, Obelisk uses the location it remembers.
+4. In the box labeled **Package folder (leave empty to use the place it was written to)**, click **Browse…** and point to the package folder on your drive. If you leave it blank, Obelisk uses the location it remembers.
    You should now see the source path filled in (or left blank on purpose).
 
 5. In the box labeled **Restore into**, click **Browse…** and pick a **new, empty folder** to receive the file — for example a folder called `Restored` on your desktop. **Never** pick one of your original folders.
@@ -172,7 +172,7 @@ There is **no automatic catalog-import button**. Re-adopting your media (Path 1)
 
 ## If something went wrong
 
-- **The restore job failed at the "par2 verify" stage.** The medium may be damaged or the source folder may be wrong. Re-check the **Source** path points at the real package folder. par2 can only repair a limited amount of damage; if a drive is badly failing, try another copy of the package on a different medium.
+- **The restore job failed at the "par2 verify" stage.** The medium may be damaged or the package folder may be wrong. Re-check the **Package folder** path points at the real package folder. par2 can only repair a limited amount of damage; if a drive is badly failing, try another copy of the package on a different medium.
 - **An adopted package is listed as damaged.** First look for another copy of it on a different medium and adopt that one. If the package was added and par2 can repair it, a normal restore does so on a copy and leaves your medium as it was. If it was not added, copy its folder to another drive, run the `par2 repair` command the job gives in that copy, then adopt the copy. If nothing can repair it, or you think the record beside it is wrong, Path 2 still works: restore it by hand and check the files yourself.
 - **You adopted media with a version that did not make this check.** Older versions marked every package they could read as **ADOPTED-VERIFIED**, even a damaged one. Those marks stay until you check them. Connect each medium and click **Verify medium** on the package, or **Verify a medium…** for all of them at once. Obelisk then compares the package with the records beside it and corrects the mark. The **Jobs** tab names each package that lost it, why, and what to do.
 - **It asks for a passphrase and none works.** The package is encrypted and needs the correct passphrase from a reachable keystore (or a Recovery Kit QR card). Make sure a keystore holding that key is plugged in and listed on the **Keys** tab.
@@ -183,7 +183,7 @@ There is **no automatic catalog-import button**. Re-adopting your media (Path 1)
 
 ## Screenshots to capture
 
-- `../img/08-restore-window.png` — The restore window with Source, Restore into, and the "Only these paths" box.
+- `../img/08-restore-window.png` — The restore window with Package folder, Restore into, and the "Only these paths" box.
 - `../img/08-jobs-restore.png` — The Jobs tab showing a restore running through par2, decrypt, extract.
 - `../img/08-adopt-media.png` — The Volumes tab with the "Adopt existing media" button.
 - `../img/08-restore-txt.png` — A `RESTORE.txt` file open in a plain text viewer.

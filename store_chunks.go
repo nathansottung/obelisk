@@ -649,3 +649,126 @@ func (s *Store) PackageHeaders(collectionID int) []*Chunk {
 	}
 	return out
 }
+
+// packageJudgement is how an archive's protection profile judges its packages.
+type packageJudgement struct {
+	Status        map[int]string // package -> status against the whole profile
+	Missing       map[int]string // package -> what the profile still wants, in words
+	Adds          map[int]bool   // package -> filling the gap takes another copy
+	OverdueOnly   map[int]bool   // package -> an overdue check is the only reason
+	MirrorStatus  string         // the archive's mirrors taken together; empty when it has none
+	MirrorMissing string
+	MirrorAdds    bool
+	MirrorOverdue bool
+}
+
+// packageProtection says how the archive's protection profile judges each of its
+// packages (copies, media kinds, offsite, allowed media, check age), and its mirrors
+// taken together. Home uses it to judge packages the per-file counts cannot.
+func (s *Store) packageProtection(collectionID int) packageJudgement {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	vols := map[int]*Volume{}
+	for _, v := range s.c.Volumes {
+		vols[v.ID] = v
+	}
+	locs := s.locationsMapLocked()
+	prof := s.resolveProfileLocked(collectionID, "")
+	out := packageJudgement{Status: map[int]string{}, Missing: map[int]string{}, Adds: map[int]bool{}, OverdueOnly: map[int]bool{}}
+	union := map[string]physCopy{}
+	mirrors := false
+	for _, ch := range s.c.Chunks {
+		if ch.CollectionID != collectionID || ch.Status == "FAILED" {
+			continue
+		}
+		pcs := chunkPhysCopies(ch, vols, locs)
+		if ch.Mirror {
+			mirrors = true
+			for k, v := range pcs {
+				union[k] = v
+			}
+			continue
+		}
+		d := dimsFromCopies(pcs, prof)
+		out.Status[ch.ID] = statusFor(prof, d)
+		out.Missing[ch.ID], out.Adds[ch.ID], out.OverdueOnly[ch.ID] = profileMissing(prof, d)
+	}
+	if mirrors {
+		d := dimsFromCopies(union, prof)
+		out.MirrorStatus = statusFor(prof, d)
+		out.MirrorMissing, out.MirrorAdds, out.MirrorOverdue = profileMissing(prof, d)
+	}
+	return out
+}
+
+// profileMissing names, in words, what a profile still wants beyond what the copies give.
+// addsCopy says whether filling the gap takes another copy; overdueOnly says an overdue
+// check is the only reason (the verify-due warning already covers that).
+func profileMissing(prof *Profile, d fileDims) (why string, addsCopy, overdueOnly bool) {
+	if prof == nil {
+		return "", false, false
+	}
+	var m []string
+	if d.copies < prof.RequiredCopies {
+		m = append(m, "more checked copies")
+		addsCopy = true
+	}
+	if d.kinds < prof.RequiredDistinctMediaKinds {
+		if d.kinds+1 == 2 {
+			m = append(m, "a second kind of media")
+		} else {
+			m = append(m, "another kind of media")
+		}
+		addsCopy = true
+	}
+	if d.offsite < prof.RequiredOffsiteCopies {
+		m = append(m, "an offsite copy")
+		addsCopy = true
+	}
+	if d.disallowed {
+		m = append(m, "one copy is on media the profile does not allow")
+	}
+	if d.stale {
+		m = append(m, "a re-check, because a check is overdue")
+	}
+	overdueOnly = d.stale && !d.disallowed && !addsCopy
+	return strings.Join(m, ", "), addsCopy, overdueOnly
+}
+
+// packagesCovered says, for each package given, whether everything it holds is covered by
+// the archive's current files: its listing is known and not empty, nothing is set aside as
+// unknown, and every entry has a hash and is a current file of the same archive with that
+// same hash. One lock, one read of each listing. A listing that cannot be read is not
+// covered.
+func (s *Store) packagesCovered(ids []int) map[int]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[int]bool, len(ids))
+	for _, id := range ids {
+		ch := s.chunkLocked(id)
+		if ch == nil || ch.ListingUnknown {
+			continue
+		}
+		refs, err := s.chunkListLocked(ch, listFiles)
+		if err != nil || len(refs) == 0 {
+			continue
+		}
+		if unknown, err := s.chunkListLocked(ch, listUnknown); err != nil || len(unknown) > 0 {
+			continue
+		}
+		covered := true
+		for _, ref := range refs {
+			if ref.Hash == "" {
+				covered = false
+				break
+			}
+			f, err := s.fileLocked(ref.FileID)
+			if err != nil || f == nil || f.CollectionID != ch.CollectionID || f.Hash != ref.Hash {
+				covered = false
+				break
+			}
+		}
+		out[id] = covered
+	}
+	return out
+}

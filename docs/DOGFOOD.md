@@ -189,7 +189,7 @@ hidden files; so does the scan) and size.
 **A2.** Start Obelisk (1.3, with `-init-config`). Expected: `Obelisk dogfood-<SHA> — http://127.0.0.1:7821 …`, and the browser opens signed in. Check `<SHA>`.
 
 **A3.** Click **Start fresh** and answer: any, **One main place**, **External drives**
-only, **Standard** under "How much do you want to see?" (shows **Volumes** and
+only, **Standard** under "How much to show" (shows **Volumes** and
 **Jobs**), **Most careful**; **Next →**, then **Finish setup ✓**, then **Start the
 checklist →**. Expected: **Getting started**, a checklist whose first unfinished step
 has a button. Once an archive exists it moves to the top of **Home**, and it stays
@@ -221,8 +221,8 @@ a number above your data (`50` for 2 GB), **par2 redundancy %** `10`. **Encrypt 
 staging folder `Dogfood-C0001` holds the `.tar`, `.tar.par2`, `.tar.vol…par2`,
 `.manifest.json`, `RESTORE.txt`, `bagit.txt`, `bag-info.txt`, `manifest-sha256.txt`.
 
-**A10.** Plug in the drive. **Write to volume…**, **Destination** **Browse…** to the
-drive. Under **Volume this copy lands on** choose **+ register new volume…**: **Label**
+**A10.** Plug in the drive. **Write to volume…**, **Drive or folder to write to** **Browse…** to the
+drive. Under **Volume this copy lands on** (it starts on **Choose…**) choose **+ register new volume…**: **Label**
 `DOGFOOD-0001`, **Location** `test shelf`. **Kind** starts on **Choose…**; Obelisk may
 fill it in from the drive and write "Looks like: … Change it if that is wrong." The
 kinds are **Hard drive**, **SSD**, **Flash drive**, **Tape**, **Disc** and **Other**.
@@ -271,7 +271,7 @@ name. Expected: a row with the path, a **Partial** badge, and "1/1 B-verified ·
 DOGFOOD-0001 (test shelf) — ✓ verified". **Volumes**, `DOGFOOD-0001`: click the package
 name to list its files.
 
-**A16.** Plug the drive back in. **Restore package…**: **Source** blank (or the package
+**A16.** Plug the drive back in. **Restore package…**: **Package folder** blank (or the package
 folder if the letter changed), **Restore into** `…\dogfood\restore-A` (full path, must
 **not exist**), **Only these paths** empty, **Restore** (a line under it says "Repairs with par2 if
 needed, decrypts if encrypted, then unpacks."). Expected: a
@@ -413,7 +413,7 @@ if (Test-Path -LiteralPath "$w\damage\Dogfood-C0001.tar") {
 Expected: `MATCH: all N files are identical`.
 
 **S7 (optional).** Start Obelisk again (the A2 command without `-init-config`). On a
-fresh damaged copy (`damage-2`, S1 and S2), **Restore package…** with **Source** = that
+fresh damaged copy (`damage-2`, S1 and S2), **Restore package…** with **Package folder** = that
 folder and a new **Restore into**. Expected: the job COMPLETES and the hashes match. Obelisk
 repairs a copy in its own work folder and leaves yours alone. The finished job says
 **Repaired.**: the copy was damaged, Obelisk repaired it in its own work folder, the restored
@@ -561,7 +561,7 @@ run `compare_hashes /PATH/TO/THE/MOUNTED/DRIVE/originals-hashes.txt /PATH/TO/A/N
 | G4 | **An adopted package may have no record of its repair files.** The Adopt window says it checks a package against its manifest, `RESTORE.txt` and par2 set, but this catalog did not make the package, so **Verify medium** may say the par2 files were not checked (B5). Restore still repairs through par2. H3, C4 and D3 compare by hand as an independent check. |
 | G5 | **Obelisk in a container cannot restore or write to a mounted folder on Docker's usual storage.** `destpolicy_linux.go` checks every parent up to `/`, and `/` in a container is the overlay. Found by reading, not tried. The README and the refusal text still say to mount a host folder. |
 | G6 | **A NAS that cannot mount exFAT cannot be tested with the drive.** Not an Obelisk limit. Mark the cell ✗ with the reason; do not copy the folder to a NAS volume and call it a pass. |
-| G7 | **A moved drive letter makes "Verify medium" and "Restore package…" report "payload not found"** (they use the recorded place). Type the new package folder in **Source**, or use **Verify a medium…**. |
+| G7 | **A moved drive letter makes "Verify medium" and "Restore package…" report "payload not found"** (they use the recorded place). Type the new package folder in **Package folder**, or use **Verify a medium…**. |
 
 ## 9. Pass/fail table
 

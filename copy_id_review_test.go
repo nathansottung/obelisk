@@ -79,7 +79,7 @@ func TestCopyID_MissingIDAtASharedMountMarksNoOtherDisc(t *testing.T) {
 	if r, err := app.VerifyChunk(c.ID, drive); err != nil || r["credited"] != 0 {
 		t.Fatalf("%v %v", r, err)
 	}
-	if got := app.Store.Chunk(c.ID); got.VerifiedCopyCount() != 2 {
+	if got := app.Store.Chunk(c.ID); verifiedRows(got) != 2 {
 		t.Fatalf("one unidentified disc cost the others their credit: %+v", got.Copies)
 	}
 }
@@ -126,8 +126,8 @@ func TestCopyID_SetAsideMediumIsKnownByItsDrive(t *testing.T) {
 			if r, _ := app.VerifyChunk(c.ID, at[kept]); r["credited"] != 1 {
 				t.Fatalf("the kept drive earned none: %v", r)
 			}
-			if got := app.Store.Chunk(c.ID); got.CurrentCopyCount() != 1 || got.VerifiedCopyCount() != 1 {
-				t.Fatalf("current=%d verified=%d: %+v", got.CurrentCopyCount(), got.VerifiedCopyCount(), got.Copies)
+			if got := app.Store.Chunk(c.ID); got.CurrentCopyCount() != 1 || verifiedRows(got) != 1 {
+				t.Fatalf("current=%d verified=%d: %+v", got.CurrentCopyCount(), verifiedRows(got), got.Copies)
 			}
 		})
 	}
@@ -217,8 +217,8 @@ func TestCopyID_WritingToTheSetAsideMediumKeepsTheKeptCopy(t *testing.T) {
 			if kept.CopyID != cp.CopyID || verified(kept) != bySerial {
 				t.Fatalf("the kept copy: %+v", kept)
 			}
-			if want := map[bool]int{false: 1, true: 2}[bySerial]; got.CurrentCopyCount() != 2 || got.VerifiedCopyCount() != want {
-				t.Fatalf("current=%d verified=%d: %+v", got.CurrentCopyCount(), got.VerifiedCopyCount(), got.Copies)
+			if want := map[bool]int{false: 1, true: 2}[bySerial]; got.CurrentCopyCount() != 2 || verifiedRows(got) != want {
+				t.Fatalf("current=%d verified=%d: %+v", got.CurrentCopyCount(), verifiedRows(got), got.Copies)
 			}
 			wantVerifies(t, app, c.ID, medium)
 			wantVerifies(t, app, c.ID, clone)
@@ -260,7 +260,7 @@ func TestCopyID_RewriteAtTheSetAsidePlaceNeverCountsOneMediumTwice(t *testing.T)
 	if _, err := writeOver(t, app, c.ID, clone, app.Store.EnsureUnregistered().ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := app.Store.Chunk(c.ID); got.VerifiedCopyCount() != 1 {
-		t.Fatalf("one medium counts as %d verified copies: %+v", got.VerifiedCopyCount(), got.Copies)
+	if got := app.Store.Chunk(c.ID); verifiedRows(got) != 1 {
+		t.Fatalf("one medium counts as %d verified copies: %+v", verifiedRows(got), got.Copies)
 	}
 }
