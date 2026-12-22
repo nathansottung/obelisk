@@ -149,4 +149,4 @@ A file you edit and scan again can still show as fully protected by the copy of 
 - Interrupted moves and upgrades
 - What the screens claim about a damaged copy
 - Recovery instructions
-- Release signing
+- A GPG signature on `SHA-256SUMS.txt` (release files and the image already carry GitHub build attestations)

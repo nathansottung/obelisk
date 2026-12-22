@@ -391,7 +391,8 @@ test: `par2 verify` → `gpg -d` → `tar -xf` by hand on the written folder, pe
 
 Releases are fully automated by [`.github/workflows/release.yml`](../.github/workflows/release.yml):
 pushing a `v*` tag cross-compiles all targets (pure Go, `CGO_ENABLED=0`), zips
-each with the docs, writes `SHA-256SUMS.txt`, and publishes a GitHub Release.
+each with the docs, writes `SHA-256SUMS.txt`, attests every file it lists and the
+image (GitHub build attestations), and publishes a GitHub Release.
 The version is baked into the binary via `-ldflags "-X main.appVersion=<tag>"`.
 
 Only the owner tags a release:

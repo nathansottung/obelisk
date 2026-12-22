@@ -161,6 +161,13 @@ sha256sum -c SHA-256SUMS.txt          # Linux / macOS / Git Bash
 (Get-FileHash obelisk-windows-amd64.zip -Algorithm SHA256).Hash
 ```
 
+Each zip, the source archive and the image also carry a GitHub build attestation,
+which shows the file was built by the release workflow from the tagged commit:
+
+```
+gh attestation verify obelisk-windows-amd64.zip -R nathansottung/obelisk
+```
+
 Builds are produced by the tag-triggered [release workflow](.github/workflows/release.yml)
 (pure Go, `CGO_ENABLED=0`, `-ldflags "-s -w -X main.appVersion=<tag>"`).
 

@@ -1,5 +1,7 @@
 # Obelisk v0.9.2 release notes
 
+Tag: `v0.9.2-beta.1`, a pre-release.
+
 **v0.9.0 and v0.9.1 are superseded by this release.** Do not use them.
 
 ## What this build is
@@ -36,12 +38,28 @@ About 620 commits, in these themes. Each theme names its pull requests.
   the system folder picker, dialogs that fit a small window, a Home page that tells the truth,
   one copy per volume.
 - **A space check before a restore repairs a copy, and a note when it did** ([#102](https://github.com/nathansottung/obelisk/pull/102)).
-- **Part of this release, merging before the tag:**
-  [#108](https://github.com/nathansottung/obelisk/pull/108) keeps the useful scope and review
-  documents ([docs/scope/README.md](docs/scope/README.md), [docs/review/README.md](docs/review/README.md)).
-  [#109](https://github.com/nathansottung/obelisk/pull/109) gives every check one outcome (passed,
-  failed or not checked), stops an old VERIFIED hiding a later failed check, and stops an unreadable
-  drive being called damaged.
+- **Every check has one outcome** (passed, failed or not checked). An old VERIFIED no longer hides a
+  later failed check, and an unreadable drive is not called damaged ([#109](https://github.com/nathansottung/obelisk/pull/109)).
+  The useful scope and review documents are kept in [docs/scope](docs/scope/README.md) and
+  [docs/review](docs/review/README.md) ([#108](https://github.com/nathansottung/obelisk/pull/108)).
+- **Security and data safety:**
+  - A restore refuses names that would land on the same file on Windows or macOS: case-only
+    differences, Unicode forms and reserved names ([#113](https://github.com/nathansottung/obelisk/pull/113)).
+    Archives whose names start the same no longer share package or Recovery Kit file names
+    ([#114](https://github.com/nathansottung/obelisk/pull/114)).
+  - The read-back after a write reads from the drive, not the computer's memory, where the system
+    allows it, and says how each file was read ([#116](https://github.com/nathansottung/obelisk/pull/116)).
+  - On Linux and macOS the data folder, catalog and settings are private to your account
+    ([#115](https://github.com/nathansottung/obelisk/pull/115)); CI checks this with a second account
+    ([#120](https://github.com/nathansottung/obelisk/pull/120), [#124](https://github.com/nathansottung/obelisk/pull/124)).
+  - Key pages are not cached, a key sheet check needs the whole sheet, and every page sends
+    security headers ([#112](https://github.com/nathansottung/obelisk/pull/112)). Repeated wrong access
+    tokens are slowed down, and a short token gets a warning at start ([#121](https://github.com/nathansottung/obelisk/pull/121)).
+  - Downloaded restore tools are pinned by checksum ([#119](https://github.com/nathansottung/obelisk/pull/119)),
+    and Docker images are pinned by digest, with a health check ([#117](https://github.com/nathansottung/obelisk/pull/117)).
+  - Every release file and the image carry a build attestation (see "Check your download").
+- **Warnings say what happened, why it matters and what to do**, with the details folded
+  ([#122](https://github.com/nathansottung/obelisk/pull/122)).
 - Go 1.27.5, a vulnerability-scan job, and CI that rejects an unfinished test stream
   ([#66](https://github.com/nathansottung/obelisk/pull/66), [#77](https://github.com/nathansottung/obelisk/pull/77), [#84](https://github.com/nathansottung/obelisk/pull/84)).
 
@@ -122,7 +140,12 @@ file you downloaded and run:
 - Windows (PowerShell): `(Get-FileHash .\obelisk-windows-amd64.zip -Algorithm SHA256).Hash` and compare with the line in `SHA-256SUMS.txt`.
 - Linux or macOS: `sha256sum -c --ignore-missing SHA-256SUMS.txt` (macOS: `shasum -a 256 -c --ignore-missing SHA-256SUMS.txt`).
 
-Signatures: how to check them is added here when signing lands (BUILD-PLAN S.6), before the tag.
+Each zip, the source archive and the Docker image also carry a GitHub build attestation. It shows the file was built by this repository's release workflow from the tagged commit, not uploaded by hand. With the GitHub CLI:
+
+- A zip: `gh attestation verify obelisk-windows-amd64.zip -R nathansottung/obelisk`
+- The image: `gh attestation verify oci://ghcr.io/nathansottung/obelisk:0.9.2-beta.1 -R nathansottung/obelisk`
+
+A file that passes shows the workflow and commit it was built from. A file that does not was not built here; don't run it. `SHA-256SUMS.txt` is not yet signed with a GPG key; that comes in a later release.
 
 ## Getting your files back without Obelisk
 
