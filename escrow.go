@@ -133,6 +133,24 @@ type escrowManifest struct {
 	Readers   []escrowArtifact `json:"readers"`
 }
 
+// escrowPinError is nil when the entry carries a well-formed sha256 (64 hex
+// digits). A blank or malformed value is an error that names the entry: such an
+// entry is never fetched, cached, read from the cache or bundled.
+func escrowPinError(a escrowArtifact) error {
+	if !validEscrowPin(strings.TrimSpace(a.SHA256)) {
+		return fmt.Errorf("escrow entry %s %s (%s): sha256 is missing or is not 64 hex digits, so the entry is refused", a.Name, a.Version, a.File)
+	}
+	return nil
+}
+
+func validEscrowPin(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
 func loadEscrowManifest() escrowManifest {
 	var m escrowManifest
 	_ = json.Unmarshal(escrowManifestJSON, &m)
@@ -154,7 +172,8 @@ type escrowComponent struct {
 	Source      string `json:"source"`  // provenance description
 	License     string `json:"license,omitempty"`
 	LicenseNote string `json:"license_note,omitempty"`
-	URL         string `json:"url,omitempty"` // where to fetch it if missing
+	URL         string `json:"url,omitempty"`     // where to fetch it if missing
+	Refused     string `json:"refused,omitempty"` // why the entry is not used (no valid sha256 pin)
 
 	data      []byte // in-memory bytes (obelisk source); nil when cachePath set
 	cachePath string // on-disk source; "" when data set
@@ -262,6 +281,10 @@ func readerComponents(cacheDir string, m escrowManifest, census Census) []escrow
 func artifactComponent(cacheDir string, a escrowArtifact, kind, subdir string) escrowComponent {
 	c := escrowComponent{Kind: kind, Name: a.Name + " " + a.Version, File: a.File, Subdir: subdir,
 		License: a.License, LicenseNote: a.LicenseNote, URL: a.URL}
+	if err := escrowPinError(a); err != nil {
+		c.Refused, c.Source = err.Error(), "refused: no sha256 pin"
+		return c
+	}
 	if p, sz, ok := cachedFile(cacheDir, a.File); ok {
 		c.Present, c.cachePath, c.Bytes, c.Source = true, p, sz, "cached source tarball"
 	}
@@ -498,13 +521,22 @@ func (a *App) FetchEscrowCache(includeReaders bool, census Census, progress func
 			list = append(list, dl{c.URL, filepath.Join(verDir, c.File), ""})
 		}
 	}
+	var refused []string
 	for _, a := range m.Toolchain {
+		if err := escrowPinError(a); err != nil {
+			refused = append(refused, err.Error())
+			continue
+		}
 		if _, _, ok := cachedFile(cache, a.File); !ok {
 			list = append(list, dl{a.URL, filepath.Join(cache, a.File), a.SHA256})
 		}
 	}
 	if includeReaders {
 		for _, c := range readerComponents(cache, m, census) {
+			if c.Refused != "" {
+				refused = append(refused, c.Refused)
+				continue
+			}
 			if c.Present {
 				continue
 			}
@@ -521,9 +553,20 @@ func (a *App) FetchEscrowCache(includeReaders bool, census Census, progress func
 
 	var results []map[string]any
 	fetched, failed := 0, 0
+	for _, msg := range refused {
+		results = append(results, map[string]any{"error": msg})
+		failed++
+	}
 	for i, d := range list {
 		progress(float64(i)/float64(len(list)+1), "fetch: "+filepath.Base(d.dest))
-		err := fetchEscrowArtifact(d.url, d.dest, d.sha256)
+		var err error
+		if d.sha256 == "" {
+			// Only the running version's own release files (binaries and the
+			// release checksum file) have no pin in the registry.
+			err = fetchEscrowFile(d.url, d.dest, "", false)
+		} else {
+			err = fetchEscrowArtifact(d.url, d.dest, d.sha256)
+		}
 		r := map[string]any{"file": filepath.Base(d.dest), "url": d.url}
 		if err != nil {
 			r["error"], failed = err.Error(), failed+1
@@ -544,9 +587,19 @@ func (a *App) FetchEscrowCache(includeReaders bool, census Census, progress func
 // dest resolves a reader component's cache path (readers live at the cache root).
 func (c escrowComponent) dest(cacheDir string) string { return filepath.Join(cacheDir, c.File) }
 
-// fetchEscrowArtifact downloads url to dest (atomically via a .part file),
-// verifying the SHA-256 when want is non-empty.
+// fetchEscrowArtifact downloads a registry source tarball to dest (atomically
+// via a .part file). want must be a well-formed SHA-256; without one nothing is
+// requested. A file whose hash differs is deleted and refused.
 func fetchEscrowArtifact(url, dest, want string) error {
+	return fetchEscrowFile(url, dest, strings.TrimSpace(want), true)
+}
+
+// fetchEscrowFile is the download itself. pinned is false only for the running
+// version's own release files, which the registry holds no hash for.
+func fetchEscrowFile(url, dest, want string, pinned bool) error {
+	if pinned && !validEscrowPin(want) {
+		return fmt.Errorf("%s: no valid sha256 pin; the download was refused", filepath.Base(dest))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -577,7 +630,7 @@ func fetchEscrowArtifact(url, dest, want string) error {
 	}
 	out.Close()
 	got := hex.EncodeToString(h.Sum(nil))
-	if want != "" && !strings.EqualFold(got, want) {
+	if pinned && !strings.EqualFold(got, want) {
 		_ = removeStage(tmp)
 		return fmt.Errorf("checksum mismatch: got %s, want %s", got, want)
 	}
