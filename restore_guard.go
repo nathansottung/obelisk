@@ -446,6 +446,13 @@ func (a *App) openRestoreTarget(outputDir string) (*restoreTarget, error) {
 	return &restoreTarget{dest: dest, work: work, into: work.extracted(), notes: dest.Notes()}, nil
 }
 
+// probeDir is where a restore makes its name probe: its private work folder, in
+// the destination under the guard or inside the new folder without it. Never a
+// folder of the user's; the work folder is removed before files are counted.
+func (t *restoreTarget) probeDir() string {
+	return t.work.abs
+}
+
 // newRestoreFolder is a restore's output where the destination guard is not
 // available. The folder must not exist yet and its parent must. Before anything
 // is created, the parent is opened and matched against every registered source
