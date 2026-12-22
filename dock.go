@@ -812,15 +812,7 @@ func (a *App) upsertMirrorChunkAt(archiveID int, vol *Volume, root, mountPath st
 		a.Store.UpdateChunk(c)
 		return c, nil
 	}
-	coll := a.Store.Collection(archiveID)
-	safe := "ARCHIVE"
-	if coll != nil {
-		safe = safeName(coll.Name)
-	}
-	name := fmt.Sprintf("MIRROR-%s-V%d", safe, vol.ID)
-	if root != "" {
-		name += "-" + safeName(filepath.Base(root)) + "-" + sha256Hex([]byte(normPath(root)))[:6]
-	}
+	name := a.mirrorPackageName(a.Store.Collection(archiveID), archiveID, vol.ID, root)
 	c, err := a.Store.AddChunkErr(Chunk{CollectionID: archiveID, MirrorRoot: root,
 		Name: name, Status: StatusAdoptedVerified,
 		MediaKind: nonEmpty(vol.Kind, "HDD"), EncBytes: sum, DataBytes: sum, FileCount: len(refs),
