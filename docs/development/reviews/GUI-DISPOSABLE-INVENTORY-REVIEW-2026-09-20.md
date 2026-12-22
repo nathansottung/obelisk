@@ -11,10 +11,10 @@ This is one substantive, same-conversation Codex review of the existing uncommit
 Branch: `feat/gui-disposable-inventory`. Full HEAD and complete patch base: `5bc3a58d7ea9ad8f6a963859e0b3e52be06b122b`. The implementation is in working bytes, including untracked additions, not HEAD. Index empty; no merge/rebase/cherry-pick/revert/sequencer/index-lock markers. No remote check was needed or performed.
 
 Reviewer evidence root **R**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-review-20260920-160314`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-review-20260920-160314`.
 
 Author evidence root **A**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-20260920-145714`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-20260920-145714`.
 
 The [author implementation report](GUI-DISPOSABLE-INVENTORY-IMPLEMENTATION-2026-09-20.md), current handoff/status/next-actions/coverage/README, actual command/parser/source/tests, retained author authorization and manifests were inspected. The accepted catalog reports were consulted for affected reader, exact-ID, failure-state and stop contracts. No applicable AGENTS.md or matching completed inventory review was found. Historical PR-04 and Windows external-tar Unicode containment remain outstanding; neither was reconstructed or cleared by this review.
 
@@ -144,7 +144,7 @@ Final reconciliation preserves all 278 pre-existing repository entries byte-for-
 From the repository root, the retained base-review snapshot can be browsed with:
 
 ```powershell
-$review = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-review-20260920-160314'
+$review = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-review-20260920-160314'
 node scripts/gui-preview/server.mjs 0 --catalog "$review\snapshots\alpha2.json" --adapter "$review\output\inventory-reader.exe"
 # Open the printed loopback URL. Type stop, press Enter, and wait.
 ```

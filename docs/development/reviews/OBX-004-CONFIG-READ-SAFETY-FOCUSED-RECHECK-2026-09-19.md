@@ -15,7 +15,7 @@ No remaining blocker was found in this focused response. Closure is bounded to t
 
 Branch: `fix/obx-004-config-read-safety`. Full HEAD and overall patch base: `26918c5b8ed01ea301fc9a4c7658e19054a73632`. Index empty; no merge/rebase/cherry-pick/revert/bisect/sequencer operation found. No AGENTS.md found in the ancestor chain or repository, including hidden paths. The starting inventory contains 229 tracked/untracked files. All match the author's retained `final-identities.json`, including the three new initialization tests and follow-up report. The full working-byte SHA-256 manifest is appended below.
 
-Controlling report: `OBX-004-CONFIG-READ-SAFETY-DETACHED-REVIEW-2026-09-19.md`. Response: `OBX-004-CONFIG-READ-SAFETY-REVIEW-FOLLOWUP-2026-09-19.md`. Both actual repository reports were read and preserved. Overall diff was captured against the explicit base, never main. Follow-up comparison used the retained pre-edit candidate under `C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\red`, verified against every entry in `pre-identities.json`. These are the prior UNCOMMITTED implementation bytes, not simply the Git parent.
+Controlling report: `OBX-004-CONFIG-READ-SAFETY-DETACHED-REVIEW-2026-09-19.md`. Response: `OBX-004-CONFIG-READ-SAFETY-REVIEW-FOLLOWUP-2026-09-19.md`. Both actual repository reports were read and preserved. Overall diff was captured against the explicit base, never main. Follow-up comparison used the retained pre-edit candidate under `C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\red`, verified against every entry in `pre-identities.json`. These are the prior UNCOMMITTED implementation bytes, not simply the Git parent.
 
 The observed follow-up list agrees with the report: config.go; three new config_init tests; README and first-run handbook; Dockerfile/Compose comments; CODEX_HANDOFF, NEXT_ACTIONS and REVIEW_COVERAGE; and the new author follow-up report. Dockerfile and Compose nonblank non-comment lines exactly match their pre-follow-up copies. No further decoding, ordinary-update or caller-propagation implementation change was found in that comparison. The previously accepted broader audit was not restarted.
 
@@ -57,7 +57,7 @@ Docker is absent from PATH. No Docker installation, container build/run, Compose
 
 ## Executed reviewer evidence
 
-Local evidence directory: `C:\Users\nsott\AppData\Local\Temp\obx004-recheck-mvu85i_7`.
+Local evidence directory: `C:\Users\<you>\AppData\Local\Temp\obx004-recheck-mvu85i_7`.
 
 `runner.py` and per-command JSON retain exact argv, cwd, environment overrides, start/finish times, PID and native exit; logs retain stdout/stderr. Process-selected Go 1.26.8 windows/amd64, GOTOOLCHAIN=go1.26.8, GOWORK=off, CGO_ENABLED=0, GOFLAGS=-mod=readonly, GOPROXY=off. Existing approved module/toolchain cache was read. TEMP/TMP/GNUPGHOME/CLI evidence and the successful runs' fresh GOCACHE reside under the disposable evidence directory. No GOTMPDIR override, installations, global settings, WSL switch, real catalog/key/media or personal keyring access.
 
@@ -163,14 +163,14 @@ Exact test/subtest terminal events are retained in target-outcomes.json, red-out
 - `red`: `"C:\Program Files\Go\bin\go.exe" test -count=1 -json -timeout 2m -run ^TestConfigInit_ .`; native exit 1.
 - `probe-list`: `"C:\Program Files\Go\bin\go.exe" test -list ^TestReviewer_ .`; native exit 0.
 - `probe`: `"C:\Program Files\Go\bin\go.exe" test -count=1 -json -timeout 2m -run ^TestReviewer_ .`; native exit 0.
-- `build`: `"C:\Program Files\Go\bin\go.exe" build -o C:\Users\nsott\AppData\Local\Temp\obx004-recheck-mvu85i_7\build\obelisk.exe .`; native exit 0.
+- `build`: `"C:\Program Files\Go\bin\go.exe" build -o C:\Users\<you>\AppData\Local\Temp\obx004-recheck-mvu85i_7\build\obelisk.exe .`; native exit 0.
 - `vet`: `"C:\Program Files\Go\bin\go.exe" vet ./...`; native exit 0.
-- `format`: `C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\gofmt.exe -l config.go config_init_safety_test.go config_init_fault_test.go config_init_cli_test.go`; native exit 0.
+- `format`: `C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\gofmt.exe -l config.go config_init_safety_test.go config_init_fault_test.go config_init_cli_test.go`; native exit 0.
 - `whitespace`: `git diff --check`; native exit 0.
-- `syntax-readme`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/nsott/AppData/Local/Temp/obx004-recheck-mvu85i_7/readme.sh`; native exit 3221225794.
-- `syntax-handbook`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/nsott/AppData/Local/Temp/obx004-recheck-mvu85i_7/handbook.sh`; native exit 3221225794.
-- `syntax-readme-v2`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/nsott/AppData/Local/Temp/obx004-recheck-mvu85i_7/readme.sh`; native exit 0.
-- `syntax-handbook-v2`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/nsott/AppData/Local/Temp/obx004-recheck-mvu85i_7/handbook.sh`; native exit 0.
+- `syntax-readme`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/<you>/AppData/Local/Temp/obx004-recheck-mvu85i_7/readme.sh`; native exit 3221225794.
+- `syntax-handbook`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/<you>/AppData/Local/Temp/obx004-recheck-mvu85i_7/handbook.sh`; native exit 3221225794.
+- `syntax-readme-v2`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/<you>/AppData/Local/Temp/obx004-recheck-mvu85i_7/readme.sh`; native exit 0.
+- `syntax-handbook-v2`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/<you>/AppData/Local/Temp/obx004-recheck-mvu85i_7/handbook.sh`; native exit 0.
 
 ## Full reviewed candidate identities
 

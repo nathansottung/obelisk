@@ -15,13 +15,13 @@ This is newly executed, same-conversation Codex reviewer checking of the correct
 Branch `feat/gui-catalog-readonly`; full HEAD and overall patch base `433cedac0a0f8a4e9dc67e3a1722b52c39c7cc6e`. Index empty. No merge, rebase, cherry-pick, revert, sequencer or index.lock marker. No branch/Git configuration change, remote lookup, staging, commit, push or merge.
 
 New reviewer evidence root **Q**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-recheck-20260920-140643`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-recheck-20260920-140643`.
 
 Author correction root **E**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-fix-20260920-131810`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-fix-20260920-131810`.
 
 Original substantive reviewer root **R**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-review-20260920-124607`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-review-20260920-124607`.
 
 The [implementation report](GUI-DISPOSABLE-CATALOG-IMPLEMENTATION-2026-09-20.md), [controlling review](GUI-DISPOSABLE-CATALOG-REVIEW-2026-09-20.md), [author follow-up](GUI-DISPOSABLE-CATALOG-REVIEW-FOLLOWUP-2026-09-20.md), current README and latest four living-record entries were read. The embedded earlier prompts were provenance only. No applicable AGENTS.md or previously completed catalog-focused closing recheck was found. The older static GUI focused report concerns a different milestone.
 

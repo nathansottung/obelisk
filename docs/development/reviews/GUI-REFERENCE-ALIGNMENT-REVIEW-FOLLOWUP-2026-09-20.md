@@ -8,9 +8,9 @@ AUTHOR-ADDRESSED, not reviewer-closed or owner-accepted. One bounded implementat
 
 Existing branch `feat/gui-preview`; unchanged HEAD and overall GUI patch base `05cf50afc004803e1c0de20a6ce444f6a538c24d`. The full preview is uncommitted and absent from a HEAD-only checkout. The controlling [substantive review](GUI-REFERENCE-ALIGNMENT-REVIEW-2026-09-20.md) remains unchanged, including its NEEDS_CHANGES verdict and actual R1/P2 finding. Both GUI implementation reports, current living records and contribution instructions were consulted. No repository AGENTS.md was found; earlier recorded ancestor inspection also found none. No completed correction existed on entry.
 
-Submitted instruction: `C:\Users\nsott\.codex\attachments\49bbb1a2-89c1-438f-8c40-5c27ddf57b83\pasted-text.txt`, retained byte-for-byte as `submitted-prompt.txt`, SHA-256 `0b785c87c4285affbdbc271b2ef2b787d306357e96fd6983cfb64ab1b549b3be`. Historical prompts were not replayed.
+Submitted instruction: `C:\Users\<you>\.codex\attachments\49bbb1a2-89c1-438f-8c40-5c27ddf57b83\pasted-text.txt`, retained byte-for-byte as `submitted-prompt.txt`, SHA-256 `0b785c87c4285affbdbc271b2ef2b787d306357e96fd6983cfb64ab1b549b3be`. Historical prompts were not replayed.
 
-Evidence root **E**: `C:\Users\nsott\AppData\Local\ObeliskDev\gui-skip-fix-20260920-005527`.
+Evidence root **E**: `C:\Users\<you>\AppData\Local\ObeliskDev\gui-skip-fix-20260920-005527`.
 
 Verified the actual prior review's `before.json`: all 251 entries matched, with no drift. Added the existing controlling review to this task's starting inventory: 252 paths. Its hash remains `32b5f42cbeec526e8adb5c4a1f03f05664213580661466592d54003985c6aa2c`. `checkpoint.json` records full branch/HEAD/status, relevant untracked files, empty index and absent merge/rebase/cherry-pick/revert/bisect markers. The ignored ZIP is explicitly inventoried; this is preservation evidence, not a staging allowlist.
 

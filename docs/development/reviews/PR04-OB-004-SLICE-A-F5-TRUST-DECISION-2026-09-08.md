@@ -18,7 +18,7 @@ the September 7 reports, and all previous F1-F7 tests remain byte-for-byte intac
   Entry-manifest SHA-256:
   `4979e6c36155ba87105bf298e8f955849e689313b5e862df61af640193436fda`.
 - Evidence directory:
-  `C:\Users\NATHAN~1\AppData\Local\Temp\obelisk-pr04-trust-20260908-b172c90c16f240b4851948da7ab3f608`.
+  `C:\Users\<you~1>\AppData\Local\Temp\obelisk-pr04-trust-20260908-b172c90c16f240b4851948da7ab3f608`.
   `before/` and `entry-manifest.json` identify the incoming candidate;
   `candidate-manifest.json` identifies every final candidate file by path, size
   and SHA-256. `candidate.zip` contains those exact files under `candidate/` and

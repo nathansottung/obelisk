@@ -19,7 +19,7 @@ Verified before anything else, and re-verified at the end (section 9).
 
 | Property | Observed | Matches author's report |
 |---|---|---|
-| Git root | `C:/Users/Nathaniel/Documents/Software Development/Mnemosyne/mnemo-go` | ✓ |
+| Git root | `C:/Users/<you>/Documents/Software Development/Mnemosyne/mnemo-go` | ✓ |
 | Branch | `fix/ob-001-catalog-open` | ✓ |
 | `HEAD` | `d97809b2f730e09960632e2943e562531fa095a3` | ✓ equals reported base; nothing committed |
 | Staged content | none (`git diff --cached` empty) | ✓ |

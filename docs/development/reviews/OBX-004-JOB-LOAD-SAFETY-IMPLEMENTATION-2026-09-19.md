@@ -6,13 +6,13 @@ Author provenance: Codex, implementation and native testing in the existing shar
 
 ## Starting checkpoint and authorization
 
-Repository: `C:\Users\nsott\source\repos\obelisk`. Created `fix/obx-004-job-load-safety` at exact published evidence tip `da22f1d9895d5350142a6f9b05ac41f0a920e170`. Actual configuration implementation: `3ea444ae528af7343818142c867a8f955f9252aa`. The configuration branch's old base `26918c5b8ed01ea301fc9a4c7658e19054a73632` was not used as the new task parent.
+Repository: `C:\Users\<you>\source\repos\obelisk`. Created `fix/obx-004-job-load-safety` at exact published evidence tip `da22f1d9895d5350142a6f9b05ac41f0a920e170`. Actual configuration implementation: `3ea444ae528af7343818142c867a8f955f9252aa`. The configuration branch's old base `26918c5b8ed01ea301fc9a4c7658e19054a73632` was not used as the new task parent.
 
-The supplied prompt's final job-loading authorization superseded its pasted historical configuration prompts. It authorized branch creation, bounded implementation, testing and documentation only. The existing publication receipt at `C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-publication-20260919\publication-receipt.md` was read and agrees with the local chain. Configuration publication and R1/R2 closure remain complete. No fetch, live remote lookup, push approval or publication replay occurred.
+The supplied prompt's final job-loading authorization superseded its pasted historical configuration prompts. It authorized branch creation, bounded implementation, testing and documentation only. The existing publication receipt at `C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-publication-20260919\publication-receipt.md` was read and agrees with the local chain. Configuration publication and R1/R2 closure remain complete. No fetch, live remote lookup, push approval or publication replay occurred.
 
 No AGENTS.md was found in the ancestor chain or repository, including hidden paths. Relevant handoff, next-actions, status, coverage, persistence findings, accepted completion/UI review records, source and tests were read; docs/CONTRIBUTING.md supplied the build/vet/format and cross-compilation checks. Initial tracked worktree and index were clean, no Git operation active, and the task branch did not exist. Figma was the sole untracked file. The new branch was created through normal permission approval. No staging, commits or amendments occurred.
 
-Evidence root: `C:\Users\nsott\AppData\Local\ObeliskDev\obx004-job-load-20260919-212813`. Execution date is 2026-09-19 in America/New_York; corresponding UTC timestamps cross into 2026-09-20. `submitted-prompt.txt` preserves the actual input, without invented prompt identifiers.
+Evidence root: `C:\Users\<you>\AppData\Local\ObeliskDev\obx004-job-load-20260919-212813`. Execution date is 2026-09-19 in America/New_York; corresponding UTC timestamps cross into 2026-09-20. `submitted-prompt.txt` preserves the actual input, without invented prompt identifiers.
 
 ## Confirmed defects and baseline reproduction
 
@@ -100,13 +100,13 @@ No Windows race, effective ACL enforcement, Docker runtime, CI, Linux/macOS runt
 
 The following are actual retained executions (Go runs use the settings above; cross checks record their own GOOS/GOARCH overrides). Whitespace and source-format writes were also executed directly through the shell tool and are recorded separately in the final evidence summary.
 
-- `build-execution.json`: `"C:\Program Files\Go\bin\go.exe" build -o C:\Users\nsott\AppData\Local\ObeliskDev\obx004-job-load-20260919-212813\build\obelisk.exe .`; exit 0.
-- `darwin-build-execution.json`: `"C:\Program Files\Go\bin\go.exe" build -o C:\Users\nsott\AppData\Local\ObeliskDev\obx004-job-load-20260919-212813\build\obelisk-darwin-arm64 .`; exit 0.
+- `build-execution.json`: `"C:\Program Files\Go\bin\go.exe" build -o C:\Users\<you>\AppData\Local\ObeliskDev\obx004-job-load-20260919-212813\build\obelisk.exe .`; exit 0.
+- `darwin-build-execution.json`: `"C:\Program Files\Go\bin\go.exe" build -o C:\Users\<you>\AppData\Local\ObeliskDev\obx004-job-load-20260919-212813\build\obelisk-darwin-arm64 .`; exit 0.
 - `darwin-vet-execution.json`: `"C:\Program Files\Go\bin\go.exe" vet ./...`; exit 0.
-- `format-execution.json`: `C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\gofmt.exe -l store.go appbackup.go migrate.go job_load.go job_load_safety_test.go job_load_boundary_test.go job_load_cli_test.go`; exit 0.
+- `format-execution.json`: `C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\gofmt.exe -l store.go appbackup.go migrate.go job_load.go job_load_safety_test.go job_load_boundary_test.go job_load_cli_test.go`; exit 0.
 - `full-execution.json`: `"C:\Program Files\Go\bin\go.exe" test -count=1 -json -timeout 5m -skip _SystemDisk$ ./...`; exit 0.
 - `full-list-execution.json`: `"C:\Program Files\Go\bin\go.exe" test -list . .`; exit 0.
-- `linux-build-execution.json`: `"C:\Program Files\Go\bin\go.exe" build -o C:\Users\nsott\AppData\Local\ObeliskDev\obx004-job-load-20260919-212813\build\obelisk-linux-amd64 .`; exit 0.
+- `linux-build-execution.json`: `"C:\Program Files\Go\bin\go.exe" build -o C:\Users\<you>\AppData\Local\ObeliskDev\obx004-job-load-20260919-212813\build\obelisk-linux-amd64 .`; exit 0.
 - `linux-vet-execution.json`: `"C:\Program Files\Go\bin\go.exe" vet ./...`; exit 0.
 - `red-execution.json`: `"C:\Program Files\Go\bin\go.exe" test -count=1 -json -timeout 2m -run ^TestJobLoad_ .`; exit 1.
 - `red-list-execution.json`: `"C:\Program Files\Go\bin\go.exe" test -list ^TestJobLoad_ .`; exit 0.

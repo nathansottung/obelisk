@@ -19,11 +19,11 @@ No completed matching comparison-package review existed at entry.
 
 Review evidence root, abbreviated **R**:
 
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-comparison-review-20260921-193716`
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-comparison-review-20260921-193716`
 
 Author evidence root, abbreviated **A**:
 
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-comparison-alpha-20260921-175648`
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-comparison-alpha-20260921-175648`
 
 Branch: `feat/windows-comparison-alpha-package`.
 HEAD and complete packaging-patch parent:
@@ -125,8 +125,8 @@ Build command (repo working directory; all outputs external):
 
 ```text
 node scripts/windows-alpha/build.mjs R\control-build
-  C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\go.exe
-  C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod
+  C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\go.exe
+  C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod
 ```
 
 This displayed command is wrapped for readability; `control-build/commands.json`
@@ -146,7 +146,7 @@ embedded UI and broader commands. The wrapper is not a security sandbox.
 
 The OLD frozen inventory ZIP is separate:
 
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`
 
 Its checked SHA-256 remains
 `f25125c46acca5635b2297305d849888fbded129281708875a64289c4b22c5de`.

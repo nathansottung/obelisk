@@ -49,7 +49,7 @@ review-only.
 
 | Property | Value |
 |---|---|
-| Git root | `C:/Users/Nathaniel/Documents/Software Development/Mnemosyne/mnemo-go` |
+| Git root | `C:/Users/<you>/Documents/Software Development/Mnemosyne/mnemo-go` |
 | Branch | `fix/ob-001-catalog-open` |
 | `HEAD` | `d97809b2f730e09960632e2943e562531fa095a3` — nothing committed |
 | Staged content | none |
