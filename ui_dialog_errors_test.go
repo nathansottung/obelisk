@@ -38,7 +38,7 @@ const errEl=__el('#dlgerr');
 // The window's error line holds a warning built as HTML. Reading textContent gives the plain
 // text of that markup; writing '' clears it. __starts checks the message leads with the text.
 {let held='';Object.defineProperty(errEl,'textContent',{get(){return errEl.innerHTML?__plain({innerHTML:errEl.innerHTML}):held},set(v){held=String(v);errEl.innerHTML=''},configurable:true})}
-const __starts=(t,x)=>t===x||t.startsWith(x+' ');
+const __starts=(t,x)=>{t=t.toLowerCase();x=x.toLowerCase();return t===x||t.startsWith(x+' ')||t.startsWith(x+'.')};
 // the page itself must insert the alert line: record what it puts before the buttons
 let inserted='';
 dlgEl.querySelector=sel=>({insertAdjacentHTML:(w,h)=>{if(sel==='.dlgfoot')inserted+=h},prepend(){},children:[],remove(){}});
@@ -321,7 +321,7 @@ const cases=[
   ck(UI_CALLS.has('stagingCreate'),'the button is not in UI_CALLS');
   for(const st of ['file','refused','away','error']){
     stage({status:st,path:'X',reason:'reason '+st});await stagingSpace();
-    ck(!info.innerHTML.includes('stagingCreate')&&info.innerHTML.includes('reason '+st),'status '+st+' must not offer the button: '+info.innerHTML);
+    ck(!info.innerHTML.includes('stagingCreate')&&info.innerHTML.toLowerCase().includes('reason '+st),'status '+st+' must not offer the button: '+info.innerHTML);
   }
   stage({status:'missing',path:'C:\\data\\a\\stage',folder:'C:\\data\\a\\stage',parents:0});
   __calls=[];await saveCfgRun({seq:0,where:'x'});

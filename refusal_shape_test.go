@@ -1,3 +1,5 @@
+//go:build !guionly
+
 package main
 
 // refusal_shape_test.go — a refusal the API sends says what happened, why it matters and

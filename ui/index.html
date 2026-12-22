@@ -1878,7 +1878,7 @@ async function vVault(){
   const due=dueCount(activeChunks,months);
   const under=activeChunks.filter(c=>currentCopies(c).length>0&&verifiedCopies(c)<required).length;
   const drifted=activeCs.filter(c=>c.drift&&c.drift.changes>0);
-  const driftBanner=drifted.length?wbox({what:'Sources changed since the last backup.',why:'Your backups no longer match them.',todo:'Open each archive below to review.',
+  const driftBanner=drifted.length?wbox({what:'Unresolved drift: sources changed since the last backup.',why:'Your backups no longer match them.',todo:'Open each archive below to review.',
     extra:'<div style="margin-top:4px">'+drifted.map(c=>`<a href="#" data-call="vDrift" data-args="${callArgs(c.id,c.name)}" style="color:var(--act)">${esc(c.name)} (${c.drift.changes})</a>`).join(' · ')+'</div>'}):'';
   const searchPanel=`<div class="panel"><h2>Find a file — path, hash, extension, protection status</h2>
     <div class="dim" style="font-size:11.5px;margin:-4px 0 8px">Searches the catalog, so it also finds files on drives that are not plugged in.</div>
