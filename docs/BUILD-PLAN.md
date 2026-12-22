@@ -64,7 +64,7 @@ Slotted before M3, so the dogfood runs on a build that has been through it. Plac
 | S.3 | Read-back that skips the operating system's cache (same work as 1.4; do it once) | none yet | D02 |
 | S.4 | One finding held by the owner until it is fixed | none yet | no ruling yet |
 | S.5 | Docker hardening | none yet | D13 |
-| S.6 | Signed release files; a signature check for the zips and the image | [R07-build.md](review/R07-build.md) | D67; no ruling yet for signing |
+| S.6 | Signed release files; a signature check for the zips and the image | [R07-build.md](review/R07-build.md) | D67; build attestations for the zips, the source archive and the image; a GPG signature on `SHA-256SUMS.txt` waits for a release key |
 | S.7 | Warnings rewrite: every warning says what happened, what it means and one step that works, and never claims more than was checked | none yet | D53, D54 |
 | S.8 | Remove local user folder names from old files in `docs/development` | none yet | no ruling yet |
 
