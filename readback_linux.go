@@ -3,6 +3,8 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"os"
 	"unsafe"
@@ -20,6 +22,9 @@ func openUncachedReadOS(f *os.File) (*uncachedReader, error) {
 		return nil, err
 	}
 	if err := unix.Fadvise(int(f.Fd()), 0, 0, unix.FADV_DONTNEED); err != nil {
+		if errors.Is(err, unix.EINVAL) || errors.Is(err, unix.ESPIPE) || errors.Is(err, unix.ENOSYS) {
+			return nil, fmt.Errorf("%w: %w", errNoUncachedRead, err)
+		}
 		return nil, err
 	}
 	if _, err := f.Seek(0, io.SeekStart); err != nil {

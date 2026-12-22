@@ -6,7 +6,6 @@ package main
 // where it can, falls back where it cannot, and says which it did.
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -63,7 +62,9 @@ func TestReadBack_SameBytesAsNormalRead(t *testing.T) {
 // A cache-bypassing open that fails falls back to a normal read, which is recorded.
 func TestReadBack_FallsBackAndSaysSo(t *testing.T) {
 	orig := openUncachedRead
-	openUncachedRead = func(*os.File) (*uncachedReader, error) { return nil, errors.New("not supported here") }
+	openUncachedRead = func(*os.File) (*uncachedReader, error) {
+		return nil, fmt.Errorf("%w: not supported here", errNoUncachedRead)
+	}
 	t.Cleanup(func() { openUncachedRead = orig })
 	data := readBackBytes(5000)
 	f, err := os.CreateTemp(t.TempDir(), "f")
@@ -71,7 +72,9 @@ func TestReadBack_FallsBackAndSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	f.Write(data)
+	if _, err := f.Write(data); err != nil {
+		t.Fatal(err)
+	}
 	got, kind, err := hashReadBack(f)
 	if err != nil || got != sumHex(data) {
 		t.Fatalf("fallback read: %v, hash ok=%v", err, got == sumHex(data))
@@ -119,8 +122,12 @@ func TestReadBack_StagedFileIsReadPastCache(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.Write(data)
-	f.Sync()
+	if _, err := f.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Sync(); err != nil {
+		t.Fatal(err)
+	}
 	if err := d.VerifyStage(tmp, sumHex(data)); err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +137,6 @@ func TestReadBack_StagedFileIsReadPastCache(t *testing.T) {
 	if err := d.VerifyStage(tmp, sumHex(append(data, 1))); err == nil {
 		t.Error("a different digest verified")
 	}
-	_ = bytes.Equal
 }
 
 // The write's own result and its check record say how it was read.
@@ -190,19 +196,106 @@ func TestReadBack_WriteWithoutGuardSaysHowItWasRead(t *testing.T) {
 
 func TestReadBack_WriteSaysWhenItFellBack(t *testing.T) {
 	orig := openUncachedRead
-	openUncachedRead = func(*os.File) (*uncachedReader, error) { return nil, errors.New("refused") }
+	openUncachedRead = func(*os.File) (*uncachedReader, error) { return nil, fmt.Errorf("%w: refused", errNoUncachedRead) }
 	t.Cleanup(func() { openUncachedRead = orig })
 	testWriteSaysHowItWasRead(t, true)
 }
 
-// The job list shows how the read-back was done.
+// The job list shows how the read-back was done: destNotes, which the job rows
+// call, writes the read_back text of a job's result.
 func TestReadBack_UIShowsHowItWasRead(t *testing.T) {
 	b, err := os.ReadFile("ui/index.html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(b), "result.read_back") {
-		t.Error("the job list does not show the read_back of a write")
+	ui := string(b)
+	i := strings.Index(ui, "function destNotes(j)")
+	if i < 0 {
+		t.Fatal("no destNotes in the page")
+	}
+	body := ui[i:]
+	if k := strings.Index(body, "\n// jobMessages"); k > 0 {
+		body = body[:k]
+	}
+	if !strings.Contains(body, "result.read_back") || !strings.Contains(body, "After writing, each file was ${esc(rb)}") {
+		t.Error("destNotes does not show the read_back of a job's result")
+	}
+	if !strings.Contains(ui, "${jobArtifact(j)}${destNotes(j)}") {
+		t.Error("the job rows do not show destNotes")
+	}
+}
+
+// An error that is not "this cannot be done here" is returned, never answered
+// from the cache.
+func TestReadBack_OtherOpenErrorIsReturnedNotReadFromCache(t *testing.T) {
+	orig := openUncachedRead
+	openUncachedRead = func(*os.File) (*uncachedReader, error) { return nil, errors.New("the device is not ready") }
+	t.Cleanup(func() { openUncachedRead = orig })
+	f, err := os.CreateTemp(t.TempDir(), "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Write([]byte("bytes")); err != nil {
+		t.Fatal(err)
+	}
+	if h, kind, err := hashReadBack(f); err == nil {
+		t.Fatalf("an unexpected open error was read from the cache instead (hash %s, kind %s)", h, kind)
+	}
+}
+
+// A file already there with the same bytes is credited from a read, and that read
+// is counted: a write over an identical file says how it was read.
+func TestReadBack_IdenticalExistingFileIsCounted(t *testing.T) {
+	for _, guard := range []bool{true, false} {
+		t.Run(fmt.Sprint("guard=", guard), func(t *testing.T) {
+			if guard && !destGuardAvailable {
+				t.Skip("no destination guard on this platform")
+			}
+			orig, origOpen := destGuardAvailable, openUncachedRead
+			destGuardAvailable = guard
+			openUncachedRead = func(*os.File) (*uncachedReader, error) { return nil, fmt.Errorf("%w: refused", errNoUncachedRead) }
+			t.Cleanup(func() { destGuardAvailable, openUncachedRead = orig, origOpen })
+			app, _ := newTestApp(t, nativeTools(t))
+			dir := createdForTest(t, app, filepath.Join(t.TempDir(), "out"))
+			data := readBackBytes(5000)
+			if err := os.WriteFile(filepath.Join(dir, "same.bin"), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			o, err := app.openOutFolder(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer o.Close()
+			tmp, f, err := o.Create("same.bin")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.Write(data); err != nil {
+				t.Fatal(err)
+			}
+			if err := o.Commit(tmp, "same.bin", 0o644, sumHex(data)); err != nil {
+				t.Fatal(err)
+			}
+			if k := o.readKind(); k != readBackCached {
+				t.Errorf("read kind = %q, want the read of the file already there counted (cached, as the uncached read was refused)", k)
+			}
+		})
+	}
+}
+
+// Each kind has its own words; the macOS kind does not claim the cache was bypassed.
+func TestReadBack_WordsAreTrueToEachKind(t *testing.T) {
+	seen := map[string]bool{}
+	for _, k := range []readBackKind{readBackUncached, readBackDropped, readBackCacheOff, readBackCached} {
+		w := k.Words()
+		if w == "" || seen[w] {
+			t.Errorf("%s: words %q empty or shared with another kind", k, w)
+		}
+		seen[w] = true
+	}
+	if w := readBackCacheOff.Words(); !strings.Contains(w, "may still have answered") {
+		t.Errorf("cache-off words %q must say pages already cached may have answered", w)
 	}
 }
 
@@ -220,9 +313,13 @@ func TestReadBack_SpeedAgainstNormalRead(t *testing.T) {
 	defer f.Close()
 	chunk := readBackBytes(1 << 20)
 	for i := 0; i < size>>20; i++ {
-		f.Write(chunk)
+		if _, err := f.Write(chunk); err != nil {
+			t.Fatal(err)
+		}
 	}
-	f.Sync()
+	if err := f.Sync(); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2; i++ {
 		t0 := time.Now()
 		f.Seek(0, 0)

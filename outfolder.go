@@ -346,7 +346,7 @@ func (o *outFolder) Commit(tmp, rel string, perm fs.FileMode, sum string) error 
 		var kind readBackKind
 		got, kind, err = hashReadBack(f)
 		if err == nil {
-			o.reads.add(kind)
+			o.noteRead(kind)
 		}
 	}
 	if err == nil && got != sum {
@@ -442,8 +442,21 @@ func (o *outFolder) sameAt(rel, sum string) bool {
 	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
 		return false
 	}
-	h, err := hashReader(f)
-	return err == nil && h == sum
+	h, kind, err := hashReadBack(f)
+	if err != nil {
+		return false
+	}
+	o.noteRead(kind) // the file is credited on this read, so it counts
+	return h == sum
+}
+
+// noteRead counts a read-back done for this folder's writes.
+func (o *outFolder) noteRead(k readBackKind) {
+	if o.dest != nil {
+		o.dest.reads.add(k)
+		return
+	}
+	o.reads.add(k)
 }
 
 // ownAt reports whether the file at rel is Obelisk's own by keepOwn's check of

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"runtime"
 	"unsafe"
@@ -25,6 +26,13 @@ func openUncachedReadOS(f *os.File) (*uncachedReader, error) {
 		uintptr(fileFlagNoBuffering|windows.FILE_FLAG_SEQUENTIAL_SCAN))
 	runtime.KeepAlive(f)
 	if windows.Handle(h) == windows.InvalidHandle {
+		// Only "cannot be done here" may fall back to a normal read; a drive that is
+		// not ready or an I/O error is the drive's answer and is returned as it is.
+		switch e {
+		case windows.ERROR_INVALID_PARAMETER, windows.ERROR_INVALID_FUNCTION, windows.ERROR_NOT_SUPPORTED,
+			windows.ERROR_ACCESS_DENIED, windows.ERROR_SHARING_VIOLATION:
+			return nil, fmt.Errorf("%w: %w", errNoUncachedRead, e)
+		}
 		return nil, e
 	}
 	r := os.NewFile(h, f.Name())

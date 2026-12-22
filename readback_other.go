@@ -3,7 +3,7 @@
 package main
 
 import (
-	"errors"
+	"fmt"
 	"os"
 	"unsafe"
 )
@@ -11,5 +11,5 @@ import (
 func addrOf(b []byte) uintptr { return uintptr(unsafe.Pointer(&b[0])) }
 
 func openUncachedReadOS(f *os.File) (*uncachedReader, error) {
-	return nil, errors.New("no read past the system's cache on this system")
+	return nil, fmt.Errorf("%w: not on this system", errNoUncachedRead)
 }
