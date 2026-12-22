@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # Keeps the digests of the base images in the Dockerfile current.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"

@@ -16,10 +16,10 @@ This is one bounded implementation correction authorized by submitted Prompt 15C
 Branch remains `feat/gui-disposable-inventory`; full HEAD and overall inventory-patch parent remain **`5bc3a58d7ea9ad8f6a963859e0b3e52be06b122b`**. Index empty, no active Git-operation markers or branch change. No competing implementation process was observed at setup. No staging, commit, push, merge, reset, stash/clean, remote lookup or production access.
 
 New task evidence root **E**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-scope-fix-20260920-194852`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-scope-fix-20260920-194852`.
 
 Controlling reviewer evidence **R**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-focused-20260920-191824`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-focused-20260920-191824`.
 
 The [original implementation](GUI-DISPOSABLE-INVENTORY-IMPLEMENTATION-2026-09-20.md), [substantive review](GUI-DISPOSABLE-INVENTORY-REVIEW-2026-09-20.md), [first correction follow-up](GUI-DISPOSABLE-INVENTORY-REVIEW-FOLLOWUP-2026-09-20.md), controlling focused report, applicable repository/schema guidance, living-record entries, README and actual source/callers were consulted. Previously read instructions/provenance were reused; no applicable AGENTS.md or later completed S1-R1 correction was found. Historical prompts were not replayed as tasks.
 
@@ -113,7 +113,7 @@ Fresh corrected executable: E/output/corrected-reader.exe, SHA-256 **`d27c07e2a0
 Actual retained viewing command from the repository:
 
 ```powershell
-$task = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-scope-fix-20260920-194852'
+$task = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-scope-fix-20260920-194852'
 $reader = "$task\output\corrected-reader.exe"
 node scripts/gui-preview/server.mjs 0 --catalog "$task\snapshots\on.json" --adapter $reader
 # Open the printed loopback URL. Type stop, press Enter, and wait.

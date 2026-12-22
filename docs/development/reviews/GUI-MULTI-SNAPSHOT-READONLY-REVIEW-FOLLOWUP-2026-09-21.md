@@ -8,9 +8,9 @@
 
 Branch: `feat/gui-multi-snapshot-readonly`. Full unchanged HEAD/complete multi-snapshot patch parent: `a099ddc7530d81a9f3206e426b81def5172b16ec`. Index empty; no active operation markers. The parent does not include the uncommitted implementation being corrected.
 
-Task evidence (`T`): `C:\Users\nsott\AppData\Local\ObeliskDev\gui-source-label-correction-20260921-143056`.
+Task evidence (`T`): `C:\Users\<you>\AppData\Local\ObeliskDev\gui-source-label-correction-20260921-143056`.
 
-Historical reviewer evidence (`R`): `C:\Users\nsott\AppData\Local\ObeliskDev\gui-multi-snapshot-review-20260921-140103`.
+Historical reviewer evidence (`R`): `C:\Users\<you>\AppData\Local\ObeliskDev\gui-multi-snapshot-review-20260921-140103`.
 
 Before edits, all 311 files in R's original baseline plus the controlling review report matched their recorded identities. Review report SHA-256: `a5eb2ef3462a8439549c19c7e1b44357244b6d1e7c42097ccfa9b282dcdb8d76`. `T/before-identities.json` records those 312 entries; `T/before` retains their actual bytes, including new/untracked source/tests. `initial-checkpoint.json` records branch/HEAD/index/status/markers and zero drift; `before-complete.diff` preserves the full existing tracked patch. No previous completed correction was found.
 
@@ -114,7 +114,7 @@ The frozen ZIP remains unchanged at SHA-256 `f25125c46acca5635b2297305d849888fbd
 Development launch from the repository:
 
 ```powershell
-$labels = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-source-label-correction-20260921-143056'
+$labels = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-source-label-correction-20260921-143056'
 node scripts/gui-preview/server.mjs 0 --catalog "$labels\label-inputs\same\0\snapshot.json" --catalog "$labels\label-inputs\same\1\snapshot.json" --adapter "$labels\output\reviewer-reader.exe"
 # Open the printed loopback URL. To stop, type stop and press Enter.
 # Wait for both reader exits and the PowerShell prompt to return.

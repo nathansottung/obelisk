@@ -48,6 +48,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -133,6 +134,24 @@ type escrowManifest struct {
 	Readers   []escrowArtifact `json:"readers"`
 }
 
+// escrowPinError is nil when the entry carries a well-formed sha256 (64 hex
+// digits). A blank or malformed value is an error that names the entry: such an
+// entry is never fetched, cached, read from the cache or bundled.
+func escrowPinError(a escrowArtifact) error {
+	if !validEscrowPin(strings.TrimSpace(a.SHA256)) {
+		return fmt.Errorf("escrow entry %s %s (%s): sha256 is missing or is not 64 hex digits, so the entry is refused", a.Name, a.Version, a.File)
+	}
+	return nil
+}
+
+func validEscrowPin(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
 func loadEscrowManifest() escrowManifest {
 	var m escrowManifest
 	_ = json.Unmarshal(escrowManifestJSON, &m)
@@ -154,8 +173,10 @@ type escrowComponent struct {
 	Source      string `json:"source"`  // provenance description
 	License     string `json:"license,omitempty"`
 	LicenseNote string `json:"license_note,omitempty"`
-	URL         string `json:"url,omitempty"` // where to fetch it if missing
+	URL         string `json:"url,omitempty"`     // where to fetch it if missing
+	Refused     string `json:"refused,omitempty"` // why the entry is not used (no valid sha256 pin)
 
+	sha256    string // the hash the cached file must have (pin, or the release SHA-256SUMS line)
 	data      []byte // in-memory bytes (obelisk source); nil when cachePath set
 	cachePath string // on-disk source; "" when data set
 }
@@ -202,22 +223,43 @@ func gitArchiveSource(version string) ([]byte, error) {
 func obeliskBinaryComponents(cacheDir, version string) []escrowComponent {
 	var comps []escrowComponent
 	verDir := filepath.Join(cacheDir, fsSafe(version))
+	sums, haveSums := readReleaseSums(filepath.Join(verDir, "SHA-256SUMS.txt"))
 	for _, t := range escrowBinTargets {
 		file := fmt.Sprintf("obelisk-%s-%s.zip", t.GOOS, t.GOARCH)
 		name := fmt.Sprintf("Obelisk binary %s/%s", t.GOOS, t.GOARCH)
 		c := escrowComponent{Kind: "obelisk-binary", Name: name, File: file, Subdir: "obelisk",
 			License: "MIT", URL: fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", escrowRepo, version, file)}
 		if p, sz, ok := cachedFile(verDir, file); ok {
-			c.Present, c.cachePath, c.Bytes, c.Source = true, p, sz, "cached release artifact"
+			switch want, listed := sums[file]; {
+			case !haveSums:
+				c.Refused = fmt.Sprintf("%s: left out because SHA-256SUMS.txt is not cached, so the file cannot be checked", file)
+			case !listed:
+				c.Refused = fmt.Sprintf("%s: left out because it is not listed in the cached SHA-256SUMS.txt", file)
+			default:
+				got, herr := cachedSHA256(p, sz)
+				if herr != nil {
+					c.Refused = fmt.Sprintf("%s: the cached file at %s could not be read (%v); it was left out", file, p, herr)
+					break
+				}
+				if got != want {
+					c.Refused = fmt.Sprintf("%s: the cached file at %s does not match the release's SHA-256SUMS.txt; it was left out. Move it out of the cache folder, then fetch again.", file, p)
+					break
+				}
+				c.Present, c.cachePath, c.Bytes, c.Source, c.sha256 = true, p, sz, "cached release artifact", want
+			}
 		}
 		comps = append(comps, c)
 	}
 	// The release's own checksum file over all zips.
-	sums := "SHA-256SUMS.txt"
-	c := escrowComponent{Kind: "obelisk-sums", Name: "Release SHA-256SUMS", File: sums, Subdir: "obelisk",
-		URL: fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", escrowRepo, version, sums)}
-	if p, sz, ok := cachedFile(verDir, sums); ok {
-		c.Present, c.cachePath, c.Bytes, c.Source = true, p, sz, "cached release artifact"
+	sumsFile := "SHA-256SUMS.txt"
+	c := escrowComponent{Kind: "obelisk-sums", Name: "Release SHA-256SUMS", File: sumsFile, Subdir: "obelisk",
+		URL: fmt.Sprintf("https://github.com/%s/releases/download/%s/%s", escrowRepo, version, sumsFile)}
+	if p, sz, ok := cachedFile(verDir, sumsFile); ok {
+		if got, herr := cachedSHA256(p, sz); herr != nil {
+			c.Refused = fmt.Sprintf("%s: the cached file at %s could not be read (%v); it was left out", sumsFile, p, herr)
+		} else {
+			c.Present, c.cachePath, c.Bytes, c.Source, c.sha256 = true, p, sz, "cached release artifact", got
+		}
 	}
 	comps = append(comps, c)
 	return comps
@@ -262,10 +304,78 @@ func readerComponents(cacheDir string, m escrowManifest, census Census) []escrow
 func artifactComponent(cacheDir string, a escrowArtifact, kind, subdir string) escrowComponent {
 	c := escrowComponent{Kind: kind, Name: a.Name + " " + a.Version, File: a.File, Subdir: subdir,
 		License: a.License, LicenseNote: a.LicenseNote, URL: a.URL}
+	if err := escrowPinError(a); err != nil {
+		c.Refused, c.Source = err.Error(), "refused: no sha256 pin"
+		return c
+	}
+	c.sha256 = strings.ToLower(strings.TrimSpace(a.SHA256))
 	if p, sz, ok := cachedFile(cacheDir, a.File); ok {
+		got, herr := cachedSHA256(p, sz)
+		if herr != nil {
+			c.Refused = fmt.Sprintf("escrow entry %s %s (%s): the cached file at %s could not be read (%v); it was not used", a.Name, a.Version, a.File, p, herr)
+			c.Source = "refused: cached file could not be read"
+			return c
+		}
+		if got != c.sha256 {
+			c.Refused = fmt.Sprintf("escrow entry %s %s (%s): the cached file at %s does not match its sha256 pin; it was not used. Move it out of the cache folder, then fetch again.", a.Name, a.Version, a.File, p)
+			c.Source = "refused: cached file does not match its pin"
+			return c
+		}
 		c.Present, c.cachePath, c.Bytes, c.Source = true, p, sz, "cached source tarball"
 	}
 	return c
+}
+
+var (
+	hashMemoMu sync.Mutex
+	hashMemo   = map[string]string{}
+)
+
+// cachedSHA256 is the SHA-256 of the file at p (size sz), remembered by path,
+// size and modification time so the status page does not re-read it each time.
+func cachedSHA256(p string, sz int64) (string, error) {
+	fi, err := os.Stat(p)
+	if err != nil {
+		return "", err
+	}
+	key := fmt.Sprintf("%s|%d|%d", p, sz, fi.ModTime().UnixNano())
+	hashMemoMu.Lock()
+	v, ok := hashMemo[key]
+	hashMemoMu.Unlock()
+	if ok {
+		return v, nil
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	v = hex.EncodeToString(h.Sum(nil))
+	hashMemoMu.Lock()
+	hashMemo[key] = v
+	hashMemoMu.Unlock()
+	return v, nil
+}
+
+// readReleaseSums reads a release SHA-256SUMS.txt ("hash  name" lines) into
+// name -> lowercase hash. ok is false when the file is missing or unreadable.
+func readReleaseSums(p string) (map[string]string, bool) {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil, false
+	}
+	m := map[string]string{}
+	for _, ln := range strings.Split(string(b), "\n") {
+		f := strings.Fields(ln)
+		if len(f) == 2 && validEscrowPin(f[0]) {
+			m[strings.TrimPrefix(f[1], "*")] = strings.ToLower(f[0])
+		}
+	}
+	return m, true
 }
 
 // cachedFile returns (path, size, true) when name exists and is non-empty in dir.
@@ -392,6 +502,13 @@ func (a *App) writeEscrowBundleIn(out *outFolder, root string, plan EscrowPlan, 
 			continue
 		}
 		sum, err := a.placeEscrowFile(c, out, path.Join(root, filepath.ToSlash(c.Subdir), c.File))
+		if errors.Is(err, errCachedFileChanged) {
+			// Changed since the plan: leave this one out and finish the bundle, so
+			// what is on the media still has its SUMS, README and MANIFEST.
+			plan.MissingCount++
+			plan.MissingNames = append(append([]string{}, plan.MissingNames...), fmt.Sprintf("%s (the cached file changed after the plan and no longer matches its hash; it was not written)", c.Name))
+			continue
+		}
 		if err != nil {
 			return nil, fmt.Errorf("writing %s: %w", c.File, err)
 		}
@@ -446,6 +563,13 @@ func (a *App) placeEscrowFile(c escrowComponent, out *outFolder, rel string) (st
 		}
 		return sha256Hex(c.data), nil
 	}
+	if c.sha256 != "" {
+		sum, err := out.CopyInExpect(c.cachePath, rel, 0o644, c.sha256)
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", c.Name, err)
+		}
+		return sum, nil
+	}
 	return out.CopyIn(c.cachePath, rel, 0o644)
 }
 
@@ -453,8 +577,10 @@ func (a *App) placeEscrowFile(c escrowComponent, out *outFolder, rel string) (st
 
 // FetchEscrowCache downloads whatever a full-mode plan is still missing —
 // release binaries + checksums for the running version, plus toolchain and (when
-// enabled) reader source tarballs — into the escrow cache, verifying sha256 when
-// the registry pins one. It is the ONLY escrow path that touches the network, and
+// enabled) reader source tarballs — into the escrow cache. Source tarballs are
+// verified against the registry's pin and release zips against the release
+// SHA-256SUMS.txt; a cached file that fails its check is reported, not replaced
+// or deleted. It is the ONLY escrow path that touches the network, and
 // is invoked explicitly (never while writing a bundle). Returns per-file results.
 func (a *App) FetchEscrowCache(includeReaders bool, census Census, progress func(float64, string)) (map[string]any, error) {
 	cfg, cfgErr := a.LoadConfig()
@@ -483,7 +609,7 @@ func (a *App) FetchEscrowCache(includeReaders bool, census Census, progress func
 		return nil, fmt.Errorf("this build reports version %q, not a release tag (vMAJOR.MINOR.PATCH) — release binaries can only be fetched for a tagged build; the bundle still ships whatever is already cached", version)
 	}
 	verDir := filepath.Join(cache, fsSafe(version))
-	if err := os.MkdirAll(verDir, 0o755); err != nil {
+	if err := os.MkdirAll(verDir, privateDirMode); err != nil {
 		return nil, err
 	}
 	m := loadEscrowManifest()
@@ -491,39 +617,73 @@ func (a *App) FetchEscrowCache(includeReaders bool, census Census, progress func
 	// Assemble the full download list: binaries+sums into verDir, source into cache.
 	type dl struct {
 		url, dest, sha256 string
+		fromSums          bool // a release zip: its hash comes from the fetched SHA-256SUMS.txt
 	}
 	var list []dl
+	type refusal struct{ file, msg string }
+	var refused []refusal
+	var zips []dl
 	for _, c := range obeliskBinaryComponents(cache, version) {
-		if !c.Present {
-			list = append(list, dl{c.URL, filepath.Join(verDir, c.File), ""})
+		if c.Refused != "" {
+			refused = append(refused, refusal{c.File, c.Refused})
+			continue
+		}
+		if c.Present {
+			continue
+		}
+		switch c.Kind {
+		case "obelisk-sums":
+			list = append(list, dl{url: c.URL, dest: filepath.Join(verDir, c.File)})
+		default:
+			zips = append(zips, dl{url: c.URL, dest: filepath.Join(verDir, c.File), fromSums: true})
 		}
 	}
-	for _, a := range m.Toolchain {
-		if _, _, ok := cachedFile(cache, a.File); !ok {
-			list = append(list, dl{a.URL, filepath.Join(cache, a.File), a.SHA256})
+	list = append(list, zips...) // the checksum file first, so each zip can be checked
+	for _, c := range toolchainComponents(cache, m) {
+		if c.Refused != "" {
+			refused = append(refused, refusal{c.File, c.Refused})
+			continue
+		}
+		if !c.Present {
+			list = append(list, dl{url: c.URL, dest: c.dest(cache), sha256: c.sha256})
 		}
 	}
 	if includeReaders {
 		for _, c := range readerComponents(cache, m, census) {
+			if c.Refused != "" {
+				refused = append(refused, refusal{c.File, c.Refused})
+				continue
+			}
 			if c.Present {
 				continue
 			}
-			// look up the pinned sha for this reader
-			sha := ""
-			for _, r := range m.Readers {
-				if r.File == c.File {
-					sha = r.SHA256
-				}
-			}
-			list = append(list, dl{c.URL, c.dest(cache), sha})
+			list = append(list, dl{url: c.URL, dest: c.dest(cache), sha256: c.sha256})
 		}
 	}
 
 	var results []map[string]any
 	fetched, failed := 0, 0
+	for _, rf := range refused {
+		results = append(results, map[string]any{"file": rf.file, "error": rf.msg})
+		failed++
+	}
 	for i, d := range list {
 		progress(float64(i)/float64(len(list)+1), "fetch: "+filepath.Base(d.dest))
-		err := fetchEscrowArtifact(d.url, d.dest, d.sha256)
+		var err error
+		if d.fromSums {
+			sums, ok := readReleaseSums(filepath.Join(verDir, "SHA-256SUMS.txt"))
+			want := sums[filepath.Base(d.dest)]
+			if !ok || !validEscrowPin(want) {
+				err = fmt.Errorf("%s: not downloaded because SHA-256SUMS.txt is missing or does not list it", filepath.Base(d.dest))
+			} else {
+				err = fetchEscrowFile(d.url, d.dest, want, true)
+			}
+		} else if d.sha256 == "" {
+			// Only the release's own checksum file has no hash to check against.
+			err = fetchEscrowFile(d.url, d.dest, "", false)
+		} else {
+			err = fetchEscrowArtifact(d.url, d.dest, d.sha256)
+		}
 		r := map[string]any{"file": filepath.Base(d.dest), "url": d.url}
 		if err != nil {
 			r["error"], failed = err.Error(), failed+1
@@ -544,9 +704,19 @@ func (a *App) FetchEscrowCache(includeReaders bool, census Census, progress func
 // dest resolves a reader component's cache path (readers live at the cache root).
 func (c escrowComponent) dest(cacheDir string) string { return filepath.Join(cacheDir, c.File) }
 
-// fetchEscrowArtifact downloads url to dest (atomically via a .part file),
-// verifying the SHA-256 when want is non-empty.
+// fetchEscrowArtifact downloads a registry source tarball to dest (atomically
+// via a .part file). want must be a well-formed SHA-256; without one nothing is
+// requested. A file whose hash differs is deleted and refused.
 func fetchEscrowArtifact(url, dest, want string) error {
+	return fetchEscrowFile(url, dest, strings.TrimSpace(want), true)
+}
+
+// fetchEscrowFile is the download itself. pinned is false only for the running
+// version's own release files, which the registry holds no hash for.
+func fetchEscrowFile(url, dest, want string, pinned bool) error {
+	if pinned && !validEscrowPin(want) {
+		return fmt.Errorf("%s: no valid sha256 pin; the download was refused", filepath.Base(dest))
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -561,10 +731,10 @@ func fetchEscrowArtifact(url, dest, want string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("GET %s: %s", url, resp.Status)
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dest), privateDirMode); err != nil {
 		return err
 	}
-	out, err := createStage(dest, 0o644)
+	out, err := createStage(dest, privateFileMode)
 	if err != nil {
 		return err
 	}
@@ -575,11 +745,14 @@ func fetchEscrowArtifact(url, dest, want string) error {
 		_ = removeStage(tmp)
 		return err
 	}
-	out.Close()
-	got := hex.EncodeToString(h.Sum(nil))
-	if want != "" && !strings.EqualFold(got, want) {
+	if err := out.Close(); err != nil {
 		_ = removeStage(tmp)
-		return fmt.Errorf("checksum mismatch: got %s, want %s", got, want)
+		return fmt.Errorf("%s: %w", filepath.Base(dest), err)
+	}
+	got := hex.EncodeToString(h.Sum(nil))
+	if pinned && !strings.EqualFold(got, want) {
+		_ = removeStage(tmp)
+		return fmt.Errorf("%s: checksum mismatch: got %s, want %s; the download was deleted", filepath.Base(dest), got, want)
 	}
 	return publishEscrowDownload(tmp, dest, got)
 }
@@ -637,7 +810,7 @@ func writeEscrowDownloads(dir string, m map[string]escrowDownload) error {
 		return err
 	}
 	path := filepath.Join(dir, escrowDownloadsFile)
-	tmp, err := writeStage(path, b, 0o644)
+	tmp, err := writeStage(path, b, privateFileMode)
 	if err != nil {
 		return err
 	}

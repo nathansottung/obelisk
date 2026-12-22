@@ -22,7 +22,7 @@ this machine; everything else is labelled as read, inferred, or NOT TESTED.
 
 | Item | Expected | Observed |
 |---|---|---|
-| Git root | `…/Mnemosyne/mnemo-go` | `C:/Users/Nathaniel/Documents/Software Development/Mnemosyne/mnemo-go` ✓ |
+| Git root | `…/Mnemosyne/mnemo-go` | `C:/Users/<you>/Documents/Software Development/Mnemosyne/mnemo-go` ✓ |
 | Branch | `fix/ob-002-durable-completion` | same ✓ |
 | HEAD / review base | `f98eedf381253aae9a94dcfcc80f6bab2aec9317` | same ✓ |
 | Staging area | empty | empty ✓ |

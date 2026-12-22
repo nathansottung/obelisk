@@ -7,7 +7,7 @@ The new native command inventories an explicitly selected generated directory, v
 Branch: `feat/gui-disposable-inventory`. Exact parent and unchanged HEAD: `5bc3a58d7ea9ad8f6a963859e0b3e52be06b122b`. Its parent is catalog implementation `d254d7bc2893482aad949416544762d2b2c7ff4b`; the older catalog patch base `433cedac0a0f8a4e9dc67e3a1722b52c39c7cc6e` was not used as this task's starting point. The local chain, committed owner acceptance and existing publication receipt establish the checkpoint. No new remote lookup was required or performed.
 
 Task evidence root **E**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-20260920-145714`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-20260920-145714`.
 
 Initial index and tracked worktree were clean; only the expected PDF/Figma were untracked. The branch did not already exist and was created once at the exact parent. No applicable AGENTS.md was found. Current handoff/status/next-action/coverage/README, the four catalog reports and publication receipt were consulted; previous prompts were provenance, not tasks to replay. E/submitted-prompt.txt retains this actual authorization. E/before.json inventories the actual 271 starting files, including the explicitly included ignored ZIP; that measured count is not a historical expectation or audit count. E/source-before retains relevant pre-edit source/records, and implementation-contract.md was written before edits.
 
@@ -116,7 +116,7 @@ No runtime/setup/build suite failed and no hidden retry was used. Deterministic 
 From the repository root, view the completed final snapshot:
 
 ```powershell
-$task = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-20260920-145714'
+$task = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-20260920-145714'
 $reader = "$task\output\inventory-reader-bounded.exe"
 node scripts/gui-preview/server.mjs 0 --catalog "$task\snapshots\alpha-final.json" --adapter $reader
 ```

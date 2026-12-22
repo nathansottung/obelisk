@@ -281,7 +281,7 @@ func (a *App) exportAppBackupInto(out *outFolder, name string, includeKeys bool)
 		return ExportResult{}, err
 	}
 
-	perm := os.FileMode(0o644)
+	perm := privateFileMode
 	if includeKeys {
 		perm = 0o600 // carries keystores: owner-only
 	}
@@ -323,7 +323,7 @@ func (a *App) exportAppBackupInto(out *outFolder, name string, includeKeys bool)
 
 	// Whole-tar sidecar: <tar>.sha256, "  <sha>  <basename>\n" (sha256sum format).
 	sidecar := name + ".sha256"
-	if err := out.WriteFile(sidecar, []byte(fmt.Sprintf("%s  %s\n", sum, name)), 0o644); err != nil {
+	if err := out.WriteFile(sidecar, []byte(fmt.Sprintf("%s  %s\n", sum, name)), privateFileMode); err != nil {
 		return ExportResult{}, err
 	}
 
@@ -777,7 +777,7 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 	// (5) Extract members (except the manifest + config, handled below). Keystores land
 	// in <data>/keystores/ and the restored config is repointed at them.
 	writeFile := func(dest string, b []byte, perm os.FileMode) error {
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dest), privateDirMode); err != nil {
 			return err
 		}
 		tmp, err := writeStage(dest, b, perm)
@@ -829,7 +829,7 @@ func (a *App) RestoreAppBackup(tarPath string) (RestoreResult, error) {
 				return fail(fmt.Errorf("restore %s: %w", m.Name, err))
 			}
 		default: // catalog.json, jobs.json, formats.json
-			if err := writeFile(filepath.Join(a.DataDir, m.Name), b, 0o644); err != nil {
+			if err := writeFile(filepath.Join(a.DataDir, m.Name), b, privateFileMode); err != nil {
 				return fail(fmt.Errorf("restore %s: %w", m.Name, err))
 			}
 		}
@@ -1029,7 +1029,7 @@ func finishAutoExport(out *outFolder, name string) error {
 		return err
 	}
 	// The same bytes already there are kept, and their name flushed.
-	return out.WriteFile(name+".sha256", []byte(fmt.Sprintf("%s  %s\n", sum, name)), 0o644)
+	return out.WriteFile(name+".sha256", []byte(fmt.Sprintf("%s  %s\n", sum, name)), privateFileMode)
 }
 
 // copyPreRestore copies the current records and every current keystore into

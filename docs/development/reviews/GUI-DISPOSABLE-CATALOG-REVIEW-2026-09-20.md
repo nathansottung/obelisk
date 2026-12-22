@@ -11,10 +11,10 @@ This is same-session Codex source inspection and newly executed reviewer checks 
 Branch: `feat/gui-catalog-readonly`. Full HEAD and complete patch base: `433cedac0a0f8a4e9dc67e3a1722b52c39c7cc6e`. No branch switch, Git operation, or network lookup. Index empty; no merge/rebase/cherry-pick/revert/sequencer operation or index.lock found.
 
 Reviewer evidence root **R**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-review-20260920-124607`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-review-20260920-124607`.
 
 Author evidence root **A**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-20260920-120412`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-20260920-120412`.
 
 All 21 paths in A/candidate-identities.json matched the working bytes before execution, including the new/untracked Go and JavaScript files, unchanged runtime assets, and implementation report. R/candidate-before.json records their exact SHA-256/length identities; R/source retains those bytes. The implementation report is included, not excluded from that manifest: SHA-256 `4148115b01ed2a265e35620d0f6fea51707412dc5007a7ce19f542aa9aef8a1e`. No material candidate drift was found.
 

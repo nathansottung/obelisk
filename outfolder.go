@@ -20,6 +20,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -514,6 +515,38 @@ func (o *outFolder) CopyIn(src, rel string, perm fs.FileMode) (string, error) {
 		return "", err
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
+	if err := o.Commit(tmp, rel, perm, sum); err != nil {
+		return "", err
+	}
+	return sum, nil
+}
+
+// errCachedFileChanged is CopyInExpect's refusal of a source that hashes to
+// something other than what was expected.
+var errCachedFileChanged = errors.New("the cached file does not match its expected sha256; it was not written")
+
+// CopyInExpect is CopyIn for a source that must hash to want: on a different
+// hash the staged copy is discarded and nothing is published.
+func (o *outFolder) CopyInExpect(src, rel string, perm fs.FileMode, want string) (string, error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer in.Close()
+	tmp, f, err := o.Create(rel)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(f, h), in); err != nil {
+		o.Discard(tmp)
+		return "", err
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	if !strings.EqualFold(sum, want) {
+		o.Discard(tmp)
+		return "", errCachedFileChanged
+	}
 	if err := o.Commit(tmp, rel, perm, sum); err != nil {
 		return "", err
 	}

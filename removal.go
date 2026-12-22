@@ -39,7 +39,11 @@ func (a *App) writeStructureExportTo(collectionID int, dir string) ([]string, er
 		return nil, err
 	}
 	defer out.Close()
-	base := "STRUCTURE-" + safeName(exp.Archive) + "-" + time.Now().UTC().Format("20060102-150405")
+	stem := safeName(exp.Archive)
+	if c := a.Store.Collection(collectionID); c != nil {
+		stem = a.archiveStem(c)
+	}
+	base := "STRUCTURE-" + stem + "-" + time.Now().UTC().Format("20060102-150405")
 	writes := []struct {
 		name string
 		data []byte

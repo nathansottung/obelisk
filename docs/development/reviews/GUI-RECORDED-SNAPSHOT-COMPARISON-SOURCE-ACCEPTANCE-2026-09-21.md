@@ -17,7 +17,7 @@ outcome and live equality belong in the external receipt after verification;
 this committed record does not assert advance network success.
 
 Evidence root:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-recorded-comparison-publish-20260921-172333`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-recorded-comparison-publish-20260921-172333`.
 `submitted-authorization.txt` retains the supplied values and surrounding context;
 `starting-checkpoint.json`, accepted identities, full starting/staged patches,
 allowlists and commit/tree records identify the exact publication scope.
@@ -65,7 +65,7 @@ release automation is version-tag triggered; no tag/release is created.
 ## Frozen package and remaining limits
 
 Frozen ZIP:
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`.
 SHA-256: `f25125c46acca5635b2297305d849888fbded129281708875a64289c4b22c5de`.
 It remains unchanged and contains neither multi-snapshot nor comparison support.
 New development binaries are not package replacements. No extraction, refresh,

@@ -31,7 +31,7 @@ for(const m of ['archive not found','The disk is read-only. Data cannot be saved
 ck(!/did not happen|fix the cause/.test(warnHtml('volume not found')),'the filler lines are gone');
 
 // M2: a period inside a path is not a sentence end
-for(const t of ['cannot open E:\\Backups\\v1.2. Release\\pkg.tar: access denied','C:\\Users\\J. Smith\\x.tar']){
+for(const t of ['cannot open E:\\Backups\\v1.2. Release\\pkg.tar: access denied','C:\\Users\\you\\J. Smith\\x.tar']){
   h=warnHtml(t);ck(P(h).w1===1&&P(h).w2===0&&plain(L(h,'w1')).includes(t.split(' ').slice(-2).join(' ')),'a path was cut: '+h)}
 // a split text always keeps its full text in Details
 h=warnHtml('The disk is read-only. Data cannot be saved there. Choose another folder. More text follows here.');
@@ -54,7 +54,7 @@ ck(L(h,'w3').startsWith('Close the program and verify again. If it says the same
 ck(L(warnHtml('This copy failed its check. To get a whole copy, use Write to volume.'),'w3')==='To get a whole copy, use Write to volume.','a To …, do this sentence is the todo');
 h=warnHtml('Saved at 15:04. Check the folder.');ck(L(h,'w1')==='Saved at 15:04.'&&L(h,'w3')==='Check the folder.','a clock time ends a sentence: '+h);
 h=warnHtml('The backup is at D:\\b\\x.tar. Check it.');ck(L(h,'w1')==='The backup is at D:\\b\\x.tar.'&&L(h,'w3')==='Check it.','a path at the end of a sentence still ends it: '+h);
-h=warnHtml('Opened C:\\Users\\J. Smith\\x.tar. Check it.');ck(L(h,'w1')==='Opened C:\\Users\\J. Smith\\x.tar.'&&L(h,'w3')==='Check it.','an initial inside a path keeps it whole: '+h);
+h=warnHtml('Opened C:\\Users\\you\\J. Smith\\x.tar. Check it.');ck(L(h,'w1')==='Opened C:\\Users\\you\\J. Smith\\x.tar.'&&L(h,'w3')==='Check it.','an initial inside a path keeps it whole: '+h);
 
 // M5: only the page's own lines carry a link or markup, never a server body
 const eb=new Error('x');eb.body={what:'A.',why:'B.',todo:'C.',link:{href:'javascript:alert(1)',text:'x'},extra:'<img src=x onerror=alert(1)>'};
@@ -117,8 +117,8 @@ func TestUI_ToastStackScrolls(t *testing.T) {
 // The restore notice's own texts: the "Next:" step is the third line, whatever the paths and times in the text.
 func TestUI_RestoreNoticeNextStepIsTheThirdLine(t *testing.T) {
 	when := time.Date(2026, 1, 2, 15, 4, 0, 0, time.Local)
-	base := restoreNote{Backup: `C:\Users\J. Smith\obelisk-appbackup-2026.tar`, BackupMade: when.Format(time.RFC3339), Started: when, OldSaved: when.Add(-5 * time.Hour),
-		PreRestoreDir: `C:\Users\J. Smith\.obelisk\pre-restore-20260102-1004`}
+	base := restoreNote{Backup: `C:\Users\you\J. Smith\obelisk-appbackup-2026.tar`, BackupMade: when.Format(time.RFC3339), Started: when, OldSaved: when.Add(-5 * time.Hour),
+		PreRestoreDir: `C:\Users\you\J. Smith\.obelisk\pre-restore-20260102-1004`}
 	var cases []string
 	for _, left := range []string{"old", "partial", "done", "unsure", "unknown"} {
 		n := base

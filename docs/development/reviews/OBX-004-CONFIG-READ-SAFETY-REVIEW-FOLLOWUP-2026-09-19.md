@@ -2,41 +2,41 @@
 
 READY_FOR_FOCUSED_RECHECK
 
-Parent/HEAD: 26918c5b8ed01ea301fc9a4c7658e19054a73632. Branch: fix/obx-004-config-read-safety. Reviewed candidate identities match all 224 recorded files. Index empty; no operation active. Pre-edit copies and full SHA-256 manifest retained under C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919 (local only). Figma and controlling/historical reports preserved.
+Parent/HEAD: 26918c5b8ed01ea301fc9a4c7658e19054a73632. Branch: fix/obx-004-config-read-safety. Reviewed candidate identities match all 224 recorded files. Index empty; no operation active. Pre-edit copies and full SHA-256 manifest retained under C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919 (local only). Figma and controlling/historical reports preserved.
 
 Scope: R1 no-replace initialization, deterministic collision and actual CLI lifecycle regressions; R2 explicit Docker/Compose bootstrap guidance. Existing reads/updates/callers accepted by review remain intact. No job-loader or general locking repair.
 
-Check red-list: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\red-list-execution.json. Raw logs local only.
+Check red-list: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\red-list-execution.json. Raw logs local only.
 
-Check red-arrival: FINISHED; native exit 1; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\red-arrival-execution.json. Raw logs local only.
+Check red-arrival: FINISHED; native exit 1; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\red-arrival-execution.json. Raw logs local only.
 
-Check format-write: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\format-write-execution.json. Raw logs local only.
+Check format-write: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\format-write-execution.json. Raw logs local only.
 
-Check target-list: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\target-list-execution.json. Raw logs local only.
+Check target-list: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\target-list-execution.json. Raw logs local only.
 
-Check target: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\target-execution.json. Raw logs local only.
+Check target: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\target-execution.json. Raw logs local only.
 
-Check safety-list: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\safety-list-execution.json. Raw logs local only.
+Check safety-list: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\safety-list-execution.json. Raw logs local only.
 
-Check safety: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\safety-execution.json. Raw logs local only.
+Check safety: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\safety-execution.json. Raw logs local only.
 
-Check full-list: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\full-list-execution.json. Raw logs local only.
+Check full-list: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\full-list-execution.json. Raw logs local only.
 
-Check build: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\build-execution.json. Raw logs local only.
+Check build: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\build-execution.json. Raw logs local only.
 
-Check version: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\version-execution.json. Raw logs local only.
+Check version: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\version-execution.json. Raw logs local only.
 
-Check vet: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\vet-execution.json. Raw logs local only.
+Check vet: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\vet-execution.json. Raw logs local only.
 
-Check format-check: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\format-check-execution.json. Raw logs local only.
+Check format-check: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\format-check-execution.json. Raw logs local only.
 
-Check full: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\full-execution.json. Raw logs local only.
+Check full: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\full-execution.json. Raw logs local only.
 
-Check docker-readme-syntax: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\docker-readme-syntax-execution.json. Raw logs local only.
+Check docker-readme-syntax: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\docker-readme-syntax-execution.json. Raw logs local only.
 
-Check docker-handbook-syntax: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\docker-handbook-syntax-execution.json. Raw logs local only.
+Check docker-handbook-syntax: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\docker-handbook-syntax-execution.json. Raw logs local only.
 
-Check whitespace: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\whitespace-execution.json. Raw logs local only.
+Check whitespace: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\whitespace-execution.json. Raw logs local only.
 
 ## R1/P1 - no-replace initialization
 
@@ -104,11 +104,11 @@ Final suite has 39 explicit skips: 36 need missing GPG/PAR2, one permission fixt
 
 Exact recorded commands (red commands use the retained pre-follow-up copy; other commands use this checkout):
 
-- `build-execution`: `"C:\Program Files\Go\bin\go.exe" build -o C:\Users\nsott\AppData\Local\ObeliskDev\obx004-followup-20260919\build\obelisk.exe .`; native exit 0.
-- `docker-handbook-syntax-execution`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/nsott/AppData/Local/ObeliskDev/obx004-followup-20260919/container-handbook.sh`; native exit 0.
-- `docker-readme-syntax-execution`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/nsott/AppData/Local/ObeliskDev/obx004-followup-20260919/container-readme.sh`; native exit 0.
-- `format-check-execution`: `C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\gofmt.exe -l config.go config_init_safety_test.go config_init_fault_test.go config_init_cli_test.go`; native exit 0.
-- `format-write-execution`: `C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\gofmt.exe -w config.go config_init_safety_test.go config_init_fault_test.go config_init_cli_test.go`; native exit 0.
+- `build-execution`: `"C:\Program Files\Go\bin\go.exe" build -o C:\Users\<you>\AppData\Local\ObeliskDev\obx004-followup-20260919\build\obelisk.exe .`; native exit 0.
+- `docker-handbook-syntax-execution`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/<you>/AppData/Local/ObeliskDev/obx004-followup-20260919/container-handbook.sh`; native exit 0.
+- `docker-readme-syntax-execution`: `"C:\Program Files\Git\bin\bash.exe" -n C:/Users/<you>/AppData/Local/ObeliskDev/obx004-followup-20260919/container-readme.sh`; native exit 0.
+- `format-check-execution`: `C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\gofmt.exe -l config.go config_init_safety_test.go config_init_fault_test.go config_init_cli_test.go`; native exit 0.
+- `format-write-execution`: `C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\gofmt.exe -w config.go config_init_safety_test.go config_init_fault_test.go config_init_cli_test.go`; native exit 0.
 - `full-execution`: `"C:\Program Files\Go\bin\go.exe" test -count=1 -json -timeout 5m -skip _SystemDisk$ ./...`; native exit 0.
 - `full-list-execution`: `"C:\Program Files\Go\bin\go.exe" test -list . .`; native exit 0.
 - `red-arrival-execution`: `"C:\Program Files\Go\bin\go.exe" test -count=1 -json -timeout 2m -run ^TestConfigInit_ .`; native exit 1.

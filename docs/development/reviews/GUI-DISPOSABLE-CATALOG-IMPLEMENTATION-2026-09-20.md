@@ -4,7 +4,7 @@ GUI_DISPOSABLE_CATALOG_READY_FOR_REVIEW
 
 Author implementation and validation in the same Codex conversation as the prior GUI work; no independent reviewer/agent or owner acceptance of this new slice. ONE next action: substantive review of this uncommitted candidate.
 
-Parent: `433cedac0a0f8a4e9dc67e3a1722b52c39c7cc6e`; branch `feat/gui-catalog-readonly`. The published two-commit chain and external acceptance receipt were read locally; no network lookup. Source checkpoint and exact submitted instruction are retained at `C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-20260920-120412`.
+Parent: `433cedac0a0f8a4e9dc67e3a1722b52c39c7cc6e`; branch `feat/gui-catalog-readonly`. The published two-commit chain and external acceptance receipt were read locally; no network lookup. Source checkpoint and exact submitted instruction are retained at `C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-20260920-120412`.
 
 ## Contract recorded before implementation
 
@@ -36,7 +36,7 @@ Node's [catalog-adapter.mjs](../../../scripts/gui-preview/catalog-adapter.mjs) l
 
 ## Fixture setup and exact launch
 
-Evidence root **E**: `C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-20260920-120412`. Inputs are exclusively `E\inputs`; build caches, temporary test directories, binaries, logs, screenshots and browser profiles are under `E\output`. Fixture generation completed before reader/browser execution, via TestGUICatalogGenerateFixtures using native catalog/Collection/Folder/File/Chunk/Copy/Volume types and json.Marshal. This is an explicit test-fixture write path, not a reader capability or a JavaScript copy of the schema. It refuses to overwrite an existing setup directory. No config or keys were needed.
+Evidence root **E**: `C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-20260920-120412`. Inputs are exclusively `E\inputs`; build caches, temporary test directories, binaries, logs, screenshots and browser profiles are under `E\output`. Fixture generation completed before reader/browser execution, via TestGUICatalogGenerateFixtures using native catalog/Collection/Folder/File/Chunk/Copy/Volume types and json.Marshal. This is an explicit test-fixture write path, not a reader capability or a JavaScript copy of the schema. It refuses to overwrite an existing setup directory. No config or keys were needed.
 
 Each ALPHA/BETA catalog contains one input-specific collection (including inert markup), two same-named files in different native folders with distinct hashes/sizes, two recorded volumes and two copy records for the first file only. The second file has no current-content copy membership. Their distinguishable persisted paths/names and selected details reach the browser. Empty is native schema 8 with no rows; malformed, zero-byte, future-schema and directory obstruction are explicit controls. Missing.json is deliberately absent.
 
@@ -51,10 +51,10 @@ Each ALPHA/BETA catalog contains one input-specific collection (including inert 
 
 Selected installed tooling: Node v24.19.0 and Chrome 153.0.8010.48. Initial ambient Go was 1.27.0 with an empty default module cache; test/build setup failed with GOPROXY=off and no tests ran. Retained `go-initial.jsonl`/`build.txt` document that failure. The existing baseline record identified the already-installed Go 1.26.8 and approved module cache, which were reused without installing/downloading or switching platform. Process-scoped GOTOOLCHAIN=local, GOPROXY=off, GOFLAGS=-mod=readonly, CGO_ENABLED=0; GOCACHE/GOTMPDIR/TEMP/TMP point to E output. No global settings changed. Exact commands/environment are retained in `E\commands.md`; usage commands also appear in [README](../../../scripts/gui-preview/README.md).
 
-Actual setup command, with installed Go path abbreviated **GO** as `C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\go.exe`:
+Actual setup command, with installed Go path abbreviated **GO** as `C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\go.exe`:
 
 ```powershell
-$env:OBELISK_GUI_FIXTURE_OUTPUT = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-catalog-20260920-120412\inputs'
+$env:OBELISK_GUI_FIXTURE_OUTPUT = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-catalog-20260920-120412\inputs'
 & $go test -json -run '^TestGUICatalogGenerateFixtures$' .
 Remove-Item Env:OBELISK_GUI_FIXTURE_OUTPUT
 & $go build -o "$task\output\obelisk-gui-reader.exe" .

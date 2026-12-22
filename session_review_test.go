@@ -260,7 +260,7 @@ func TestServer_NoResponseCanBeFramed(t *testing.T) {
 			t.Fatal(err)
 		}
 		res.Body.Close()
-		if got := res.Header.Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+		if got := res.Header.Get("Content-Security-Policy"); !strings.Contains(got, "frame-ancestors 'none'") {
 			t.Errorf("%s: Content-Security-Policy %q", strings.SplitN(path, "?", 2)[0], got)
 		}
 		if got := res.Header.Get("X-Frame-Options"); got != "DENY" {

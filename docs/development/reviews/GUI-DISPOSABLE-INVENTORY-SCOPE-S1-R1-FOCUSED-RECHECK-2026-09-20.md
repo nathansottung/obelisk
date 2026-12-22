@@ -18,10 +18,10 @@ This is a same-conversation Codex source-and-execution review, not an independen
 Branch: **`feat/gui-disposable-inventory`**. Full HEAD and overall inventory-patch parent: **`5bc3a58d7ea9ad8f6a963859e0b3e52be06b122b`**. Index empty; no merge/rebase/cherry-pick/revert/sequencer/index-lock markers. No competing implementation process was observed. The actual candidate includes uncommitted modifications and untracked source/tests; HEAD alone is not the reviewed implementation.
 
 Reviewer evidence root **R**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-scope-review-20260920-210104`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-scope-review-20260920-210104`.
 
 Author correction evidence **A**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-scope-fix-20260920-194852`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-scope-fix-20260920-194852`.
 
 The [controlling finding](GUI-DISPOSABLE-INVENTORY-FOCUSED-RECHECK-2026-09-20.md), [S1-R1 author response](GUI-DISPOSABLE-INVENTORY-SCOPE-S1-R1-FOLLOWUP-2026-09-20.md), relevant current living records/README and native source/callers were inspected. Applicable repository/schema guidance and earlier inventory review/compatibility evidence were reused from this conversation where already read. No applicable AGENTS.md or already completed closing S1-R1 recheck was found. Historical prompts were provenance, not new tasks.
 

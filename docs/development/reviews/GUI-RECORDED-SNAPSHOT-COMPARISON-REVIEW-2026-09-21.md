@@ -22,7 +22,7 @@ The index was empty and Git operation markers absent. No branch change or remote
 operation occurred. The comparison implementation is in working files, not HEAD.
 
 Author root (**A**):
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-recorded-comparison-20260921-153523`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-recorded-comparison-20260921-153523`.
 Controlling report: [author implementation](GUI-RECORDED-SNAPSHOT-COMPARISON-IMPLEMENTATION-2026-09-21.md).
 All **320 entries** in A/candidate-identities.json matched raw working bytes.
 Manifest SHA-256:
@@ -30,7 +30,7 @@ Manifest SHA-256:
 This is an identity inventory, not a claim that 320 files received substantive audit.
 
 Reviewer root (**R**):
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-recorded-comparison-review-20260921-162955`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-recorded-comparison-review-20260921-162955`.
 `checkpoint.json`, `starting-identities.json`, `tracked-delta.patch` and `source/`
 preserve the actual starting candidate, full tracked delta and new-file bytes.
 `submitted-prompt.txt` retains this authorization. No matching completed substantive
@@ -235,7 +235,7 @@ overlapping selections and assertion groups are not added into unique test total
 Environment: installed `C:\Program Files\nodejs\node.exe`, **v24.19.0**;
 Chrome `C:\Program Files\Google\Chrome\Application\chrome.exe`,
 **153.0.8010.48**; explicit retained Go **1.26.8 windows/amd64** at
-`C:\Users\nsott\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\go.exe`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\audit-2026-09-19\go-mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64\bin\go.exe`.
 Go selection uses GOTOOLCHAIN=local, GOPROXY/GOSUMDB=off, CGO_ENABLED=0,
 GOWORK=off, retained GOMODCACHE and fresh R cache/temp; no GOTMPDIR override,
 installation, download or global setting change.
@@ -309,7 +309,7 @@ assertions and the watcher/lock probe supplement final hashes. Owner workspaces
 are preserved by exclusion, not a broad scan of their contents.
 
 Frozen ZIP remains
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`,
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`,
 SHA-256 `f25125c46acca5635b2297305d849888fbded129281708875a64289c4b22c5de`.
 It contains neither multi-snapshot nor comparison support. No package refresh,
 public binary distribution, source publication, staging, commit, push, merge,

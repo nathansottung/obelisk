@@ -9,7 +9,7 @@ accepting slice A does **not** require completing OB-004 or starting slice B.
 
 | Item | Independently observed |
 |---|---|
-| Project root | `C:\Users\Nathaniel\Documents\Software Development\Mnemosyne\mnemo-go` |
+| Project root | `C:\Users\<you>\Documents\Software Development\Mnemosyne\mnemo-go` |
 | Branch | `fix/ob-004-source-boundaries` |
 | HEAD / comparison base | `0dc7d5399c6889e015aebc9ba02e694a909d6e9c` |
 | Index | No staged changes; no unmerged entries |
@@ -304,7 +304,7 @@ Build, test and vet invocations used process-local `GOTOOLCHAIN=go1.26.8` and
 
 ```text
 go version go1.26.8 windows/amd64
-GOROOT=C:\Users\Nathaniel\go\pkg\mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64
+GOROOT=C:\Users\<you>\go\pkg\mod\golang.org\toolchain@v0.0.1-go1.26.8.windows-amd64
 GOTOOLCHAIN=go1.26.8
 GOVERSION=go1.26.8
 GOOS=windows
@@ -392,7 +392,7 @@ synthetic `t.TempDir()` trees, never production originals, catalogs or media.
 Retained scratch evidence (outside the checkout; temporary storage is not durable):
 
 ```text
-C:\Users\NATHAN~1\AppData\Local\Temp\obelisk-pr04-review-20260908-384e75ae13b74e12b9b5db3ffa9db3f1\
+C:\Users\<you~1>\AppData\Local\Temp\obelisk-pr04-review-20260908-384e75ae13b74e12b9b5db3ffa9db3f1\
   entry-manifest.json
   current\zz_review_probe_test.go
   base\zz_review_probe_test.go

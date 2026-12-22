@@ -14,7 +14,7 @@ Created **`feat/windows-inventory-alpha-package`** at **`bfbce891df78d529c6be2d2
 
 Task directory, abbreviated **T** below:
 
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225`
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225`
 
 `initial-checkpoint.json`, the submitted instruction, build commands/source manifests, test enumeration/logs, browser evidence, console results and final candidate/artifact identities are retained there. Existing inventory reports and design inputs remain preserved.
 

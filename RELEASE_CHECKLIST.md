@@ -1,5 +1,7 @@
 # Release checklist — v0.9.0
 
+> This is the v0.9.0 checklist, kept as written. For v0.9.2 see [RELEASE-NOTES-0.9.2.md](RELEASE-NOTES-0.9.2.md).
+
 Prepared 2026-07-07. This confirms the three release-prep workstreams. Tick the two
 push-time items (CI, tag) after pushing; everything else is verified in-repo.
 

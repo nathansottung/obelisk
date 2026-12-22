@@ -22,7 +22,7 @@ Verified at the start of the review, and re-verified unchanged at the end.
 
 | | |
 |---|---|
-| Git root | `C:/Users/Nathaniel/Documents/Software Development/Mnemosyne/mnemo-go` |
+| Git root | `C:/Users/<you>/Documents/Software Development/Mnemosyne/mnemo-go` |
 | Branch | `fix/obx-006-windows-unicode-tar` |
 | HEAD / review base | `c880c7d3afd7e61e367b8ee3aa64068af540c768` |
 | Index | **empty** — nothing staged |

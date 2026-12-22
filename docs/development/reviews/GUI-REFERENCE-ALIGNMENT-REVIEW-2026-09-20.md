@@ -10,10 +10,10 @@ Reviewed the combined uncommitted scaffold and design-alignment candidate on `fe
 
 This source/browser review was performed by Codex in the **same conversation/session that authored the candidate**, with the author's context available and a shared checkout. It is a separate review execution, not an independent-agent or separate-context review, and not human certification. The unchanged repository suite ran against the checkout. Browser execution and extra server probes used a byte-identified disposable copy of all eight preview files. Only the added reviewer harness/probes differ in that copy; no application bytes were edited. No sub-agent or automatic review service was used.
 
-Controlling submitted instruction: `C:\Users\nsott\.codex\attachments\ac4b148d-d45f-4c31-a2b0-c49e436309c9\pasted-text.txt`, retained as `submitted-prompt.txt` in review evidence. Read the current living handoff/status/next-actions/coverage entries, both GUI implementation reports, preview README, source and runners. Applicable repository contribution guidance was already available from this same session; no repository AGENTS.md was found. Historical pending-task instructions did not supersede this read-only scope.
+Controlling submitted instruction: `C:\Users\<you>\.codex\attachments\ac4b148d-d45f-4c31-a2b0-c49e436309c9\pasted-text.txt`, retained as `submitted-prompt.txt` in review evidence. Read the current living handoff/status/next-actions/coverage entries, both GUI implementation reports, preview README, source and runners. Applicable repository contribution guidance was already available from this same session; no repository AGENTS.md was found. Historical pending-task instructions did not supersede this read-only scope.
 
 Review evidence root, abbreviated **E** below:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-review-20260920-003545`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-review-20260920-003545`.
 
 Starting inventory: **251 files**, including tracked files, untracked GUI files, `docs/Obelisk.fig`, root `Untitled.pdf`, and the already-ignored supplied reference ZIP. This inventory is preservation evidence, not a staging allowlist or whole-repository source audit. All **14 entries** of the alignment author's `final-identities.json` matched: 0 missing, 0 changed. The other 237 inventoried paths are listed separately as outside that scoped manifest, not misclassified as unexpected candidate changes. No additional preview implementation file was found beyond the eight known files.
 
@@ -21,7 +21,7 @@ Cumulative scope versus the explicit base: eight new files under `scripts/gui-pr
 
 ## Reference identities and rendered comparison
 
-Reused the retained extraction at `C:\Users\nsott\AppData\Local\ObeliskDev\gui-alignment-20260920-001358\references`. README/manifest read; all seven manifest-listed files hash-verified again. Embedded historical prompt was not executed. ZIP SHA-256: `72a1f3308e2c4421b62c8bf286f9fab7651393a1dbbbbe1520774feefb331aca`. No new extraction or fig-kiwi decoding was needed.
+Reused the retained extraction at `C:\Users\<you>\AppData\Local\ObeliskDev\gui-alignment-20260920-001358\references`. README/manifest read; all seven manifest-listed files hash-verified again. Embedded historical prompt was not executed. ZIP SHA-256: `72a1f3308e2c4421b62c8bf286f9fab7651393a1dbbbbe1520774feefb331aca`. No new extraction or fig-kiwi decoding was needed.
 
 | Input | SHA-256 |
 |---|---|
@@ -99,7 +99,7 @@ All 251 starting files match their starting working-byte identities after execut
 
 Next action: one bounded correction of R1 and then a targeted recheck; neither is automatically started. Owner visual acceptance and any publication remain separate decisions.
 
-Existing inspection launch from `C:\Users\nsott\source\repos\obelisk`:
+Existing inspection launch from `C:\Users\<you>\source\repos\obelisk`:
 
 ```powershell
 node scripts/gui-preview/server.mjs 0
