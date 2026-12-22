@@ -483,7 +483,7 @@ func (a *App) FetchEscrowCache(includeReaders bool, census Census, progress func
 		return nil, fmt.Errorf("this build reports version %q, not a release tag (vMAJOR.MINOR.PATCH) — release binaries can only be fetched for a tagged build; the bundle still ships whatever is already cached", version)
 	}
 	verDir := filepath.Join(cache, fsSafe(version))
-	if err := os.MkdirAll(verDir, 0o755); err != nil {
+	if err := os.MkdirAll(verDir, privateDirMode); err != nil {
 		return nil, err
 	}
 	m := loadEscrowManifest()
@@ -561,10 +561,10 @@ func fetchEscrowArtifact(url, dest, want string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("GET %s: %s", url, resp.Status)
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(dest), privateDirMode); err != nil {
 		return err
 	}
-	out, err := createStage(dest, 0o644)
+	out, err := createStage(dest, privateFileMode)
 	if err != nil {
 		return err
 	}
@@ -637,7 +637,7 @@ func writeEscrowDownloads(dir string, m map[string]escrowDownload) error {
 		return err
 	}
 	path := filepath.Join(dir, escrowDownloadsFile)
-	tmp, err := writeStage(path, b, 0o644)
+	tmp, err := writeStage(path, b, privateFileMode)
 	if err != nil {
 		return err
 	}

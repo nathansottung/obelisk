@@ -123,6 +123,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("configuration: %v", err)
 	}
+	// An existing folder or file Obelisk keeps for itself that is wider than owner-only
+	// is tightened before anything is read from it (private_modes.go).
+	if n := tightenOwnedTree(*dataDir, startupConfig.StagingDir); n > 0 {
+		log.Printf("made %d item(s) in %s owner-only", n, *dataDir)
+	}
 	app := &App{DataDir: *dataDir, Perf: NewPerfMeter()}
 	interrupted := app.noticeInterruptedRestore() // before the catalog opens and changes
 	// The first start on the catalog database moves catalog.json into it as a job
