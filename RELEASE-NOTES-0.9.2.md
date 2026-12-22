@@ -12,7 +12,7 @@ Read [KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) before you rely on any copy it make
 
 ## What changed since v0.9.1
 
-About 620 commits, in these themes. Pull request numbers are in [STATUS.md](docs/STATUS.md).
+About 620 commits, in these themes. Pull request numbers are in the merged pull requests.
 
 - **The catalog is now a database** (SQLite, pure Go) by default, with a proven one-way move from
   `catalog.json` on first start. `OBELISK_CATALOG_ENGINE=json` keeps the old file
@@ -52,13 +52,13 @@ Only what was done on a real machine and written down. Each line names its sourc
 | Claim | Source | Date |
 |---|---|---|
 | On a Windows laptop: scan, build, write to an exFAT flash drive (reached VERIFIED), find a file by name with the drive unplugged, full restore into a new folder. 105 files restored, all matching. | [DOGFOOD.md](docs/DOGFOOD.md) section 9, as the owner reported it | 2026-12-20 |
-| On that laptop, 4096 bytes overwritten in the middle of the tar on the drive: **Verify a medium** (level B) reported CHECK FAILED. A restore then ran "par2 repair (on a copy)" and finished, and all 105 files matched their recorded hashes. The tar on the drive was not changed by the restore. | [DOGFOOD.md](docs/DOGFOOD.md), "Damage test on the laptop" | 2026-12-20 |
-| A hand restore with only `par2`, `gpg` and `tar` (following `RESTORE.txt`) of a public, a private (encrypted) and a spanned package, on Windows 10 with the Windows `tar`: byte-identical files, names such as `café.txt` and `日本語/写真.txt` intact; a damaged 512-byte block repaired in the public and spanned ones. The packages sat in folders on the laptop's internal disk, not on a flash drive, disc or tape, and the private one was built by a test harness, not the app. | [AUDIT-2026-12-restore-drill.md](docs/review/AUDIT-2026-12-restore-drill.md) | 2026-12-11 |
+| On that laptop, 4096 bytes overwritten in the middle of the tar on the drive: **Verify a medium** (level B) reported CHECK FAILED. A restore then ran "par2 repair (on a copy)" and finished, and all 105 files matched the hashes taken from the originals (`originals-hashes.txt`). The tar on the drive was not changed by the restore. | [DOGFOOD.md](docs/DOGFOOD.md), "Damage test on the laptop" | 2026-12-20 |
+| A hand restore of a public, a private (encrypted) and a spanned package, following `RESTORE.txt` with `par2`, `gpg` and the Windows `tar` (the spanned parts were first joined with `copy /b`; the passphrase was given on standard input), on Windows 10: byte-identical files, names such as `café.txt` and `日本語/写真.txt` intact; a damaged 512-byte block repaired in the public and spanned ones. All three packages were built by Obelisk's pipeline from a test harness, not by the app, and sat in folders on the laptop's internal disk, not on a flash drive, disc or tape. | [AUDIT-2026-12-restore-drill.md](docs/review/AUDIT-2026-12-restore-drill.md) | 2026-12-11 |
 
 Not counted as proven:
 
-- **The copy on the owner's flash drive.** It was found damaged in the damage test and is still
-  damaged. It is not a proven copy.
+- **The copy on the owner's flash drive.** It was damaged on purpose in the damage test and is still
+  damaged. It is not a proven copy until it is written again and verified.
 - The first restore in that test **failed**: the disk filled during the repair copy. Obelisk did not
   check the space first. #102 adds the check; it has tests only, not a second run on hardware.
 - The hand restore was not done from a flash drive, a disc, a tape, a Mac, or by a person who had not
@@ -76,11 +76,11 @@ hardware.
 - The delete gate and the rule that Obelisk removes only its own scratch.
 - Sign-in, one process per data folder, download tickets.
 - Hand restore of public, private and spanned packages with GNU `tar` on Linux and `tar` on Windows, on every push.
-- par2 repair, mirror, "back up changes", plans, Adopt, Compare, Card Check.
+- par2 repair, plans, Compare, Card Check; mirror, "back up changes" and Adopt with the limits listed in section 3.
 - Key writes and key placement rules (without real keystore drives).
 - The rewritten screens, checked by automated tests.
 - [#102](https://github.com/nathansottung/obelisk/pull/102) (repair space check) and [#109](https://github.com/nathansottung/obelisk/pull/109) (one outcome for every check).
-- Builds for six targets (Windows, Linux and macOS, x64 and ARM). Only the Windows build has been run by a person.
+- Builds for six targets (Windows, Linux and macOS, x64 and ARM). Only the Windows x64 build has been run by a person.
 
 ## 3. Questionable (works, with caveats)
 
@@ -104,14 +104,15 @@ One line each; the detail is in [KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
 ## 4. Not ready
 
-- **Encryption and keys (M5).** Do not encrypt real data. The Keys page has no button to create the first keystores, so an encrypted build on a new setup refuses; a put-away keystore drive is not recognised ([#43](https://github.com/nathansottung/obelisk/issues/43)); there is no key test ([#45](https://github.com/nathansottung/obelisk/pull/45)); a new key has no offline copy. [Section](docs/KNOWN_ISSUES.md#keys-since-pr-42).
+- **Encryption and keys (M5).** Do not encrypt real data. The Keys page has no button to create the first keystores, so an encrypted build on a new setup refuses; a put-away keystore drive is not recognised ([#43](https://github.com/nathansottung/obelisk/issues/43)); there is no key test (D122, after [#45](https://github.com/nathansottung/obelisk/pull/45)); a new key has no offline copy. [Section](docs/KNOWN_ISSUES.md#keys-since-pr-42).
 - **Tape (M4) and Blu-ray:** not proven on any drive or disc ([AUDIT-2026-12-deferred-checks.md](docs/review/AUDIT-2026-12-deferred-checks.md)).
+- **The Docker image** is published with each release but is not tested ([ROADMAP.md](docs/ROADMAP.md), "Docker").
+- **A free-space check before a spanned write** ([#65](https://github.com/nathansottung/obelisk/pull/65), open).
 - **A whole check of a spanned set** ([#38](https://github.com/nathansottung/obelisk/issues/38)).
 - **A restore space estimate.** Only the repair check exists (#102).
-- **macOS and Linux:** untested on real hardware. A Mac cannot be the writing machine, and the container's write path was not tried ([DOGFOOD.md](docs/DOGFOOD.md) section 8).
+- **macOS and Linux:** untested on real hardware. A Mac cannot be the writing machine, and, by reading the code, Obelisk in a container cannot restore or write to a mounted folder on Docker's usual storage ([DOGFOOD.md](docs/DOGFOOD.md), G5).
 - **A drive that carries the catalog**, so a second machine can only adopt it ([DOGFOOD.md](docs/DOGFOOD.md), G3).
-- **Not built:** resumable first scan, scheduled re-checks, a `version` command, 3 million files and 115 TB proof, copy missing, fill gaps, coverage map, alerts, hardware-key encryption. See [ROADMAP.md](docs/ROADMAP.md) and [BUILD-PLAN.md](docs/BUILD-PLAN.md).
-- **Release signing.** The download is not signed.
+- **Not built:** resumable first scan, scheduled re-checks, a `version` command, 3 million files and 115 TB proof, copy missing, fill gaps, coverage map, alerts, hardware-key encryption, decryption proven with other OpenPGP tools (D04), the map, missing-files and orphan views (D22, D23, D123), the TrueNAS app (D14). See [ROADMAP.md](docs/ROADMAP.md) and [BUILD-PLAN.md](docs/BUILD-PLAN.md).
 
 ## Check your download
 
@@ -119,9 +120,9 @@ Each release carries `SHA-256SUMS.txt`, covering the zips and the source archive
 file you downloaded and run:
 
 - Windows (PowerShell): `(Get-FileHash .\obelisk-windows-amd64.zip -Algorithm SHA256).Hash` and compare with the line in `SHA-256SUMS.txt`.
-- Linux or macOS: `sha256sum -c --ignore-missing SHA-256SUMS.txt` (macOS: `shasum -a 256 -c`).
+- Linux or macOS: `sha256sum -c --ignore-missing SHA-256SUMS.txt` (macOS: `shasum -a 256 -c --ignore-missing SHA-256SUMS.txt`).
 
-Signatures: see the release page.
+Signatures: how to check them is added here when signing lands (BUILD-PLAN S.6), before the tag.
 
 ## Getting your files back without Obelisk
 
