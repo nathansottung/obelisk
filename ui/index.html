@@ -548,7 +548,7 @@ const api=async(m,u,b,sig)=>{
     if(pageKey()!==key)return api(m,u,b,sig);
     if(j.sign_in==='token')showTokenSignIn();
     else showOwnerSignIn(j);
-    throw new Error('Sign-in required');
+    throw Object.assign(new Error('Sign-in required'),{shape:{what:'Sign-in is required.',why:'Obelisk refused the request without a session.',todo:'Sign in using the box that opened.'}});
   }
   if(!r.ok){const e=new Error(j.error||r.statusText);e.body=j;throw e}
   return j;};
@@ -603,10 +603,11 @@ const _IMPER=/^(try|check|choose|pick|set|run|start|allow|type|open|wait|move|fr
 const _clip=(s,n)=>{const w=String(s||'').trim().split(/\s+/).filter(Boolean);return w.length>n?w.slice(0,n).join(' ')+'…':w.join(' ')};
 const _WHY_DEFAULT='What you asked for did not happen.';
 const _TODO_DEFAULT='Open Details, fix the cause, then try again.';
-function shapeOf(m){
+function shapeOf(m,def){
+  def=def||{};
   if(m&&typeof m==='object'){
     const s=m.shape||(m.body&&m.body.what?m.body:null)||(m.what?m:null);
-    if(s)return{what:_clip(s.what,16),why:_clip(s.why||_WHY_DEFAULT,18),todo:_clip(s.todo||_TODO_DEFAULT,18),detail:String(s.detail||(m.body&&m.body.error)||'').trim(),link:s.link||null,extra:s.extra||''};
+    if(s)return{what:_clip(s.what,16),why:_clip(s.why||def.why||_WHY_DEFAULT,18),todo:_clip(s.todo||def.todo||_TODO_DEFAULT,18),detail:String(s.detail||(m.body&&m.body.error)||'').trim(),link:s.link||null,extra:s.extra||''};
     m=m.message!==undefined?m.message:String(m)}
   const raw=String(m==null?'':m).replace(/\s+/g,' ').trim();
   const parts=raw.match(/.+?(?:[.!?](?=\s+[A-Z“"'(])|$)/g)||[raw];
@@ -616,14 +617,14 @@ function shapeOf(m){
     if(cut>8){const head=first.slice(0,cut).trim();if(head.split(/\s+/).length>=3&&head.split(/\s+/).length<=14){extra.push(first.slice(cut).replace(/^[:;—\s]+/,''));first=head}}}
   const rest=extra.concat(parts.map(p=>p.trim()).filter(Boolean));
   let todo='',ti=-1;
-  for(let i=rest.length-1;i>=0;i--)if(_IMPER.test(rest[i])){ti=i;break}
-  if(ti>=0){todo=rest[ti];rest.splice(ti,1)}
-  return{what:_clip(first.replace(/[:;]$/,'')||'Something went wrong.',16),why:_clip(rest[0]||_WHY_DEFAULT,18),todo:_clip(todo||_TODO_DEFAULT,18),detail:raw,link:null,extra:''}}
-function warnHtml(m,cls){
-  const s=shapeOf(m);
+  for(let i=rest.length-1;i>=0;i--)if(_IMPER.test(rest[i])||/^next:/i.test(rest[i])){ti=i;break}
+  if(ti>=0){todo=rest[ti].replace(/^next:\s*/i,'');rest.splice(ti,1)}
+  return{what:_clip(first.replace(/[:;]$/,'')||'Something went wrong.',16),why:_clip(rest[0]||def.why||_WHY_DEFAULT,18),todo:_clip(todo||def.todo||_TODO_DEFAULT,18),detail:raw,link:null,extra:''}}
+function warnHtml(m,cls,def){
+  const s=shapeOf(m,def);
   return `<div class="wbox${cls?' '+cls:''}" role="alert"><p class="w1">${esc(s.what)}</p><p class="w2">${esc(s.why)}</p><p class="w3">${esc(s.todo)}${s.link?` <a href="${esc(s.link.href)}" style="color:var(--act)">${esc(s.link.text)}</a>`:''}</p>${s.detail?`<details class="wdet"><summary>Details</summary><div class="wraw">${esc(s.detail)}</div></details>`:''}${s.extra}</div>`}
 // A warning or refusal shown inline, in the page. cls: 'warn' for amber, 'small' for a smaller type.
-const wbox=(m,cls)=>warnHtml(m,'inline'+(cls?' '+cls:''));
+const wbox=(m,cls,def)=>warnHtml(m,'inline'+(cls?' '+cls:''),def);
 const errBox=e=>wbox(e);
 // A native confirm or prompt cannot fold, so it keeps the same three lines and sets any detail apart below them.
 const ask3=(s,type)=>{const t=[s.what,s.why,s.todo].join('\n')+(s.detail?'\n\n'+s.detail:'');return type?prompt(t,''):confirm(t)};
@@ -1872,7 +1873,8 @@ async function vVault(){
   const due=dueCount(activeChunks,months);
   const under=activeChunks.filter(c=>currentCopies(c).length>0&&verifiedCopies(c)<required).length;
   const drifted=activeCs.filter(c=>c.drift&&c.drift.changes>0);
-  const driftBanner=`<div class="panel" style="border-left:3px solid var(--bad)"><b>Unresolved drift:</b> ${drifted.map(c=>`<a href="#" data-call="vDrift" data-args="${callArgs(c.id,c.name)}" style="color:var(--act)">${esc(c.name)} (${c.drift.changes})</a>`).join(' · ')} — sources changed since backup.</div>`;
+  const driftBanner=drifted.length?wbox({what:'Sources changed since the last backup.',why:'Your backups no longer match them.',todo:'Open each archive below to review.',
+    extra:'<div style="margin-top:4px">'+drifted.map(c=>`<a href="#" data-call="vDrift" data-args="${callArgs(c.id,c.name)}" style="color:var(--act)">${esc(c.name)} (${c.drift.changes})</a>`).join(' · ')+'</div>'}):'';
   const searchPanel=`<div class="panel"><h2>Find a file — path, hash, extension, protection status</h2>
     <div class="dim" style="font-size:11.5px;margin:-4px 0 8px">Searches the catalog, so it also finds files on drives that are not plugged in.</div>
     <div class="row">
@@ -1895,7 +1897,7 @@ async function vVault(){
   let h=`${hdr('Archives','your data, organized — every file checked at the source','vault')}
   ${searchPanel}
   ${drifted.length?driftBanner:''}
-  ${under?`<div class="panel" style="border-left:3px solid var(--bad)"><b>${under}</b> package${under>1?'s are':' is'} under-protected — fewer than ${required} verified copies. Write another copy to a volume in a different location.</div>`:''}
+  ${under?wbox({what:under+' package'+(under>1?'s have':' has')+' too few verified copies.',why:'Fewer than '+required+' verified copies exist.',todo:'Write another copy to a volume elsewhere.'}):''}
   ${due?`<div class="panel" style="border-left:3px solid #9a7a10"><b>${due}</b> verified package${due>1?'s':''} due for re-verification (older than ${months} months). Open <a href="#packages" style="color:var(--act)">Packages → Verify a medium</a> and re-check the tape/disc.</div>`:''}
   <div class="panel"><div class="row">
     <input id="newname" placeholder="New archive name (e.g. Family Archive or Client Work)" style="flex:1;min-width:220px">
@@ -1973,15 +1975,15 @@ async function removeDlg(id,name){
   let info; try{info=await api('GET','/api/collections/'+id+'/removal-info');}catch(e){toast(e,1);return;}
   _rmExportDir='';
   const guarded=info.guarded;
-  const consequence=guarded
-    ? `This forgets where <b>${commaN(info.files)}</b> file${info.files===1?' is':'s are'} stored. Your files and your <b>${commaN(info.volumes)}</b> ${info.volumes===1?'volume':'volumes'} are untouched, but this app will no longer know what is on them.`
-    : `This archive has no packages — removing it just clears a test or a mistake. Your files on disk are untouched.`;
+  const consequence=wbox(guarded
+    ? {what:'This forgets where '+commaN(info.files)+' file'+(info.files===1?' is':'s are')+' stored.',why:'Your files and volumes stay, but Obelisk will not know what is on them.',todo:'Save a Structure Export, then type the name.',detail:'Your '+commaN(info.volumes)+' '+(info.volumes===1?'volume is':'volumes are')+' untouched.'}
+    : {what:'This archive has no packages.',why:'Removing it just clears a test or a mistake.',todo:'Type the name to confirm.',detail:'Your files on disk are untouched.'});
   const exportRow=guarded?`<label style="margin-top:12px">Save a fresh Structure Export first — required</label>
     <div class="dim" style="font-size:11px;margin-bottom:4px">A record of every file's hash and where it lives, so you keep a note of what was on those media. It holds no file content, but it lists your file and folder names, so keep it private.</div>
     <div class="row"><input id="rm_exp" class="mono" placeholder="no folder chosen yet" style="flex:1" readonly>
       <button type="button" class="btn ghost" data-call="rmPickExport" data-args="${callArgs(id,name)}">Choose folder &amp; save…</button></div>`:'';
   dlg(`<h1>Remove “${esc(name)}”</h1>
-    <div class="panel" style="border-left:3px solid var(--bad);background:rgba(160,49,35,.06)">${consequence}</div>
+    ${consequence}
     ${exportRow}
     <label style="margin-top:12px">Type the archive's name to confirm</label>
     <input id="rm_name" placeholder="${esc(name)}" autocomplete="off" data-input-call="rmToggle" data-args="${callArgs(name,guarded)}">
@@ -1989,7 +1991,7 @@ async function removeDlg(id,name){
     <div class="row" style="margin-top:14px"><button class="btn" id="rm_go" disabled style="background:var(--bad);border-color:var(--bad);color:#fff" onclick="go()">Remove permanently</button></div>`,
   async()=>{
     const r=await confirmDestructive('archive-remove',{id,confirm_name:(($('#rm_name')||{}).value||''),export_dir:_rmExportDir});
-    if(!r)throw new Error('Nothing removed');
+    if(!r)throw Object.assign(new Error('Nothing removed'),{shape:{what:'Nothing was removed.',why:'The confirmation was not completed.',todo:'Try again and type the word shown.'}});
     const cc=(r&&r.counts)||{};
     toast(`Removed — forgot ${commaN(cc.files||0)} file record(s); kept ${commaN(cc.packages||0)} package(s) on your media.`);
     vVault();
@@ -2356,7 +2358,8 @@ function bcPreviewHTML(d){
   if(d.already_current)return '<div style="color:var(--ok)">✓ Already current — nothing new to back up to this volume.</div>';
   let h=`<div style="font-size:14px"><b>${commaN(d.files)}</b> file(s) · <b>${GB(d.bytes)} GB</b> to copy <span class="dim">· as ${d.mode==='package'?'media-sized packages (tape/optical)':'plain files (mirror)'}</span></div>`;
   if((d.roles||[]).length)h+=`<div class="dim" style="font-size:11.5px;margin-top:4px">${d.roles.map(r=>`${BC_ROLE[r.role]||r.role}: ${commaN(r.files)} (${GB(r.bytes)} GB)`).join(' · ')}</div>`;
-  if(d.free_known)h+=`<div style="margin-top:6px;font-size:12px;color:${d.fits?'var(--ok)':'var(--bad)'}">${d.fits?'✓ Fits':'✗ Too big'} — needs ${GB(d.bytes)} GB, ${GB(d.free_bytes)} GB free on the destination.</div>`;
+  if(d.free_known)h+=d.fits?`<div style="margin-top:6px;font-size:12px;color:var(--ok)">✓ Fits — needs ${GB(d.bytes)} GB, ${GB(d.free_bytes)} GB free on the destination.</div>`
+      :wbox({what:'The package is too big for the destination.',why:'It needs '+GB(d.bytes)+' GB and '+GB(d.free_bytes)+' GB is free.',todo:'Free space, or choose another drive.'},'small');
   else if(d.mode!=='package')h+=`<div class="dim" style="margin-top:6px;font-size:11.5px">Enter a destination folder to check it fits.</div>`;
   if(d.mode==='package')h+=`<div class="dim" style="margin-top:6px;font-size:11.5px">Tape/optical: this plans the delta into packages; build &amp; write them from <b>Packages</b> to land verified copies.</div>`;
   return h;
@@ -2385,7 +2388,7 @@ async function vDrift(id,name){
     <span class="stamp ${changes||c.unknown?'FAILED':'VERIFIED'}">${changes} changes${c.unknown?' · '+c.unknown+' unknown':''}</span>
     <span class="dim">unchanged ${c.unchanged||0} · <span title="present on disk, not yet in any package">unarchived ${c.new||0}</span> · modified ${c.modified||0} · missing ${c.missing||0} · moved ${c.moved||0} · <span title="in a folder or file the rescan could not read">unknown ${c.unknown||0}</span></span>
     ${infoTotal?`<span class="dim">informational (excluded): ${infoTotal}</span>`:''}</div>
-    ${(d.unread||[]).length?`<div style="font-size:12.5px;margin-top:6px;color:var(--bad)">Could not read: ${d.unread.slice(0,5).map(esc).join(', ')}${d.unread.length>5?', …':''}. Packaged files there are Unknown, not Missing; reconnect or fix access and rescan.</div>`:''}</div>
+    ${(d.unread||[]).length?wbox({what:'Some files could not be read.',why:'Packaged files there are Unknown, not Missing.',todo:'Reconnect or fix access, then rescan.',detail:d.unread.slice(0,5).join('\n')+(d.unread.length>5?'\n…':'')},'small'):''}</div>
   <div class="panel"><h2>By file type — different types mean different things</h2>`;
   const rows=(d.by_ext||[]).filter(e=>!e.informational);const inf=(d.by_ext||[]).filter(e=>e.informational);
   if(!rows.length&&!inf.length)h+='<div class="empty">No differences — sources match the backup.</div>';
@@ -2681,7 +2684,7 @@ function renderPlanResult(r,adv){
     <div style="font-size:15px">This plan: <b>${pl.packages??n}</b> package(s) → <b>${pl.media_count??'?'}</b> media of <b>${esc(pl.media_kind||'?')}</b>.</div>
     <div style="margin-top:6px">Largest package: <b>${GBn(pl.largest_package_bytes)} GB</b>.</div>
     ${r.drive?(r.drive.fits?`<div style="margin-top:6px">These ${r.drive.packages} package(s) take about <b>${GB(r.drive.total_bytes)} GB</b>; ${esc(planDriveText({label:r.drive.label,path:r.drive.path,free_bytes:r.drive.free_bytes}))}.</div>`
-      :`<div style="margin-top:6px;color:var(--bad)">These ${r.drive.packages} packages need about <b>${GB(r.drive.total_bytes)} GB</b> together, but ${esc(planDriveText({label:r.drive.label,path:r.drive.path,free_bytes:r.drive.free_bytes}))}. Each is sized for the whole drive, so write them to different drives.</div>`):''}
+      :wbox({what:'These packages do not fit on one drive together.',why:r.drive.packages+' packages need about '+GB(r.drive.total_bytes)+' GB.',todo:'Write them to different drives.',detail:planDriveText({label:r.drive.label,path:r.drive.path,free_bytes:r.drive.free_bytes})+'. Each is sized for the whole drive.'},'small')):''}
     ${stagingNeedHTML(adv&&adv.staging_dir, adv&&adv.staging_free_bytes, pl.largest_staging_peak_bytes, pl.verdict)}
     ${sp.length?`<div class="dim" style="margin-top:6px">${sp.length} oversized file(s) will span multiple media.</div>`:''}
     <div class="row" style="margin-top:12px"><button class="btn" onclick="loc('packages')">Go to Packages →</button>
@@ -2867,9 +2870,9 @@ let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
   const p=$('#d1')&&$('#d1').value.trim();const el=$('#dwarn');if(!el)return;
   if(!p){el.innerHTML='';return}
   try{const adv=await api('GET',`/api/space-advice?chunk_id=${id}&dest=${encodeURIComponent(p)}`);const d=adv.dest||{};
-    el.innerHTML=(d.same_disk_as_source?`<div style="color:var(--warn);font-size:12px;margin:4px 0">This is the same disk as your original files. If it fails, you lose both. Pick another drive.</div>`:'')
+    el.innerHTML=(d.same_disk_as_source?wbox({what:'This is the same disk as your original files.',why:'If it fails, you lose both.',todo:'Pick another drive.'},'warn small'):'')
       +`<div class="dim" style="font:12px var(--mono);margin:4px 0">destination · needs ≥ <b>${GBn(d.package_bytes)} GB</b> · has ${GBn(d.free_bytes)} GB ${spaceChip(d.verdict)}</div>`
-      +(d.verdict==='red'?`<div style="color:var(--bad);font-size:12px">Not enough room on the destination — free space, or pick another drive.</div>`:'');
+      +(d.verdict==='red'?wbox({what:'There is not enough room on the destination.',why:'The package will not fit.',todo:'Free space, or pick another drive.'},'small'):'');
   }catch(e){el.innerHTML=''}
 },300)}
 // verifyToast says the server's own message when a check found something about the
@@ -3136,7 +3139,7 @@ function tapeAlertsHtml(alerts){if(!alerts||!alerts.length)return '';
 function tapeHealthBody(th){
   let h=`<div class="row" style="gap:16px;flex-wrap:wrap;align-items:baseline">
     <div style="font-size:15px;font-weight:600;color:${TAPE_SEV[th.severity]||''}">${esc(th.summary||'')}</div></div>`;
-  if(th.cleaning_recommended)h+=`<div style="margin-top:6px;color:var(--warn);font-weight:600">Cleaning cartridge recommended.</div>`;
+  if(th.cleaning_recommended)h+=wbox({what:'The tape drive needs cleaning.',why:'The drive itself reports it.',todo:'Use a cleaning cartridge.'},'warn small');
   const stats=[];
   if(th.vendor||th.product)stats.push([th.vendor,th.product].filter(Boolean).join(' '));
   if(th.serial)stats.push('S/N '+th.serial);
@@ -3286,11 +3289,11 @@ async function loadVolSnapshot(id){
     <div class="dim" style="font-size:12px;margin-bottom:8px">${commaN(s.total_files)} files · ${GB(s.total_bytes)} GB${s.unreadable?` · ${s.unreadable} unreadable`:''}${s.serial?` · S/N ${esc(s.serial)}`:''}. The full tree, hashes, dates &amp; roles are queryable with the drive back in the box.</div>`;
   // A partial scan: what the unread folders hold is unknown, not missing.
   if(s.scan==='partial'){const uf=s.unreadable_folders||[];
-    h+=`<div style="font-size:12.5px;margin:3px 0;color:var(--bad)">Partial scan: ${commaN(uf.length)} folder(s) and ${commaN((s.unreadable_files||[]).length)} file(s) could not be read. What they hold is unknown.${uf.length?' Not read: '+uf.slice(0,5).map(g=>esc(g.rel_path)+' ('+esc(g.reason)+')').join(', ')+(uf.length>5?', …':''):''}</div>`;}
+    h+=wbox({what:commaN(uf.length)+' folder(s) and '+commaN((s.unreadable_files||[]).length)+' file(s) could not be read.',why:'What they hold is unknown, not missing.',todo:'Fix access, then scan the drive again.',detail:uf.length?'Not read: '+uf.slice(0,5).map(g=>g.rel_path+' ('+g.reason+')').join(', ')+(uf.length>5?', …':''):''},'small');}
   else if(!s.scan)h+=`<div class="dim" style="font-size:11.5px;margin:3px 0">This snapshot was taken before Obelisk recorded unread folders, so whether it is complete is not known.</div>`;
   // Report warnings (mirror / duplicate / critical-catalog).
   for(const n of (rep.notes||[])){const risk=/AT RISK/i.test(n);
-    h+=`<div style="font-size:12.5px;margin:3px 0;color:${risk?'var(--bad)':'var(--ink-2)'}">${risk?'':'• '}${esc(n)}</div>`;}
+    h+=risk?wbox(n,'small',{why:'Obelisk flagged this as at risk.',todo:'Open Details for the full note.'}):`<div style="font-size:12.5px;margin:3px 0;color:var(--ink-2)">• ${esc(n)}</div>`;}
   // Role breakdown bar.
   if((rep.roles||[]).length){h+=`<div style="margin:10px 0">`;
     const tot=s.total_bytes||1;
@@ -3382,7 +3385,7 @@ function verifyMirrorDlg(id,label){dlg(`<h1>Re-verify mirror — ${esc(label)}</
 function sealBanner(v){
   const seals=(v.finalizations||[]);
   if(!v.sealed){const last=seals.filter(f=>f.action==='UNSEALED').slice(-1)[0];
-    return last?`<div class="panel" style="border-left:3px solid var(--warn)"><b>Unsealed</b> <span class="dim">· ${esc((last.at||'').slice(0,10))} by ${esc(last.by||'?')} — ${esc(last.force_reason||'')}. Writes are enabled; finalize again when the box is closed.</span></div>`:'';}
+    return last?wbox({what:'This volume was unsealed.',why:'Writes to it are allowed again.',todo:'Finalize it again when the box is closed.',detail:(last.at||'').slice(0,10)+' by '+(last.by||'?')+' — '+(last.force_reason||'')},'warn'):'';}
   const f=seals.filter(x=>x.action==='SEALED').slice(-1)[0]||{};
   return `<div class="panel" style="border-left:3px solid var(--blue)">
     <div style="font-size:15px;font-weight:600;color:var(--blue)">SEALED — ready to store away</div>
@@ -3411,12 +3414,11 @@ let fzT;function fzPreview(id){clearTimeout(fzT);fzT=setTimeout(async()=>{
     const as=r.assessment||{};el.innerHTML=fzChecksHTML(as);const go=$('#fz_go');
     if(as.ok){go.disabled=false;$('#fz_force').innerHTML='';}
     else{go.disabled=true;
-      $('#fz_force').innerHTML=`<div class="panel" style="border-left:3px solid var(--bad);margin-top:10px">
-        <b>Preconditions not met.</b> You may override — the override is <b>audit-logged</b>.
-        <label>Type the volume label “${esc(_fzLabel)}” to confirm a FORCED seal</label>
+      $('#fz_force').innerHTML=`${wbox({what:'This volume is not ready to seal.',why:'You may seal it anyway; the override is audit-logged.',todo:'Fix what is listed, or force the seal below.',
+        extra:`<label>Type the volume label “${esc(_fzLabel)}” to confirm a FORCED seal</label>
         <input id="fz_confirm" class="full" oninput="fzForceToggle()">
         <label>Reason for the override (recorded in the seal record)</label><input id="fz_reason" class="full" oninput="fzForceToggle()">
-        <div class="row" style="margin-top:10px"><button class="btn danger" id="fz_force_go" onclick="doFinalize(${id},true)" disabled>Force seal &amp; open label</button></div></div>`;}
+        <div class="row" style="margin-top:10px"><button class="btn danger" id="fz_force_go" onclick="doFinalize(${id},true)" disabled>Force seal &amp; open label</button></div>`})}`;}
   }catch(e){el.innerHTML=errBox(e);$('#fz_go').disabled=true}
 },300)}
 function fzForceToggle(){const c=($('#fz_confirm')||{}).value||'';const rs=(($('#fz_reason')||{}).value||'').trim();
@@ -3762,8 +3764,8 @@ function destNotes(j){const n=(j&&j.result&&j.result.destination_notes)||[];
 // that matched beside missing repair files.
 function jobMessages(r){
   const says=(Array.isArray(r.results)?r.results:[]).map(x=>x.message).filter(Boolean);
-  const line=t=>`<div style="font-size:11.5px;margin-top:3px;color:var(--warn)">${/Warning:/.test(t)?'':'Warning: '}${esc(t)}</div>`;
-  return says.slice(0,20).map(line).join('')+(says.length>20?line(`and ${says.length-20} more; see each package's verify history.`):'')}
+  const line=t=>wbox(String(t).replace(/^Warning:\s*/,''),'warn small',{why:'The check found something to note.',todo:'Open Details for the full note.'});
+  return says.slice(0,20).map(line).join('')+(says.length>20?wbox({what:'And '+(says.length-20)+' more notes.',why:'Only the first 20 are shown.',todo:'See each package\'s verify history.'},'warn small'):'')}
 // jobLabel is the job's label without the message jobArtifact shows below it.
 function jobLabel(j){const m=j.kind==='incremental'&&j.status==='COMPLETED'&&j.result&&j.result.message;
   return m?(j.label||'').replace(' — '+m,()=>''):(j.label||'')}
@@ -3787,8 +3789,8 @@ function repairedLine(r){return r&&r.repair_note?`<div style="font-size:11.5px;m
 // Each adopted package a check left without credit, why, and what to do; and what a
 // restore has to warn about.
 function lostCredit(r){
-  const line=(name,text)=>`<div style="font-size:11px;margin-top:2px;color:var(--warn)">${name?`<span class="mono">${esc(name)}</span>: `:''}${esc(text)}</div>`;
-  return (r.results||[]).filter(p=>p.reason).map(p=>line(p.chunk,p.reason+'.')).join('')+(r.warnings||[]).map(w=>line('',w)).join('')}
+  const line=(name,text,def)=>wbox((name?name+': ':'')+text,'warn small',def);
+  return (r.results||[]).filter(p=>p.reason).map(p=>line(p.chunk,p.reason+'.',{why:'It does not count as a verified copy.',todo:'Open Details for what to do.'})).join('')+(r.warnings||[]).map(w=>line('',w,{why:'The restore finished, with a warning.',todo:'Open Details for the full text.'})).join('')}
 // What an adoption proved. Every package it could not credit is named with the reason.
 function adoptResult(r){
   const name={verified:'✓ verified',not_verified:'not verified',damaged:'✗ DAMAGED'},col={verified:'ok',not_verified:'warn',damaged:'bad'};
@@ -3796,7 +3798,7 @@ function adoptResult(r){
   for(const p of [...(r.adopted||[]),...(r.not_added||[]),...(r.skipped_duplicate||[])].filter(p=>p.state&&p.state!=='verified'))
     h+=`<div class="dim" style="font-size:11px;margin-top:2px"><span style="color:var(--${col[p.state]})">${name[p.state]}</span> <span class="mono">${esc(p.name)}</span>: ${esc(p.reason)}.${p.duplicate_of?'':p.id?' It is listed, and does not count as a verified copy.':' It was not added to the catalog.'}</div>`;
   const bare=(r.adopted||[]).filter(p=>p.repair_files==='unrecorded').length;
-  if(bare)h+=`<div style="font-size:11px;margin-top:2px;color:var(--warn)">Warning: the repair files (par2) of ${bare} verified package(s) are not on record, so they are not checked, and damage to these copies may not be repairable.</div>`;
+  if(bare)h+=wbox({what:'The repair files of '+bare+' verified package(s) are not on record.',why:'They are not checked, so damage may not be repairable.',todo:'Open the package for what to do.',detail:'Repair files (par2) were written before Obelisk recorded them, or the package was adopted.'},'warn small');
   return h}
 // Honesty on the Jobs row: plainly name what a job WRITES and where — by kind, so
 // it's true whether the job is running or done. A concrete output path (from the
@@ -4066,7 +4068,7 @@ async function waitJob(jobId,onPoll){
       throw err;}
     // INTERRUPTED is terminal too: the process that owned this job is gone and it can
     // never reach COMPLETED, so waiting on it is waiting forever.
-    if(j&&j.status==='INTERRUPTED')throw new Error('This job was interrupted and did not finish.');
+    if(j&&j.status==='INTERRUPTED')throw Object.assign(new Error('This job was interrupted and did not finish.'),{shape:{what:'This job was interrupted and did not finish.',why:'Its work may be incomplete.',todo:'Check Jobs, then run it again.'}});
     await sleep(700)}}
 let dockTimer=null, dockBanner=null;
 async function vDock(){
@@ -4099,7 +4101,7 @@ function renderDock(d){
     h+=`<div class="panel" style="border:2px solid ${bcol};background:rgba(60,180,90,.08)"><div style="font-size:20px;font-weight:700">✓ ${esc(banner.message||'DONE')}</div>
     <div class="dim" style="margin-top:4px">${esc(banner.detail||'')}</div>`;
     for(const n of (banner.notes||[])){const risk=/AT RISK/i.test(n);
-      h+=`<div style="margin-top:6px;font-size:12.5px;color:${risk?'var(--bad)':'var(--ink-2)'}">${risk?'':'• '}${esc(n)}</div>`;}
+      h+=risk?wbox(n,'small',{why:'Obelisk flagged this as at risk.',todo:'Open Details for the full note.'}):`<div style="margin-top:6px;font-size:12.5px;color:var(--ink-2)">• ${esc(n)}</div>`;}
     h+=`</div>`;}
   h+=`<div class="panel"><div class="row" style="align-items:center;gap:10px">
     <div style="flex:1"><b>Session #${ds.id}</b> <span class="dim">· started ${esc((ds.started_at||'').slice(0,10))} · ${(ds.drives_processed||[]).length} drive(s)</span></div>
@@ -4239,7 +4241,7 @@ function whereRow(r){
   else if(r.paths&&r.paths.length)paths=`<div class="setinfo" style="margin-top:5px">${r.paths.map(esc).join('<br>')}</div>`;
   else if(r.paths)paths=`<div class="dim" style="font-size:11.5px;margin-top:4px">none registered yet</div>`;
   const note=r.note?`<div class="dim" style="font-size:11.5px;margin-top:4px">${esc(r.note)}</div>`:'';
-  const warn=(r.missing&&r.warn)?`<div style="font-size:11.5px;color:var(--warn);margin-top:4px"><b>Warning:</b> ${esc(r.warn)}</div>`:'';
+  const warn=(r.missing&&r.warn)?wbox(r.warn,'warn small',{why:'Something this program uses is missing.',todo:'Open Details for what to do.'}):'';
   return `<div class="wrow"><div class="wname">${esc(r.name)}</div><div class="wwhat">${esc(r.what)}</div>${paths}${note}${warn}</div>`;
 }
 
@@ -4338,9 +4340,8 @@ function ccRender(res,path,job){
   if(exclN)why.push(`<b>${commaN(exclN)}</b> hidden item(s) <b>were not checked</b>`);
   const sum=ccSummary(res);
   let banner;
-  if(incomplete)banner=`<div class="ccban ccstop"><span class="ccdnf">✕ INCOMPLETE</span>
-    Part of this card was not checked, so these counts do not cover all of it:
-    <ul>${why.map(w=>`<li>${w}</li>`).join('')}</ul>${sum?`<div>${esc(sum)}</div>`:''}</div>`;
+  if(incomplete)banner=wbox({what:'INCOMPLETE — part of this card was not checked.',why:'These counts do not cover all of it.',todo:'Fix access to what is listed, then check again.',
+    detail:why.map(w=>w.replace(/<[^>]*>/g,'')).join('\n'),extra:sum?`<div style="margin-top:6px">${esc(sum)}</div>`:''});
   else if(noN)banner=`<div class="ccban ccbad">${esc(sum)}</div>`;
   else if(tot)banner=`<div class="ccban ccok">${esc(sum)}</div>`;
   else banner=`<div class="ccban ccneutral">No files found on ${esc(path)}.</div>`;
@@ -4815,7 +4816,7 @@ function stagingWhy(c){return c.status==='missing'?'The staging folder '+c.path+
 // Said once, with the button: how many empty folders the click makes.
 let _stagingShown=null; // the folder the page is offering to make, as the server described it
 function stagingMissingHTML(c){const n=(c.parents||0)+1;_stagingShown={path:c.path,folder:c.folder};
-  return `<span style="color:var(--warn)">This folder does not exist yet:</span> <span class="mono">${esc(c.folder)}</span><br>Creating it makes ${n===1?'1 empty folder':n+' empty folders ('+(n-1)+' above it too)'}; nothing that exists is changed. ${c.hint?esc(c.hint)+' ':''}<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px" data-call="stagingCreate">Create this folder</button>`}
+  return wbox({what:'This folder does not exist yet.',why:'Creating it makes '+(n===1?'1 empty folder':n+' empty folders ('+(n-1)+' above it too)')+'; nothing that exists is changed.',todo:'Use Create this folder, then save.',detail:c.folder+(c.hint?'\n'+c.hint:''),extra:`<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px" data-call="stagingCreate">Create this folder</button>`},'warn small')}
 // The only place a staging folder is made: the user's click on "Create this folder". It makes
 // the empty folder(s), then saves the settings. A refusal or failure shows the real reason and
 // saves nothing.
@@ -4851,8 +4852,8 @@ async function stagingSpace(){
     else{let t=stagingWhy(c);
       // A relative setting saved before: it still works, from where Obelisk was started.
       if(c.relative&&path===(($('#st')||{}).defaultValue||'').trim())t+=' Builds now use this folder relative to where Obelisk was started.';
-      el.innerHTML=`<span style="color:var(--warn)">${esc(t)}</span>`}
-  }catch(e){if(stale())return;el.innerHTML=`<span style="color:var(--bad)">${esc(e.message)}</span>`}
+      el.innerHTML=wbox(t,'warn small',{why:'Builds need a staging folder they can write to.',todo:'Choose another folder.'})}
+  }catch(e){if(stale())return;el.innerHTML=errBox(e)}
 }
 async function escrowStatus(){
   const el=$('#escrowStat');if(!el)return;
@@ -5062,7 +5063,7 @@ function appBackupDlg(){
   async()=>{
     const dest=need('abdest',{what:'No folder is chosen for the backup.',why:'The backup file has nowhere to be saved.',todo:'Choose a folder, then back up.'});
     const keys=!!($('#abkeys')&&$('#abkeys').checked);
-    if(keys&&!ask3({what:'Your encryption keystores would go in this backup.',why:'Anyone with the file could decrypt your archives.',todo:'Press OK only for a backup you will keep private.'}))throw new Error('cancelled');
+    if(keys&&!ask3({what:'Your encryption keystores would go in this backup.',why:'Anyone with the file could decrypt your archives.',todo:'Press OK only for a backup you will keep private.'}))throw Object.assign(new Error('cancelled'),{shape:{what:'The backup was cancelled.',why:'You did not agree to include the keystores.',todo:'Start again and choose whether to include them.'}});
     if(!(await destGate(dest,true)))throw destNo('No backup written',dest);
     await api('POST','/api/appbackup/export',{dest_dir:dest,include_keys:keys});
     toast('Backup started — see Jobs for the file it writes','long');loc('jobs');
@@ -5092,14 +5093,14 @@ function appRestoreDlg(){
   async()=>{
     const p=need('arpath',{what:'No backup file is chosen.',why:'There is nothing to restore without it.',todo:'Choose the file, then restore.'});
     const r=await confirmDestructive('appbackup-restore',{tar_path:p}).finally(restoreNotice);
-    if(!r)throw new Error('Nothing restored');
+    if(!r)throw Object.assign(new Error('Nothing restored'),{shape:{what:'Nothing was restored.',why:'The confirmation was not completed.',todo:'Try again and type the word shown.'}});
     appRestoreSummary(r);
   });
 }
 // A restore that was interrupted (restore_notice.go): shown above every page until it
 // is dismissed or a restore finishes.
 async function restoreNotice(){let h=null;try{h=await api('GET','/api/health')}catch(e){return}
-  $('#rnotice').innerHTML=h&&h.restore_notice?`<div class="advnote" style="margin:18px 34px 0;max-width:1092px;overflow-wrap:anywhere"><b>Warning:</b> ${esc(h.restore_notice)}
+  $('#rnotice').innerHTML=h&&h.restore_notice?`<div style="margin:18px 34px 0;max-width:1092px;overflow-wrap:anywhere">${wbox(h.restore_notice,'warn',{why:'The restore did not finish cleanly.',todo:'Open Details for the next step.'})}
     <div style="margin-top:6px"><button class="btn ghost" type="button" onclick="dismissRestoreNotice()">Dismiss</button></div></div>`:'';
   return h}
 async function dismissRestoreNotice(){
@@ -5392,14 +5393,13 @@ function quarantineDlg(){dlg(`<h1>Quarantine a path</h1>
     <button class="btn danger" id="q_go" disabled onclick="go()">Quarantine</button></div>`,
   async()=>{const path=need('q_path',{what:'No file or folder is named to set aside.',why:'There is nothing to set aside without it.',todo:'Type or choose its path.'});
     const r=await confirmDestructive('quarantine',{path,reason:$('#q_reason').value.trim()});
-    if(!r)throw new Error('Nothing quarantined');
+    if(!r)throw Object.assign(new Error('Nothing quarantined'),{shape:{what:'Nothing was set aside.',why:'The confirmation was not completed.',todo:'Try again and type the word shown.'}});
     toast('Quarantined — reversible from this screen');vQuarantine()})}
 async function quarantinePreview(){const path=($('#q_path').value||'').trim();const box=$('#q_preview');const go=$('#q_go');
   if(!path){box.innerHTML=wbox({what:'No path is entered.',why:'There is nothing to look at without one.',todo:'Type or choose a path.'});return}
   try{const c=await api('GET','/api/quarantine/consequence?path='+encodeURIComponent(path));
     let inner=`<div style="font-size:12.5px">Would stage <b>${c.is_dir?commaN(c.file_count)+' file(s)':'1 file'}</b> · ${GB(c.total_bytes)} GB into <span class="mono">${esc('_deleted')}</span>.</div>`;
-    if((c.warnings||[]).length){inner+=`<div style="border-left:3px solid var(--bad);padding:6px 10px;margin-top:8px;background:rgba(220,80,80,.08)">`
-      +c.warnings.map(w=>`<div style="font-size:12.5px;font-weight:600">Warning: ${esc(w)} — proceed?</div>`).join('')+`</div>`;}
+    if((c.warnings||[]).length){inner+=c.warnings.map(w=>wbox({what:w,why:'Moving it lowers your protection.',todo:'Go on only if you accept that.'})).join('');}
     else inner+='<div class="dim" style="font-size:11.5px;margin-top:6px">No tracked protection is reduced by this move.</div>';
     box.innerHTML=inner;if(go)go.disabled=false;
   }catch(e){box.innerHTML=errBox(e);if(go)go.disabled=true}}
@@ -5515,10 +5515,10 @@ function importDlg(){dlg(`<h1>Import a portable export</h1>
   <input id="imp_file" type="file" accept=".json,application/json" class="full">
   <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Import</button></div>`,
   async()=>{const fi=$('#imp_file');if(!fi||!fi.files||!fi.files[0])fail('imp_file',{what:'No export file is chosen.',why:'There is nothing to import without it.',todo:'Choose the .json file, then import.'})
-    const txt=await fi.files[0].text();let obj;try{obj=JSON.parse(txt)}catch(e){throw new Error('not valid JSON')}
+    const txt=await fi.files[0].text();let obj;try{obj=JSON.parse(txt)}catch(e){throw Object.assign(new Error('not valid JSON'),{shape:{what:'That file is not valid JSON.',why:'Obelisk can only import its own export files.',todo:'Choose a .json file made by Export.'}})}
     if(obj.format==='obelisk-structure'||obj.format==='mnemosyne-structure'){const r=await api('POST','/api/import/structure',obj);toast('Imported archive “'+r.archive+'” — '+r.files+' file(s)');loc('vault')}
     else if(obj.format==='obelisk-plan'||obj.format==='mnemosyne-plan'){const r=await api('POST','/api/import/plan',obj);toast('Imported plan “'+r.name+'” — '+r.files+' file(s)');loc('plans')}
-    else throw new Error('unrecognized export (expected an Obelisk structure or plan export)')})}
+    else throw Object.assign(new Error('unrecognized export (expected an Obelisk structure or plan export)'),{shape:{what:'That file is not an Obelisk export.',why:'It is neither a structure nor a plan export.',todo:'Choose a file made by Export.'}})})}
 
 /* ---------------- shell ---------------- */
 let dlgGo=null,_dlgSeq=0;
@@ -5606,7 +5606,7 @@ async function cmpShowRun(id){
   let d;try{d=await api('GET','/api/compare/runs/'+id+'?'+cmpQuery()+'&offset='+_cmpView.offset+'&limit=200')}catch(e){box.innerHTML=errBox(e);return}
   const r=d.run,c=r.counts||{},q=cmpQuery();
   let h=`<div class="panel"><h2>${esc(r.other_label)} against ${esc(r.ref_label)} <span class="dim" style="font-size:12px">${esc((r.at||'').slice(0,16).replace('T',' '))}</span></h2>`;
-  if(!r.other_complete||!r.ref_complete)h+=`<div style="font-size:12.5px;color:var(--bad);margin-bottom:6px">One side is a partial scan: files in places it could not read are Unknown, not Missing.</div>`;
+  if(!r.other_complete||!r.ref_complete)h+=wbox({what:'One side is a partial scan.',why:'Files in places it could not read are Unknown, not Missing.',todo:'Scan that side again for a full comparison.'},'small');
   h+='<div class="row" style="gap:6px;flex-wrap:wrap">'+[''].concat(ClassStates()).map(st=>`<button class="btn ${_cmpView.state===st?'':'ghost'}" style="font-size:11.5px;padding:2px 9px" title="${esc(CMP_HINT[st]||'every state')}" onclick="_cmpView.state='${st}';_cmpView.offset=0;cmpShowRun(${r.id})">${st?CMP_LABEL[st]+' '+commaN(c[st]||0):'All '+commaN(r.total)}</button>`).join('')+'</div>';
   h+=`<div class="row" style="gap:8px;margin-top:8px"><input id="cmpQ" placeholder="filter by path" value="${esc(_cmpView.q)}" style="flex:1" onkeydown="if(event.key==='Enter'){_cmpView.q=this.value.trim();_cmpView.offset=0;cmpShowRun(${r.id})}"> <a class="btn ghost" href="${esc(mediaURL('/api/compare/runs/'+r.id+'/export?format=csv'+(q?'&'+q:'')))}" target="_blank">Export CSV</a> <a class="btn ghost" href="${esc(mediaURL('/api/compare/runs/'+r.id+'/export?format=json'+(q?'&'+q:'')))}" target="_blank">Export JSON</a></div>`;
   const rows=d.results||[];
