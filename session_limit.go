@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -185,7 +186,7 @@ func (l *failureLimiter) noteFailure(now time.Time) {
 // shortTokenWarning is what to log at startup for an access token that is easy to
 // guess, or "" for a good one. It never names the token or its length.
 func shortTokenWarning(token string) string {
-	if token == "" || len(token) >= minSafeTokenLength {
+	if token == "" || utf8.RuneCountInString(token) >= minSafeTokenLength {
 		return ""
 	}
 	return "the access token is short.\n" +

@@ -255,6 +255,9 @@ func TestStartup_ShortTokenWarnsWithoutNamingIt(t *testing.T) {
 	if shortTokenWarning(strings.Repeat("x", 20)) != "" || shortTokenWarning("") != "" {
 		t.Fatal("a good or absent token was warned about")
 	}
+	if shortTokenWarning(strings.Repeat("\U0001F512", 7)) == "" { // 7 characters, 28 bytes
+		t.Fatal("a short token of wide characters was not warned about")
+	}
 }
 
 func TestToken_DelayReachesExactlyThreeHundredSecondsAndForgetsAfterQuiet(t *testing.T) {
