@@ -7,14 +7,15 @@ package main
 // Each client address gets ten wrong attempts a minute. After that its attempts are
 // refused for a delay that doubles each time it is earned, up to maxFailureDelay, even
 // when the token is right. A quiet stretch forgives earlier failures, so nobody is
-// locked out for good. One client's mistakes never block another. A ceiling on the
-// whole process slows guessing spread over many addresses. State is in memory.
+// locked out for good. One client's mistakes never block another, so there is no
+// process-wide refusal; a spread of failures is only logged. State is in memory.
 // A session that is already signed in is not affected.
 //
 // An attempt is counted when it starts, before the token is compared, so parallel
 // requests cannot get more tries than the limit.
 
 import (
+	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -30,6 +31,7 @@ const (
 	maxFailureDelay      = 5 * time.Minute
 	failureForgetAfter   = 10 * time.Minute
 	maxTrackedClients    = 1024
+	minSafeTokenLength   = 20
 )
 
 // attemptBucket counts the attempts of one client, or of the whole process.
@@ -95,10 +97,12 @@ func (b *attemptBucket) idle(now time.Time) bool {
 }
 
 type failureLimiter struct {
-	mu      sync.Mutex
-	clients map[string]*attemptBucket
-	shared  attemptBucket // clients beyond maxTrackedClients
-	global  attemptBucket
+	mu        sync.Mutex
+	clients   map[string]*attemptBucket
+	lastPrune time.Time
+	failures  []time.Time // every client's failures in the last minute, for one log line
+	lastNote  time.Time
+	logf      func(string, ...any) // nil means log.Printf
 }
 
 // begin counts an attempt by client key. A positive wait means it is refused and
@@ -110,48 +114,100 @@ func (l *failureLimiter) begin(key string, now time.Time) (wait time.Duration, d
 		l.clients = map[string]*attemptBucket{}
 	}
 	b := l.clients[key]
-	if b == nil {
-		if len(l.clients) >= maxTrackedClients {
-			for k, c := range l.clients {
-				if c.idle(now) {
-					delete(l.clients, k)
-				}
-			}
+	if b != nil {
+		if w := b.wait(now, maxFailuresPerWindow); w > 0 { // before any pruning
+			return w, nil
 		}
-		if len(l.clients) >= maxTrackedClients {
-			b = &l.shared
-		} else {
-			b = &attemptBucket{}
-			l.clients[key] = b
-		}
-	}
-	if w := l.global.wait(now, maxGlobalFailures); w > 0 {
-		return w, nil
-	}
-	if w := b.wait(now, maxFailuresPerWindow); w > 0 {
-		return w, nil
+	} else {
+		l.makeRoom(now)
+		b = &attemptBucket{}
+		l.clients[key] = b
 	}
 	b.recent = append(b.recent, now)
-	l.global.recent = append(l.global.recent, now)
 	return 0, func(ok bool) {
 		l.mu.Lock()
 		defer l.mu.Unlock()
 		if ok {
 			b.refund()
-			l.global.refund()
 			return
 		}
 		b.fail(now, maxFailuresPerWindow)
-		l.global.fail(now, maxGlobalFailures)
+		l.noteFailure(now)
 	}
 }
 
-// clientKey is the host part of the connection's address.
+// makeRoom keeps the map under its bound. It forgets idle clients (at most once a
+// second), then, if still full, the client that failed least recently.
+func (l *failureLimiter) makeRoom(now time.Time) {
+	if len(l.clients) < maxTrackedClients {
+		return
+	}
+	if now.Sub(l.lastPrune) >= time.Second {
+		l.lastPrune = now
+		for k, c := range l.clients {
+			if c.idle(now) {
+				delete(l.clients, k)
+			}
+		}
+	}
+	if len(l.clients) < maxTrackedClients {
+		return
+	}
+	oldest, oldestKey := time.Time{}, ""
+	for k, c := range l.clients {
+		if oldestKey == "" || c.lastFailure.Before(oldest) {
+			oldest, oldestKey = c.lastFailure, k
+		}
+	}
+	delete(l.clients, oldestKey)
+}
+
+// noteFailure logs one line, at most once a minute, when wrong tokens arrive from
+// all clients together at more than maxGlobalFailures a minute. It refuses nothing.
+func (l *failureLimiter) noteFailure(now time.Time) {
+	kept := l.failures[:0]
+	for _, t := range l.failures {
+		if now.Sub(t) < failureWindow {
+			kept = append(kept, t)
+		}
+	}
+	l.failures = append(kept, now)
+	if len(l.failures) >= maxGlobalFailures && now.Sub(l.lastNote) >= failureWindow {
+		l.lastNote = now
+		logf := l.logf
+		if logf == nil {
+			logf = log.Printf
+		}
+		logf("many wrong access tokens are arriving from several addresses; each address is slowed on its own")
+	}
+}
+
+// shortTokenWarning is what to log at startup for an access token that is easy to
+// guess, or "" for a good one. It never names the token or its length.
+func shortTokenWarning(token string) string {
+	if token == "" || len(token) >= minSafeTokenLength {
+		return ""
+	}
+	return "the access token is short.\n" +
+		"Short tokens can be guessed, and Obelisk's limit on wrong attempts only slows guessing.\n" +
+		"Set an access token of " + strconv.Itoa(minSafeTokenLength) + " or more characters (OBELISK_AUTH_TOKEN or auth_token in config.json)."
+}
+
+// clientKey is the host part of the connection's address. An IPv6 address counts as
+// its /64, since one machine usually holds a whole /64 of them.
 func clientKey(r *http.Request) string {
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+	host := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
 		return host
 	}
-	return r.RemoteAddr
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String()
 }
 
 // checkToken counts one access-token attempt and reports whether the token was right.

@@ -8,7 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
-	"sync"
+	"strings"
 	"testing"
 	"time"
 )
@@ -183,40 +183,79 @@ func TestToken_ClientsAreCountedSeparately(t *testing.T) {
 	}
 }
 
-func TestToken_GuessesSpreadAcrossAddressesStillHitACeiling(t *testing.T) {
+func TestToken_GuessesSpreadAcrossAddressesNeverBlockACorrectToken(t *testing.T) {
 	f := newLimitFixture(t, limitToken)
-	for i := 0; i < 100; i++ {
+	var lines []string
+	f.auth.badTokens.logf = func(format string, a ...any) { lines = append(lines, fmt.Sprintf(format, a...)) }
+	for i := 0; i < 300; i++ {
 		f.bearerFrom(fmt.Sprintf("10.1.%d.%d:4000", i/200, i%200+1), sessionExchangePath, "wrong")
 	}
-	retryAfter(t, f.bearerFrom("203.0.113.50:4000", sessionExchangePath, limitToken))
-	f.now = f.now.Add(10 * time.Minute)
 	if res := f.bearerFrom("203.0.113.50:4000", sessionExchangePath, limitToken); res.StatusCode != http.StatusOK {
-		t.Fatalf("the ceiling never ended: %d", res.StatusCode)
+		t.Fatalf("a fresh address with the right token: %d", res.StatusCode)
+	}
+	if len(lines) != 1 {
+		t.Fatalf("expected one log line for the spread, got %d: %v", len(lines), lines)
 	}
 }
 
-func TestToken_ParallelGuessesAreCountedBeforeTheyAreChecked(t *testing.T) {
+func TestToken_OneIPv6BlockIsOneClient(t *testing.T) {
 	f := newLimitFixture(t, limitToken)
-	var wg sync.WaitGroup
-	var mu sync.Mutex
-	got := map[int]int{}
-	for i := 0; i < 60; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			res := f.bearer(sessionExchangePath, "wrong")
-			mu.Lock()
-			got[res.StatusCode]++
-			mu.Unlock()
-		}()
+	for i := 0; i < 12; i++ {
+		f.bearerFrom(fmt.Sprintf("[2001:db8:1:2:%x::1]:4000", i+1), sessionExchangePath, "wrong")
 	}
-	wg.Wait()
-	if got[http.StatusUnauthorized] > maxFailuresPerWindowForTest {
-		t.Fatalf("%d wrong guesses were checked; at most %d allowed (%v)", got[http.StatusUnauthorized], maxFailuresPerWindowForTest, got)
+	retryAfter(t, f.bearerFrom("[2001:db8:1:2:ffff::9]:4000", sessionExchangePath, limitToken))
+	if res := f.bearerFrom("[2001:db8:1:3::1]:4000", sessionExchangePath, limitToken); res.StatusCode != http.StatusOK {
+		t.Fatalf("another /64 was blocked: %d", res.StatusCode)
+	}
+	r := &http.Request{RemoteAddr: "[::ffff:192.0.2.5]:80"}
+	if got := clientKey(r); got != "192.0.2.5" {
+		t.Fatalf("IPv4-mapped address keyed as %q", got)
 	}
 }
 
-const maxFailuresPerWindowForTest = 10
+func TestToken_AttemptsAreCountedBeforeTheyAreChecked(t *testing.T) {
+	var l failureLimiter
+	now := time.Unix(1_800_000_000, 0)
+	for i := 0; i < maxFailuresPerWindow; i++ {
+		if w, done := l.begin("c", now); w != 0 || done == nil {
+			t.Fatalf("attempt %d refused", i+1)
+		}
+	}
+	if w, done := l.begin("c", now); w <= 0 || done != nil {
+		t.Fatal("the attempt past the limit was allowed while others were still being checked")
+	}
+}
+
+func TestToken_FullMapForgetsTheLeastRecentFailure(t *testing.T) {
+	var l failureLimiter
+	now := time.Unix(1_800_000_000, 0)
+	for i := 0; i < maxTrackedClients; i++ {
+		_, done := l.begin(fmt.Sprintf("c%d", i), now.Add(time.Duration(i)*time.Millisecond))
+		done(false)
+	}
+	_, done := l.begin("newcomer", now.Add(time.Second))
+	done(true)
+	if len(l.clients) != maxTrackedClients {
+		t.Fatalf("map holds %d", len(l.clients))
+	}
+	if _, ok := l.clients["c0"]; ok {
+		t.Fatal("the least recent failure was kept")
+	}
+}
+
+func TestStartup_ShortTokenWarnsWithoutNamingIt(t *testing.T) {
+	short := "abcdef-ghijk" // 12 characters
+	w := shortTokenWarning(short)
+	if w == "" || strings.Count(w, "\n") != 2 {
+		t.Fatalf("expected a three-line warning, got %q", w)
+	}
+	if strings.Contains(w, short) || strings.Contains(w, "12") {
+		t.Fatalf("the warning names the token or its length: %q", w)
+	}
+	if shortTokenWarning(strings.Repeat("x", 20)) != "" || shortTokenWarning("") != "" {
+		t.Fatal("a good or absent token was warned about")
+	}
+}
 
 func TestToken_DelayReachesExactlyThreeHundredSecondsAndForgetsAfterQuiet(t *testing.T) {
 	f := newLimitFixture(t, limitToken)

@@ -175,6 +175,9 @@ func main() {
 	if token == "" {
 		token = strings.TrimSpace(startupConfig.AuthToken)
 	}
+	if w := shortTokenWarning(token); w != "" {
+		log.Printf("WARNING: %s", w)
+	}
 	if !isLocalhostAddr(addr) && token == "" {
 		log.Fatalf("refusing to bind non-localhost address %q without an auth token.\n"+
 			"Set a strong secret in one of:\n"+
