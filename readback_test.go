@@ -220,7 +220,14 @@ func TestReadBack_UIShowsHowItWasRead(t *testing.T) {
 	if !strings.Contains(body, "result.read_back") || !strings.Contains(body, "After writing, each file was ${esc(rb)}") {
 		t.Error("destNotes does not show the read_back of a job's result")
 	}
-	if !strings.Contains(ui, "${jobArtifact(j)}${destNotes(j)}") {
+	row := ""
+	for _, line := range strings.Split(ui, "\n") {
+		if strings.Contains(line, "esc(jobLabel(j))") && strings.Contains(line, "<tr>") {
+			row = line
+			break
+		}
+	}
+	if !strings.Contains(row, "${destNotes(j)}") {
 		t.Error("the job rows do not show destNotes")
 	}
 }
