@@ -202,9 +202,9 @@ const cases=[
   showOwnerSignIn({program:'obelisk-linux-amd64',windows:false});
   ck(sd.innerHTML.includes('./obelisk-linux-amd64 -signin')&&!sd.innerHTML.includes('.exe'),'Unix command: '+sd.innerHTML);
   showOwnerSignIn({program:"a'; calc; '.exe",windows:true});
-  ck(sd.innerHTML.includes("&amp; '.\\a''; calc; ''.exe'")&&sd.innerHTML.includes('PowerShell'),'PowerShell quoting: '+sd.innerHTML);
+  ck(sd.innerHTML.includes("&amp; &#39;.\\a&#39;&#39;; calc; &#39;&#39;.exe&#39;")&&sd.innerHTML.includes('PowerShell'),'PowerShell quoting: '+sd.innerHTML);
   showOwnerSignIn({program:"a'; calc; '.exe",windows:false});
-  ck(sd.innerHTML.includes("'./a'\\''; calc; '\\''.exe'"),'shell quoting: '+sd.innerHTML);
+  ck(sd.innerHTML.includes("&#39;./a&#39;\\&#39;&#39;; calc; &#39;\\&#39;&#39;.exe&#39;"),'shell quoting: '+sd.innerHTML);
   showOwnerSignIn({program:'C:\\evil\\x.exe',windows:true});
   ck(!sd.innerHTML.includes('evil'),'a folder path reached the command: '+sd.innerHTML);
 
