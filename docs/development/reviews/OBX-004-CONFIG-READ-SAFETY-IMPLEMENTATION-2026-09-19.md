@@ -7,31 +7,31 @@ Branch: fix/obx-004-config-read-safety
 
 Scope: fail-closed existing configuration reads/updates, explicit first-use initialization, checked staging/publication, actual caller error propagation. Preserve OB-006 and PR-01/02/03. Job loading/null-row recovery, source-boundary reconstruction, keystore transactions, ACL overhaul and tar writer remain outside scope.
 
-Evidence directory: C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919 (raw evidence local only). Starting working-file hashes and exact pinned parent copy retained there. Figma preserved, index empty.
+Evidence directory: C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919 (raw evidence local only). Starting working-file hashes and exact pinned parent copy retained there. Figma preserved, index empty.
 
 Planned initialization contract: ordinary LoadConfig/SaveConfig require existing valid JSON; explicit InitializeConfig / startup -init-config provides deliberate first use and refuses damaged existing input. This is a narrow startup compatibility change: a missing file alone is no longer permission to initialize. Optional-field defaults and unknown extension fields in valid input will be preserved.
 
-Check compile-01: FINISHED; native exit 1; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\compile-01-execution.json. Raw logs local only.
+Check compile-01: FINISHED; native exit 1; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\compile-01-execution.json. Raw logs local only.
 
-Check compile-02: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\compile-02-execution.json. Raw logs local only.
+Check compile-02: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\compile-02-execution.json. Raw logs local only.
 
-Check format-write-01: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\format-write-01-execution.json. Raw logs local only.
+Check format-write-01: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\format-write-01-execution.json. Raw logs local only.
 
-Check target-list-01: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\target-list-01-execution.json. Raw logs local only.
+Check target-list-01: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\target-list-01-execution.json. Raw logs local only.
 
-Check red-list-01: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\red-list-01-execution.json. Raw logs local only.
+Check red-list-01: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\red-list-01-execution.json. Raw logs local only.
 
-Check red-probe-01: FINISHED; native exit 1; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\red-probe-01-execution.json. Raw logs local only.
+Check red-probe-01: FINISHED; native exit 1; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\red-probe-01-execution.json. Raw logs local only.
 
-Check target-01: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\target-01-execution.json. Raw logs local only.
+Check target-01: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\target-01-execution.json. Raw logs local only.
 
-Check format-write-02: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\format-write-02-execution.json. Raw logs local only.
+Check format-write-02: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\format-write-02-execution.json. Raw logs local only.
 
-Check all-list-01: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\all-list-01-execution.json. Raw logs local only.
+Check all-list-01: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\all-list-01-execution.json. Raw logs local only.
 
-Check target-02: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\target-02-execution.json. Raw logs local only.
+Check target-02: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\target-02-execution.json. Raw logs local only.
 
-Check safety-01: FINISHED; native exit 1; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\safety-01-execution.json. Raw logs local only.
+Check safety-01: FINISHED; native exit 1; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\safety-01-execution.json. Raw logs local only.
 
 ## Implementation and compatibility (validation in progress)
 
@@ -53,41 +53,41 @@ New boundary tests arm the real mutation observer only after fixture setup, prov
 
 Raw logs/manifests remain authoritative; full names are in all-list-01.stdout, and each JSON run records every selected test/subtest. A final uncached suite, build/vet/format and preservation checks remain pending.
 
-Check format-write-03: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\format-write-03-execution.json. Raw logs local only.
+Check format-write-03: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\format-write-03-execution.json. Raw logs local only.
 
-Check red-reopen-01: FINISHED; native exit 1; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\red-reopen-01-execution.json. Raw logs local only.
+Check red-reopen-01: FINISHED; native exit 1; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\red-reopen-01-execution.json. Raw logs local only.
 
-Check candidate-reopen-01: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\candidate-reopen-01-execution.json. Raw logs local only.
+Check candidate-reopen-01: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\candidate-reopen-01-execution.json. Raw logs local only.
 
-Check suite-01: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\suite-01-execution.json. Raw logs local only.
+Check suite-01: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\suite-01-execution.json. Raw logs local only.
 
-Check format-write-final: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\format-write-final-execution.json. Raw logs local only.
+Check format-write-final: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\format-write-final-execution.json. Raw logs local only.
 
-Check all-list-final: FINISHED; native exit 1; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\all-list-final-execution.json. Raw logs local only.
+Check all-list-final: FINISHED; native exit 1; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\all-list-final-execution.json. Raw logs local only.
 
-Check target-final: FINISHED; native exit 1; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\target-final-execution.json. Raw logs local only.
+Check target-final: FINISHED; native exit 1; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\target-final-execution.json. Raw logs local only.
 
-Check format-write-ready: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\format-write-ready-execution.json. Raw logs local only.
+Check format-write-ready: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\format-write-ready-execution.json. Raw logs local only.
 
-Check all-list-ready: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\all-list-ready-execution.json. Raw logs local only.
+Check all-list-ready: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\all-list-ready-execution.json. Raw logs local only.
 
-Check target-ready: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\target-ready-execution.json. Raw logs local only.
+Check target-ready: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\target-ready-execution.json. Raw logs local only.
 
-Check vet-ready: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\vet-ready-execution.json. Raw logs local only.
+Check vet-ready: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\vet-ready-execution.json. Raw logs local only.
 
-Check build-ready: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\build-ready-execution.json. Raw logs local only.
+Check build-ready: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\build-ready-execution.json. Raw logs local only.
 
-Check version-ready: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\version-ready-execution.json. Raw logs local only.
+Check version-ready: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\version-ready-execution.json. Raw logs local only.
 
-Check suite-ready: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\suite-ready-execution.json. Raw logs local only.
+Check suite-ready: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\suite-ready-execution.json. Raw logs local only.
 
-Check format-check-ready: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\format-check-ready-execution.json. Raw logs local only.
+Check format-check-ready: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\format-check-ready-execution.json. Raw logs local only.
 
-Check whitespace-ready: FINISHED; native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\whitespace-ready-execution.json. Raw logs local only.
+Check whitespace-ready: FINISHED; native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\whitespace-ready-execution.json. Raw logs local only.
 
 ## Final assessment and caller map
 
-The bounded configuration-loading repair is complete as an uncommitted candidate. Actual repository is C:\Users\nsott\source\repos\obelisk, branch fix/obx-004-config-read-safety, HEAD/parent 26918c5b8ed01ea301fc9a4c7658e19054a73632. This parent includes accepted OB-006 implementation d147a823262757065d7817a233c0327523916e2a and its separate evidence commit. Starting state was an empty index and no tracked changes, with only docs/Obelisk.fig untracked. The new branch was created at that explicit parent; no published ref moved, fetch/pull/reset/stash/clean/rebase/merge/stage/commit/push was used. No configuration redesign or job-loading repair was performed.
+The bounded configuration-loading repair is complete as an uncommitted candidate. Actual repository is C:\Users\<you>\source\repos\obelisk, branch fix/obx-004-config-read-safety, HEAD/parent 26918c5b8ed01ea301fc9a4c7658e19054a73632. This parent includes accepted OB-006 implementation d147a823262757065d7817a233c0327523916e2a and its separate evidence commit. Starting state was an empty index and no tracked changes, with only docs/Obelisk.fig untracked. The new branch was created at that explicit parent; no published ref moved, fetch/pull/reset/stash/clean/rebase/merge/stage/commit/push was used. No configuration redesign or job-loading repair was performed.
 
 | Caller / current source anchor | Expected read/update behavior | Error handling and visible result |
 |---|---|---|
@@ -142,7 +142,7 @@ Each line uses C:\Program Files\Go\bin\go.exe with the recorded process-selected
 - `all-list-01`: `"C:\Program Files\Go\bin\go.exe" test -mod=readonly -list . .`; native exit 0.
 - `all-list-final`: `"C:\Program Files\Go\bin\go.exe" test -mod=readonly -list . .`; native exit 1.
 - `all-list-ready`: `"C:\Program Files\Go\bin\go.exe" test -mod=readonly -list . .`; native exit 0.
-- `build-ready`: `"C:\Program Files\Go\bin\go.exe" build -mod=readonly -o C:\Users\nsott\AppData\Local\ObeliskDev\obx004-config-20260919\build\obelisk.exe .`; native exit 0.
+- `build-ready`: `"C:\Program Files\Go\bin\go.exe" build -mod=readonly -o C:\Users\<you>\AppData\Local\ObeliskDev\obx004-config-20260919\build\obelisk.exe .`; native exit 0.
 - `candidate-reopen-01`: `"C:\Program Files\Go\bin\go.exe" test -mod=readonly -count=20 -json -run ^TestDurableCompletion_C_UnrecordedTerminalStateIsQualified$ .`; native exit 0.
 - `compile-01`: `"C:\Program Files\Go\bin\go.exe" test -mod=readonly -run ^$ -gcflags=-e .`; native exit 1.
 - `compile-02`: `"C:\Program Files\Go\bin\go.exe" test -mod=readonly -run ^$ -gcflags=-e .`; native exit 0.

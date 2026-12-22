@@ -78,7 +78,7 @@ C (Mac) and D (NAS). Do them in order; later steps need the drive from A.
 
 ### 1.2 One build from one commit
 
-The published pre-releases and the `latest` image in `docker-compose.yml` are old. Do
+The published pre-releases and any image published earlier are old. Do
 not use them.
 
 1. On the laptop: `git clone https://github.com/nathansottung/obelisk.git`, then in the
@@ -490,7 +490,7 @@ test and mount only that one.
 for the restore. Run, with the two paths replaced and checked:
 
 ```bash
-docker run --rm -it --mount type=bind,source=/PATH/TO/THE/MOUNTED/DRIVE,target=/drive,readonly --mount type=bind,source=/PATH/TO/A/NEW/RESTORE/FOLDER,target=/out alpine:3.20 sh -c 'test -z "$(ls -A /out)" || { echo "STOP: the restore folder is not empty"; exit 1; }; apk add --no-cache par2cmdline tar && par2 verify /drive/Dogfood-C0001/Dogfood-C0001.tar.par2 && tar -xf /drive/Dogfood-C0001/Dogfood-C0001.tar -C /out'
+docker run --rm -it --mount type=bind,source=/PATH/TO/THE/MOUNTED/DRIVE,target=/drive,readonly --mount type=bind,source=/PATH/TO/A/NEW/RESTORE/FOLDER,target=/out alpine:3.24 sh -c 'test -z "$(ls -A /out)" || { echo "STOP: the restore folder is not empty"; exit 1; }; apk add --no-cache par2cmdline tar && par2 verify /drive/Dogfood-C0001/Dogfood-C0001.tar.par2 && tar -xf /drive/Dogfood-C0001/Dogfood-C0001.tar -C /out'
 ```
 
 The drive's mount must end in `readonly`. Docker stops with an error if either path

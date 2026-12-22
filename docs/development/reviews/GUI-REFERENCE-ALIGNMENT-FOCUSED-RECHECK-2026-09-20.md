@@ -6,15 +6,15 @@ Post-reboot checkpoint verification and targeted reviewer execution against the 
 
 ## Checkpoint and exact scope
 
-Repository `C:\Users\nsott\source\repos\obelisk`; branch `feat/gui-preview`; full HEAD/overall GUI base `05cf50afc004803e1c0de20a6ce444f6a538c24d`. Read-only Git root, branch, HEAD, porcelain status and staged-diff commands all exited 0. Index empty; four living records modified and preview/reports/Figma/root PDF untracked as expected. No inspected index/HEAD/packed-refs lock, merge, rebase, cherry-pick, revert or bisect marker. No cleanup, normalization, reset, branch change or remote lookup.
+Repository `C:\Users\<you>\source\repos\obelisk`; branch `feat/gui-preview`; full HEAD/overall GUI base `05cf50afc004803e1c0de20a6ce444f6a538c24d`. Read-only Git root, branch, HEAD, porcelain status and staged-diff commands all exited 0. Index empty; four living records modified and preview/reports/Figma/root PDF untracked as expected. No inspected index/HEAD/packed-refs lock, merge, rebase, cherry-pick, revert or bisect marker. No cleanup, normalization, reset, branch change or remote lookup.
 
 Read the controlling [R1 review](GUI-REFERENCE-ALIGNMENT-REVIEW-2026-09-20.md), [author follow-up](GUI-REFERENCE-ALIGNMENT-REVIEW-FOLLOWUP-2026-09-20.md), latest four living-record entries, actual source/tests and runner README. Applicable contribution guidance remains as read earlier in this conversation; repository instruction search found no AGENTS.md. Earlier configuration/job tasks were not resumed.
 
-Author evidence root **A**: `C:\Users\nsott\AppData\Local\ObeliskDev\gui-skip-fix-20260920-005527`.
+Author evidence root **A**: `C:\Users\<you>\AppData\Local\ObeliskDev\gui-skip-fix-20260920-005527`.
 
-New reviewer evidence root **E**: `C:\Users\nsott\AppData\Local\ObeliskDev\gui-skip-recheck-20260920-110358`.
+New reviewer evidence root **E**: `C:\Users\<you>\AppData\Local\ObeliskDev\gui-skip-recheck-20260920-110358`.
 
-Controlling instruction `C:\Users\nsott\.codex\attachments\3f9fda85-f26e-401e-b9d5-97d7e24dd6af\pasted-text.txt` is retained byte-for-byte as `E\submitted-prompt.txt`. Historical instructions were not replayed.
+Controlling instruction `C:\Users\<you>\.codex\attachments\3f9fda85-f26e-401e-b9d5-97d7e24dd6af\pasted-text.txt` is retained byte-for-byte as `E\submitted-prompt.txt`. Historical instructions were not replayed.
 
 The actual `A\final-identities.json` contains 16 paths: eight preview files, four living records, the correction report, and three earlier GUI reports. Every current size/hash matches. It includes the correction report, also separately verified as SHA-256 `54812775fb774388e30b413d21d346f7a6399bbc4dcf00bcb1d7c3a4e730bad7`. Principal corrected identities:
 
@@ -41,7 +41,7 @@ Installed Node v24.19.0 at `C:\Program Files\nodejs\node.exe`; fresh CDP browser
 
 ```powershell
 node --test --test-isolation=none scripts/gui-preview/preview.test.mjs
-node scripts/gui-preview/browser-check.mjs 'C:\Program Files\Google\Chrome\Application\chrome.exe' 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-skip-recheck-20260920-110358\browser'
+node scripts/gui-preview/browser-check.mjs 'C:\Program Files\Google\Chrome\Application\chrome.exe' 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-skip-recheck-20260920-110358\browser'
 ```
 
 Both exited 0. Node: **7 top-level passes, 0 failures/skips/cancellations, no subtests**. Browser: **55 checks passed, 0 failures/skipped checks**, including four focused keyboard cases and three directly affected navigation assertions. Existing complete suites were the practical unchanged harness; this was not a repeated substantive visual review. `check-inventory.txt`, `node-tests.txt`, `browser-run.txt`, `exits.json` and `browser/browser-results.json` retain definitions and outcomes. No setup interruption or retry in this execution.

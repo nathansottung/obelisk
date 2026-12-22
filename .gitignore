@@ -30,3 +30,6 @@ keystore*.json
 !testdata/frozen/**/catalog.json
 !testdata/frozen/**/keystore.json
 !testdata/frozen/**/obelisk-appbackup-*
+
+# Output of scripts/build-windows.ps1
+dist/

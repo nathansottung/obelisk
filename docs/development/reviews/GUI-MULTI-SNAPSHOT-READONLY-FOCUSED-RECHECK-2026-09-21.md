@@ -11,8 +11,8 @@ This is an AI-assisted same-session focused reviewer recheck under the submitted
 - Branch: `feat/gui-multi-snapshot-readonly`.
 - Full HEAD and overall uncommitted multi-snapshot patch parent: `a099ddc7530d81a9f3206e426b81def5172b16ec`.
 - Index empty and operation markers absent at entry and final preservation check. No branch change or remote operation.
-- Correction evidence (`A`): `C:\Users\nsott\AppData\Local\ObeliskDev\gui-source-label-correction-20260921-143056`.
-- New reviewer evidence (`R`): `C:\Users\nsott\AppData\Local\ObeliskDev\gui-source-label-recheck-20260921-144637`.
+- Correction evidence (`A`): `C:\Users\<you>\AppData\Local\ObeliskDev\gui-source-label-correction-20260921-143056`.
+- New reviewer evidence (`R`): `C:\Users\<you>\AppData\Local\ObeliskDev\gui-source-label-recheck-20260921-144637`.
 - Controlling corrected manifest: `A/candidate-identities.json`, SHA-256 **`efff5677db62e05f42835891de468f935b64f6e83d7d0201e07d193c8e5e270b`**. All **314** listed working files matched; no extra visible paths or unexplained drift. This inventory includes new source/tests, prior reports and preserved design references, not 314 audited code files.
 - The author follow-up is included in that manifest: SHA-256 `7689398dd1ebca462b4da98c584e5ca582ebaca51681213882943a04ce5b2ede`.
 - `R/reviewed-identities.json` retains the exact manifest; `R/source` retains the verified source bytes used for this execution. `initial-checkpoint.json` retains full tracked/untracked status, branch, HEAD, index and markers. The new closing report is accounted for separately in `final-preservation.json`.

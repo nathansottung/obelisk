@@ -1,6 +1,7 @@
 # Obelisk — the NAS-side brain (catalog / plan / build packages / mirror).
 #
-#   1. Put a long random OBELISK_AUTH_TOKEN value in a private .env file.
+#   1. Put a long random OBELISK_AUTH_TOKEN value and OBELISK_VERSION (a release
+#      tag, no leading "v") in a private .env file.
 #   2. Follow README "One-time container initialization" before the first up.
 #      Stop the foreground bootstrap before normal service startup; retain ./data.
 #   3. Normal startup: docker compose up -d (no -init-config).
@@ -11,8 +12,9 @@
 
 services:
   obelisk:
-    # Pull the released multi-arch image…
-    image: ghcr.io/nathansottung/obelisk:latest
+    # Pull the released multi-arch image. Set OBELISK_VERSION in .env to a release
+    # tag from the Releases page, without the leading "v" (for example 0.9.2).
+    image: ghcr.io/nathansottung/obelisk:${OBELISK_VERSION:?set OBELISK_VERSION in .env to a release tag (for example 0.9.2, no leading v)}
     # …or build locally instead:
     # build: .
     container_name: obelisk
@@ -40,9 +42,8 @@ services:
       - /mnt/tank/photos:/sources/photos:ro
       - /mnt/tank/documents:/sources/documents:ro
     healthcheck:
-      # The static UI root is public (only /api is token-gated), so this needs no
-      # token to confirm the server is alive.
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:7821/"]
+      # /healthz needs no token and answers only "ok".
+      test: ["CMD", "wget", "-q", "-O-", "http://127.0.0.1:7821/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3

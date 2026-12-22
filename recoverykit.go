@@ -124,19 +124,20 @@ func (a *App) BuildRecoveryKit(outputDir string, progress func(float64, string))
 		// A kit that silently drops members is worse than no kit — the operator would
 		// trust an incomplete kit. So a failed structure-companion write FAILS the kit
 		// job (logged too, for the event trail), rather than producing a partial kit.
-		fn := "STRUCTURE-" + safeName(c.Name) + ".md"
+		stem := "STRUCTURE-" + a.archiveStem(c)
+		fn := stem + ".md"
 		if err := out.WriteFile(kitRel+"/"+fn, []byte(StructureMarkdown(exp)), 0o644); err != nil {
 			a.Store.Log("recoverykit", "structure companion write failed: "+err.Error())
 			return nil, fmt.Errorf("writing recovery kit member %s: %w", fn, err)
 		}
 		structDocs = append(structDocs, fn)
 		// The machine-readable twins ride along too (re-importable on a fresh machine).
-		jn := "STRUCTURE-" + safeName(c.Name) + ".json"
+		jn := stem + ".json"
 		if err := out.WriteFile(kitRel+"/"+jn, exportJSON(exp), 0o644); err != nil {
 			a.Store.Log("recoverykit", "structure companion write failed: "+err.Error())
 			return nil, fmt.Errorf("writing recovery kit member %s: %w", jn, err)
 		}
-		cn := "STRUCTURE-" + safeName(c.Name) + ".csv"
+		cn := stem + ".csv"
 		if err := out.WriteFile(kitRel+"/"+cn, StructureCSV(exp), 0o644); err != nil {
 			a.Store.Log("recoverykit", "structure companion write failed: "+err.Error())
 			return nil, fmt.Errorf("writing recovery kit member %s: %w", cn, err)
@@ -388,14 +389,17 @@ func copyResult(cp Copy) string {
 			res = "FAILED ✗"
 		}
 	}
-	if cp.LastVerifiedAt != nil {
-		res += " " + cp.LastVerifiedAt.UTC().Format("2006-01-02")
-	}
-	if cp.Repairable {
-		res = "repairable with par2"
-		if cp.LastVerifiedAt != nil {
-			res += " " + cp.LastVerifiedAt.UTC().Format("2006-01-02")
+	if at, failed := copyFailedAt(&cp); failed {
+		// A failed check is dated as the check it was, not as a verification.
+		res = "FAILED its last check ✗"
+		if cp.Repairable {
+			res = "damaged, repairable with par2"
 		}
+		if d := dateOf(at); d != "" {
+			res += " (checked " + d + ")"
+		}
+	} else if cp.LastVerifiedAt != nil {
+		res += " " + cp.LastVerifiedAt.UTC().Format("2006-01-02")
 	}
 	if cp.repairFilesLost() {
 		res = repairLostText

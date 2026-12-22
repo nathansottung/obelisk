@@ -67,7 +67,7 @@ func vacuumCopy(src, dest string) error {
 	if strings.ContainsRune(dest, '?') {
 		return fmt.Errorf("the copy's path %s contains a ?, which the database driver cannot write", dest)
 	}
-	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFileMode)
 	if err != nil {
 		return err
 	}
@@ -360,7 +360,7 @@ func restoreStageName(dataDir string) string {
 // dataDir's jobs.json. It returns the stage and the backup's catalog without files.
 func stageRestoreDB(dataDir string, member []byte) (string, *catalog, error) {
 	stage := restoreStageName(dataDir)
-	f, err := os.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := os.OpenFile(stage, os.O_WRONLY|os.O_CREATE|os.O_EXCL, privateFileMode)
 	if err != nil {
 		return "", nil, err
 	}

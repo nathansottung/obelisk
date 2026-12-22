@@ -22,7 +22,7 @@ in place with unchanged bytes. No accepted runtime source was modified.
 
 Evidence root (abbreviated **T** below):
 
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-comparison-alpha-20260921-175648`
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-comparison-alpha-20260921-175648`
 
 `checkpoint.json`, `starting-identities.json`, and `starting-source/` retain the
 entry checkpoint. `candidate-identities.json` identifies the final changed/new
@@ -94,7 +94,7 @@ certification. No reproducibility claim was inferred from this single build.
 
 Original accepted inventory ZIP remains distinct and unchanged:
 
-`C:\Users\nsott\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`
+`C:\Users\<you>\AppData\Local\ObeliskDev\windows-inventory-alpha-20260920-232225\build-complete\0.9.0-dev-inventory-package.bfbce891df78-windows-amd64-local.zip`
 
 SHA-256 `f25125c46acca5635b2297305d849888fbded129281708875a64289c4b22c5de`,
 verified at entry and closeout. Its reviewed source-manifest identity

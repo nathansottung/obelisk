@@ -33,7 +33,7 @@ The September 7 implementation and prerequisite reports remain unchanged history
 Evidence root (temporary storage, outside the checkout):
 
 ```text
-C:\Users\NATHAN~1\AppData\Local\Temp\obelisk-pr04-repair-20260908-7ebc402cac2e4fb399084b300514a718\
+C:\Users\<you~1>\AppData\Local\Temp\obelisk-pr04-repair-20260908-7ebc402cac2e4fb399084b300514a718\
   entry-manifest.json             identities of all 491 entry files
   pre-repair\                    exact entry copies, plus auxiliary test harnesses
   base.zip, base\                git archive of the explicit PR-04 base

@@ -4,12 +4,12 @@ REVIEW_INCOMPLETE - fresh-session independence not established; substantive chec
 
 AI review, not human certification. Fresh-session independence is NOT established: this conversation retains the authoring context. This report will distinguish new execution and source assessment from author-reported evidence.
 
-Root: C:\Users\nsott\source\repos\obelisk
+Root: C:\Users\<you>\source\repos\obelisk
 Branch: fix/ob-006-keystore-validation
 HEAD / explicit review base: 0dc7d5399c6889e015aebc9ba02e694a909d6e9c
 Index empty; no merge/rebase/cherry-pick/sequencer operation found. FETCH_HEAD alone is not an active operation. No applicable AGENTS.md found in repository or ancestor chain. No existing OB-006 fresh review found.
 
-Evidence directory: C:\Users\nsott\AppData\Local\ObeliskDev\ob006-review-20260919
+Evidence directory: C:\Users\<you>\AppData\Local\ObeliskDev\ob006-review-20260919
 Starting hashes for every tracked/untracked nonignored file: starting-identities.json. Production diff against explicit base is pipeline.go; additional candidate source/tests are the three new keystore_validation*.go files. Existing modified NEXT_ACTIONS.md/OB_STATUS.md and untracked baseline/review/handoff/ledger/Figma are preserved.
 
 ## Candidate SHA-256 identities
@@ -21,25 +21,25 @@ Starting hashes for every tracked/untracked nonignored file: starting-identities
 
 All four match the implementation report and retained green source bytes.
 
-Check list-target: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-review-20260919\list-target-execution.json; raw logs logs/list-target.stdout and .stderr.
+Check list-target: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-review-20260919\list-target-execution.json; raw logs logs/list-target.stdout and .stderr.
 
-Check list-safety: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-review-20260919\list-safety-execution.json; raw logs logs/list-safety.stdout and .stderr.
+Check list-safety: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-review-20260919\list-safety-execution.json; raw logs logs/list-safety.stdout and .stderr.
 
-Check list-red: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-review-20260919\list-red-execution.json; raw logs logs/list-red.stdout and .stderr.
+Check list-red: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-review-20260919\list-red-execution.json; raw logs logs/list-red.stdout and .stderr.
 
-Check target: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-review-20260919\target-execution.json; raw logs logs/target.stdout and .stderr.
+Check target: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-review-20260919\target-execution.json; raw logs logs/target.stdout and .stderr.
 
-Check red: FINISHED, native exit 1; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-review-20260919\red-execution.json; raw logs logs/red.stdout and .stderr.
+Check red: FINISHED, native exit 1; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-review-20260919\red-execution.json; raw logs logs/red.stdout and .stderr.
 
-Check safety: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-review-20260919\safety-execution.json; raw logs logs/safety.stdout and .stderr.
+Check safety: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-review-20260919\safety-execution.json; raw logs logs/safety.stdout and .stderr.
 
-Check build: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-review-20260919\build-execution.json; raw logs logs/build.stdout and .stderr.
+Check build: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-review-20260919\build-execution.json; raw logs logs/build.stdout and .stderr.
 
-Check vet: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-review-20260919\vet-execution.json; raw logs logs/vet.stdout and .stderr.
+Check vet: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-review-20260919\vet-execution.json; raw logs logs/vet.stdout and .stderr.
 
-Check format: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-review-20260919\format-execution.json; raw logs logs/format.stdout and .stderr.
+Check format: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-review-20260919\format-execution.json; raw logs logs/format.stdout and .stderr.
 
-Check version: FINISHED, native exit 0; C:\Users\nsott\AppData\Local\ObeliskDev\ob006-review-20260919\version-execution.json; raw logs logs/version.stdout and .stderr.
+Check version: FINISHED, native exit 0; C:\Users\<you>\AppData\Local\ObeliskDev\ob006-review-20260919\version-execution.json; raw logs logs/version.stdout and .stderr.
 
 ## Source assessment and contract dispositions
 

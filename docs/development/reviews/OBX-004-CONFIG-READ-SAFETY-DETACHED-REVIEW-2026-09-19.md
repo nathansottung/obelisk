@@ -46,7 +46,7 @@ Decode errors intentionally avoid echoing values; read/publication errors retain
 
 ## Executed reviewer evidence
 
-Evidence directory (local only): C:\Users\nsott\AppData\Local\Temp\obx004-review-24c622789f7d45e197f09218bab5efd9
+Evidence directory (local only): C:\Users\<you>\AppData\Local\Temp\obx004-review-24c622789f7d45e197f09218bab5efd9
 
 Process-selected Go 1.26.8 windows/amd64; GOTOOLCHAIN=go1.26.8, GOWORK=off, CGO_ENABLED=0, GOFLAGS=-mod=readonly, GOPROXY=off. Existing approved module cache reused, fresh GOCACHE beneath evidence; synthetic GNUPGHOME beneath evidence. No installations, global configuration, GOTMPDIR override, WSL, personal keyring, real backup data or hardware operations. checks.ps1 retains exact selectors/arguments. Native exits and timestamps are in per-command JSON; stdout/stderr are retained. target-list.log enumerates names before execution; safety-list.stdout does likewise (TestCatalogScale was listed but explicitly skipped by selector, not executed).
 

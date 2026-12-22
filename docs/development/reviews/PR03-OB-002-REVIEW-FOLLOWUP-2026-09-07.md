@@ -20,7 +20,7 @@ implementation report gained a **dated addendum** rather than an edit.
 
 | Item | Value |
 |---|---|
-| Git root | `C:/Users/Nathaniel/Documents/Software Development/Mnemosyne/mnemo-go` |
+| Git root | `C:/Users/<you>/Documents/Software Development/Mnemosyne/mnemo-go` |
 | Branch | `fix/ob-002-durable-completion` ✓ |
 | Parent / PR-03 base (HEAD, unchanged) | `f98eedf381253aae9a94dcfcc80f6bab2aec9317` ✓ |
 | Staging area | empty, before and after ✓ |

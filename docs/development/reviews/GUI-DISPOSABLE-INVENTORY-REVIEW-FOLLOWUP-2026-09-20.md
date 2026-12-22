@@ -15,7 +15,7 @@ These are author dispositions following one separately authorized correction pas
 Branch `feat/gui-disposable-inventory`; full HEAD and complete inventory-patch parent remain `5bc3a58d7ea9ad8f6a963859e0b3e52be06b122b`. Index empty; no branch creation/switch, active Git operation, remote lookup, staging, commit, push or merge.
 
 Correction evidence root **E**:
-`C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-fix-20260920-163849`.
+`C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-fix-20260920-163849`.
 
 Controlling [substantive review](GUI-DISPOSABLE-INVENTORY-REVIEW-2026-09-20.md) and [original author report](GUI-DISPOSABLE-INVENTORY-IMPLEMENTATION-2026-09-20.md) remain unchanged. Current handoff/status/next-actions/coverage/README, relevant native types/callers and retained provenance were inspected. No applicable AGENTS.md or completed correction for these bytes was found. E/submitted-prompt.txt retains actual Prompt 15A, which now sequences the missing addendum work after review. No historical prompt was replayed as another task.
 
@@ -128,7 +128,7 @@ Historical author/reviewer results remain historical: original final inventory 1
 From the repository, browse an actual completed scoped snapshot:
 
 ```powershell
-$task = 'C:\Users\nsott\AppData\Local\ObeliskDev\gui-inventory-fix-20260920-163849'
+$task = 'C:\Users\<you>\AppData\Local\ObeliskDev\gui-inventory-fix-20260920-163849'
 $reader = "$task\output\corrected-reader.exe"
 node scripts/gui-preview/server.mjs 0 --catalog "$task\snapshots\on.json" --adapter $reader
 # Open the printed loopback URL. Type stop, press Enter, and wait.
