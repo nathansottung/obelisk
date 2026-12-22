@@ -74,6 +74,25 @@ func TestRelease_FilesAndImageAreAttested(t *testing.T) {
 			t.Errorf("the image attestation lacks %q", want)
 		}
 	}
+	// An attest step that may fail quietly, or not run, guards nothing.
+	for job, body := range map[string]string{"release": rel, "image": img} {
+		for _, step := range strings.Split(body, "\n      - ")[1:] {
+			if !strings.Contains(step, "attest-build-provenance") {
+				continue
+			}
+			if strings.Contains(step, "continue-on-error") || regexp.MustCompile(`(?m)^\s+if:`).MatchString(step) {
+				t.Errorf("the %s job's attest step may be skipped or fail quietly", job)
+			}
+			for _, line := range strings.Split(step, "\n") {
+				if strings.HasPrefix(strings.TrimSpace(line), "#") && strings.Contains(line, "subject-") {
+					t.Errorf("the %s job's attest step has its subject commented out", job)
+				}
+			}
+		}
+	}
+	for _, perm := range regexp.MustCompile(`(?m)^\s*#\s*(id-token|attestations): write`).FindAllString(wf, -1) {
+		t.Errorf("a permission is commented out: %q", strings.TrimSpace(perm))
+	}
 	if !strings.Contains(img, "id: push") {
 		t.Error("the image build step has no id: push, so its digest cannot be attested")
 	}

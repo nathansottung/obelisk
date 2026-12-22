@@ -45,7 +45,8 @@ About 620 commits, in these themes. Each theme names its pull requests.
 - **Security and data safety:**
   - A restore refuses names that would land on the same file on Windows or macOS: case-only
     differences, Unicode forms and reserved names ([#113](https://github.com/nathansottung/obelisk/pull/113)).
-    A Recovery Kit refuses package names that would clash the same way ([#114](https://github.com/nathansottung/obelisk/pull/114)).
+    Archives whose names start the same no longer share package or Recovery Kit file names
+    ([#114](https://github.com/nathansottung/obelisk/pull/114)).
   - The read-back after a write reads from the drive, not the computer's memory, where the system
     allows it, and says how each file was read ([#116](https://github.com/nathansottung/obelisk/pull/116)).
   - On Linux and macOS the data folder, catalog and settings are private to your account
