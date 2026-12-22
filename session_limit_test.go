@@ -3,9 +3,12 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
@@ -15,6 +18,7 @@ type limitFixture struct {
 	t    *testing.T
 	auth *sessionAuth
 	base string
+	h    http.Handler
 	now  time.Time
 }
 
@@ -27,19 +31,24 @@ func newLimitFixture(t *testing.T, token string) *limitFixture {
 	f := &limitFixture{t: t, auth: auth, now: time.Unix(1_800_000_000, 0)}
 	auth.now = func() time.Time { return f.now }
 	f.base = sessionGateServer(t, auth).URL
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	f.h = auth.middleware(inner, func(p string) bool { return p == "/" })
 	return f
 }
 
 func (f *limitFixture) bearer(path, bearer string) *http.Response {
+	return f.bearerFrom("192.0.2.1:50000", path, bearer)
+}
+
+// bearerFrom sends the request as if it came from remote ("host:port").
+func (f *limitFixture) bearerFrom(remote, path, bearer string) *http.Response {
 	f.t.Helper()
-	req := uiCall(http.MethodPost, f.base+path, nil)
+	req := uiCall(http.MethodPost, "http://127.0.0.1:7821"+path, nil)
+	req.RemoteAddr = remote
 	req.Header.Set("Authorization", "Bearer "+bearer)
-	res, err := http.DefaultClient.Do(req)
-	if err != nil {
-		f.t.Fatal(err)
-	}
-	res.Body.Close()
-	return res
+	rec := httptest.NewRecorder()
+	f.h.ServeHTTP(rec, req)
+	return rec.Result()
 }
 
 func (f *limitFixture) code(code string) int {
@@ -150,23 +159,88 @@ func TestToken_ValidSessionKeepsWorkingWhileGuessesAreBlocked(t *testing.T) {
 	}
 }
 
-func TestSignIn_WrongLinksAreSlowedThenAllowed(t *testing.T) {
+func TestSignIn_WrongLinksNeverBlockAGoodLink(t *testing.T) {
 	f := newLimitFixture(t, "")
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 60; i++ {
 		if got := f.code("not-a-real-code"); got != http.StatusUnauthorized {
 			t.Fatalf("guess %d: %d", i, got)
 		}
 	}
 	good, _ := f.auth.mintCode()
-	res, err := signInClient().Get(f.base + signInPath + "?code=" + url.QueryEscape(good))
-	if err != nil {
-		t.Fatal(err)
-	}
-	res.Body.Close()
-	wait := retryAfter(t, res)
-	f.now = f.now.Add(wait)
 	if got := f.code(good); got != http.StatusOK {
-		t.Fatalf("a good link after the delay: %d", got)
+		t.Fatalf("a good link after wrong ones: %d", got)
+	}
+}
+
+func TestToken_ClientsAreCountedSeparately(t *testing.T) {
+	f := newLimitFixture(t, limitToken)
+	for i := 0; i < 12; i++ {
+		f.bearerFrom("198.51.100.7:4000", sessionExchangePath, "wrong")
+	}
+	retryAfter(t, f.bearerFrom("198.51.100.7:4001", sessionExchangePath, limitToken))
+	if res := f.bearerFrom("203.0.113.9:4000", sessionExchangePath, limitToken); res.StatusCode != http.StatusOK {
+		t.Fatalf("another client was blocked by the first: %d", res.StatusCode)
+	}
+}
+
+func TestToken_GuessesSpreadAcrossAddressesStillHitACeiling(t *testing.T) {
+	f := newLimitFixture(t, limitToken)
+	for i := 0; i < 100; i++ {
+		f.bearerFrom(fmt.Sprintf("10.1.%d.%d:4000", i/200, i%200+1), sessionExchangePath, "wrong")
+	}
+	retryAfter(t, f.bearerFrom("203.0.113.50:4000", sessionExchangePath, limitToken))
+	f.now = f.now.Add(10 * time.Minute)
+	if res := f.bearerFrom("203.0.113.50:4000", sessionExchangePath, limitToken); res.StatusCode != http.StatusOK {
+		t.Fatalf("the ceiling never ended: %d", res.StatusCode)
+	}
+}
+
+func TestToken_ParallelGuessesAreCountedBeforeTheyAreChecked(t *testing.T) {
+	f := newLimitFixture(t, limitToken)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	got := map[int]int{}
+	for i := 0; i < 60; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			res := f.bearer(sessionExchangePath, "wrong")
+			mu.Lock()
+			got[res.StatusCode]++
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	if got[http.StatusUnauthorized] > maxFailuresPerWindowForTest {
+		t.Fatalf("%d wrong guesses were checked; at most %d allowed (%v)", got[http.StatusUnauthorized], maxFailuresPerWindowForTest, got)
+	}
+}
+
+const maxFailuresPerWindowForTest = 10
+
+func TestToken_DelayReachesExactlyThreeHundredSecondsAndForgetsAfterQuiet(t *testing.T) {
+	f := newLimitFixture(t, limitToken)
+	var waits []time.Duration
+	for round := 0; round < 9; round++ {
+		for i := 0; i < 10; i++ {
+			f.bearer(sessionExchangePath, "wrong")
+		}
+		w := retryAfter(t, f.bearer(sessionExchangePath, "wrong"))
+		waits = append(waits, w)
+		f.now = f.now.Add(w)
+	}
+	want := []time.Duration{5, 10, 20, 40, 80, 160, 300, 300, 300}
+	for i, w := range waits {
+		if w != want[i]*time.Second {
+			t.Fatalf("delays %v, want %v", waits, want)
+		}
+	}
+	f.now = f.now.Add(11 * time.Minute)
+	for i := 0; i < 10; i++ {
+		f.bearer(sessionExchangePath, "wrong")
+	}
+	if w := retryAfter(t, f.bearer(sessionExchangePath, "wrong")); w != 5*time.Second {
+		t.Fatalf("after a quiet stretch the delay is %v, want 5s", w)
 	}
 }
 

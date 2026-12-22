@@ -87,7 +87,6 @@ type sessionAuth struct {
 	reentrys map[string]struct{} // re-entry nonces already used in this run
 
 	badTokens failureLimiter // wrong access tokens, on any route
-	badCodes  failureLimiter // wrong one-time links
 }
 
 func newSessionAuth(token string, port int) (*sessionAuth, error) {
@@ -272,14 +271,14 @@ func (s *sessionAuth) middleware(next http.Handler, public func(path string) boo
 			return
 		}
 		if s.token != "" && r.Header.Get("Authorization") != "" {
-			if s.refuseIfBlocked(w, &s.badTokens) {
+			valid, blocked := s.checkToken(w, r)
+			if blocked {
 				return
 			}
-			if s.validBearer(r) {
+			if valid {
 				next.ServeHTTP(w, r)
 				return
 			}
-			s.badTokens.fail(s.now())
 		}
 		if s.redeemTicket(r) {
 			next.ServeHTTP(w, r)
@@ -359,12 +358,8 @@ func (s *sessionAuth) handleSignIn(w http.ResponseWriter, r *http.Request) {
 		forbidCSRF(w, "host not allowed")
 		return
 	}
-	if s.refuseIfBlocked(w, &s.badCodes) {
-		return
-	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if !s.redeemCode(r.URL.Query().Get("code")) {
-		s.badCodes.fail(s.now())
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>Sign-in link not valid</title>`+
 			`<p>This sign-in link was already used or has expired.</p>`+
@@ -398,15 +393,16 @@ func (s *sessionAuth) handleExchange(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	if r.Header.Get("Authorization") != "" && s.token != "" {
-		if s.refuseIfBlocked(w, &s.badTokens) {
+	if s.token != "" && r.Header.Get("Authorization") != "" {
+		valid, blocked := s.checkToken(w, r)
+		if blocked {
 			return
 		}
-		if !s.validBearer(r) {
-			s.badTokens.fail(s.now())
+		if !valid {
+			s.refuse(w)
+			return
 		}
-	}
-	if !s.validBearer(r) {
+	} else {
 		s.refuse(w)
 		return
 	}

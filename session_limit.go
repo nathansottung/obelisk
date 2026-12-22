@@ -2,15 +2,20 @@
 
 package main
 
-// session_limit.go: a brake on repeated wrong sign-in attempts.
+// session_limit.go: a brake on repeated wrong access tokens.
 //
-// After maxFailuresPerWindow wrong attempts inside failureWindow, further attempts are
-// refused for a delay that doubles each time it is earned, up to maxFailureDelay. The
-// delay always ends, and a quiet stretch forgives earlier failures, so the owner is
-// never locked out for good. State is in memory and covers the whole process: Obelisk
-// serves one local user. A session that is already signed in is not affected.
+// Each client address gets ten wrong attempts a minute. After that its attempts are
+// refused for a delay that doubles each time it is earned, up to maxFailureDelay, even
+// when the token is right. A quiet stretch forgives earlier failures, so nobody is
+// locked out for good. One client's mistakes never block another. A ceiling on the
+// whole process slows guessing spread over many addresses. State is in memory.
+// A session that is already signed in is not affected.
+//
+// An attempt is counted when it starts, before the token is compared, so parallel
+// requests cannot get more tries than the limit.
 
 import (
+	"net"
 	"net/http"
 	"strconv"
 	"sync"
@@ -19,70 +24,150 @@ import (
 
 const (
 	maxFailuresPerWindow = 10
+	maxGlobalFailures    = 100
 	failureWindow        = time.Minute
 	firstFailureDelay    = 5 * time.Second
 	maxFailureDelay      = 5 * time.Minute
 	failureForgetAfter   = 10 * time.Minute
+	maxTrackedClients    = 1024
 )
 
-type failureLimiter struct {
-	mu           sync.Mutex
+// attemptBucket counts the attempts of one client, or of the whole process.
+type attemptBucket struct {
 	recent       []time.Time
 	strikes      int
 	blockedUntil time.Time
 	lastFailure  time.Time
 }
 
-// wait returns how long an attempt made at now must wait, or zero.
-func (l *failureLimiter) wait(now time.Time) time.Duration {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if now.Before(l.blockedUntil) {
-		return l.blockedUntil.Sub(now)
+func (b *attemptBucket) refresh(now time.Time) {
+	if !b.lastFailure.IsZero() && now.Sub(b.lastFailure) > failureForgetAfter && !now.Before(b.blockedUntil) {
+		b.strikes = 0
 	}
-	return 0
-}
-
-// fail records a wrong attempt made at now.
-func (l *failureLimiter) fail(now time.Time) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !l.lastFailure.IsZero() && now.Sub(l.lastFailure) > failureForgetAfter {
-		l.strikes = 0
-	}
-	l.lastFailure = now
-	kept := l.recent[:0]
-	for _, t := range l.recent {
+	kept := b.recent[:0]
+	for _, t := range b.recent {
 		if now.Sub(t) < failureWindow {
 			kept = append(kept, t)
 		}
 	}
-	l.recent = append(kept, now)
-	if len(l.recent) < maxFailuresPerWindow {
+	b.recent = kept
+}
+
+// wait is how long an attempt at now must wait, or zero.
+func (b *attemptBucket) wait(now time.Time, max int) time.Duration {
+	b.refresh(now)
+	if now.Before(b.blockedUntil) {
+		return b.blockedUntil.Sub(now)
+	}
+	if len(b.recent) >= max { // the last allowed attempt is still being checked
+		return time.Second
+	}
+	return 0
+}
+
+func (b *attemptBucket) refund() {
+	if n := len(b.recent); n > 0 {
+		b.recent = b.recent[:n-1]
+	}
+}
+
+func (b *attemptBucket) fail(now time.Time, max int) {
+	b.lastFailure = now
+	if len(b.recent) < max {
 		return
 	}
 	delay := maxFailureDelay
-	if l.strikes < 16 {
-		if d := firstFailureDelay << l.strikes; d < delay {
+	if b.strikes < 16 {
+		if d := firstFailureDelay << b.strikes; d < delay {
 			delay = d
 		}
 	}
-	l.strikes++
-	l.recent = l.recent[:0]
-	l.blockedUntil = now.Add(delay)
+	b.strikes++
+	b.recent = b.recent[:0]
+	b.blockedUntil = now.Add(delay)
 }
 
-// refuseIfBlocked answers 429 with Retry-After while the limiter holds attempts back.
-func (s *sessionAuth) refuseIfBlocked(w http.ResponseWriter, l *failureLimiter) bool {
-	d := l.wait(s.now())
-	if d <= 0 {
-		return false
+// idle reports whether forgetting this client loses nothing.
+func (b *attemptBucket) idle(now time.Time) bool {
+	b.refresh(now)
+	return len(b.recent) == 0 && !now.Before(b.blockedUntil) &&
+		(b.lastFailure.IsZero() || now.Sub(b.lastFailure) > failureForgetAfter)
+}
+
+type failureLimiter struct {
+	mu      sync.Mutex
+	clients map[string]*attemptBucket
+	shared  attemptBucket // clients beyond maxTrackedClients
+	global  attemptBucket
+}
+
+// begin counts an attempt by client key. A positive wait means it is refused and
+// done is nil. Otherwise call done(true) if the token was right, done(false) if not.
+func (l *failureLimiter) begin(key string, now time.Time) (wait time.Duration, done func(ok bool)) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.clients == nil {
+		l.clients = map[string]*attemptBucket{}
 	}
-	secs := int((d + time.Second - 1) / time.Second)
-	w.Header().Set("Retry-After", strconv.Itoa(secs))
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusTooManyRequests)
-	_, _ = w.Write([]byte(`{"error":"too many wrong sign-in attempts; wait ` + strconv.Itoa(secs) + ` seconds and try again"}`))
-	return true
+	b := l.clients[key]
+	if b == nil {
+		if len(l.clients) >= maxTrackedClients {
+			for k, c := range l.clients {
+				if c.idle(now) {
+					delete(l.clients, k)
+				}
+			}
+		}
+		if len(l.clients) >= maxTrackedClients {
+			b = &l.shared
+		} else {
+			b = &attemptBucket{}
+			l.clients[key] = b
+		}
+	}
+	if w := l.global.wait(now, maxGlobalFailures); w > 0 {
+		return w, nil
+	}
+	if w := b.wait(now, maxFailuresPerWindow); w > 0 {
+		return w, nil
+	}
+	b.recent = append(b.recent, now)
+	l.global.recent = append(l.global.recent, now)
+	return 0, func(ok bool) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if ok {
+			b.refund()
+			l.global.refund()
+			return
+		}
+		b.fail(now, maxFailuresPerWindow)
+		l.global.fail(now, maxGlobalFailures)
+	}
+}
+
+// clientKey is the host part of the connection's address.
+func clientKey(r *http.Request) string {
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+// checkToken counts one access-token attempt and reports whether the token was right.
+// If the client is held back it answers 429 itself and reports blocked.
+func (s *sessionAuth) checkToken(w http.ResponseWriter, r *http.Request) (valid, blocked bool) {
+	wait, done := s.badTokens.begin(clientKey(r), s.now())
+	if wait > 0 {
+		secs := int((wait + time.Second - 1) / time.Second)
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":"too many wrong access tokens; wait ` + strconv.Itoa(secs) + ` seconds and try again"}`))
+		return false, true
+	}
+	ok := s.validBearer(r)
+	done(ok)
+	return ok, false
 }
