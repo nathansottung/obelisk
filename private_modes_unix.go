@@ -33,37 +33,91 @@ func tightenTopFiles(dir string) int {
 	return n
 }
 
-// keptFolders are the folders inside the data folder that Obelisk makes for itself.
-func keptFolders(dir string) []string {
-	kept := []string{filepath.Join(dir, "keystores"), filepath.Join(dir, "scans"), filepath.Join(dir, "compares")}
-	if ents, err := os.ReadDir(dir); err == nil {
-		for _, e := range ents {
-			if e.IsDir() && strings.HasPrefix(e.Name(), "pre-restore-") {
-				kept = append(kept, filepath.Join(dir, e.Name()))
-			}
+// tightenFlat tightens the folder root and its direct plain files, on device dev.
+func tightenFlat(root string, dev uint64) int {
+	if d, ok := deviceOf(root); !ok || d != dev {
+		return 0
+	}
+	if fi, err := os.Lstat(root); err != nil || !fi.IsDir() {
+		return 0
+	}
+	n := 0
+	if tightenOne(root, true) {
+		n++
+	}
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		return n
+	}
+	for _, e := range ents {
+		if e.Type().IsRegular() && tightenOne(filepath.Join(root, e.Name()), false) {
+			n++
 		}
 	}
-	return kept
+	return n
+}
+
+// holds reports whether other is folder k or lies inside it, by file identity, so a
+// folder the user pointed somewhere under (or at) one of ours is never entered.
+func holds(k, other string) bool {
+	kfi, err := os.Stat(k)
+	if err != nil {
+		return false
+	}
+	for p := filepath.Clean(other); ; {
+		if fi, err := os.Stat(p); err == nil && os.SameFile(kfi, fi) {
+			return true
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return false
+		}
+		p = parent
+	}
 }
 
 // tightenDataFolder makes the data folder, its plain files, and the folders Obelisk
-// keeps in it (keystores, scans, compares, pre-restore-*, and escrow-cache when that
-// is where the cache is configured) owner-only, and reports how many entries it
-// changed. escrowCacheDir is the configured cache folder, empty for the default.
-// It never enters any other folder (staging, destinations, restore output, exports),
-// never follows a symlink and never crosses onto another mount.
-func tightenDataFolder(dir, escrowCacheDir string) int {
+// keeps in it owner-only, and reports how many entries it changed. keystores, scans
+// and compares are flat: the folder and its direct files. pre-restore-* holds those
+// three, each flat. escrow-cache, when it is where the cache is configured
+// (escrowCacheDir, empty for the default), is walked whole. A kept folder that is, or
+// contains, one of avoid (staging, the auto-export folder) is left alone. It never
+// enters any other folder, never follows a symlink and never crosses onto another mount.
+func tightenDataFolder(dir, escrowCacheDir string, avoid ...string) int {
 	n := tightenTopFiles(dir)
-	kept := keptFolders(dir)
-	if c := strings.TrimSpace(escrowCacheDir); c == "" || filepath.Clean(c) == filepath.Join(filepath.Clean(dir), "escrow-cache") {
-		kept = append(kept, filepath.Join(dir, "escrow-cache"))
-	}
 	dev, ok := deviceOf(dir)
 	if !ok {
 		return n
 	}
-	for _, k := range kept {
-		n += tightenTree(k, dev)
+	skip := func(k string) bool {
+		for _, a := range avoid {
+			if strings.TrimSpace(a) != "" && holds(k, a) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, name := range []string{"keystores", "scans", "compares"} {
+		if k := filepath.Join(dir, name); !skip(k) {
+			n += tightenFlat(k, dev)
+		}
+	}
+	if ents, err := os.ReadDir(dir); err == nil {
+		for _, e := range ents {
+			k := filepath.Join(dir, e.Name())
+			if !e.IsDir() || !strings.HasPrefix(e.Name(), "pre-restore-") || skip(k) {
+				continue
+			}
+			n += tightenFlat(k, dev)
+			for _, sub := range []string{"keystores", "scans", "compares"} {
+				n += tightenFlat(filepath.Join(k, sub), dev)
+			}
+		}
+	}
+	if c := strings.TrimSpace(escrowCacheDir); c == "" || filepath.Clean(c) == filepath.Join(filepath.Clean(dir), "escrow-cache") {
+		if k := filepath.Join(dir, "escrow-cache"); !skip(k) {
+			n += tightenTree(k, dev)
+		}
 	}
 	return n
 }

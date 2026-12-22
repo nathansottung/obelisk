@@ -82,6 +82,40 @@ func TestPrivateModes_NewDataFolder(t *testing.T) {
 	}
 }
 
+// A staging folder set to <data>/scans (or above it) is left alone.
+func TestPrivateModes_StagingInsideKeptFolderIsLeftAlone(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	scans := filepath.Join(dir, "scans")
+	if err := os.MkdirAll(scans, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{dir, scans} {
+		if err := os.Chmod(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pkg := filepath.Join(scans, "pkg.tar")
+	if err := os.WriteFile(pkg, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(pkg, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, staging := range []string{scans, filepath.Join(scans, "work")} {
+		if n := tightenDataFolder(dir, "", staging); n != 1 { // only the data folder itself
+			t.Errorf("staging %s: tightened %d entries, want 1", staging, n)
+		}
+		for p, want := range map[string]os.FileMode{scans: 0o755, pkg: 0o644} {
+			if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != want {
+				t.Errorf("%s: %v, %v, want %v", p, fi, err, want)
+			}
+		}
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // An existing data folder made with the old modes is tightened, once: the folder,
 // its plain files and the folders Obelisk keeps in it. Staging, an export folder and
 // a symlink's target are left as they are.
@@ -109,6 +143,14 @@ func TestPrivateModes_ExistingFolderIsTightened(t *testing.T) {
 	}
 	cat, scan := mk(filepath.Join(dir, "catalog.json")), mk(filepath.Join(sub, "s1.json"))
 	pkg, exp := mk(filepath.Join(staging, "pkg.tar")), mk(filepath.Join(exports, "b.tar"))
+	nested := filepath.Join(sub, "pkg")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nestedPkg := mk(filepath.Join(nested, "pkg.tar"))
 	outside := mk(filepath.Join(t.TempDir(), "elsewhere.txt"))
 	if err := os.Symlink(outside, filepath.Join(dir, "link")); err != nil {
 		t.Fatal(err)
@@ -121,7 +163,7 @@ func TestPrivateModes_ExistingFolderIsTightened(t *testing.T) {
 		t.Errorf("a second pass changed %d entries, want 0", n)
 	}
 	for p, want := range map[string]os.FileMode{dir: 0o700, sub: 0o700, cat: 0o600, scan: 0o600,
-		pkg: 0o644, exp: 0o644, outside: 0o644, staging: 0o755, exports: 0o755} {
+		pkg: 0o644, exp: 0o644, nestedPkg: 0o644, nested: 0o755, outside: 0o644, staging: 0o755, exports: 0o755} {
 		if fi, err := os.Stat(p); err != nil || fi.Mode().Perm() != want {
 			t.Errorf("%s: %v, %v, want %v", p, fi, err, want)
 		}
