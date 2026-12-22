@@ -366,7 +366,10 @@ jobs:
   windows-sqlite:
     name: Windows (catalog database engine, known-failure gate)
     runs-on: windows-latest
-    timeout-minutes: 60
+    # The suite takes 33 to 46 minutes here, depending on the runner, and a slow one ran
+    # into Go's old 50-minute limit with no test failing. The job limit leaves room above
+    # Go's 75 minutes, so a hang is stopped by Go, which prints what was running.
+    timeout-minutes: 90
     env:
       # The whole suite on the catalog database, the default engine, named here
       # so the run does not depend on the default; tests about catalog.json
@@ -459,7 +462,7 @@ jobs:
           tar --version
           gpg --version | Select-Object -First 1
           par2 -V | Select-Object -First 1
-          go test -json -count=1 -timeout 50m ./... > go-test.json
+          go test -json -count=1 -timeout 75m ./... > go-test.json
           "go test exit code $LASTEXITCODE; judged by the known-failure gate"
           exit 0
 
