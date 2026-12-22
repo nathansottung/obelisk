@@ -1312,8 +1312,11 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 		if err != nil {
 			return nil, err
 		}
-		xerr := extractTarRecording(bufio.NewReaderSize(pf, 1<<20), tgt.into, members, tgt.madeSet())
+		xerr := extractTarGuarded(bufio.NewReaderSize(pf, 1<<20), tgt.into, members, tgt.madeSet(), tgt.probeDir())
 		pf.Close()
+		if isNameClash(xerr) {
+			return nil, xerr
+		}
 		if xerr != nil {
 			return nil, fmt.Errorf("tar extract failed: %v", xerr)
 		}
@@ -1344,9 +1347,9 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 		return nil, err
 	}
 	counted := &countingReader{r: pipe}
-	terr := extractTarRecording(bufio.NewReaderSize(counted, 1<<20), tgt.into, members, tgt.madeSet())
+	terr := extractTarGuarded(bufio.NewReaderSize(counted, 1<<20), tgt.into, members, tgt.madeSet(), tgt.probeDir())
 	killed := false
-	if terr != nil && counted.n > 0 {
+	if terr != nil && counted.n > 0 && !isNameClash(terr) {
 		// The tar failed partway: stop decrypting what will not be unpacked.
 		killed = gpg.Process.Kill() == nil
 	}
@@ -1359,6 +1362,9 @@ func (a *App) RestoreChunk(id int, sourceDir, outputDir string, members []string
 	}
 	if gerr != nil && !killed {
 		return nil, fmt.Errorf("gpg decrypt failed: %s", tail(gpgErr.String(), 400))
+	}
+	if isNameClash(terr) && gerr == nil {
+		return nil, terr
 	}
 	if terr != nil {
 		// gpg may have failed on its own before it was stopped (a damaged

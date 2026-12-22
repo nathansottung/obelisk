@@ -59,6 +59,8 @@ tar -xf PHOTOS-C0003.tar "2025/Smith Wedding/highlights/0042.NEF"
 Low disk space? Pipe instead of staging the tar:
 `gpg -d PHOTOS-C0003.tar.gpg | tar -x`
 
+Names on Windows: a package made on Linux or macOS can hold `Photo.jpg` and `photo.jpg`, or names Windows reserves (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`), or names ending in a dot or a space. Windows tar, and any exFAT or NTFS drive, lets the second of two names that differ only in case overwrite the first, and fails on the reserved or odd names, partway through. Obelisk refuses such a restore before anything reaches the output folder and lists the names. By hand, extract on a Linux or macOS drive that tells case apart, or extract one member at a time and give it a new name.
+
 ## Where the keys are
 
 Passphrases are **never** in the catalog database. They exist in:
