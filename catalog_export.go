@@ -49,12 +49,12 @@ func (a *App) ExportPortableCatalog(destDir string) (PortableCatalogResult, erro
 		return PortableCatalogResult{}, err
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
-	if err := out.Commit(tmp, name, 0o644, sum); err != nil {
+	if err := out.Commit(tmp, name, privateFileMode, sum); err != nil {
 		return PortableCatalogResult{}, err
 	}
 	// Beside it in sha256sum's format, as for an app backup: recover-catalog asks for
 	// the digest, and this job's record may be gone by then.
-	if err := out.WriteFile(name+".sha256", []byte(sum+"  "+name+"\n"), 0o644); err != nil {
+	if err := out.WriteFile(name+".sha256", []byte(sum+"  "+name+"\n"), privateFileMode); err != nil {
 		return PortableCatalogResult{}, fmt.Errorf("the catalog was exported to %s, but its .sha256 file could not be written: %w", out.Join(name), err)
 	}
 	return PortableCatalogResult{Path: out.Join(name), SHA256: sum, Bytes: cw.n}, nil

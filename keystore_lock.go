@@ -189,7 +189,7 @@ func (a *App) publishKeystore(path string, ks *keystoreFile) error {
 	if a.keystoreMutationObserver != nil {
 		a.keystoreMutationObserver(path)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), dirModeUnder(a.DataDir, filepath.Dir(path))); err != nil {
 		return err
 	}
 	ks.Marker, ks.LegacyMarker, ks.SchemaVersion = 1, 0, currentSchemaVersion
