@@ -606,15 +606,17 @@ const _IMPERW='try|check|choose|pick|set|run|start|allow|type|open|wait|move|fre
 const _IMPER=new RegExp('^('+_IMPERW+')\\b','i');
 // "If it keeps failing, check the cable." is an instruction; "If it was moved, the catalog is old." is not.
 const _IFIMPER=new RegExp('^if\\b[^,]*,\\s*(?:then\\s+)?('+_IMPERW+')\\b','i');
-const _isTodo=s=>_IMPER.test(s)||_IFIMPER.test(s)||/^next:/i.test(s);
+// "To get a whole copy, use Write to volume." is an instruction too.
+const _TOIMPER=new RegExp('^to\\b[^,]*,\\s*('+_IMPERW+')\\b','i');
+const _isTodo=s=>_IMPER.test(s)||_IFIMPER.test(s)||_TOIMPER.test(s)||/^next:/i.test(s);
 const _sent=s=>{s=String(s||'').trim();if(!s)return s;if(/^[a-z]+( |$)/.test(s))s=s.charAt(0).toUpperCase()+s.slice(1);return /[.!?…]$/.test(s)?s:s+'.'};
-// Sentences, split at ". " before a capital, but never inside a path: a word with a \, / or : in it
-// (or a word that continues one) is not a sentence end.
+// Sentences, split at ". " before a capital. The next word decides: one holding a \ or / continues a
+// path, so it is not a sentence end. Nor is a period after a single capital letter (an initial, "J. Smith").
 function _sentences(t){
   const out=[],re=/[.!?]\s+(?=[A-Z“"'(])/g;let start=0,m;
   while((m=re.exec(t))){
     const end=m.index+1,before=t.slice(start,end),tok=before.split(' ').pop(),after=t.slice(m.index+m[0].length).split(' ')[0];
-    if(/[\\\/:]/.test(tok)||/[\\\/]/.test(after))continue;
+    if(/(^|[^A-Za-z0-9])[A-Z]\.$/.test(tok)||/[\\\/]/.test(after))continue;
     out.push(before.trim());start=m.index+m[0].length}
   const tail=t.slice(start).trim();if(tail)out.push(tail);
   return out.length?out:[t]}
@@ -642,9 +644,11 @@ function shapeOf(m,def){
     const cut=first.search(/[:;]\s|\s—\s/);
     if(cut>8){const head=first.slice(0,cut).trim();if(head.split(/\s+/).length>=3&&head.split(/\s+/).length<=14){rest.unshift(first.slice(cut).replace(/^[:;—\s]+/,''));first=head;split=true}}}
   let ti=-1;for(let i=rest.length-1;i>=0;i--)if(_isTodo(rest[i])){ti=i;break}
-  const todoS=ti>=0?rest[ti].replace(/^next:\s*/i,''):'';
+  // An "If …, do this" sentence that follows another instruction is one todo with it.
+  let ts=ti;if(ti>0&&_IFIMPER.test(rest[ti])&&_isTodo(rest[ti-1]))ts=ti-1;
+  const todoS=ti>=0?rest.slice(ts,ti+1).map(x=>x.replace(/^next:\s*/i,'')).join(' '):'';
   // Keep the sentence order: the sentence before the todo is the why; a todo that comes first leaves no why.
-  const whyS=ti>0?rest[0]:(ti<0?(rest[0]||''):'');
+  const whyS=ts>0?rest[0]:(ti<0?(rest[0]||''):'');
   const kept=[];
   const r={what:_fit(_sent(first.replace(/[:;]$/,'')||'Something went wrong.'),16,kept),why:_fit(_sent(whyS)||def.why||'',18,kept),todo:_fit(_sent(todoS)||def.todo||'',18,kept),detail:'',link:null,extra:''};
   // Split or shortened text is kept whole in Details; a sentence shown whole needs none.

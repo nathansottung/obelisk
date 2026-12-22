@@ -6,10 +6,12 @@ package main
 // recorded never invites a second run, and a success note is not shown as a failure.
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const uiWarningsReviewAssertions = `
@@ -41,9 +43,18 @@ for(const v of ['Insert the disc.','Eject the tape.','Mount the volume.','Plug t
   ck(L(warnHtml('Something failed. '+v),'w3')===v,v+' is not taken as the todo');
 ck(L(warnHtml('The copy is damaged. If it keeps failing, check the cable.'),'w3')==='If it keeps failing, check the cable.','an If ... instruction is the todo: '+warnHtml('The copy is damaged. If it keeps failing, check the cable.'));
 ck(L(warnHtml('The copy is damaged. If it was moved, the catalog may be out of date.'),'w3')==='','an If sentence that is not an instruction is not a todo');
-// order is kept: a todo in the middle does not jump over a later sentence
+// order is kept: a todo before a later sentence leaves no why, and the later sentence folds into Details
 h=warnHtml('Failed to read. Check the cable. The tape may be worn.');
-ck(L(h,'w2')!=='The tape may be worn.'||L(h,'w3')==='','the sentence order is kept: '+h);
+ck(L(h,'w1')==='Failed to read.'&&L(h,'w2')===''&&L(h,'w3')==='Check the cable.'&&P(h).w2===0&&P(h).det===1&&h.includes('The tape may be worn.'),'the sentence order is kept: '+h);
+// L-a: an instruction followed by an "If …, do this" is one todo
+h=warnHtml('The copy is open elsewhere. Close the program and verify again. If it says the same, use Write to volume.');
+ck(L(h,'w1')==='The copy is open elsewhere.'&&P(h).w2===0,'the first sentence is the what, with no why: '+h);
+ck(L(h,'w3').startsWith('Close the program and verify again. If it says the same'),'the two instructions are one todo: '+h);
+// M-a: "To get X, do this." is a todo; an initial or a path keeps the sentence whole; a clock time does not
+ck(L(warnHtml('This copy failed its check. To get a whole copy, use Write to volume.'),'w3')==='To get a whole copy, use Write to volume.','a To …, do this sentence is the todo');
+h=warnHtml('Saved at 15:04. Check the folder.');ck(L(h,'w1')==='Saved at 15:04.'&&L(h,'w3')==='Check the folder.','a clock time ends a sentence: '+h);
+h=warnHtml('The backup is at D:\\b\\x.tar. Check it.');ck(L(h,'w1')==='The backup is at D:\\b\\x.tar.'&&L(h,'w3')==='Check it.','a path at the end of a sentence still ends it: '+h);
+h=warnHtml('Opened C:\\Users\\J. Smith\\x.tar. Check it.');ck(L(h,'w1')==='Opened C:\\Users\\J. Smith\\x.tar.'&&L(h,'w3')==='Check it.','an initial inside a path keeps it whole: '+h);
 
 // M5: only the page's own lines carry a link or markup, never a server body
 const eb=new Error('x');eb.body={what:'A.',why:'B.',todo:'C.',link:{href:'javascript:alert(1)',text:'x'},extra:'<img src=x onerror=alert(1)>'};
@@ -101,4 +112,33 @@ func TestUI_ToastStackScrolls(t *testing.T) {
 	if strings.Contains(s, "cannot be undone by Obelisk") {
 		t.Error("the drive-key confirm must not say the change cannot be undone: there is a Clear option")
 	}
+}
+
+// The restore notice's own texts: the "Next:" step is the third line, whatever the paths and times in the text.
+func TestUI_RestoreNoticeNextStepIsTheThirdLine(t *testing.T) {
+	when := time.Date(2026, 1, 2, 15, 4, 0, 0, time.Local)
+	base := restoreNote{Backup: `C:\Users\J. Smith\obelisk-appbackup-2026.tar`, BackupMade: when.Format(time.RFC3339), Started: when, OldSaved: when.Add(-5 * time.Hour),
+		PreRestoreDir: `C:\Users\J. Smith\.obelisk\pre-restore-20260102-1004`}
+	var cases []string
+	for _, left := range []string{"old", "partial", "done", "unsure", "unknown"} {
+		n := base
+		n.Left = left
+		cases = append(cases, n.text())
+	}
+	js, err := json.Marshal(cases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runUIHarness(t, "ui_restore_notice_lines_harness.js", `
+const __fail=[];const ck=(c,m)=>{if(!c)__fail.push(m)};
+const L=(h,k)=>{const m=h.match(new RegExp('<p class="'+k+'">(.*?)(?: <a |</p>)'));return m?m[1].replace(/&amp;/g,'&'):''};
+for(const text of `+string(js)+`){
+  const next=text.match(/Next: (.*)$/)[1],want=next.charAt(0).toUpperCase()+next.slice(1);
+  const h=warnHtml(text);
+  ck(L(h,'w3')===want,'the Next: step is not the third line.\n want: '+want+'\n got:  '+L(h,'w3')+'\n in: '+text);
+  ck(/[.…]$/.test(L(h,'w1'))&&!/Next:/.test(L(h,'w1')+L(h,'w2')),'the first lines hold the Next: step: '+h);
+  ck(/<details/.test(h)&&h.includes('Next: '+next.slice(0,20)),'the whole notice is kept in Details');
+}
+console.log(__fail.length?('FAIL\n'+__fail.join('\n')):'PASS');process.exit(__fail.length?1:0);
+`, "SKIPPED, NOT PASSED: node is not on PATH, so the restore notice lines were NOT executed here.")
 }
