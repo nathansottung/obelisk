@@ -22,7 +22,7 @@
 3. A person can get one file, or everything, back on a second PC, with Obelisk or with only `par2` and `tar`.
 4. Every claim in the release notes names a real device and a date.
 
-**This changes the build order.** D120 puts tape (M4) next, with Blu-ray as a proposal inside it. Nathan asked on December 22 for hard drives, flash and optical first. Record that as a new decision. Tape and encryption follow the release candidate.
+**This changes the build order.** D120 puts tape (M4) next, with Blu-ray as a proposal inside it. Nathan asked on December 22 for hard drives, flash and optical first. It is recorded as D124. Tape and encryption follow the release candidate.
 
 ---
 
@@ -200,13 +200,13 @@ Each line is one PR unless it grows. Lines in the same step can run in parallel 
 
 ## 8. Decisions for Nathan
 
-Suggested answers, **not rulings**. Ask before building on one that changes a ruling.
+Suggested answers, **not rulings**, except rows marked Ruled. Ask before building on one that changes a ruling.
 
 | # | Question | Blocks | Suggested |
 |---|---|---|---|
-| 1 | Hard drive, flash and optical before tape? | the ledger | Yes, per your request. Record it |
+| 1 | Hard drive, flash and optical before tape? | the ledger | Ruled: D124 |
 | 2 | Name of the build? v1.0.0 is tied to the tape drill and the public launch | step 8 | `v0.10.0-rc.1` |
-| 3 | When the drive can't be identified, ask or refuse? | B1 | Ask once per run, and show the copy as "drive not confirmed" |
+| 3 | When the drive can't be identified, ask or refuse? | B1 | Ruled: D125. Ask once per run, and show the copy as "drive not confirmed" |
 | 4 | Does the original count toward 3-2-1? Today the default wants 3 copies besides it, on 2 kinds of media | M3 | Count it while its last scan is recent and clean |
 | 5 | Should two kinds of media be required by default? A user with only hard drives can never pass | M3 | No. Two separate devices by default; keep the strict profile |
 | 6 | Can a rescan trust size and time? A change that keeps both would wait for the Full check | M4 | Yes, with the Full check dated on screen |
