@@ -135,7 +135,7 @@ Verify of a mirror made from two or more source folders in one run fails even wh
 
 ## A file edited after it was backed up
 
-Fixed. A copy now counts for a file only when it holds the file's current version, at that file's path. A file you edit and scan again shows as partly protected until its new version is copied, and **Back up changes** copies it under either choice. **Everything not yet on this volume** also no longer skips a file whose bytes match another file's: each file is copied to its own path.
+Fixed. A copy now counts for a file only when it holds the file's current bytes (same hash and size, in the same archive). A renamed file keeps the credit of the copy that holds its bytes under the old name, and two files with the same bytes each count. A file you edit and scan again shows as partly protected until its new version is copied, and **Back up changes** copies it under either choice. **Everything not yet on this volume** also no longer skips a file whose bytes match another file's: each file is copied to its own path. A renamed file counts as protected, but a mirror copies it again to its new path.
 
 The first run after the upgrade copies files that were wrongly skipped before, and files edited since their last backup change from COMPLETE to PARTIAL. Their older versions stay listed, with where they are. A listing that records no hash (from a very old catalog) still counts for its file, as before.
 

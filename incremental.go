@@ -145,7 +145,9 @@ type fileVersion struct {
 // versionsOnVolume is what the "volume" base subtracts: the versions of files
 // already recorded as a current copy on a volume, and not in one that failed. A file
 // is on the volume only as the version a listing names, so a file whose bytes equal
-// another file's is still copied. A listing of no catalog file (an adopted one)
+// another file's is still copied. This base is about paths, unlike protection credit,
+// which goes by content: a renamed file counts as protected, but a mirror copies it
+// again to its new path. A listing of no catalog file (an adopted one)
 // names bytes only, so those count by hash for any file.
 func (a *App) versionsOnVolume(volumeID int) (versions map[fileVersion]bool, adopted map[string]bool, err error) {
 	versions, adopted = map[fileVersion]bool{}, map[string]bool{}

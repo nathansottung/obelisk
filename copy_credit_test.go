@@ -332,3 +332,125 @@ func TestCopyCredit_ListingWithoutAHashStillCounts(t *testing.T) {
 		}
 	})
 }
+
+// A renamed file is a new catalog file with the same bytes. It keeps the credit of
+// the copy that holds its bytes under the old name; the protection base does not
+// offer it. The volume base still copies it to its new path, so the drive has it
+// there too.
+func TestCopyCredit_RenamedFileKeepsItsCopies(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		x := newCreditFix(t)
+		writeFile(t, x.src, "old.nef", "raw bytes")
+		scanInto(t, x.app, x.coll, x.src)
+		x.run(t, BaseVolume)
+		if err := os.Rename(filepath.Join(x.src, "old.nef"), filepath.Join(x.src, "new.nef")); err != nil {
+			t.Fatal(err)
+		}
+		scanInto(t, x.app, x.coll, x.src)
+		if got := x.status(t, "new.nef"); got != StatusComplete {
+			t.Errorf("the renamed file shows %s", got)
+		}
+		hits, err := x.app.Store.Search(SearchQuery{Text: "new.nef", CollectionID: x.coll})
+		if err != nil || len(hits) != 1 || hits[0]["protection_status"] != StatusComplete {
+			t.Errorf("search shows %v (%v)", hits, err)
+		}
+		prot := noErr[ProtectionResult](t)(x.app.Store.Protection(x.coll))
+		if prot.Summary[StatusComplete] != prot.TotalFiles {
+			t.Errorf("the protection tree shows %v", prot.Summary)
+		}
+		if n := x.preview(t, BaseProtection); n != 0 {
+			t.Errorf("protection preview offers %d files, want 0", n)
+		}
+		if n := x.preview(t, BaseVolume); n != 1 {
+			t.Errorf("volume preview offers %d files, want the new path", n)
+		}
+		if r := x.run(t, BaseVolume); r.Files != 1 || x.onDrive(t, "new.nef") != "raw bytes" {
+			t.Errorf("copied %d files; new path holds %q", r.Files, x.onDrive(t, "new.nef"))
+		}
+	})
+}
+
+// Two files with the same bytes and one copy of them: both count, because the bytes
+// can be restored for each. This is intended.
+func TestCopyCredit_FilesWithEqualBytesEachCount(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		app := newSetupApp(t)
+		st := app.Store
+		coll := st.AddCollectionKind("Work", ArchiveSourced)
+		if err := st.SetAssignment(coll.ID, "", "single-copy"); err != nil {
+			t.Fatal(err)
+		}
+		src := t.TempDir()
+		writeFile(t, src, "one.txt", "same bytes")
+		writeFile(t, src, "two.txt", "same bytes")
+		writeFile(t, src, "other.txt", "different")
+		scanInto(t, app, coll.ID, src)
+		vol := st.AddVolume(Volume{Label: "DRIVE-A", Kind: "HDD"})
+		by := map[string]*File{}
+		for _, f := range testFiles(t, st.FilesOf(coll.ID)) {
+			by[f.RelPath] = f
+		}
+		one := by["one.txt"]
+		pkg := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "P1", Status: "WRITTEN", MediaKind: "HDD",
+			Files: []ChunkFileRef{{FileID: one.ID, RelPath: "one.txt", SizeBytes: one.SizeBytes, Hash: one.Hash}}})
+		st.RecordCopy(pkg, vol.ID, "/p1", true)
+		got := noErr[map[int]string](t)(st.FileStatuses(coll.ID))
+		if got[by["one.txt"].ID] != StatusComplete || got[by["two.txt"].ID] != StatusComplete {
+			t.Errorf("files with the bytes of the copy show %s and %s", got[by["one.txt"].ID], got[by["two.txt"].ID])
+		}
+		if got[by["other.txt"].ID] == StatusComplete {
+			t.Error("a file with other bytes counts")
+		}
+		// Not across archives.
+		other := st.AddCollectionKind("Other", ArchiveSourced)
+		if err := st.SetAssignment(other.ID, "", "single-copy"); err != nil {
+			t.Fatal(err)
+		}
+		src2 := t.TempDir()
+		writeFile(t, src2, "one.txt", "same bytes")
+		scanInto(t, app, other.ID, src2)
+		if st2 := noErr[map[int]string](t)(st.FileStatuses(other.ID)); len(st2) != 1 {
+			t.Fatal("fixture")
+		} else {
+			for id, s := range st2 {
+				if s == StatusComplete {
+					t.Errorf("file %d of another archive counts", id)
+				}
+			}
+		}
+	})
+}
+
+// A listing with an empty hash names no bytes: it counts for its own file only, and
+// never for another file by content, on either engine.
+func TestCopyCredit_EmptyHashListingCreditsOnlyItsOwnFile(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		app := newSetupApp(t)
+		st := app.Store
+		coll := st.AddCollectionKind("Work", ArchiveSourced)
+		if err := st.SetAssignment(coll.ID, "", "single-copy"); err != nil {
+			t.Fatal(err)
+		}
+		src := t.TempDir()
+		writeFile(t, src, "a.txt", "alpha")
+		writeFile(t, src, "b.txt", "bravo")
+		scanInto(t, app, coll.ID, src)
+		vol := st.AddVolume(Volume{Label: "DRIVE-A", Kind: "HDD"})
+		by := map[string]*File{}
+		for _, f := range testFiles(t, st.FilesOf(coll.ID)) {
+			by[f.RelPath] = f
+		}
+		// The listing names a.txt and records no hash; b.txt has bytes of its own.
+		pkg := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "P1", Status: "WRITTEN", MediaKind: "HDD",
+			Files: []ChunkFileRef{{FileID: by["a.txt"].ID, RelPath: "a.txt", SizeBytes: by["a.txt"].SizeBytes}}})
+		st.RecordCopy(pkg, vol.ID, "/p1", true)
+		app = reopened(t, app, func() {})
+		got := noErr[map[int]string](t)(app.Store.FileStatuses(coll.ID))
+		if got[by["a.txt"].ID] != StatusComplete {
+			t.Errorf("its own file shows %s", got[by["a.txt"].ID])
+		}
+		if got[by["b.txt"].ID] == StatusComplete {
+			t.Error("a listing with no hash credited another file")
+		}
+	})
+}

@@ -18,7 +18,7 @@ Milestone order (see D120 in [DECISIONS.md](DECISIONS.md)):
 
 ## Upgrade notes
 
-- **Edited files and copy credit.** A copy counts for a file only when it holds the file's current version, at its path. After the upgrade, files edited since their last backup change from COMPLETE to PARTIAL, and the first "Back up changes" run copies files that were wrongly skipped (a file whose bytes matched another file's, or a changed file). This is expected; the older versions stay listed. See [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+- **Edited files and copy credit.** A copy counts for a file only when it holds the file's current bytes (hash and size, same archive); a renamed file keeps its copies. After the upgrade, files edited since their last backup change from COMPLETE to PARTIAL, and the first "Back up changes" run copies files that were wrongly skipped (a file whose bytes matched another file's, or a changed file). This is expected; the older versions stay listed. See [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 Work done and open, item by item. Phases match [ROADMAP.md](ROADMAP.md). Known defects are
 tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS.md).

@@ -146,7 +146,7 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 		vols[v.ID] = v
 	}
 	locs := s.locationsMapLocked()
-	fileCopies := fileCredits{}
+	fileCopies := newFileCredits()
 	// failedFiles: files backed by a chunk copy whose last verify FAILED (VerifyOK
 	// explicitly false). Used only by the "validation" coloring — a verified copy
 	// (fileCopies) still wins, so red marks files whose backups failed a check.
@@ -168,12 +168,12 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 		}
 	}
 	if err := s.eachListingHashLocked(func(ch *Chunk) bool { return failedChunk[ch.ID] || pcsOf[ch.ID] != nil },
-		func(ch *Chunk, fileID int, hash string) error {
+		func(ch *Chunk, fileID int, hash string, size int64) error {
 			if failedChunk[ch.ID] {
 				failedFiles[fileID] = true
 			}
-			if pcs := pcsOf[ch.ID]; pcs != nil && fileID != 0 {
-				fileCopies.add(fileID, hash, pcs) // a copy counts for the version it lists
+			if pcs := pcsOf[ch.ID]; pcs != nil {
+				fileCopies.add(ch.CollectionID, fileID, hash, size, pcs) // a copy counts for the content it lists
 			}
 			return nil
 		}); err != nil {

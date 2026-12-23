@@ -635,7 +635,7 @@ func (s *Store) FileStatuses(collectionID int) (map[int]string, error) {
 // fileProtectionLocked derives the six-status + detail + resolved profile for one
 // file, given precomputed volume/copy/folder-path maps. Caller holds s.mu. Shared
 // by the protection view and search so both speak the same six-status language.
-func (s *Store) fileProtectionLocked(f *File, fileCopies fileCredits, folderPath map[int]string) (string, string, *Profile) {
+func (s *Store) fileProtectionLocked(f *File, fileCopies *fileCredits, folderPath map[int]string) (string, string, *Profile) {
 	root := folderPath[f.FolderID]
 	full := filepath.ToSlash(filepath.Join(root, f.RelPath))
 	prof := s.resolveProfileLocked(f.CollectionID, path.Dir(full))

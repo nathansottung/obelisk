@@ -1435,7 +1435,7 @@ type catalogBackend interface {
 	chunkFiles(chunkID, list int) ([]ChunkFileRef, error)
 	chunkFilesPut(ch *Chunk, ord int, lists map[int][]ChunkFileRef) error
 	listingScan(chunkIDs, fileIDs []int, idsOnly bool, fn func(chunkID int, ref ChunkFileRef) error) error
-	listingHashScan(chunkIDs []int, fn func(chunkID, fileID int, hash string) error) error
+	listingHashScan(chunkIDs []int, fn func(chunkID, fileID int, hash string, size int64) error) error
 	unlinkedListings(hashes []string, fn func(chunkID int, ref ChunkFileRef) error) error
 
 	// Drive snapshots' files, plans' entries and drift reports' items live in the

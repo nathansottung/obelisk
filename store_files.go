@@ -44,7 +44,8 @@ type fileQuery struct {
 	// engine, for a scan that reads nothing else. It applies only with no filter
 	// but CollectionID, IDs and ByPath; otherwise the whole record is read.
 	PathsOnly bool
-	// HashToo, with PathsOnly, also fills Hash (one more column, no more rows).
+	// HashToo, with PathsOnly, also fills Hash and SizeBytes (two more columns, no
+	// more rows).
 	HashToo bool
 	// Under, when not nil, keeps only files in one of these folders whose path
 	// starts with its prefix ("" is the whole folder), compared exactly, case

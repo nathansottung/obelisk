@@ -169,14 +169,16 @@ func (b *dbBackend) unlinkedListings(hashes []string, fn func(chunkID int, ref C
 }
 
 // listingHashScan calls fn for every Files listing of the packages chunkIDs with
-// its file ID and the hash it records for that file: its own, or the file's when it
-// has none of its own. It reads those columns only, joining the file by key.
-func (b *dbBackend) listingHashScan(chunkIDs []int, fn func(chunkID, fileID int, hash string) error) error {
+// its file ID and the hash and size it records: its own, or the file's when it has
+// none of its own (a listing with no hash of its own and a zero-length one are told
+// apart here: the first reads as the file's hash, the second as ""). It reads those
+// columns only, joining the file by key.
+func (b *dbBackend) listingHashScan(chunkIDs []int, fn func(chunkID, fileID int, hash string, size int64) error) error {
 	c, err := b.conn()
 	if err != nil {
 		return err
 	}
-	rows, err := c.Query(`SELECT cf.chunk_id, cf.file_id, cf.sha256, cf.sha256 IS NULL, f.sha256
+	rows, err := c.Query(`SELECT cf.chunk_id, cf.file_id, cf.sha256, cf.sha256 IS NULL, f.sha256, cf.size_bytes, f.size_bytes
 		FROM chunk_file cf LEFT JOIN file f ON f.id = cf.file_id
 		WHERE cf.list = 0 AND cf.chunk_id IN (SELECT value FROM json_each(?)) ORDER BY cf.chunk_id, cf.ord`, idsJSON(chunkIDs))
 	if err != nil {
@@ -187,14 +189,19 @@ func (b *dbBackend) listingHashScan(chunkIDs []int, fn func(chunkID, fileID int,
 		var chunkID, fileID int
 		var sha, fileSha []byte
 		var shaNull bool
-		if err := rows.Scan(&chunkID, &fileID, &sha, &shaNull, &fileSha); err != nil {
+		var size, fileSize sql.NullInt64
+		if err := rows.Scan(&chunkID, &fileID, &sha, &shaNull, &fileSha, &size, &fileSize); err != nil {
 			return err
 		}
 		hash := hget(sha)
 		if shaNull {
 			hash = hget(fileSha)
 		}
-		if err := fn(chunkID, fileID, hash); err != nil {
+		n := size.Int64
+		if !size.Valid {
+			n = fileSize.Int64
+		}
+		if err := fn(chunkID, fileID, hash, n); err != nil {
 			return err
 		}
 	}
