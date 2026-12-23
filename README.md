@@ -2,8 +2,8 @@
 
 > [!WARNING]
 > Obelisk is pre-release. A full review in November 2026 found data-safety
-> problems. Do not trust it with your only copy of anything until a beta is
-> published. See [known issues](docs/KNOWN_ISSUES.md).
+> problems. Do not trust it with your only copy of anything. v0.9.2-beta.1 is a
+> test build. See [known issues](docs/KNOWN_ISSUES.md).
 
 > [!NOTE]
 > **This build is for testing.** Start with a spare drive and a copy of a small
@@ -525,8 +525,8 @@ source → [contents-verified] tar → [roundtrip-verified] ciphertext
 ```
 
 - **Verify a medium / campaign** re-checks one tape (or everything on it) in
-  one click — *because bit-rot is silent; you find it on a schedule, not during
-  a restore.*
+  one click — *because bit-rot is silent; you find it by checking regularly, not
+  during a restore.*
 - **Copy-level verification** — every check (write read-back, manual verify,
   verify campaign, burn verify) records its result on the *specific copy* it
   read, and appends to the package's verify-event history. A failed medium
@@ -585,7 +585,7 @@ package says so, on the medium, decades from now.
 
 ### Tiered verification — levels A / B / C
 
-Re-hashing a 100 TB mirror set in full, on a schedule, is often impractical — so
+Re-hashing a 100 TB mirror set in full at every check is often impractical — so
 verification has three levels, letting you trade cost against assurance **without
 ever weakening what "verified" means**:
 

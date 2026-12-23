@@ -22,7 +22,7 @@ Survives crashes, restores on a clean machine, never overstates a copy.
 | 1.1 | One outcome for every check; a failed check is not hidden by an old VERIFIED; an unreadable drive is not called damaged (in the v0.9.2 release) | [#109](https://github.com/nathansottung/obelisk/pull/109) | D02, D100 |
 | 1.2 | A package whose data file is gone keeps its old VERIFIED: record "data file missing" against the copy instead of recording nothing | none yet | D02, D100 |
 | 1.3 | Whole-set check for a spanned set, so older spanned sets can regain credit | [#38](https://github.com/nathansottung/obelisk/issues/38) | D93, D95 |
-| 1.4 | Read-back after a write that skips the operating system's cache, and README claims that match the code | none yet | D02, D100 |
+| 1.4 | Read-back after a write that skips the operating system's cache, and README claims that match the code (the read-back is in the v0.9.2 release, where the system allows it: Windows reads past the cache; macOS and Linux may still be answered from it. The README wording is on main, after the tag) | [#116](https://github.com/nathansottung/obelisk/pull/116), [#127](https://github.com/nathansottung/obelisk/pull/127) | D02, D100 |
 | 1.5 | Catalog findings still open: commit boundary, retention, fixtures, the kill-test matrix ([R04-catalog.md](review/R04-catalog.md)) | none yet | D102, D111, D61 |
 | 1.6 | Resumable first scan | none yet | D09 |
 | 1.7 | Proof at scale (S10): publish the size actually tested; 3 million files and 115 TB is for v1.0 | none yet | D06, D07 |
@@ -61,9 +61,9 @@ Slotted before M3, so the dogfood runs on a build that has been through it. Plac
 | S.0 | A file edited and scanned again must not keep COMPLETE from the copy of its older content (done: credit goes by content) | [#128](https://github.com/nathansottung/obelisk/pull/128) | D02, D100 |
 | S.1 | Re-check the findings of the security and safety reviews against main ([R05-security.md](review/R05-security.md), [R02-safety.md](review/R02-safety.md)); add a second-account CI job for the owner re-entry file | [#58](https://github.com/nathansottung/obelisk/pull/58), [#59](https://github.com/nathansottung/obelisk/pull/59) | D71, D96, D98, D106 |
 | S.2 | Windows: two names that differ only by case, or a name Windows cannot create, must be refused when a package is built and when it is restored, not stop a restore part way | none yet | D03, D40 |
-| S.3 | Read-back that skips the operating system's cache (same work as 1.4; do it once) | none yet | D02 |
+| S.3 | Read-back that skips the operating system's cache (same work as 1.4; done there) | [#116](https://github.com/nathansottung/obelisk/pull/116) | D02 |
 | S.4 | One finding held by the owner until it is fixed | none yet | no ruling yet |
-| S.5 | Docker hardening | none yet | D13 |
+| S.5 | Docker hardening: pinned base images, a supported Alpine and a readiness check are in the v0.9.2 release; running as a non-root user is still open and needs a ruling | [#117](https://github.com/nathansottung/obelisk/pull/117) | D13 |
 | S.6 | Signed release files; a signature check for the zips and the image | [R07-build.md](review/R07-build.md) | D67; build attestations for the zips, the source archive and the image; a GPG signature on `SHA-256SUMS.txt` waits for a release key |
 | S.7 | Warnings rewrite: every warning says what happened, what it means and one step that works, and never claims more than was checked | none yet | D53, D54 |
 | S.8 | Remove local user folder names from old files in `docs/development` | none yet | no ruling yet |

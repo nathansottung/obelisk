@@ -105,7 +105,7 @@ hardware.
 One line each; the detail is in [KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
 - **Pulling a drive or losing power during a write.** Not tested with a real drive; exFAT and FAT32 have no journal. [Section](docs/KNOWN_ISSUES.md#pulling-a-drive-or-losing-power-during-a-write).
-- **Read-back after a write may come from the operating system's cache**, so a drive that drops writes could be credited until the next full Verify. Read in the code, not run; not yet in KNOWN_ISSUES.md ([AUDIT-2026-12-hazards.md](docs/review/AUDIT-2026-12-hazards.md)).
+- **Read-back after a write can still come from the operating system's cache on some systems.** Since [#116](https://github.com/nathansottung/obelisk/pull/116), Windows reads past the cache. macOS turns caching off for the file, which does not drop pages already cached, and Linux asks the kernel to drop them, which it may decline. Where that happens, a drive that drops writes could be credited until the next full Verify. The write job's note shows the weakest read in that write. Mirror jobs and disc checks do not report it yet.
 - **Copies written before #35 show "not identified"** and lose credit until checked once; older spanned sets until rewritten. [Section](docs/KNOWN_ISSUES.md#copy-id-file-on-new-media).
 - **A copy retired by an old rebuild** may carry a key and hash that are not the ones it was written with; restore it by hand. [Section](docs/KNOWN_ISSUES.md#rebuilding-a-package-that-already-has-copies).
 - **Adopted packages:** repair files are not checked, and an old adopted package can restore when its hash differs (with a warning). [Section](docs/KNOWN_ISSUES.md#fixed-on-main).
