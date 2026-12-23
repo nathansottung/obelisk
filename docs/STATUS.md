@@ -66,3 +66,14 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
 | Dogfood guide, and the first laptop results | Coverage | Merged | [#79](https://github.com/nathansottung/obelisk/pull/79), [#87](https://github.com/nathansottung/obelisk/pull/87) | 2026-12-20 |
 | Pages after the first dogfood run: Setup leads to the next step, Plan offers plugged-in drives, Write knows flash drives and SSDs, par2 progress in Jobs, search first in Archives, the system folder picker, one set of words, dialogs that fit a small window | Coverage | Merged | [#88](https://github.com/nathansottung/obelisk/pull/88), [#92](https://github.com/nathansottung/obelisk/pull/92), [#93](https://github.com/nathansottung/obelisk/pull/93), [#91](https://github.com/nathansottung/obelisk/pull/91), [#89](https://github.com/nathansottung/obelisk/pull/89), [#90](https://github.com/nathansottung/obelisk/pull/90), [#94](https://github.com/nathansottung/obelisk/pull/94), [#95](https://github.com/nathansottung/obelisk/pull/95) | 2026-12-21 |
 | Do not require a last percentage from par2 in the progress test | Platform | In review | [#97](https://github.com/nathansottung/obelisk/pull/97) | 2026-12-21 |
+| Wording: the README, handbook and a few screen texts say only what the program does today; the missing screenshot embeds are removed; the known issues list is extended | Safety | In review | [#127](https://github.com/nathansottung/obelisk/pull/127) | 2026-12-22 |
+
+## Branches kept, not merged
+
+The branches `fix/back-up-changes`, `wip/mirror-repair`, `fix/adopt-check` and `fix/parity-credit` are superseded by [#80](https://github.com/nathansottung/obelisk/pull/80), [#81](https://github.com/nathansottung/obelisk/pull/81), [#82](https://github.com/nathansottung/obelisk/pull/82) and [#83](https://github.com/nathansottung/obelisk/pull/83). They are kept, not merged and not deleted. Ideas in them that may still be worth doing later, taken from their commit titles and not yet checked against main:
+
+- Refuse to back up changes onto a drive known to be a different one (`fix/back-up-changes`).
+- Leave a differing mirror file in place, and credit only what was read (commit 2adc458, only on `fix/back-up-changes`).
+- Back up again a file whose copy on the drive failed its check (commit 5c7ddac, `wip/mirror-repair`'s own idea).
+- Update a copy that is adopted a second time (`fix/adopt-check`).
+- Make lost repair files again, and take a set as whole only when it can repair (`fix/parity-credit`).

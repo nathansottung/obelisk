@@ -424,7 +424,7 @@ button.help:hover{border-color:var(--act);color:var(--act)}
 <body>
 <nav>
   <div class="wordmark">OBELISK</div>
-  <div class="wordsub" id="wordsub">back up your data, verify it forever</div>
+  <div class="wordsub" id="wordsub">back up your data, be reminded to check</div>
   <div id="navgroups"></div>
   <div id="navmode"></div>
   <div class="lamp" id="lamp" role="status" aria-live="polite"><b></b><span>checking tools…</span></div>
@@ -1302,7 +1302,7 @@ const IV_ROWS=[
 ];
 const IV_ONELINERS={
   ARCHIVAL:'Proves the tar contains your files AND decrypts back — nothing on faith. For anything irreplaceable.',
-  BALANCED:'Proves the tar contains your files; routine re-checks sample the ends, going full on the due date.',
+  BALANCED:'Proves the tar contains your files. Its routine verify level is C, a sample of the ends. Obelisk does not run it for you, and only a full check renews “verified”.',
   FAST:'Skips proving the tar contains your files — packages could preserve a mistake. Only for re-creatable data.',
 };
 const IV_NAMES={ARCHIVAL:'Most careful (ARCHIVAL)',BALANCED:'Balanced',FAST:'Fastest (FAST)'};
@@ -1775,7 +1775,10 @@ const SETUP_Q2=[
   ['scattered','Scattered across drives','Spread over many drives with no single home — you adopt drives in'],
   ['both','Both','A main place plus extra drives on the side'],
 ];
-const SETUP_Q3=['drives','nas','tape','optical','cloud'];
+// A NAS can be read from as a source (question 2), but a network share is refused as a place to
+// write on Windows and Linux (destpolicy_windows.go, destpolicy_linux.go), and cloud is not
+// supported yet, so neither is offered here.
+const SETUP_Q3=['drives','tape','optical'];
 // How much to show: the ONE list. The first-run picker, the setup question, Settings,
 // the nav foot and modeLabel all read it. The saved values stay guided/standard/complete.
 // The one heading for that control, wherever it appears.
@@ -1800,7 +1803,7 @@ async function startSetup(fromSettings,cfg){
   _setup={step:fromSettings?1:0,fromSettings:!!fromSettings,
     data_kind:cfg.data_kind||'photos',
     primary_location:cfg.primary_location||'nas',
-    backup_targets:(cfg.backup_targets&&cfg.backup_targets.length)?cfg.backup_targets.slice():['drives'],
+    backup_targets:(cfg.backup_targets||[]).filter(t=>SETUP_Q3.includes(t)).length?cfg.backup_targets.filter(t=>SETUP_Q3.includes(t)):['drives'],
     ui_mode:cfg.ui_mode||_uiMode||'guided',
     integrity_preset:'ARCHIVAL'};
   renderSetup();
@@ -1865,7 +1868,7 @@ function renderSetup(){
     opts=SETUP_Q1.map(([v,t,d,tm])=>card(`onclick="setupPick('data_kind','${v}')"`,s.data_kind===v,false,esc(t),esc(d)+' · '+esc(tm))).join('');
   }else if(step===2){title='Where does it mainly live right now?';q='Sets whether new archives start with a source folder, and which parts of the app open first.';
     opts=SETUP_Q2.map(([v,t,d])=>card(`onclick="setupPick('primary_location','${v}')"`,s.primary_location===v,false,esc(t),esc(d))).join('');
-  }else if(step===3){title='What will you back up TO?';q='Pick every kind of media you’ll use. We’ll show what each one needs.';
+  }else if(step===3){title='What will you back up TO?';q='Pick every kind of media you’ll use. We’ll show what each one needs. A NAS can be a source to read from, but Obelisk cannot write to a network share on Windows or Linux, and cloud is not supported yet.';
     opts=SETUP_Q3.map(v=>{const r=SETUP_REQ[v];const on=s.backup_targets.includes(v);
       const link=r.link_url?` · <a href="${esc(r.link_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(r.link_text)} →</a>`:'';
       const need=on?`<span class="oneed">${esc(r.need)}${link}</span>`:'';
@@ -2360,7 +2363,7 @@ async function backupChangesDlg(id,name,scope){
   const bcBrowse=`<button type="button" class="btn ghost" style="padding:4px 10px;font-size:12px;margin-top:4px" onclick="pickFolder((($('#bcdest')||{}).value||'').trim(),p=>{const el=$('#bcdest');if(el)el.value=p;bcPreview();kindDetectSoon('bcdest','bcnewkind','bcnewnote');})">Browse…</button>`;
   dlg(`<h1>Back up changes — ${esc(name)}</h1>
     ${window._bcscope?`<div class="ftscope">Scoped to <b>${esc(window._bcscope)}</b> — only changed files under this folder are backed up.</div>`:''}
-    <div class="dim" style="margin-bottom:10px">Copies only what's <b>new or changed</b> to a destination volume. The tool tracks every file individually, so there's no full-vs-incremental bookkeeping and an interrupted or skipped run just picks up what's still missing next time. Sources are only read.</div>
+    <div class="dim" style="margin-bottom:10px">Copies only what's <b>new or changed</b> to a destination volume. The tool tracks every file individually, so there's no full-vs-incremental bookkeeping. What it copies is worked out from your last scan, so rescan first, and after an interruption rescan and run it again. Sources are only read.</div>
     <label>What to back up</label>
     <label class="row" style="gap:8px;align-items:flex-start;margin-top:4px"><input type="radio" name="bcbase" value="volume" checked style="width:auto;margin-top:3px" onchange="bcPreview()"> <span><b>Everything not yet on this volume</b> — new + changed files this drive doesn't already hold. For rotating per-drive incrementals.</span></label>
     <label class="row" style="gap:8px;align-items:flex-start;margin-top:6px"><input type="radio" name="bcbase" value="protection" style="width:auto;margin-top:3px" onchange="bcPreview()"> <span><b>Everything not fully protected</b> — files below their COMPLETE goal (their profile). For topping up overall protection.</span></label>
@@ -2426,7 +2429,7 @@ function bcPreview(){clearTimeout(_bcT);_bcT=setTimeout(async()=>{
 },250);}
 const BC_ROLE={ORIGINALS:'Originals',DELIVERABLES:'Deliverables',SIDECARS:'Sidecars','PROJECT-FILES':'Project files',OTHER:'Other'};
 function bcPreviewHTML(d){
-  if(d.already_current)return '<div style="color:var(--ok)">✓ Already current — nothing new to back up to this volume.</div>';
+  if(d.already_current)return '<div>No files to copy, judged from the last scan.</div>';
   let h=`<div style="font-size:14px"><b>${commaN(d.files)}</b> file(s) · <b>${GB(d.bytes)} GB</b> to copy <span class="dim">· as ${d.mode==='package'?'media-sized packages (tape/optical)':'plain files (mirror)'}</span></div>`;
   if((d.roles||[]).length)h+=`<div class="dim" style="font-size:11.5px;margin-top:4px">${d.roles.map(r=>`${BC_ROLE[r.role]||r.role}: ${commaN(r.files)} (${GB(r.bytes)} GB)`).join(' · ')}</div>`;
   if(d.free_known)h+=d.fits?`<div style="margin-top:6px;font-size:12px;color:var(--ok)">✓ Fits — needs ${GB(d.bytes)} GB, ${GB(d.free_bytes)} GB free on the destination.</div>`
@@ -4528,7 +4531,7 @@ async function vSettings(){
   h+=`<div class="panel">
     <div style="font:700 16px/1 var(--mono);letter-spacing:.42em">OBELISK</div>
     <div style="margin-top:10px;font-size:13.5px"><b>Obelisk — an instrument of negentropy.</b></div>
-    <div class="dim" style="font-size:12px;margin-top:4px">Back up your data, verify it forever. <span style="opacity:.8">(formerly Mnemosyne)</span></div>
+    <div class="dim" style="font-size:12px;margin-top:4px">Back up your data, and be reminded when a check is due. <span style="opacity:.8">(formerly Mnemosyne)</span></div>
   </div>`;
 
   // ---- 1. General ----

@@ -30,8 +30,6 @@ Here is how to set it:
 4. Click **Save settings** at the bottom of that section.
    You should now see a "Settings saved" message, and the staging folder path stays filled in.
 
-![The Settings page with the staging folder path filled in](../img/02-staging-folder.png)
-
 That's it for staging. If you never plan to encrypt (scramble) your packages, you can skip the rest of this guide and move on to your first backup.
 
 ---
@@ -66,8 +64,6 @@ Important: Obelisk never stores the passphrase itself in its catalog. It only ke
 5. Click the **Keys** tab to confirm both keystores are found.
    You should see both keystores listed, each with a green **reachable** tag. (If one shows **unreachable**, its file could not be found — recheck that path.)
 
-![The Keys tab showing two keystores listed as reachable](../img/02-two-keystores.png)
-
 ---
 
 ## Part 3: Print QR key cards and store them safely (optional but wise)
@@ -81,8 +77,6 @@ A "QR code" is that square barcode you scan with a phone. Obelisk can print a QR
    You should now hold a paper card with a QR code on it.
 
 3. **Store it like a key to a safe.** The QR card encodes a **real passphrase**. Anyone who has the card and a drive could unlock your data. Keep it somewhere protected — for example a **fireproof box**, and ideally keep a second card in a **different physical location** (like a trusted family member's house or a safe deposit box).
-
-![A printed QR key card](../img/02-qr-card.png)
 
 You can also export a **Recovery Kit** for safekeeping: on the **Keys** tab, click **Export Recovery Kit…**, choose a folder, and store the result somewhere safe alongside your cards. (The [Recovery Kit guide](09-the-recovery-kit.md) explains what's inside.)
 
@@ -101,9 +95,3 @@ You can also export a **Recovery Kit** for safekeeping: on the **Keys** tab, cli
 - **Browse… does not open a picker.** Make sure Obelisk is still running and refresh the page in your browser (press F5).
 - **Not enough space when building later.** Your staging folder's drive may be too full. Free up space, or choose a staging folder on a drive with more room. Remember it only needs room for your single biggest package.
 - Need a reminder on any screen? Click the small **i** help button on that screen.
-
-## Screenshots to capture
-
-- `../img/02-staging-folder.png` — The Settings page with the staging folder path filled in.
-- `../img/02-two-keystores.png` — The Keys tab showing two keystores listed as reachable.
-- `../img/02-qr-card.png` — A printed QR key card (or the print preview of one).

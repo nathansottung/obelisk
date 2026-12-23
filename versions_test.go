@@ -248,4 +248,11 @@ func TestRetainedVersionsMD(t *testing.T) {
 	if strings.Contains(md, "solo.txt") {
 		t.Errorf("single-version files should not appear in the note")
 	}
+	// The list is what Obelisk has seen, not a promise that each version can be restored.
+	if !strings.Contains(md, "This list shows versions Obelisk has seen.") {
+		t.Errorf("the note should say it lists the versions Obelisk has seen:\n%s", md)
+	}
+	if strings.Contains(md, "remains restorable") {
+		t.Errorf("the note must not promise every version can be restored:\n%s", md)
+	}
 }

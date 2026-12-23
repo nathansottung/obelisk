@@ -5,7 +5,15 @@
 > problems. Do not trust it with your only copy of anything until a beta is
 > published. See [known issues](docs/KNOWN_ISSUES.md).
 
-**Back up your data, and re-verify it on a schedule.** &nbsp;*(formerly Mnemosyne)*
+> [!NOTE]
+> **This build is for testing.** Start with a spare drive and a copy of a small
+> folder. Leave encryption off. Choose "Most careful (ARCHIVAL)" and build a
+> package. Write it to the spare drive, run Verify, then restore to a new folder
+> and compare it with your test files. Keep your originals and your existing
+> backups. Use Windows for this test: it is the only system Obelisk has been
+> tested on so far. On macOS, mirror, backup and plan jobs are refused.
+
+**Back up your data, and be reminded when a check is due.** &nbsp;*(formerly Mnemosyne)*
 
 [![CI](https://github.com/nathansottung/obelisk/actions/workflows/ci.yml/badge.svg)](https://github.com/nathansottung/obelisk/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/nathansottung/obelisk?include_prereleases&logo=github&color=2e5e4e)](https://github.com/nathansottung/obelisk/releases)
@@ -23,10 +31,14 @@ hardware, and a test that restores a package with only those three tools is
 still pending. It is one small Go
 binary — no installer, no runtime, no database service. It's a local web app
 that catalogs your files and packages them at a size that fits your chosen
-medium, encrypting each package and adding error-correction. It writes every
-copy through a memory buffer and immediately reads it back to confirm it landed
-intact — then remembers exactly which physical volume, in which drawer and which
-house, each verified copy lives on.
+medium, can encrypt each package, and adds error-correction. It writes every
+copy through a memory buffer and then reads it back to confirm it landed
+intact. Where the system does not allow a direct read of the drive, the
+read-back may be answered from the computer's memory instead. Windows reads past
+the cache (it opens the file with `FILE_FLAG_NO_BUFFERING`). macOS turns caching
+off for the file (`F_NOCACHE`), which does not drop pages already cached. Linux
+only asks the kernel to drop the cache, and the kernel may decline. Where the file system refuses an uncached read, Obelisk reads normally, which the cache may answer, and the job note says which kind of read it was. Obelisk also records which physical volume,
+in which drawer and which house, each verified copy lives on.
 
 > Not another sync tool. Obelisk is for **cold, offline, decades-long
 > preservation**: the stuff you write once, put on a shelf, and need to trust
@@ -372,22 +384,24 @@ passed through) — the build/catalog it shares with the app is the same
 
 ## Quickstart
 
-**1. Download & run.** Grab the binary for your OS (see [Download](#download)) —
-it's self-contained.
+**1. Download & run.** Grab the zip for your OS (`obelisk-<os>-<arch>.zip`, see
+[Download](#download)), extract the whole zip, and start the program inside it.
+It's self-contained.
 
 ```
-obelisk.exe                # Windows — your browser opens, signed in
+"Start Obelisk.cmd"        # Windows — your browser opens, signed in
 ./obelisk-linux-amd64      # Linux (server / NAS / Pi)
 ./obelisk-darwin-arm64     # Apple Silicon
 ```
 For deliberate first use, add `-init-config` to the command (for example,
-`obelisk.exe -init-config`). Subsequent launches use the saved configuration
+`./obelisk-linux-amd64 -init-config`; `Start Obelisk.cmd` adds it for you on a
+computer that has never run Obelisk). Subsequent launches use the saved configuration
 without that flag. If an existing installation reports a missing or damaged
 configuration, restore access to its settings before continuing; ordinary
 startup and settings updates do not recreate it.
 
 Flags: `-port 7821 -data ~/.obelisk`. If the tab is closed, `obelisk -signin` opens
-a new one ([details](#signing-in-on-your-own-computer)). The **Preflight**
+a new one ([details](#signing-in-on-your-own-computer)). The **External tools**
 panel (Settings) checks that `tar`/`gpg`/`par2` are installed and tells you
 how to get any that are missing.
 
@@ -405,10 +419,10 @@ That's a copy on real media, read back and hashed after writing. Do it again to
 a second volume in a different location for a second copy. Known gaps in how
 write and verify results are recorded are being fixed.
 
-> **Fastest first run:** encryption is ON by default and requires two
-> registered keystores (see [Security](#security--privacy)). To try the flow
-> without that, untick *Encrypt packages* in the Plan dialog — you still get
-> tar + par2 + verification, just no AES layer.
+> **Simplest first run:** leave encryption off for this test. On a clean setup
+> with no keystores, the Plan dialog leaves *Encrypt packages* unticked and
+> greyed out, and you still get tar + par2 + verification, just no AES layer.
+> When you are ready to encrypt, see [Security](#security--privacy).
 
 ---
 
@@ -543,13 +557,13 @@ the preset reads *Custom*):
 | Preset | build verify | par2 | routine verify level | verify due | read-back after write |
 |---|---|---|---|---|---|
 | ARCHIVAL (default) | contents + decrypt round-trip | 10% | B (full) | 12 months | always |
-| BALANCED | contents only | 10% | C routine / B on due date | 12 months | always |
+| BALANCED | contents only | 10% | C (sample) | 12 months | always |
 | FAST | none (amber-flagged) | 5% | C | 24 months | always |
 
 **Use ARCHIVAL for anything irreplaceable; use FAST only for re-creatable data.**
 BALANCED sits between: it still proves each package contains your files, but
-routine re-checks sample the ends (level C) and only go full (level B) on the
-due date. FAST *skips proving the tar contains your files* — a package could
+its routine verify level is a sample of the ends (level C). Obelisk does not run
+checks for you, and only a full check (level B) renews "verified". FAST *skips proving the tar contains your files* — a package could
 preserve a mistake without warning — which is why it is flagged amber
 everywhere and reserved for data you could simply regenerate.
 
@@ -708,7 +722,7 @@ reason, and is logged — because re-opening a sealed box should leave a mark.
 
 ### Format sustainability — will you still open these in 2050?
 
-A perfectly-verified copy is worthless if nothing can *read* the file. So
+A verified copy is worthless if nothing can *read* the file. So
 Obelisk keeps an **editable format registry** and shows a **per-archive
 census**: every file extension tagged with a longevity **tier**, a one-line
 rationale, the open-source **reader projects** that decode it, and — where one
@@ -729,7 +743,7 @@ exists — a **migration** suggestion.
 **Crucially, vendor financial health is *not* a criterion.** A format from a
 giant company can be AT-RISK (a proprietary catalog only one app reads), and a
 format from a defunct camera line can be DOCUMENTED-PROPRIETARY (because
-`libraw`/`dcraw` decode it robustly, forever, regardless of the vendor).
+`libraw`/`dcraw` decode it robustly, regardless of the vendor).
 
 **Worked example — NEF vs DNG.** A Nikon `.NEF` is **DOCUMENTED-PROPRIETARY**:
 Nikon never published the spec, but `libraw`, `dcraw`, RawTherapee and darktable
@@ -1100,7 +1114,7 @@ deliberate and exact:
 - **The storage format is never a bag.** Obelisk does **not** restructure
   packages into a BagIt `data/` tree. The manifest describes the tree; it doesn't
   relocate it. Extraction yields exactly your files (plus that one manifest file at
-  the root), forever readable with plain `tar`.
+  the root), readable with plain `tar`.
 - **A conformant bag is an explicit export, never the storage.** *Export as BagIt*
   (per package, or per archive) materializes a fully conformant bag — `data/`
   payload, `bagit.txt`, `manifest-sha256.txt` + `tagmanifest-sha256.txt`, and
@@ -1217,19 +1231,7 @@ every disc's `RESTORE.txt` says so in plain words, and the three-tool restore
 
 ---
 
-## Screenshots
-
-> **Placeholders — capture these and drop them in [`docs/img/`](docs/img/).**
-> See [`docs/img/README.md`](docs/img/README.md) for the shot list.
-
-| | |
-|---|---|
-| ![Home dashboard](docs/img/home.png) | ![Getting Started checklist](docs/img/getting-started.png) |
-| *Home: pipeline map + per-archive health board* | *Guided first run when the catalog is empty* |
-| ![Archives](docs/img/vault.png) | ![Packages lifecycle](docs/img/packages.png) |
-| *Archives: list, search, drift* | *Packages: build → write → verify* |
-| ![Volumes & copies](docs/img/volumes.png) | ![Verify & redundancy](docs/img/verify.png) |
-| *Volumes: where the bytes live* | *Redundancy & verify history* |
+## The Home view
 
 The **Home** view is the default landing page: an at-a-glance archive health
 board (files cataloged, packages by status, under-protected and verify-due

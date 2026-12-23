@@ -24,8 +24,6 @@ Have your external hard drive plugged in. A "mounted" drive means it shows up wi
 2. In the **Create archive** box, type a clear name, for example `Family Photos`, and confirm it.
    You should now see a new row for `Family Photos` in the list of archives.
 
-![The Archives tab with a new archive named Family Photos](../img/03-create-archive.png)
-
 Each archive row has buttons: **Scan folder…**, **Plan packages…**, **Mirror backup…**, **Protection…**, and **Rescan & compare**. We will use the first three.
 
 You can also back up one folder at a time: click the triangle at the start of an archive's row to open its folder tree, pick a folder, and the same actions run on just that folder.
@@ -34,7 +32,7 @@ You can also back up one folder at a time: click the triangle at the start of an
 
 ## Step 2: Scan a folder into the Archive
 
-Scanning reads your files and records a "hash" for each one. A "hash" is a short fingerprint of a file's exact contents — if even one byte changes, the fingerprint changes. This lets Obelisk later prove your backup is a perfect copy. Scanning **only reads** your files. It never changes them.
+Scanning reads your files and records a "hash" for each one. A "hash" is a short fingerprint of a file's exact contents — if even one byte changes, the fingerprint changes. This lets Obelisk later check that your backup matches. Scanning **only reads** your files. It never changes them.
 
 1. On the `Family Photos` row, click **Scan folder…**.
    A dialog opens asking for a **"Folder to catalog (walked recursively; every file SHA-256 hashed)"**. "Walked recursively" just means it looks inside every subfolder too. "SHA-256" is the type of fingerprint it uses.
@@ -47,8 +45,6 @@ Scanning reads your files and records a "hash" for each one. A "hash" is a short
 
 4. Click the **Jobs** tab to watch progress.
    You should see a scan job running, then finishing.
-
-![The Jobs tab showing a scan job in progress](../img/03-scan-job.png)
 
 5. Go back to the **Archives** tab.
    The `Family Photos` row should now show a **file count** (how many files it found). That number means the scan worked.
@@ -76,8 +72,6 @@ Now Obelisk groups your files into "packages" — media-sized sealed units, each
 5. Confirm the plan.
    You should now see one or more planned packages for the archive.
 
-![The Plan packages dialog with a target size chosen](../img/03-plan-packages.png)
-
 ---
 
 ## Step 4: Build one package
@@ -94,15 +88,13 @@ Building actually creates the sealed package files in your staging folder (the s
    **PLANNED → BUILDING → STAGED → WRITING → WRITTEN → VERIFIED**.
    For now, watch it reach **STAGED**. (Red means **FAILED** — see the troubleshooting section if that happens.)
 
-![The Packages tab showing the lifecycle rail reaching STAGED](../img/03-build-staged.png)
-
 You can watch detailed progress on the **Jobs** tab at any time.
 
 ---
 
 ## Step 5: Write the package to your external drive
 
-Writing copies the built package onto your physical drive. A "Copy" is one package sitting on one "Volume" (a physical thing you can hold, like this external drive). After writing, Obelisk **automatically re-reads the drive and checks the fingerprint** to prove the copy is perfect. This "read-back verify" is always on and cannot be turned off — it is what makes a copy trustworthy.
+Writing copies the built package onto your physical drive. A "Copy" is one package sitting on one "Volume" (a physical thing you can hold, like this external drive). After writing, Obelisk **automatically re-reads the drive and checks the fingerprint** to check the copy matches. This "read-back verify" is always on and cannot be turned off — it is what makes a copy trustworthy.
 
 1. Make sure your external drive is plugged in and mounted (showing a drive letter like `E:\`).
 
@@ -125,9 +117,7 @@ Writing copies the built package onto your physical drive. A "Copy" is one packa
    You should see live **MB/s** (megabytes per second — how fast it is writing) and an **ETA** (estimated time left).
 
 7. Wait for the lifecycle rail to reach **VERIFIED**.
-   When it says **VERIFIED**, the copy is trusted — Obelisk confirmed it is a perfect match.
-
-![The Jobs tab showing MB/s and ETA during a write](../img/03-write-verify.png)
+   When it says **VERIFIED**, the copy is trusted — the read-back matched. On some systems the read-back may be answered from the computer's memory, so run Verify later too.
 
 ---
 
@@ -148,9 +138,7 @@ This last step is the reassuring part. Let's open the drive and look at what Obe
 3. Open **RESTORE.txt** in any text editor and read it together.
    It explains, in plain English, how to get your files back using **three free tools** (par2, gpg, and tar) — **even if Obelisk no longer exists**.
 
-![The package folder open, showing RESTORE.txt and the other files](../img/03-restore-txt.png)
-
-That RESTORE.txt is your safety net. Your backup does not depend on this app being around forever. As long as you have the drive and those three free tools, you can recover your files by hand.
+That RESTORE.txt is your safety net. Your backup does not depend on this app staying around. As long as you have the drive and those three free tools, you can recover your files by hand.
 
 ---
 
@@ -168,12 +156,3 @@ That RESTORE.txt is your safety net. Your backup does not depend on this app bei
 - **The app will not build because you chose encryption.** You need **two keystores** registered first. See the "Set up safely" guide.
 - **No file count after scanning.** Check the **Jobs** tab — the scan may still be running, or it may show an error (for example, if the folder was moved or unplugged mid-scan). Rescan once the folder is available.
 - Stuck on any screen? Click the small **i** help button for a reminder.
-
-## Screenshots to capture
-
-- `../img/03-create-archive.png` — The Archives tab with a new archive named Family Photos.
-- `../img/03-scan-job.png` — The Jobs tab showing a scan job in progress.
-- `../img/03-plan-packages.png` — The Plan packages dialog with a target size chosen.
-- `../img/03-build-staged.png` — The Packages tab showing the lifecycle rail reaching STAGED.
-- `../img/03-write-verify.png` — The Jobs tab showing MB/s and ETA during a write.
-- `../img/03-restore-txt.png` — The package folder open on the drive, showing RESTORE.txt and the other files.

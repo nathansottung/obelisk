@@ -53,7 +53,7 @@ restorable by hand.
 ### Hash
 A short **fingerprint of a file's exact contents**. If even one byte of the file
 changes, the fingerprint changes completely. This is how the app can later tell
-whether a stored file is still perfect or has quietly gone bad. Obelisk uses a
+whether a stored file is unchanged or has quietly gone bad. Obelisk uses a
 kind called SHA-256.
 
 ### Integrity preset

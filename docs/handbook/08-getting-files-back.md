@@ -30,7 +30,6 @@ Use this when you deleted or lost a single file and you know which package it li
 
 3. Find the package that contains your file and click its **Restore package…** button.
    A restore window opens.
-   ![The restore window](../img/08-restore-window.png)
 
 4. In the box labeled **Package folder (leave empty to use the place it was written to)**, click **Browse…** and point to the package folder on your drive. If you leave it blank, Obelisk uses the location it remembers.
    You should now see the source path filled in (or left blank on purpose).
@@ -64,7 +63,7 @@ You should now see all of the package's files appear in your output folder.
 
 ### The by-hand way (works even if Obelisk is gone)
 
-This is the promise that makes Obelisk trustworthy for the long haul: you do **not** need this app to get your files back. Every package carries a plain text file called **`RESTORE.txt`** that tells you exactly what to do, using three small tools that are **free** and available on Windows, Mac, and Linux:
+This is the way to get your files back without this app. Every package carries a plain text file called **`RESTORE.txt`** that gives restore commands, using three small tools that are **free** and available on Windows, Mac, and Linux:
 
 - **`par2`** — checks the package for damage and repairs a limited amount.
 - **`gpg`** — decrypts (unscrambles) an encrypted package, after asking for the passphrase. You only need this if the package was encrypted.
@@ -72,13 +71,15 @@ This is the promise that makes Obelisk trustworthy for the long haul: you do **n
 
 Here is how to do it:
 
-1. Plug in the medium and open the package folder on it.
-   You should now see files like `NAME.tar` (or `NAME.tar.gpg`), a `.par2` file, a `.manifest.json`, and `RESTORE.txt`.
+1. **Copy first.** Keep the original medium unchanged. Plug it in and copy the **whole package folder**, repair files included (every `.par2` file), to a healthy working drive with enough free space. Work only on that copy from here on. (`par2 repair` changes the files it repairs, so never run it on your only copy.) Make a new, empty folder next to the copy for the restored files.
+   You should now see files like `NAME.tar` (or `NAME.tar.gpg`), a `.par2` file, a `.manifest.json`, and `RESTORE.txt` in the copy.
+
+   The `RESTORE.txt` on every medium, including those this version writes, runs the commands in the package's own folder. Copy the package first and extract into an empty folder anyway.
 
 2. Open `RESTORE.txt` by double-clicking it (it opens in a plain text viewer like Notepad or TextEdit).
    You should now see step-by-step restore instructions written for this exact package, including the real file names to type.
 
-3. Open a **terminal** (Command Prompt or PowerShell on Windows; Terminal on a Mac) and move into the package folder. (In Windows, an easy trick: open the package folder, then in the address bar type `cmd` and press Enter — a terminal opens already pointed at that folder.)
+3. Open a **terminal** (Command Prompt or PowerShell on Windows; Terminal on a Mac) and move into the **copy** of the package folder on your working drive, never the original on the medium. (In Windows, an easy trick: open the copy in File Explorer, then in the address bar type `cmd` and press Enter — a terminal opens already pointed at that folder.)
    You should now see a text window ready for commands.
 
 4. **Check for damage** by typing the par2 command shown in `RESTORE.txt`. It looks like this (the exact name comes from `RESTORE.txt`):
@@ -106,16 +107,18 @@ Here is how to do it:
 6. **Unpack the files** by typing the tar command:
 
    ```
-   tar -xf NAME.tar
+   tar -xf NAME.tar -C path/to/the/empty/folder
    ```
 
-   You should now see your files appear, unpacked, in the current folder. To pull out **just one file** instead of everything, add its path:
+   You should now see your files appear, unpacked, in the empty folder you made. To pull out **just one file** instead of everything, add its path:
 
    ```
-   tar -xf NAME.tar path/to/one/file
+   tar -xf NAME.tar -C path/to/the/empty/folder path/to/one/file
    ```
 
-That is the whole secret. Three free tools, in that order: **par2**, then **gpg** (only if encrypted), then **tar**. `RESTORE.txt` on every medium spells it out for you, so you never have to remember it.
+7. **Compare before you rely on it.** Check that the restored file names and counts match the file list in the `.manifest.json` (the same list is in the catalog). A whole-package restore also holds one extra file, `manifest-sha256.txt`, so expect one more than the manifest lists. On a private package the manifest is `.manifest.json.gpg`; decrypt it with `gpg -d` first. If the manifest lists hashes, compare a few files' SHA-256 with it as well (`sha256sum` on Mac/Linux, `Get-FileHash` in PowerShell).
+
+That is the whole secret. Three free tools, in that order: **par2**, then **gpg** (only if encrypted), then **tar**. `RESTORE.txt` on every medium lists the commands, so you do not have to remember them.
 
 ---
 
@@ -180,10 +183,3 @@ There is **no automatic catalog-import button**. Re-adopting your media (Path 1)
 - **You accidentally pointed the output at your originals.** Obelisk refuses to restore into a folder inside a scanned source folder and will say so. Choose a different, empty folder.
 - **The by-hand tools are "not recognized."** The free tools are not installed on this computer. Install them: `tar` ships with Windows 10 and later and with Macs; get `gpg` from Gpg4win (Windows) or `brew install gnupg` (Mac); get `par2` via `choco install par2cmdline` (Windows) or `brew install par2` (Mac). On Linux, use your package manager (for example `apt install par2 gnupg tar`).
 - **You are looking for an "import catalog" button and cannot find it.** That is expected — there isn't one. Use **Path 1 (Adopt existing media)** to rebuild your catalog.
-
-## Screenshots to capture
-
-- `../img/08-restore-window.png` — The restore window with Package folder, Restore into, and the "Only these paths" box.
-- `../img/08-jobs-restore.png` — The Jobs tab showing a restore running through par2, decrypt, extract.
-- `../img/08-adopt-media.png` — The Volumes tab with the "Adopt existing media" button.
-- `../img/08-restore-txt.png` — A `RESTORE.txt` file open in a plain text viewer.

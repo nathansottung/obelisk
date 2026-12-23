@@ -76,8 +76,3 @@ You don't have to take our word for it. The promise is guarded by one function a
 ## Bonus: every job says where it writes
 
 While a long job runs (and after it finishes), the **Jobs** tab spells out what that job writes and where — "reads your source folder (read-only); writes only to the catalog," "assembles the package in staging …," "writes the package copy to the destination volume you chose," and so on. Same honesty, at the moment it matters.
-
-## Screenshots to capture
-
-- `../img/10-where-screen.png` — The "Where your data lives" screen, showing the writes table and the "never writes to" list.
-- `../img/10-jobs-writes.png` — A running job on the Jobs tab with its "Writes:" line.
