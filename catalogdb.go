@@ -55,7 +55,7 @@ const catalogDBFormat = "obelisk-catalog"
 // contract is the one catalog.json keeps (see currentSchemaVersion): equal opens
 // normally, newer opens read-only, and an older one is migrated in place, in one
 // transaction, after a backup (catalogdb_copy_values.go).
-const catalogDBSchemaVersion = 2
+const catalogDBSchemaVersion = 3
 
 // sqliteHeader is the first 16 bytes of every SQLite database file.
 const sqliteHeader = "SQLite format 3\x00"
@@ -367,6 +367,9 @@ func (d *catalogDB) createSchema() error {
 			return err
 		}
 		if _, err := tx.Exec(catalogDBSchemaV2); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(catalogDBSchemaV3); err != nil {
 			return err
 		}
 		for _, d := range catalogDBDocTables {

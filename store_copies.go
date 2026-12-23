@@ -29,6 +29,8 @@ type priorBuild struct {
 	NotAPlace bool
 	// Serial and Partition are of the drive written to, when they could be found.
 	Serial, Partition string
+	// DriveUnconfirmed: the drive written to could not be compared with the volume's.
+	DriveUnconfirmed bool
 }
 
 // setAsideHere is whether the folder written to is a medium the user set aside as a
@@ -345,7 +347,7 @@ func (s *Store) recordWrittenCopy(c *Chunk, volumeID int, path string, ok, repai
 		}
 		clearCopyCredit(c, unsure)
 	}
-	fresh := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, LastVerifiedAt: &now, VerifyOK: &v}
+	fresh := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, LastVerifiedAt: &now, VerifyOK: &v, DriveUnconfirmed: prior.DriveUnconfirmed}
 	if ok {
 		fresh.CopyID = id
 		if repairLost {
@@ -595,6 +597,9 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		checked(i)
 		v := ok
 		cp := &c.Copies[i]
+		if ok && at.IDState == "ok" && cp.CopyID == at.CopyID {
+			s.confirmDriveLocked(cp, at)
+		}
 		if ok && at.Unproven != "" { // read and identified, but nothing proves the bytes
 			cp.VerifyOK, cp.Unidentified, cp.Repairable = nil, "", false
 			return
@@ -929,4 +934,50 @@ func (s *Store) copySnapshots() map[string][]copySnap {
 		}
 	}
 	return out
+}
+
+// SetCopyDriveMark sets or clears "drive not confirmed" on the current copy of c at
+// path on the volume.
+func (s *Store) SetCopyDriveMark(c *Chunk, volumeID int, path string, unconfirmed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	changed := false
+	for i := range c.Copies {
+		cp := &c.Copies[i]
+		if cp.VolumeID == volumeID && !cp.Superseded && normPath(cp.Path) == normPath(path) && cp.DriveUnconfirmed != unconfirmed {
+			cp.DriveUnconfirmed, changed = unconfirmed, true
+		}
+	}
+	if changed {
+		_ = s.save()
+	}
+}
+
+// confirmDriveLocked runs when a full check read a copy's ID file and found the copy.
+// A volume with no drive identity on record takes the one read now, and a copy marked
+// "drive not confirmed" on a drive that matches loses the mark. The copy's own ID is the
+// evidence; nothing is guessed from a path.
+func (s *Store) confirmDriveLocked(cp *Copy, at CopyAt) {
+	if at.Serial == "" && at.Partition == "" {
+		return
+	}
+	var vol *Volume
+	for _, v := range s.c.Volumes {
+		if v.ID == cp.VolumeID {
+			vol = v
+		}
+	}
+	if vol == nil || !drivesApart(vol) {
+		return
+	}
+	if !volumeKnown(vol) {
+		vol.Serial, vol.PartitionID = at.Serial, at.Partition
+		now := time.Now().UTC()
+		vol.DeviceAt = &now
+		cp.DriveUnconfirmed = false
+		return
+	}
+	if compareDrive(vol, at.Serial, at.Partition) == driveSame {
+		cp.DriveUnconfirmed = false
+	}
 }

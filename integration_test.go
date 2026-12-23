@@ -57,6 +57,7 @@ func newIT(t *testing.T) *itServer {
 
 func (s *itServer) do(method, path string, body any) (int, []byte) {
 	s.t.Helper()
+	body = confirmDriveForTests(method, path, body)
 	var rdr io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)

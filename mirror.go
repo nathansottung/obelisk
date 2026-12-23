@@ -186,6 +186,10 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	if vol == nil {
 		return nil, fmt.Errorf("volume %d not found", volumeID)
 	}
+	driveUnconfirmed, err := a.checkDriveMatch(volumeID, destDir)
+	if err != nil {
+		return nil, err
+	}
 	if throttleMbps <= 0 {
 		throttleMbps = cfg.ThrottleMbps
 	}
@@ -401,9 +405,11 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		if err != nil {
 			return nil, err
 		}
-		if _, err := a.upsertMirrorChunkAt(collectionID, vol, "", destDir, refs, "mirror", unknown); err != nil {
+		mc, err := a.upsertMirrorChunkAt(collectionID, vol, "", destDir, refs, "mirror", unknown)
+		if err != nil {
 			return nil, err
 		}
+		a.Store.SetCopyDriveMark(mc, vol.ID, destDir, driveUnconfirmed)
 	}
 
 	progress(0.96, "refreshing volume inventory sidecar")

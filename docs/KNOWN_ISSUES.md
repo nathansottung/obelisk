@@ -23,8 +23,8 @@ The release build was run from first launch to restore, with faults added on pur
 ### Check these before you trust a copy
 
 **1. A copy can be recorded on the wrong drive.**
-Obelisk does not check that the drive you write to is the volume you picked. If the drive is unplugged, or the folder is on another disk, the copy goes where the path leads and still counts as verified on the volume you named. Two copies on one drive can count as two.
-*Until fixed:* open the drive in your file manager before each write, and check that the new package folder is on it. If the write window says "This is the same disk as your original files", stop.
+Fixed on main, after this build: before anything is written, Obelisk now compares the drive behind the folder with the volume you chose. A different drive is refused, and the message names both. A drive that cannot be told apart (no serial number, or a volume registered without one) is asked about once; if you go on, the copy counts as before and shows "drive not confirmed" until a check reads its copy ID on a drive that matches the volume. Discs and tape are not compared.
+*In v0.9.2-beta.1:* Obelisk does not check that the drive you write to is the volume you picked. If the drive is unplugged, or the folder is on another disk, the copy goes where the path leads and still counts as verified on the volume you named. Two copies on one drive can count as two. Open the drive in your file manager before each write, and check that the new package folder is on it. If the write window says "This is the same disk as your original files", stop.
 
 **2. An edited file can keep credit from its old version**, and **3. a renamed file can show "no backup" when it has one.**
 Both are fixed on main by [#128](https://github.com/nathansottung/obelisk/pull/128), after this build: a copy now counts for a file only when it holds the file's current bytes.
@@ -98,6 +98,7 @@ Say what you did, what you expected and what you saw, with your system and the v
 
 ## Fixed on main
 
+- A copy is no longer recorded on a drive it isn't on: package write, Mirror and Back up changes compare the folder's drive with the volume you chose before writing, refuse a different drive and name both, and ask once when the drive cannot be identified (the copy then shows "drive not confirmed"). A volume made from the Write window now records its drive's serial and partition. Discs and tape are not compared. Tested with made-up drive identities, not real drive-letter reuse on Windows.
 - Card Check no longer says a card is safe to format; it reports the number of verified copies and when they were last checked ([#25](https://github.com/nathansottung/obelisk/pull/25)).
 - One Obelisk process now owns a data folder; a second is refused ([#26](https://github.com/nathansottung/obelisk/pull/26)).
 - The local web interface now requires a signed-in session on every start ([#29](https://github.com/nathansottung/obelisk/pull/29)).

@@ -418,6 +418,10 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	// object actually opened, and every destination mutation below — payload,
 	// read-back, sidecar, cleanup — goes through the returned handle. This is the
 	// full set of this caller's destination effects, not just the shared helper.
+	driveUnconfirmed, err := a.checkDriveMatch(volumeID, destDir)
+	if err != nil {
+		return nil, err
+	}
 	dest, err := a.Store.AuthorizeDestination(destDir)
 	if err != nil {
 		return nil, err
@@ -624,6 +628,7 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 		if err := a.mergeMirrorRefs(collectionID, vol, destDir, refs, counts); err != nil {
 			return nil, err
 		}
+		a.markMirrorDrive(collectionID, vol.ID, destDir, driveUnconfirmed)
 	}
 	if res.Files > 0 {
 		a.recordBackupSession(collectionID, vol, base, mode, res.Files, res.Bytes, folderIDs, scopePrefix, destDir, res)

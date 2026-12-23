@@ -348,7 +348,7 @@ func init() {
 		targets: writeOverTargets,
 		run: func(a *App, p map[string]any) (any, error) {
 			id, dest := paramInt(p, "id"), paramString(p, "dest_dir")
-			vol := resolveVolume(a, p) // the volume chosen, or the new one asked for
+			vol := resolveVolume(a, p, dest) // the volume chosen, or the new one asked for
 			if err := sealGuard(a, vol); err != nil {
 				return nil, refuseDestructive(409, "%s", err.Error())
 			}
@@ -415,7 +415,7 @@ func init() {
 		targets: writeOverTargets,
 		run: func(a *App, p map[string]any) (any, error) {
 			id, dest := paramInt(p, "id"), paramString(p, "dest_dir")
-			vol := resolveVolume(a, p) // the volume chosen, or the new one asked for
+			vol := resolveVolume(a, p, "") // the volume chosen, or the new one asked for
 			if err := sealGuard(a, vol); err != nil {
 				return nil, refuseDestructive(409, "%s", err.Error())
 			}

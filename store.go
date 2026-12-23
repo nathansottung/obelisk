@@ -440,6 +440,11 @@ type Copy struct {
 	// medium from the one set aside wherever each is mounted later.
 	ConflictRecorded *CopyLocation `json:"conflict_recorded,omitempty"`
 	Kept             *CopyLocation `json:"kept,omitempty"`
+	// DriveUnconfirmed: the copy was written to a drive that could not be told apart
+	// from other drives (it reports no serial, or the volume had none on record), and
+	// the person confirmed it. Credit counts as for any copy; screens add "drive not
+	// confirmed". Cleared when a check reads the copy's ID on a drive that matches.
+	DriveUnconfirmed bool `json:"drive_unconfirmed,omitempty"`
 }
 
 // BuildVerified is the build-time attestation that the package faithfully
@@ -968,7 +973,7 @@ func (r *DriftReport) Changes() int {
 // Evolving the schema is governed by hard rules in docs/CONTRIBUTING.md
 // ("Schema versioning"): persisted fields are append-only, removal needs a
 // migration + a major bump, and every field must tolerate being absent.
-const currentSchemaVersion = 9
+const currentSchemaVersion = 10
 
 // schemaMigration transforms the in-memory catalog UP TO the version named by To.
 // Each MUST be idempotent (safe to run twice) and is applied in ascending To order.
@@ -1028,6 +1033,11 @@ var schemaMigrations = []schemaMigration{
 	// its own values is left alone. A copy written before copy IDs keeps its
 	// last-verified date but loses its credit until a full check identifies it.
 	{To: 9, Fn: migrateCopyValuesV9},
+	// 9 → 10: a copy may carry the mark "drive not confirmed" (Copy.drive_unconfirmed): it
+	// was written to a drive that could not be told apart from other drives. Additive and
+	// absent-tolerant; the bump makes an older build refuse to write (it would drop the
+	// mark). Empty body.
+	{To: 10, Fn: func(c *catalog) {}},
 }
 
 // migrateCopyValuesV9 gives each copy that has none its package's current key,
@@ -2808,6 +2818,9 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 					"repair_files": ch.repairFilesLabel(&cp)}
 				if at, failed := copyFailedAt(&cp); failed {
 					e["check_failed"], e["check_failed_at"] = true, timePtr(at)
+				}
+				if cp.DriveUnconfirmed {
+					e["drive_unconfirmed"] = true
 				}
 				if v := vol[cp.VolumeID]; v != nil {
 					e["volume_label"], e["location"], e["kind"], e["barcode"] = v.Label, v.Location, v.Kind, v.Barcode

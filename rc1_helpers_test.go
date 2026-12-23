@@ -1,3 +1,5 @@
+//go:build !guionly
+
 package main
 
 // Helpers shared by the release candidate blocker tests.
@@ -91,4 +93,27 @@ func rc1QuietDestinations(t *testing.T) {
 	destFactsOf = func(string) destFacts { return destFacts{} }
 	volumeIdentityOf = func(string, bool) (string, bool) { return "", false }
 	t.Cleanup(func() { destFactsOf, volumeIdentityOf = oldFacts, oldVol })
+}
+
+// confirmDriveForTests adds confirm_drive to a write, mirror or back-up request that does
+// not say, as a person who has been asked about an unidentified drive would. Tests that
+// are not about drive identity write to made-up volumes whose drive reads no serial;
+// the tests of the question itself send the field themselves.
+func confirmDriveForTests(method, path string, body any) any {
+	m, ok := body.(map[string]any)
+	if !ok || method != "POST" {
+		return body
+	}
+	if !strings.HasSuffix(path, "/write") && path != "/api/mirror" && !strings.HasSuffix(path, "/backup-changes") {
+		return body
+	}
+	if _, said := m["confirm_drive"]; said {
+		return body
+	}
+	out := make(map[string]any, len(m)+1)
+	for k, v := range m {
+		out[k] = v
+	}
+	out["confirm_drive"] = true
+	return out
 }

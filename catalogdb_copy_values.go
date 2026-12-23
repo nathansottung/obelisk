@@ -35,6 +35,12 @@ ALTER TABLE segment ADD COLUMN copy_id TEXT NOT NULL DEFAULT '';
 ALTER TABLE segment ADD COLUMN replaced TEXT NOT NULL DEFAULT '';
 `
 
+// catalogDBSchemaV3 adds the mark a copy carries when its drive could not be told apart
+// from other drives (Copy.DriveUnconfirmed). Old rows read as not marked.
+const catalogDBSchemaV3 = `
+ALTER TABLE copy ADD COLUMN drive_unconfirmed INTEGER NOT NULL DEFAULT 0;
+`
+
 // catalogDBMigrateHook is a test seam: an error inside the migration's transaction,
 // after its changes and before its commit.
 var catalogDBMigrateHook func() error
@@ -52,7 +58,7 @@ func (d *catalogDB) migrateIfOlder() error {
 	if err != nil {
 		return fmt.Errorf("schema version %q: %w", value, err)
 	}
-	if from >= 2 {
+	if from >= catalogDBSchemaVersion {
 		return nil
 	}
 	if err := d.backupBeforeMigrate(from); err != nil {
@@ -60,7 +66,27 @@ func (d *catalogDB) migrateIfOlder() error {
 	}
 	// One transaction: an interrupted upgrade leaves the old schema and old rows,
 	// and the next open runs it again from the start.
-	return d.Write(applyCatalogDBV2)
+	return d.Write(func(tx *sql.Tx) error { return applyCatalogDBUpgrades(tx, from) })
+}
+
+// applyCatalogDBUpgrades runs every upgrade from schema from to this build's, inside the
+// caller's transaction.
+func applyCatalogDBUpgrades(tx *sql.Tx, from int) error {
+	if from < 2 {
+		if err := applyCatalogDBV2(tx); err != nil {
+			return err
+		}
+	}
+	return applyCatalogDBV3(tx)
+}
+
+// applyCatalogDBV3 is the v2 to v3 upgrade: the drive-not-confirmed mark on a copy.
+func applyCatalogDBV3(tx *sql.Tx) error {
+	if _, err := tx.Exec(catalogDBSchemaV3); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE meta SET value = ? WHERE key = 'schema_version'`, strconv.Itoa(3))
+	return err
 }
 
 // applyCatalogDBV2 is the v1 to v2 upgrade, inside the caller's transaction.
@@ -98,7 +124,7 @@ func applyCatalogDBV2(tx *sql.Tx) error {
 				return err
 			}
 		}
-		_, err := tx.Exec(`UPDATE meta SET value = ? WHERE key = 'schema_version'`, strconv.Itoa(catalogDBSchemaVersion))
+		_, err := tx.Exec(`UPDATE meta SET value = ? WHERE key = 'schema_version'`, strconv.Itoa(2))
 		return err
 	}
 }
@@ -151,6 +177,7 @@ func checkOlderDBCopy(path, pragma string) (*catalog, error) {
 
 // upgradeDBFile runs the upgrade on a database file no one else has open.
 func upgradeDBFile(path string) error {
+	from := dbFileSchema(path)
 	db, err := sql.Open(catalogDBDriver, catalogDBDSN(path, catalogDBWriterPragmas...)+"&_txlock=immediate")
 	if err != nil {
 		return err
@@ -161,7 +188,7 @@ func upgradeDBFile(path string) error {
 	if err != nil {
 		return err
 	}
-	if err := applyCatalogDBV2(tx); err != nil {
+	if err := applyCatalogDBUpgrades(tx, from); err != nil {
 		_ = tx.Rollback()
 		return err
 	}

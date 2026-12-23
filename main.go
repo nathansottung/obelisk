@@ -568,13 +568,20 @@ func sealGuard(app *App, volumeID int) error {
 // resolveVolume returns the volume id for a write/burn/span request: an
 // existing volume_id, or a freshly registered volume from an inline new_volume
 // object, or 0 (which the write path maps to "(unregistered)").
-func resolveVolume(app *App, b map[string]any) int {
+func resolveVolume(app *App, b map[string]any, dest string) int {
 	if id := int(f(b, "volume_id")); id > 0 {
 		return id
 	}
 	if nv, ok := b["new_volume"].(map[string]any); ok && s(nv, "label") != "" {
-		v := app.Store.AddVolume(Volume{Label: s(nv, "label"), Barcode: s(nv, "barcode"),
-			Kind: normalizeKind(s(nv, "kind")), Location: s(nv, "location"), Offsite: bl(nv, "offsite"), Notes: s(nv, "notes")})
+		nv2 := Volume{Label: s(nv, "label"), Barcode: s(nv, "barcode"),
+			Kind: normalizeKind(s(nv, "kind")), Location: s(nv, "location"), Offsite: bl(nv, "offsite"), Notes: s(nv, "notes")}
+		// A volume made while writing is the drive the folder is on: its identity is
+		// recorded now, as POST /api/volumes does for a mount_path. A drive that does not
+		// report one is left without, and the write asks first (drive_match.go).
+		if strings.TrimSpace(dest) != "" && drivesApart(&nv2) {
+			nv2.Serial, nv2.PartitionID = driveSerialAt(dest), partitionIDAt(dest)
+		}
+		v := app.Store.AddVolume(nv2)
 		return v.ID
 	}
 	return 0
@@ -1263,7 +1270,7 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, fmt.Errorf("path (the drive/folder) required"))
 			return
 		}
-		vol := resolveVolume(app, b)
+		vol := resolveVolume(app, b, "")
 		startedOn(w).write(runJob(app, "adopt-folder", "Adopt drive → "+c.Name, func(p func(float64, string)) (map[string]any, error) {
 			return app.AdoptFolder(path, id, vol, p)
 		}))
@@ -1365,6 +1372,12 @@ func api(mux routeRegistrar, app *App) {
 			if dest := s(tm, "dest_dir"); strings.TrimSpace(dest) != "" && !destinationGate(w, app, dest) {
 				return
 			}
+			if dest := s(tm, "dest_dir"); strings.TrimSpace(dest) != "" {
+				vid, nl, nk := volumeAsked(tm)
+				if !driveGate(w, app, vid, nl, nk, dest, bl(b, "confirm_drive") || bl(tm, "confirm_drive")) {
+					return
+				}
+			}
 		}
 		jobs := []map[string]any{}
 		for _, t := range targets {
@@ -1374,7 +1387,7 @@ func api(mux routeRegistrar, app *App) {
 				jsonErr(w, 400, fmt.Errorf("each target needs a dest_dir"))
 				return
 			}
-			vol := resolveVolume(app, tm) // volume_id or inline new_volume
+			vol := resolveVolume(app, tm, dest) // volume_id or inline new_volume
 			if vol <= 0 {
 				jsonErr(w, 400, fmt.Errorf("each target needs a volume_id or new_volume"))
 				return
@@ -1502,7 +1515,21 @@ func api(mux routeRegistrar, app *App) {
 				return
 			}
 		}
-		vol := resolveVolume(app, b)
+		// Only mirror mode writes into dest_dir (package mode plans packages): that is the
+		// drive the volume is checked against.
+		vid, nl, nk := volumeAsked(b)
+		modeVol := app.Store.Volume(vid)
+		if modeVol == nil {
+			modeVol = &Volume{Kind: nk}
+		}
+		driveDest := ""
+		if normMode(s(b, "mode"), modeVol) == ModeMirror {
+			driveDest = strings.TrimSpace(s(b, "dest_dir"))
+		}
+		if driveDest != "" && !driveGate(w, app, vid, nl, nk, driveDest, bl(b, "confirm_drive")) {
+			return
+		}
+		vol := resolveVolume(app, b, driveDest)
 		if vol <= 0 {
 			jsonErr(w, 400, fmt.Errorf("volume_id or new_volume required"))
 			return
@@ -2485,7 +2512,10 @@ func api(mux routeRegistrar, app *App) {
 			writeOverResponse(w, wo)
 			return
 		}
-		vol := resolveVolume(app, b)
+		if vid, nl, nk := volumeAsked(b); !driveGate(w, app, vid, nl, nk, dest, bl(b, "confirm_drive")) {
+			return
+		}
+		vol := resolveVolume(app, b, dest)
 		if err := sealGuard(app, vol); err != nil {
 			jsonErr(w, 409, err)
 			return
@@ -2523,7 +2553,7 @@ func api(mux routeRegistrar, app *App) {
 			writeOverResponse(w, wo)
 			return
 		}
-		vol := resolveVolume(app, b)
+		vol := resolveVolume(app, b, "")
 		if err := sealGuard(app, vol); err != nil {
 			jsonErr(w, 409, err)
 			return
@@ -2575,7 +2605,7 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, fmt.Errorf("collection_id required (the archive to adopt into)"))
 			return
 		}
-		vol := resolveVolume(app, b)
+		vol := resolveVolume(app, b, "")
 		if err := sealGuard(app, vol); err != nil {
 			jsonErr(w, 409, err)
 			return

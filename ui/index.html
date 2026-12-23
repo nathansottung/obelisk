@@ -867,7 +867,10 @@ function repairAdvice(c){if(!c||c.spanned)return '';
   if(c.par2_redundancy>0)return step;
   if(!c.adopted)return ' This package was made without repair files (par2 is 0%), so a new copy would not have them either.';
   return ' Obelisk does not know whether this package has repair files. Restore it to a folder and back those files up as a new package.'}
-function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEVELS[lvl]||{}).name||lvl;
+// A copy written to a drive Obelisk could not tell apart from other drives says so, wherever it is shown.
+function driveMark(cp){return cp&&cp.drive_unconfirmed?` <span style="color:var(--warn)" title="This drive does not report a serial number, so Obelisk could not check that it is the drive of this volume. Verify the copy to confirm it.">· drive not confirmed</span>`:''}
+function copyVerifyLabel(cp,c){return copyVerifyLabelBase(cp,c)+driveMark(cp)}
+function copyVerifyLabelBase(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEVELS[lvl]||{}).name||lvl;
   // A copy earns credit only once the medium is known to hold its copy ID.
   if(cp.unidentified==='conflict')return `<span style="color:var(--bad)">two media hold this copy's ID: choose which one is the copy</span>`;
   if(cp.unidentified)return `<span style="color:var(--warn)" title="${esc(copyIDReason(cp.unidentified))}">not identified, ${(cp.segments||[]).length?'write the set again to confirm':'verify to confirm'}${cp.last_verified_at?' · last verified '+cp.last_verified_at.slice(0,10):''}</span>`;
@@ -2231,8 +2234,10 @@ async function mirrorDlg(id,name,scope){
       if(!vid)fail(row.querySelector('.mvol').id||box.id,'Choose a volume for '+dest+'.');
       return {dest_dir:dest,volume_id:vid}});
     for(const t of targets){if(!(await destGate(t.dest_dir,true)))throw destNo('No mirror started',t.dest_dir);}
-    const r=await api('POST','/api/mirror',{collection_id:id,folder_ids:folder_ids,
-      throttle_mbps:parseFloat($('#mthrottle').value)||0,targets:targets,scope_prefix:window._mscope||''});
+    const mbody={collection_id:id,folder_ids:folder_ids,
+      throttle_mbps:parseFloat($('#mthrottle').value)||0,targets:targets,scope_prefix:window._mscope||''};
+    const r=await driveRetry(mbody,()=>api('POST','/api/mirror',mbody));
+    if(!r)return;
     toast(`${(r.jobs||[]).length} mirror job(s) started — see Jobs`);loc('jobs');
   });
   addMirrorTarget();
@@ -2392,7 +2397,7 @@ async function backupChangesDlg(id,name,scope){
       payload.new_volume={label:lbl,kind:needKind($('#bcnewkind').value)};}
     else{const vid=parseInt(vsel)||0;if(!vid)fail('bcvol',{what:'No destination volume is chosen.',why:'Each copy is recorded against a volume.',todo:'Choose one, or make a new one.'});payload.volume_id=vid;}
     if(payload.dest_dir&&!(await destGate(payload.dest_dir,true)))throw destNo('Nothing backed up',payload.dest_dir);
-    await api('POST','/api/collections/'+id+'/backup-changes',payload);
+    if(!(await driveRetry(payload,()=>api('POST','/api/collections/'+id+'/backup-changes',payload))))return;
     toast('Back up changes started — see Jobs');loc('jobs');
   });
   bcDiscSync();bcPreview();
@@ -2902,9 +2907,28 @@ async function writeDlg(id,name,payload){
     const body={dest_dir:d,buffer_gb:parseFloat($('#d2').value)||0,block_mb:parseInt($('#d4').value)||0,throttle_mbps:parseFloat($('#d5').value)||0};
     Object.assign(body,volChoice());
     if(!(await destGate(d,true)))throw destNo('Nothing written',d);
-    try{if(!(await keyDriveRetry(body,()=>api('POST',`/api/chunks/${id}/write`,body))))return}
+    try{let sent=false;if(!(await keyDriveRetry(body,async()=>{sent=!!(await driveRetry(body,()=>api('POST',`/api/chunks/${id}/write`,body)))})))return;if(!sent)return}
     catch(e){if(e.body&&e.body.write_over){writeOverOffer(e.body.write_over,id,'write-over',body);return}throw e}
     toast('Write started — see Jobs');loc('jobs')});}
+/* driveRetry: the drive written to cannot be told apart from other drives (it reports no
+   serial, or the volume has none on record). The server refuses once with the code
+   drive_unconfirmed; the person is asked, and the request is sent again with confirm_drive.
+   The answer stays on body, so a later resend in the same run does not ask again.
+   Resolves the response, or false when the person cancels. */
+async function driveRetry(body,send){
+  try{return (await send(body))||true}
+  catch(e){if(!(e.body&&e.body.code==='drive_unconfirmed'))throw e;
+    if(!(await driveOffer(e.body)))return false;
+    body.confirm_drive=true;return (await send(body))||true}}
+function driveOffer(b){return new Promise(res=>{
+  let d=$('#ddrive');if(!d){d=document.createElement('dialog');d.id='ddrive';document.body.append(d)}
+  dlgShell(d,`<h1>Obelisk can't tell which drive this is</h1><div style="margin:6px 0">${esc(b.what||'')} ${esc(b.why||'')}</div>
+    <div class="dim" style="margin:6px 0">${esc(b.todo||'')}</div>`,`<button class="btn" id="dddno">Cancel</button> <button class="btn ghost" id="dddgo">Go on anyway</button>`);
+  let settled=false;const done=v=>{if(settled)return;settled=true;res(v);d.close()};
+  d.onclose=()=>done(false);
+  d.querySelector('#dddno').onclick=()=>done(false);
+  d.querySelector('#dddgo').onclick=()=>done(true);
+  d.showModal()})}
 /* keyDriveRetry: an encrypted package would land on a drive that holds one of
    its keystores, or one Obelisk cannot tell apart from them. Say so; only if
    the user chooses to go ahead is the request sent again with the override.
@@ -4428,7 +4452,7 @@ function ccSummary(res){
 }
 // ccCopyLine is one counted copy: where it lives and when it was last verified.
 function ccCopyLine(c){
-  return `${esc(c.where||'')} <span class="dim">· verified ${esc(ccWhen(c.last_verified_at))}${c.offline?' · offline, not rechecked':''}</span>`;
+  return `${esc(c.where||'')} <span class="dim">· verified ${esc(ccWhen(c.last_verified_at))}${c.offline?' · offline, not rechecked':''}${c.drive_unconfirmed?' · drive not confirmed':''}</span>`;
 }
 // ccNoCopyLine says what is known of a file with no backup copy.
 function ccNoCopyLine(f){
