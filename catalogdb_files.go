@@ -201,6 +201,9 @@ func (b *dbBackend) filePage(q fileQuery, cur fileCursor, n int) ([]*File, fileC
 	cols := fileColumns
 	if narrow {
 		cols = `id, collection_id, folder_id, rel_path, ord`
+		if q.HashToo {
+			cols += `, sha256, size_bytes`
+		}
 	}
 	rows, err := c.Query(`SELECT `+cols+` FROM file WHERE `+where+` ORDER BY `+order+` LIMIT ?`, append(args, n)...)
 	if err != nil {
@@ -211,10 +214,16 @@ func (b *dbBackend) filePage(q fileQuery, cur fileCursor, n int) ([]*File, fileC
 		for rows.Next() {
 			f := &File{}
 			var ord int64
-			if err := rows.Scan(&f.ID, &f.CollectionID, &f.FolderID, &f.RelPath, &ord); err != nil {
+			var sha []byte
+			dst := []any{&f.ID, &f.CollectionID, &f.FolderID, &f.RelPath, &ord}
+			if q.HashToo {
+				dst = append(dst, &sha, &f.SizeBytes)
+			}
+			if err := rows.Scan(dst...); err != nil {
 				rows.Close()
 				return nil, cur, false, err
 			}
+			f.Hash = hget(sha)
 			cur = fileCursor{set: true, relPath: f.RelPath, ord: ord}
 			out = append(out, f)
 		}

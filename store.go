@@ -1297,6 +1297,11 @@ type Store struct {
 	// saveGen counts saves asked for, so a job can tell whether it changed the
 	// catalog (see SaveGen and ChangedSince).
 	saveGen uint64
+	// credits caches the index of copies credited to files, per archive (0 = all), for
+	// the catalog as of saveGen and its number of packages (see creditsLocked).
+	credits map[int]*creditEntry
+	// creditBuilds counts the times an index was built, for tests of the cache.
+	creditBuilds int
 	// failSave is a test-only fault-injection seam: nil in production. When set, it is
 	// consulted at the top of writeCatalog so a test can simulate a disk-write failure
 	// and prove persistence errors propagate instead of being silently dropped.
@@ -1435,6 +1440,8 @@ type catalogBackend interface {
 	chunkFiles(chunkID, list int) ([]ChunkFileRef, error)
 	chunkFilesPut(ch *Chunk, ord int, lists map[int][]ChunkFileRef) error
 	listingScan(chunkIDs, fileIDs []int, idsOnly bool, fn func(chunkID int, ref ChunkFileRef) error) error
+	listingHashScan(chunkIDs []int, fn func(chunkID, fileID int, hash string, size int64) error) error
+	listingsOfHash(hash string, fn func(chunkID int, ref ChunkFileRef) error) error
 	unlinkedListings(hashes []string, fn func(chunkID int, ref ChunkFileRef) error) error
 
 	// Drive snapshots' files, plans' entries and drift reports' items live in the
@@ -2697,8 +2704,14 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 		eventName[e.ID] = e.Name
 	}
 	loc := map[int]*Chunk{} // fileID -> the last package that lists it
-	if err := s.eachListingLocked(func(*Chunk) bool { return true }, true, func(ch *Chunk, ref ChunkFileRef) error {
-		loc[ref.FileID] = ch
+	// content -> the last package (not FAILED) that lists those bytes under any name:
+	// where a renamed file, or one with the same bytes as another, can be restored from.
+	locContent := map[contentKey]*Chunk{}
+	if err := s.eachListingHashLocked(func(*Chunk) bool { return true }, func(ch *Chunk, fileID int, hash string, size int64) error {
+		loc[fileID] = ch
+		if hash != "" && ch.Status != "FAILED" {
+			locContent[contentKey{ch.CollectionID, hash, size}] = ch
+		}
 		return nil
 	}); err != nil {
 		return nil, err
@@ -2707,10 +2720,9 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 	for _, v := range s.c.Volumes {
 		vol[v.ID] = v
 	}
-	locs := s.locationsMapLocked()
 	// Per-file protection status (the six-status model) so search speaks the same
 	// language as the dashboard and protection tree.
-	fileCopies, err := s.fileCopiesLocked(vol, locs, func(*Chunk) bool { return true })
+	fileCopies, _, err := s.creditsLocked(0)
 	if err != nil {
 		return nil, err
 	}
@@ -2774,7 +2786,11 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 		if pprof != nil {
 			row["profile_name"] = pprof.Name
 		}
-		if ch, ok := loc[f.ID]; ok {
+		ch, ok := loc[f.ID]
+		if !ok && f.Hash != "" {
+			ch, ok = locContent[contentKey{f.CollectionID, f.Hash, f.SizeBytes}]
+		}
+		if ok {
 			row["chunk"] = ch.Name
 			row["chunk_status"] = ch.Status
 			row["written_dest"] = ch.WrittenDest

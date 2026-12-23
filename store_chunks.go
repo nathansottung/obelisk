@@ -123,6 +123,31 @@ func (s *Store) eachListingLocked(keep func(*Chunk) bool, idsOnly bool, fn func(
 	})
 }
 
+// eachListingHashLocked is eachListingLocked reading each listing's file ID, hash
+// and size alone: the hash the listing records for that file, which is the file's own
+// when the listing records none of its own (the database engine pins a listing to
+// the file's hash before the file changes). One pass; on the database engine it
+// joins the file only by its key.
+func (s *Store) eachListingHashLocked(keep func(*Chunk) bool, fn func(ch *Chunk, fileID int, hash string, size int64) error) error {
+	if s.be == nil {
+		return s.eachListingLocked(keep, false, func(ch *Chunk, ref ChunkFileRef) error { return fn(ch, ref.FileID, ref.Hash, ref.SizeBytes) })
+	}
+	byID := map[int]*Chunk{}
+	var ids []int
+	for _, ch := range s.c.Chunks {
+		if keep(ch) {
+			byID[ch.ID] = ch
+			ids = append(ids, ch.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.be.listingHashScan(ids, func(chunkID, fileID int, hash string, size int64) error {
+		return fn(byID[chunkID], fileID, hash, size)
+	})
+}
+
 // listingsOfFilesLocked calls fn for every package listing (Files) that names one
 // of fileIDs, in any package.
 func (s *Store) listingsOfFilesLocked(fileIDs []int, fn func(ch *Chunk, ref ChunkFileRef) error) error {
@@ -148,6 +173,40 @@ func (s *Store) listingsOfFilesLocked(fileIDs []int, fn func(ch *Chunk, ref Chun
 	}
 	return s.be.listingScan(nil, fileIDs, false, func(chunkID int, ref ChunkFileRef) error {
 		if ch := byID[chunkID]; ch != nil {
+			return fn(ch, ref)
+		}
+		return nil
+	})
+}
+
+// listingsOfContentLocked calls fn for every Files listing, of any file or none, in a
+// package of archive collectionID that holds the bytes hash with the size size. A
+// listing that records no hash never matches.
+func (s *Store) listingsOfContentLocked(collectionID int, hash string, size int64, fn func(ch *Chunk, ref ChunkFileRef) error) error {
+	if hash == "" {
+		return nil
+	}
+	if s.be == nil {
+		for _, ch := range s.c.Chunks {
+			if ch.CollectionID != collectionID {
+				continue
+			}
+			for _, ref := range ch.Files {
+				if ref.Hash == hash && ref.SizeBytes == size {
+					if err := fn(ch, ref); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	}
+	byID := map[int]*Chunk{}
+	for _, ch := range s.c.Chunks {
+		byID[ch.ID] = ch
+	}
+	return s.be.listingsOfHash(hash, func(chunkID int, ref ChunkFileRef) error {
+		if ch := byID[chunkID]; ch != nil && ch.CollectionID == collectionID && ref.Hash == hash && ref.SizeBytes == size {
 			return fn(ch, ref)
 		}
 		return nil
@@ -582,31 +641,159 @@ func (s *Store) noteOldTapes(c *Chunk, oldSegments []Segment) (added int) {
 	return added
 }
 
-// fileCopiesLocked maps each file listed by the packages keep selects, among those
-// not FAILED, to the verified physical copies its packages have (chunkPhysCopies).
-func (s *Store) fileCopiesLocked(vols map[int]*Volume, locs map[int]*Location, keep func(*Chunk) bool) (map[int]map[string]physCopy, error) {
+// contentKey names bytes within one archive: a hash and a size.
+type contentKey struct {
+	collectionID int
+	hash         string
+	size         int64
+}
+
+// creditFileKey names one file, at a hash ("" for a listing that records none).
+type creditFileKey struct {
+	fileID int
+	hash   string
+}
+
+// fileCredits holds the verified physical copies (chunkPhysCopies) credited to
+// files. Read it with of.
+//
+// A copy counts for a file when one of its package's listings holds the file's
+// current content: the same hash and size, in the same archive, whatever the
+// listing's file ID. So a renamed file keeps the credit of the package that holds
+// its bytes under the old name, an edited file loses it, and files with equal bytes
+// each count (the bytes can be restored for each). Two exceptions name the file by
+// ID, and only as that file: a listing with a hash and no size (then the hash and ID
+// decide), and a listing with no hash at all (a legacy or hand-made one), which
+// counts for its own file whatever that file holds, as before. A listing with no
+// hash is never matched by content. Both engines read an empty hash alike: the JSON
+// engine keeps "" and the database keeps a zero-length value (or none, which reads
+// as the file's own hash), and both come out as "" here.
+type fileCredits struct {
+	byContent map[contentKey]map[string]physCopy
+	byFile    map[creditFileKey]map[string]physCopy
+}
+
+func newFileCredits() *fileCredits {
+	return &fileCredits{map[contentKey]map[string]physCopy{}, map[creditFileKey]map[string]physCopy{}}
+}
+
+func addCopies[K comparable](m map[K]map[string]physCopy, k K, pcs map[string]physCopy) {
+	dst := m[k]
+	if dst == nil {
+		dst = map[string]physCopy{}
+		m[k] = dst
+	}
+	for sig, pc := range pcs {
+		dst[sig] = pc
+	}
+}
+
+// add credits one listing: of a file with ID fileID (0 for none), holding the bytes
+// hash and size, in a package of archive collectionID that has the copies pcs.
+func (fc *fileCredits) add(collectionID, fileID int, hash string, size int64, pcs map[string]physCopy) {
+	switch {
+	case hash == "":
+		if fileID != 0 {
+			addCopies(fc.byFile, creditFileKey{fileID, ""}, pcs)
+		}
+	default:
+		addCopies(fc.byContent, contentKey{collectionID, hash, size}, pcs)
+		if size == 0 && fileID != 0 {
+			addCopies(fc.byFile, creditFileKey{fileID, hash}, pcs)
+		}
+	}
+}
+
+// of is the copies that count for f (which needs ID, CollectionID, Hash, SizeBytes).
+// The result may be shared: read it only.
+func (fc *fileCredits) of(f *File) map[string]physCopy {
+	var parts [3]map[string]physCopy
+	if f.Hash != "" {
+		parts[0] = fc.byContent[contentKey{f.CollectionID, f.Hash, f.SizeBytes}]
+		parts[1] = fc.byFile[creditFileKey{f.ID, f.Hash}]
+	}
+	parts[2] = fc.byFile[creditFileKey{f.ID, ""}]
+	var one map[string]physCopy
+	n := 0
+	for _, p := range parts {
+		if len(p) > 0 {
+			one, n = p, n+1
+		}
+	}
+	if n <= 1 {
+		return one
+	}
+	m := map[string]physCopy{}
+	for _, p := range parts {
+		for sig, pc := range p {
+			m[sig] = pc
+		}
+	}
+	return m
+}
+
+// creditEntry is the credit index of one archive, as of a state of the catalog.
+type creditEntry struct {
+	gen     uint64 // Store.saveGen when it was built
+	chunks  int    // packages in the catalog then
+	credits *fileCredits
+	// failed holds the files, by hash, of listings in packages with a copy whose last
+	// verify failed (the folder tree's "validation" colouring).
+	failed map[creditFileKey]bool
+}
+
+// creditsLocked is the credit index of an archive (0 for every archive): the
+// verified physical copies (chunkPhysCopies) of its packages, not FAILED, credited to
+// files by the content their listings hold (see fileCredits), and the files whose
+// listings sit in a package with a failed copy. One pass over the listings, built
+// again only when the catalog has changed since (every change to a file, package,
+// listing, copy or volume is saved, which counts in saveGen), so opening one level
+// of the folder tree after another does not read the listings each time. The result
+// is shared: read it only. Caller holds s.mu.
+func (s *Store) creditsLocked(collectionID int) (*fileCredits, map[creditFileKey]bool, error) {
+	if e := s.credits[collectionID]; e != nil && e.gen == s.saveGen && e.chunks == len(s.c.Chunks) {
+		return e.credits, e.failed, nil
+	}
+	s.creditBuilds++
+	vols := map[int]*Volume{}
+	for _, v := range s.c.Volumes {
+		vols[v.ID] = v
+	}
+	locs := s.locationsMapLocked()
 	pcsOf := map[int]map[string]physCopy{}
+	failedChunk := map[int]bool{}
 	for _, ch := range s.c.Chunks {
-		if ch.Status == "FAILED" || !keep(ch) {
+		if ch.Status == "FAILED" || collectionID != 0 && ch.CollectionID != collectionID {
 			continue
+		}
+		for _, cp := range ch.Copies {
+			if cp.VerifyOK != nil && !*cp.VerifyOK {
+				failedChunk[ch.ID] = true
+				break
+			}
 		}
 		if pcs := chunkPhysCopies(ch, vols, locs); len(pcs) > 0 {
 			pcsOf[ch.ID] = pcs
 		}
 	}
-	fileCopies := map[int]map[string]physCopy{}
-	err := s.eachListingLocked(func(ch *Chunk) bool { return pcsOf[ch.ID] != nil }, true, func(ch *Chunk, ref ChunkFileRef) error {
-		m := fileCopies[ref.FileID]
-		if m == nil {
-			m = map[string]physCopy{}
-			fileCopies[ref.FileID] = m
+	credits, failed := newFileCredits(), map[creditFileKey]bool{}
+	err := s.eachListingHashLocked(func(ch *Chunk) bool { return failedChunk[ch.ID] || pcsOf[ch.ID] != nil }, func(ch *Chunk, fileID int, hash string, size int64) error {
+		if failedChunk[ch.ID] {
+			failed[creditFileKey{fileID, hash}] = true
 		}
-		for sig, pc := range pcsOf[ch.ID] {
-			m[sig] = pc
+		if pcs := pcsOf[ch.ID]; pcs != nil {
+			credits.add(ch.CollectionID, fileID, hash, size, pcs)
 		}
 		return nil
 	})
-	return fileCopies, err
+	if err != nil {
+		return nil, nil, err
+	}
+	if s.credits == nil {
+		s.credits = map[int]*creditEntry{}
+	}
+	s.credits[collectionID] = &creditEntry{s.saveGen, len(s.c.Chunks), credits, failed}
+	return credits, failed, nil
 }
 
 // PackageRecord returns a copy of a package with both of its listings filled in,

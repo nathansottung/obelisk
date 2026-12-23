@@ -19,6 +19,15 @@ Milestone order (see D120 in [DECISIONS.md](DECISIONS.md)):
 Work done and open, item by item. Phases match [ROADMAP.md](ROADMAP.md). Known defects are
 tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS.md).
 
+## Upgrade notes
+
+- **Copy credit now goes by what a copy holds.** A copy counts for a file when a package in the same archive lists the file's current bytes (same hash and size), whatever name the package lists them under.
+  - A file edited since its last backup loses that credit: it may show PARTIAL or NOT BACKED UP until its new version is copied.
+  - A renamed file, and a file with the same bytes as another, keep the copies that hold those bytes, and restore finds them there.
+  - A copy adopted from a folder or a medium can now credit a file of the same archive that holds its bytes, even if the adoption did not name that file.
+  - The first "Back up changes" run copies files that were wrongly skipped: a changed file whose bytes matched another file's, and a new file with the same bytes as one on the drive. "Everything not yet on this volume" now goes by path, so each such file is copied to its own path; a renamed file counts as protected but is copied again to its new path.
+  - Older versions stay listed, with where they are.
+
 | Item | Phase | Status | PR or issue | Updated |
 |---|---|---|---|---|
 | Correct the source-safety, verification and platform claims in the docs | Safety | Merged | [#2](https://github.com/nathansottung/obelisk/pull/2) | 2026-09-23 |
