@@ -20,6 +20,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -221,12 +223,26 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 			return st != StatusComplete && st != StatusOverComplete
 		}
 	default: // volume
-		onVol, adopted, _, err := a.versionsOnVolume(volumeID)
+		onVol, adopted, content, err := a.versionsOnVolume(volumeID)
 		if err != nil {
 			return nil, err
 		}
 		eligible = func(f *File) bool {
-			return f.Hash == "" || !onVol[fileVersion{f.ID, f.Hash}] && !adopted[adoptedAt{f.CollectionID, filepath.ToSlash(f.RelPath), f.Hash}]
+			if f.Hash == "" {
+				return true
+			}
+			if onVol[fileVersion{f.ID, f.Hash}] || adopted[adoptedAt{f.CollectionID, filepath.ToSlash(f.RelPath), f.Hash}] {
+				return false
+			}
+			// Not at its own path on the volume. A file that has gone from its source
+			// (renamed or deleted; a scan never drops its record) whose exact bytes the
+			// volume holds under another path is backed up, and is not offered every run.
+			// A file still at its source is copied to its own path, whatever else is there.
+			if content[contentKey{f.CollectionID, f.Hash, f.SizeBytes}] {
+				_, err := os.Lstat(filepath.Join(folderPath[f.FolderID], filepath.FromSlash(f.RelPath)))
+				return !errors.Is(err, fs.ErrNotExist)
+			}
+			return true
 		}
 	}
 
@@ -450,44 +466,15 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	}
 
 	refs := make([]ChunkFileRef, 0, len(files))
-	pathsOf := func() []string {
-		out := make([]string, len(files))
-		for i, f := range files {
-			out[i] = f.RelPath
-			if multi {
-				out[i] = label[f.FolderID] + "/" + f.RelPath
-			}
+	mrels := make([]string, len(files))
+	for i, f := range files {
+		mrels[i] = f.RelPath
+		if multi {
+			mrels[i] = label[f.FolderID] + "/" + f.RelPath
 		}
-		return out
 	}
-	mrels := pathsOf()
 	// Two files that would land at one path: neither is copied or credited.
 	shared := collidingPaths(mrels)
-	if len(shared) > 0 {
-		// A file of the clash whose exact bytes the drive already holds (under another
-		// path, as after a rename the catalog has not dropped the old name of) is not
-		// one of the clash: its content is there and counts as backed up. This is what
-		// lets the other file be copied, as it was when the base went by content.
-		_, _, held, herr := a.versionsOnVolume(vol.ID)
-		if herr != nil {
-			return nil, herr
-		}
-		kept := files[:0:0]
-		for i, f := range files {
-			if !(shared[i] && held[contentKey{collectionID, f.Hash, f.SizeBytes}] && f.Hash != "") {
-				kept = append(kept, f)
-			}
-		}
-		if len(kept) < len(files) {
-			files = kept
-			totalBytes = 0
-			for _, f := range files {
-				totalBytes += f.SizeBytes
-			}
-			mrels = pathsOf()
-			shared = collidingPaths(mrels)
-		}
-	}
 	// Nor is a file whose path the destination already holds, unless what is
 	// there is this same file's earlier copy (its recorded hash): an earlier
 	// run's copy of another file (folder labels can shift between runs) or

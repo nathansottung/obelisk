@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -40,6 +41,16 @@ func (x *creditFix) run(t *testing.T, base string) *BackupChangesResult {
 	}
 	if r.Failed != 0 || len(r.Collisions) != 0 {
 		t.Fatalf("failed=%d collisions=%v", r.Failed, r.Collisions)
+	}
+	return r
+}
+
+// runAllowingFailures is run for a step that may report a file it could not copy.
+func (x *creditFix) runAllowingFailures(t *testing.T, base string) *BackupChangesResult {
+	t.Helper()
+	r, err := x.app.BackupChanges(x.coll, nil, x.vol, base, ModeMirror, x.dest, 0, "", func(float64, string) {})
+	if err != nil {
+		t.Fatal(err)
 	}
 	return r
 }
@@ -776,20 +787,68 @@ func TestCopyCredit_RenamedClashingFileDoesNotBlockTheOther(t *testing.T) {
 			t.Fatal(err)
 		}
 		scanInto(t, x.app, x.coll, b)
-		var res *BackupChangesResult
-		for range 2 {
-			if res, err = x.app.BackupChanges(x.coll, nil, x.vol, BaseVolume, ModeMirror, x.dest, 0, "", noProg); err != nil {
+		// The old name stays in the catalog, so the runs go on: the second copies the
+		// file the clash held back, and the third and fourth have nothing to say.
+		for run := 1; run <= 4; run++ {
+			res, err := x.app.BackupChanges(x.coll, nil, x.vol, BaseVolume, ModeMirror, x.dest, 0, "", noProg)
+			if err != nil {
 				t.Fatal(err)
 			}
-		}
-		if len(res.Collisions) != 0 || res.Failed != 0 {
-			t.Errorf("after the rename and two runs: %+v", res)
+			if run >= 2 && (len(res.Collisions) != 0 || res.Failed != 0 || strings.Contains(res.Message, "Warning")) {
+				t.Errorf("run %d after the rename: %q (%+v)", run, res.Message, res)
+			}
 		}
 		if got := x.onDrive(t, "Photos/x.jpg"); got != "FIRST" {
 			t.Errorf("Photos/x.jpg holds %q", got)
 		}
 		if got := x.onDrive(t, "photos/y.jpg"); got != "SECOND" {
 			t.Errorf("photos/y.jpg holds %q", got)
+		}
+	})
+}
+
+// A file renamed before its first backup: its old name stays in the catalog with no
+// file behind it. The new name lands, and after the first run the old name, whose
+// bytes the drive holds, is neither offered nor warned of, run after run.
+func TestCopyCredit_RenamedBeforeItsFirstBackupGoesQuiet(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		x := newCreditFix(t)
+		writeFile(t, x.src, "old.nef", "raw bytes")
+		scanInto(t, x.app, x.coll, x.src)
+		if err := os.Rename(filepath.Join(x.src, "old.nef"), filepath.Join(x.src, "new.nef")); err != nil {
+			t.Fatal(err)
+		}
+		scanInto(t, x.app, x.coll, x.src)
+		for run := 1; run <= 4; run++ {
+			res := x.runAllowingFailures(t, BaseVolume)
+			if run >= 2 && (res.Failed != 0 || len(res.Collisions) != 0 || strings.Contains(res.Message, "Warning")) {
+				t.Errorf("run %d: %q", run, res.Message)
+			}
+			if got := x.onDrive(t, "new.nef"); got != "raw bytes" {
+				t.Errorf("run %d: new.nef holds %q", run, got)
+			}
+		}
+		if n := x.preview(t, BaseVolume); n != 0 {
+			t.Errorf("the volume preview offers %d files", n)
+		}
+	})
+}
+
+// A file still at its source is copied to its own path, whatever else the drive holds
+// of the same bytes.
+func TestCopyCredit_LiveFileWithBytesElsewhereIsStillCopied(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		x := newCreditFix(t)
+		writeFile(t, x.src, "a.xmp", "same bytes")
+		scanInto(t, x.app, x.coll, x.src)
+		x.run(t, BaseVolume)
+		writeFile(t, x.src, "b.xmp", "same bytes")
+		scanInto(t, x.app, x.coll, x.src)
+		if n := x.preview(t, BaseVolume); n != 1 {
+			t.Errorf("the volume preview offers %d files, want b.xmp", n)
+		}
+		if r := x.run(t, BaseVolume); r.Files != 1 || x.onDrive(t, "b.xmp") != "same bytes" {
+			t.Errorf("copied %d files; b.xmp holds %q", r.Files, x.onDrive(t, "b.xmp"))
 		}
 	})
 }
