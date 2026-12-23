@@ -23,7 +23,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -212,68 +211,7 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 		return true
 	}
 
-	rootOK := map[int]bool{}                    // each source folder found, looked at once
-	parentNames := map[string]map[string]bool{} // each parent folder's names, read once (nil: not readable)
-	isDir := func(p string) bool {
-		fi, err := os.Stat(p)
-		return err == nil && fi.IsDir()
-	}
-	asked := map[string]int{}                                          // files of each parent folder asked about so far
-	foldNames := runtime.GOOS == "windows" || runtime.GOOS == "darwin" // names compare without case there
-	namesIn := func(dir string) map[string]bool {
-		if names, seen := parentNames[dir]; seen {
-			return names
-		}
-		var names map[string]bool
-		if isDir(dir) {
-			if ents, err := os.ReadDir(dir); err == nil {
-				names = make(map[string]bool, len(ents))
-				for _, e := range ents {
-					n := e.Name()
-					if foldNames {
-						n = strings.ToLower(n)
-					}
-					names[n] = true
-				}
-			}
-		}
-		parentNames[dir] = names
-		return names
-	}
-	// goneFromSource: the source is demonstrably there and the file is not. Its folder
-	// and its parent folder exist and the parent can be read, and does not list it. A
-	// parent read once costs less than a stat of each of its files.
-	goneFromSource := func(f *File) bool {
-		ok, seen := rootOK[f.FolderID]
-		if !seen {
-			ok = folderPath[f.FolderID] != "" && isDir(folderPath[f.FolderID])
-			rootOK[f.FolderID] = ok
-		}
-		if !ok {
-			return false
-		}
-		full := filepath.Join(folderPath[f.FolderID], filepath.FromSlash(f.RelPath))
-		dir := filepath.Dir(full)
-		// A few files of a folder are stat one by one (the folder may hold a million);
-		// past that, the folder is read once.
-		if _, read := parentNames[dir]; !read && asked[dir] < 32 {
-			asked[dir]++
-			if !isDir(dir) {
-				return false
-			}
-			_, err := os.Lstat(full)
-			return errors.Is(err, fs.ErrNotExist)
-		}
-		names := namesIn(dir)
-		if names == nil {
-			return false
-		}
-		n := filepath.Base(full)
-		if foldNames {
-			n = strings.ToLower(n)
-		}
-		return !names[n]
-	}
+	gone := newGoneCheck(func(folderID int) string { return folderPath[folderID] })
 
 	var eligible func(f *File) bool
 	switch normBase(base) {
@@ -303,11 +241,10 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 			// volume holds under another path is backed up, and is not offered every run.
 			// A file still at its source is copied to its own path, whatever else the
 			// volume holds. "Gone" means the source is demonstrably there and the file is
-			// not: its folder and the file's own parent folder both exist. A drive that is
-			// unplugged, a share that is unreachable or an empty mount folder says nothing
-			// about the file, which stays in the delta.
+			// not (see goneCheck): a drive that is unplugged, a share that is unreachable
+			// or an empty mount folder says nothing about the file, which stays in the delta.
 			if content[contentKey{f.CollectionID, f.Hash, f.SizeBytes}] {
-				return !goneFromSource(f)
+				return !gone.has(f)
 			}
 			return true
 		}
@@ -972,4 +909,144 @@ func mediaVolumeWord(k string) string {
 		return "disc"
 	}
 	return "tape"
+}
+
+// goneCheck tells whether a catalog file has gone from its source folder, for the
+// files a volume-base delta would offer. It says so only when the source is
+// demonstrably there: the folder is a readable directory that is not empty (an unplugged
+// drive, an unreachable share or an unmounted mount folder shows as missing or empty),
+// and the file's folder, or the nearest folder above it that exists inside the source,
+// can be read and does not list the file (or the missing folder). Any error along the
+// way means unknown, and the file is kept. Each folder is looked at once.
+type goneCheck struct {
+	root     func(folderID int) string
+	rules    PathRules
+	mounted  map[int]bool
+	names    map[string]map[string]bool // a folder's names as keys; nil value: not readable
+	state    map[string]dirState        // what a folder is
+	missing  map[string]bool            // a folder that is missing: is it gone for sure
+	asked    map[string]int
+	lstatMax int
+}
+
+type dirState int
+
+const (
+	dirUnknown dirState = iota
+	dirThere
+	dirMissing
+)
+
+func newGoneCheck(root func(folderID int) string) *goneCheck {
+	return &goneCheck{root: root, rules: HostPathRules(), mounted: map[int]bool{}, names: map[string]map[string]bool{},
+		state: map[string]dirState{}, missing: map[string]bool{}, asked: map[string]int{}, lstatMax: 32}
+}
+
+func (g *goneCheck) dirState(p string) dirState {
+	if st, ok := g.state[p]; ok {
+		return st
+	}
+	st := dirUnknown
+	switch fi, err := os.Stat(p); {
+	case err == nil && fi.IsDir():
+		st = dirThere
+	case errors.Is(err, fs.ErrNotExist):
+		st = dirMissing
+	}
+	g.state[p] = st
+	return st
+}
+
+// listing is the names in a folder, as comparison keys (nil when it cannot be read).
+func (g *goneCheck) listing(dir string) map[string]bool {
+	if names, ok := g.names[dir]; ok {
+		return names
+	}
+	var names map[string]bool
+	if ents, err := os.ReadDir(dir); err == nil {
+		names = make(map[string]bool, len(ents))
+		for _, e := range ents {
+			names[g.rules.key(e.Name())] = true
+		}
+	}
+	g.names[dir] = names
+	return names
+}
+
+func (g *goneCheck) isMounted(folderID int) bool {
+	if m, ok := g.mounted[folderID]; ok {
+		return m
+	}
+	m := false
+	if root := g.root(folderID); root != "" && g.dirState(root) == dirThere {
+		if d, err := os.Open(root); err == nil {
+			names, rerr := d.Readdirnames(1)
+			m = rerr == nil && len(names) == 1 // not empty
+			d.Close()
+		}
+	}
+	g.mounted[folderID] = m
+	return m
+}
+
+func (g *goneCheck) has(f *File) bool {
+	if !g.isMounted(f.FolderID) {
+		return false
+	}
+	root := g.root(f.FolderID)
+	full := filepath.Join(root, filepath.FromSlash(f.RelPath))
+	parent := filepath.Dir(full)
+	switch g.dirState(parent) {
+	case dirThere:
+		// A few files of a folder are stat one by one (the folder may hold a million);
+		// past that, the folder is read once.
+		if _, read := g.names[parent]; !read && g.asked[parent] < g.lstatMax && isASCII(filepath.Base(full)) {
+			g.asked[parent]++
+			_, err := os.Lstat(full)
+			return errors.Is(err, fs.ErrNotExist)
+		}
+		// A name with other letters is matched in the folder's listing: the same name can
+		// be stored in two forms (see HostPathRules), which a stat tells apart.
+		names := g.listing(parent)
+		return names != nil && !names[g.rules.key(filepath.Base(full))]
+	case dirMissing:
+		if gone, ok := g.missing[parent]; ok {
+			return gone
+		}
+		gone := g.missingFolderGone(root, parent)
+		g.missing[parent] = gone
+		return gone
+	}
+	return false
+}
+
+// missingFolderGone: the folder parent, inside root, does not exist. It is gone for
+// sure when the nearest folder above it that exists can be read and does not list the
+// name that leads down to it.
+func (g *goneCheck) missingFolderGone(root, parent string) bool {
+	for cur := parent; cur != root; {
+		up := filepath.Dir(cur)
+		if up == cur {
+			return false
+		}
+		switch g.dirState(up) {
+		case dirThere:
+			names := g.listing(up)
+			return names != nil && !names[g.rules.key(filepath.Base(cur))]
+		case dirMissing:
+			cur = up
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }

@@ -857,32 +857,33 @@ func TestCopyCredit_LiveFileWithBytesElsewhereIsStillCopied(t *testing.T) {
 	})
 }
 
-// With the source unplugged (its folder gone), or one of its subfolders gone, a file
-// whose bytes the drive holds under another path is not read as "gone": it stays in
-// the delta, and the run does not say the drive is current.
+// With the source unplugged (its folder gone), or mounted but empty, a file whose
+// bytes the drive holds under another path is not read as "gone": it stays in the
+// delta, and the run does not say the drive is current.
 func TestCopyCredit_OfflineSourceIsNotReadAsGone(t *testing.T) {
-	for _, what := range []string{"folder", "subfolder"} {
+	for _, what := range []string{"folder", "empty folder"} {
 		t.Run(what, func(t *testing.T) {
 			onEachEngine(t, func(t *testing.T) {
 				x := newCreditFix(t)
-				writeFile(t, x.src, "sub/a.xmp", "same bytes")
+				writeFile(t, x.src, "a.xmp", "same bytes")
 				scanInto(t, x.app, x.coll, x.src)
 				x.run(t, BaseVolume)
-				writeFile(t, x.src, "sub/b.xmp", "same bytes") // a twin: its bytes are on the drive
+				writeFile(t, x.src, "b.xmp", "same bytes") // a twin: its bytes are on the drive
 				scanInto(t, x.app, x.coll, x.src)
 				away := x.src + "-away"
-				switch what {
-				case "folder":
-					if err := os.Rename(x.src, away); err != nil {
-						t.Fatal(err)
-					}
-					defer os.Rename(away, x.src)
-				default:
-					if err := os.Rename(filepath.Join(x.src, "sub"), filepath.Join(away+"-sub")); err != nil {
-						t.Fatal(err)
-					}
-					defer os.Rename(away+"-sub", filepath.Join(x.src, "sub"))
+				if err := os.Rename(x.src, away); err != nil {
+					t.Fatal(err)
 				}
+				if what == "empty folder" {
+					if err := os.Mkdir(x.src, 0o755); err != nil { // the mount folder, nothing mounted
+						t.Fatal(err)
+					}
+					defer os.Remove(x.src)
+				}
+				defer func() {
+					os.Remove(x.src)
+					os.Rename(away, x.src)
+				}()
 				if n := x.preview(t, BaseVolume); n != 1 {
 					t.Errorf("the volume preview offers %d files, want the twin", n)
 				}
@@ -893,6 +894,89 @@ func TestCopyCredit_OfflineSourceIsNotReadAsGone(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A subfolder renamed or deleted: its records stay in the catalog with no file behind
+// them. The new paths land, and the old ones are not offered or warned of, run after run.
+func TestCopyCredit_RenamedOrDeletedSubfolderGoesQuiet(t *testing.T) {
+	quiet := func(t *testing.T, x *creditFix, runs int) {
+		t.Helper()
+		for i := 0; i < runs; i++ {
+			res := x.runAllowingFailures(t, BaseVolume)
+			if res.Failed != 0 || len(res.Collisions) != 0 || strings.Contains(res.Message, "Warning") {
+				t.Errorf("quiet run %d: %q", i+1, res.Message)
+			}
+		}
+		if n := x.preview(t, BaseVolume) + x.preview(t, BaseProtection); n != 0 {
+			t.Errorf("previews offer %d files", n)
+		}
+	}
+	for _, backedUp := range []bool{true, false} {
+		t.Run(fmt.Sprintf("renamed_after_backup_%v", backedUp), func(t *testing.T) {
+			onEachEngine(t, func(t *testing.T) {
+				x := newCreditFix(t)
+				writeFile(t, x.src, "Shoot_01/a.nef", "alpha")
+				writeFile(t, x.src, "Shoot_01/b.nef", "bravo")
+				scanInto(t, x.app, x.coll, x.src)
+				if backedUp {
+					x.run(t, BaseVolume)
+				}
+				if err := os.Rename(filepath.Join(x.src, "Shoot_01"), filepath.Join(x.src, "Shoot_01_Smith")); err != nil {
+					t.Fatal(err)
+				}
+				scanInto(t, x.app, x.coll, x.src)
+				x.runAllowingFailures(t, BaseVolume) // the first run may still say the old names are missing
+				for _, rel := range []string{"Shoot_01_Smith/a.nef", "Shoot_01_Smith/b.nef"} {
+					if got := x.onDrive(t, rel); got == "" || got[0] == '<' {
+						t.Errorf("%s did not land: %q", rel, got)
+					}
+				}
+				quiet(t, x, 3)
+			})
+		})
+	}
+	t.Run("deleted", func(t *testing.T) {
+		onEachEngine(t, func(t *testing.T) {
+			x := newCreditFix(t)
+			writeFile(t, x.src, "keep/a.xmp", "same bytes")
+			scanInto(t, x.app, x.coll, x.src)
+			x.run(t, BaseVolume)
+			writeFile(t, x.src, "sub/deep/t1.xmp", "same bytes") // twins of a backed-up file
+			writeFile(t, x.src, "sub/t2.xmp", "same bytes")
+			scanInto(t, x.app, x.coll, x.src)
+			if err := os.RemoveAll(filepath.Join(x.src, "sub")); err != nil {
+				t.Fatal(err)
+			}
+			quiet(t, x, 2)
+		})
+	})
+}
+
+// The same name stored in two forms (a catalog name with a composed letter, a disk name
+// with a letter and its accent apart) is the same file, and is not read as gone, in a
+// folder read once.
+func TestCopyCredit_NamesInTwoUnicodeFormsAreOneFile(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		x := newCreditFix(t)
+		writeFile(t, x.src, "keep/a.xmp", "same bytes")
+		scanInto(t, x.app, x.coll, x.src)
+		x.run(t, BaseVolume)
+		const n = 40
+		for i := 0; i < n; i++ {
+			writeFile(t, x.src, fmt.Sprintf("sub/Caf\u00e9%02d.xmp", i), "same bytes") // composed
+		}
+		scanInto(t, x.app, x.coll, x.src)
+		for i := 0; i < n; i++ {
+			from := filepath.Join(x.src, "sub", fmt.Sprintf("Caf\u00e9%02d.xmp", i))
+			to := filepath.Join(x.src, "sub", fmt.Sprintf("Cafe\u0301%02d.xmp", i)) // letter and accent apart
+			if err := os.Rename(from, to); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := x.preview(t, BaseVolume); got != n {
+			t.Errorf("the volume preview offers %d files, want the %d still at the source", got, n)
+		}
+	})
 }
 
 // In a folder with many candidates the folder is read once; the live files are still
