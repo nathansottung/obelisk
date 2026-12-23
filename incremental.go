@@ -23,6 +23,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -211,6 +212,69 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 		return true
 	}
 
+	rootOK := map[int]bool{}                    // each source folder found, looked at once
+	parentNames := map[string]map[string]bool{} // each parent folder's names, read once (nil: not readable)
+	isDir := func(p string) bool {
+		fi, err := os.Stat(p)
+		return err == nil && fi.IsDir()
+	}
+	asked := map[string]int{}                                          // files of each parent folder asked about so far
+	foldNames := runtime.GOOS == "windows" || runtime.GOOS == "darwin" // names compare without case there
+	namesIn := func(dir string) map[string]bool {
+		if names, seen := parentNames[dir]; seen {
+			return names
+		}
+		var names map[string]bool
+		if isDir(dir) {
+			if ents, err := os.ReadDir(dir); err == nil {
+				names = make(map[string]bool, len(ents))
+				for _, e := range ents {
+					n := e.Name()
+					if foldNames {
+						n = strings.ToLower(n)
+					}
+					names[n] = true
+				}
+			}
+		}
+		parentNames[dir] = names
+		return names
+	}
+	// goneFromSource: the source is demonstrably there and the file is not. Its folder
+	// and its parent folder exist and the parent can be read, and does not list it. A
+	// parent read once costs less than a stat of each of its files.
+	goneFromSource := func(f *File) bool {
+		ok, seen := rootOK[f.FolderID]
+		if !seen {
+			ok = folderPath[f.FolderID] != "" && isDir(folderPath[f.FolderID])
+			rootOK[f.FolderID] = ok
+		}
+		if !ok {
+			return false
+		}
+		full := filepath.Join(folderPath[f.FolderID], filepath.FromSlash(f.RelPath))
+		dir := filepath.Dir(full)
+		// A few files of a folder are stat one by one (the folder may hold a million);
+		// past that, the folder is read once.
+		if _, read := parentNames[dir]; !read && asked[dir] < 32 {
+			asked[dir]++
+			if !isDir(dir) {
+				return false
+			}
+			_, err := os.Lstat(full)
+			return errors.Is(err, fs.ErrNotExist)
+		}
+		names := namesIn(dir)
+		if names == nil {
+			return false
+		}
+		n := filepath.Base(full)
+		if foldNames {
+			n = strings.ToLower(n)
+		}
+		return !names[n]
+	}
+
 	var eligible func(f *File) bool
 	switch normBase(base) {
 	case BaseProtection:
@@ -237,10 +301,13 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 			// Not at its own path on the volume. A file that has gone from its source
 			// (renamed or deleted; a scan never drops its record) whose exact bytes the
 			// volume holds under another path is backed up, and is not offered every run.
-			// A file still at its source is copied to its own path, whatever else is there.
+			// A file still at its source is copied to its own path, whatever else the
+			// volume holds. "Gone" means the source is demonstrably there and the file is
+			// not: its folder and the file's own parent folder both exist. A drive that is
+			// unplugged, a share that is unreachable or an empty mount folder says nothing
+			// about the file, which stays in the delta.
 			if content[contentKey{f.CollectionID, f.Hash, f.SizeBytes}] {
-				_, err := os.Lstat(filepath.Join(folderPath[f.FolderID], filepath.FromSlash(f.RelPath)))
-				return !errors.Is(err, fs.ErrNotExist)
+				return !goneFromSource(f)
 			}
 			return true
 		}

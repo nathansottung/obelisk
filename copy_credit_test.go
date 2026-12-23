@@ -798,8 +798,10 @@ func TestCopyCredit_RenamedClashingFileDoesNotBlockTheOther(t *testing.T) {
 				t.Errorf("run %d after the rename: %q (%+v)", run, res.Message, res)
 			}
 		}
-		// Folder names label the paths only while the run holds files of both folders, so
-		// the file may land under its folder's name or at the top.
+		// Not intended: folder names label the paths only while a run holds files of both
+		// folders, so the file may land under its folder's name or at the top. That drift of
+		// a mirror of two or more folders is the existing known issue "Checking a mirror of
+		// two or more folders" (docs/KNOWN_ISSUES.md), and is not changed here.
 		if got := x.onDrive(t, "Photos/x.jpg"); got != "FIRST" && x.onDrive(t, "x.jpg") != "FIRST" {
 			t.Errorf("the first file is not on the drive: Photos/x.jpg holds %q, x.jpg holds %q", got, x.onDrive(t, "x.jpg"))
 		}
@@ -851,6 +853,67 @@ func TestCopyCredit_LiveFileWithBytesElsewhereIsStillCopied(t *testing.T) {
 		}
 		if r := x.run(t, BaseVolume); r.Files != 1 || x.onDrive(t, "b.xmp") != "same bytes" {
 			t.Errorf("copied %d files; b.xmp holds %q", r.Files, x.onDrive(t, "b.xmp"))
+		}
+	})
+}
+
+// With the source unplugged (its folder gone), or one of its subfolders gone, a file
+// whose bytes the drive holds under another path is not read as "gone": it stays in
+// the delta, and the run does not say the drive is current.
+func TestCopyCredit_OfflineSourceIsNotReadAsGone(t *testing.T) {
+	for _, what := range []string{"folder", "subfolder"} {
+		t.Run(what, func(t *testing.T) {
+			onEachEngine(t, func(t *testing.T) {
+				x := newCreditFix(t)
+				writeFile(t, x.src, "sub/a.xmp", "same bytes")
+				scanInto(t, x.app, x.coll, x.src)
+				x.run(t, BaseVolume)
+				writeFile(t, x.src, "sub/b.xmp", "same bytes") // a twin: its bytes are on the drive
+				scanInto(t, x.app, x.coll, x.src)
+				away := x.src + "-away"
+				switch what {
+				case "folder":
+					if err := os.Rename(x.src, away); err != nil {
+						t.Fatal(err)
+					}
+					defer os.Rename(away, x.src)
+				default:
+					if err := os.Rename(filepath.Join(x.src, "sub"), filepath.Join(away+"-sub")); err != nil {
+						t.Fatal(err)
+					}
+					defer os.Rename(away+"-sub", filepath.Join(x.src, "sub"))
+				}
+				if n := x.preview(t, BaseVolume); n != 1 {
+					t.Errorf("the volume preview offers %d files, want the twin", n)
+				}
+				res := x.runAllowingFailures(t, BaseVolume)
+				if strings.Contains(res.Message, "Already current") {
+					t.Errorf("the run says %q", res.Message)
+				}
+			})
+		})
+	}
+}
+
+// In a folder with many candidates the folder is read once; the live files are still
+// offered and only those that have gone are skipped.
+func TestCopyCredit_GoneFilesInABigFolderAreTelledFromLiveOnes(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		x := newCreditFix(t)
+		writeFile(t, x.src, "sub/a.xmp", "same bytes")
+		scanInto(t, x.app, x.coll, x.src)
+		x.run(t, BaseVolume)
+		for i := 0; i < 80; i++ {
+			writeFile(t, x.src, fmt.Sprintf("sub/Twin%02d.xmp", i), "same bytes") // bytes the drive holds
+		}
+		scanInto(t, x.app, x.coll, x.src)
+		for i := 1; i < 80; i += 2 {
+			if err := os.Remove(filepath.Join(x.src, "sub", fmt.Sprintf("Twin%02d.xmp", i))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if n := x.preview(t, BaseVolume); n != 40 {
+			t.Errorf("the volume preview offers %d files, want the 40 still at the source", n)
 		}
 	})
 }

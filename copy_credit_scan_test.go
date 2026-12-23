@@ -5,6 +5,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -120,5 +121,75 @@ func TestCopyCreditScanBudget(t *testing.T) {
 		n, len(ids), idsOnly, join, sub, protection, statuses)
 	if join > 2*time.Second || protection > 10*time.Second || statuses > 10*time.Second {
 		t.Errorf("over budget: listing read %v (2s), Protection %v and FileStatuses %v (10s)", join, protection, statuses)
+	}
+}
+
+// The cost of telling a file that has gone from its source (one stat of its folder,
+// one of its parent folder, kept; one lstat of the file) at about 150,000 delta
+// candidates whose bytes the volume holds under other paths. Skipped with -short and
+// unless OBELISK_PERF is set.
+func TestCopyCreditGoneFromSourceCost(t *testing.T) {
+	if testing.Short() || os.Getenv("OBELISK_PERF") == "" {
+		t.Skip("set OBELISK_PERF=1 to time the gone-from-source check at 150,000 files")
+	}
+	n := envInt("OBELISK_FILES", 150_000)
+	prev := fileCopyGuard
+	fileCopyGuard = nil
+	defer func() { fileCopyGuard = prev }()
+	s := openEngineStore(t, "sqlite", t.TempDir())
+	app := &App{Store: s}
+	coll := s.AddCollection("Scale")
+	root := t.TempDir()
+	fo := s.AddFolder(coll.ID, root)
+	const dirs = 150
+	for d := 0; d < dirs; d++ { // the folders are there, the files are not: they have gone
+		if err := os.MkdirAll(filepath.Join(root, fmt.Sprintf("d%03d", d)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.BeginBatch()
+	refs := make([]ChunkFileRef, 0, n)
+	for i := 0; i < n; i++ {
+		f, err := s.UpsertFileErr(File{CollectionID: coll.ID, FolderID: fo.ID, RelPath: fmt.Sprintf("d%03d/f%08d.nef", i%dirs, i),
+			SizeBytes: 38_000_000 + int64(i%1000), HashAlg: "SHA256", Hash: fakeHash(i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Held by a listing of no file, at another path: the bytes are on the volume.
+		refs = append(refs, ChunkFileRef{RelPath: "elsewhere/" + f.RelPath, SizeBytes: f.SizeBytes, Hash: f.Hash})
+	}
+	if err := s.EndBatch(); err != nil {
+		t.Fatal(err)
+	}
+	vol := s.AddVolume(Volume{Label: "SCALE-01", Kind: "HDD", Serial: "SCALE1"})
+	s.BeginBatch()
+	for k := 0; k*10_000 < n; k++ {
+		part := refs[k*10_000 : min((k+1)*10_000, n)]
+		ch, err := s.AddChunkErr(Chunk{CollectionID: coll.ID, Name: fmt.Sprintf("NSP-C%05d", k+1), Status: "VERIFIED", HashAlg: "SHA256", FileCount: len(part), Files: part})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.RecordCopy(ch, vol.ID, "D:/"+ch.Name, true)
+	}
+	if err := s.EndBatch(); err != nil {
+		t.Fatal(err)
+	}
+	best := time.Hour
+	var got int
+	for i := 0; i < 3; i++ {
+		t0 := time.Now()
+		files, err := app.incrementalDelta(coll.ID, nil, vol.ID, BaseVolume, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = len(files)
+		best = min(best, time.Since(t0))
+	}
+	t.Logf("incrementalDelta, volume base, %d files gone from a present source, bytes held elsewhere: %v (best of 3), %d offered", n, best, got)
+	if got != 0 {
+		t.Errorf("%d files offered, want 0", got)
+	}
+	if best > 5*time.Second {
+		t.Errorf("over budget: %v (5s)", best)
 	}
 }
