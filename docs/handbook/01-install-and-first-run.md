@@ -1,38 +1,54 @@
 # Install it and take the first run
 
-Obelisk is a **single program** — one file. There is nothing to install in the
-usual sense, no setup wizard, and no account to create. You download it, run it,
-and it opens a page in your web browser.
+Obelisk is a **single program** — one file inside a zip. There is nothing to
+install in the usual sense, no setup wizard, and no account to create. You
+download the zip, unzip it, run the program, and it opens a page in your web
+browser.
 
 This guide gets you from "nothing" to "the app is open and ready."
 
 ## 1. Download the right file for your computer
 
 1. Go to the project's **Releases** page (the download page on its code site).
-2. Download the file that matches your computer:
-   - **Windows** — the file ending in `.exe` (for example `obelisk.exe`).
-   - **Mac** — the file with `macos` in its name.
-   - **Linux** — the file with `linux` in its name.
+2. Download the zip that matches your computer. The names are
+   `obelisk-<os>-<arch>.zip`:
+   - **Windows** — `obelisk-windows-amd64.zip` for most PCs
+     (`obelisk-windows-arm64.zip` for an ARM PC).
+   - **Mac** — `obelisk-darwin-arm64.zip` for Apple Silicon, or
+     `obelisk-darwin-amd64.zip` for an Intel Mac. (`darwin` is the name of the
+     system underneath macOS.)
+   - **Linux** — `obelisk-linux-amd64.zip`, or `obelisk-linux-arm64.zip` for an
+     ARM computer.
+3. Unzip the **whole** zip into a new folder, for example one called `Obelisk` in
+   your Documents. Keep everything that comes out of the zip together in that
+   folder. On Windows, right-click the zip and choose **Extract All**; do not run
+   the program from inside the zip.
 
-You should now have one downloaded file. Put it somewhere you can find it, like a
-new folder called `Obelisk` in your Documents.
+Obelisk has so far been tested on Windows (x64) only. On a Mac, writing a backup to a drive is not supported yet, so use Windows or Linux for your first test.
 
-![The Releases download page with the three files](../img/01-download.png)
+You should now have a folder with the program in it, plus the README, the
+hand-restore guide and, on Windows, a file called `Start Obelisk.cmd`.
+
+*Building from source instead:* install Go (the version in `go.mod`), then run
+`go build -o obelisk .` in the source folder. The rest of this guide is the same.
 
 ## 2. Run it
 
 Running it starts a small **local web server** — a program on your own computer
 that serves a web page only to you. Nothing is exposed to the internet.
 
-On the first launch only, explicitly create the configuration: on Windows,
-open PowerShell in the program folder and run `.\obelisk.exe -init-config`;
-on Mac/Linux, append `-init-config` to the command for your downloaded binary.
+On the first launch only, explicitly create the configuration. On Windows,
+`Start Obelisk.cmd` does this for you the first time it runs on a computer that
+has never run Obelisk. If you start the program yourself, open PowerShell in the
+program folder and run `.\obelisk-windows-amd64.exe -init-config`. On Mac/Linux,
+append `-init-config` to the command for the program you unzipped.
 After that first launch, use the normal commands below. A missing configuration
 on an existing installation can mean disconnected storage: restore access to
 the saved settings instead of initializing a replacement. Damaged existing
 settings are refused even with `-init-config`.
 
-- **Windows:** double-click `obelisk.exe`. If Windows shows a blue "Windows
+- **Windows:** in the folder you extracted, double-click **Start Obelisk.cmd**
+  (it starts the program from that folder). If Windows shows a blue "Windows
   protected your PC" box (because the file is new and unsigned), click **More
   info → Run anyway**. You should now see a small black window with a line like:
   `Obelisk <version> — http://127.0.0.1:7821`. Leave that window open — it *is* the
@@ -48,7 +64,7 @@ That web address — `http://127.0.0.1:7821` — always means "this same compute
 
 Your browser opens and signs you in by itself. If you close the tab and Obelisk
 asks you to sign in, open a terminal **as the same user** and run `obelisk -signin`
-(on Windows, `.\obelisk.exe -signin` in the program folder). A new sign-in link
+(on Windows, `.\obelisk-windows-amd64.exe -signin` in the program folder). A new sign-in link
 opens in your browser. It works once and expires in a minute.
 
 ### If you run Docker or Compose
@@ -126,21 +142,24 @@ You should now see the Obelisk page: a column of tabs on the left (Home, Archive
 Profiles, and more) and, because nothing is set up yet, a **"Getting started"**
 checklist in the middle.
 
-![The Getting started checklist on first run](../img/01-getting-started.png)
-
 ## 4. Install the three helper tools
 
-Obelisk leans on three small, free, standard tools to do its work. They are the
-same tools that make your backups restorable by hand later, so they matter:
+Obelisk leans on three small, free, standard programs to do its work. They are
+the same tools that make your backups restorable by hand later, so they matter.
+They are **not** inside the Obelisk zip; you install them yourself:
 
-- **tar** — bundles many files into one file.
-- **gpg** — encrypts (scrambles) packages, if you choose encryption.
-- **par2** — creates repair data that can fix limited damage.
+- **tar** — bundles many files into one file. (The program is called `tar`.)
+- **gpg** — encrypts (scrambles) packages, if you choose encryption. (GnuPG; the
+  program is called `gpg`.)
+- **par2** — creates repair data that can fix limited damage. (par2cmdline; the
+  program is called `par2`.)
 
 Look at the small **status lamp** at the bottom of the left-hand tabs. If it says
 **"setup needed — see Settings,"** one or more tools are missing. Click the
-**Settings** tab. At the top you'll see each tool with **found** or **missing**,
-and a short hint for how to install the missing ones on your system:
+**Settings** tab and find the **External tools** panel. Under "Needed for core
+features" each tool shows **found** (with the path where Obelisk found it) or
+**not installed**, and a **Download** link for the missing ones. Here is how to
+install them on your system:
 
 - **Windows:** `tar` already comes with Windows 10 and newer. Install **gpg** with
   Gpg4win (from gpg4win.org). Install **par2** with a package manager like
@@ -148,12 +167,11 @@ and a short hint for how to install the missing ones on your system:
 - **Mac:** use Homebrew — `brew install gnupg par2` (tar is already there).
 - **Linux:** use your package manager — for example `apt install gnupg par2`.
 
-After installing a tool, return to Settings. You should now see it change to
-**found**. When all three say **found**, the status lamp turns to
+After installing a tool, return to Settings (reload the page if it still says
+**not installed**). You should now see it change to **found**. If you installed
+it somewhere unusual, use **Browse…** beside it to point Obelisk at the program. When all three say **found**, the status lamp turns to
 **"tar · gpg · par2 · keys ready."** (If you do not use encryption, tar and par2 are enough: it reads
 **"tar · par2 ready · encryption not set up."**)
-
-![Settings showing the three tools as found](../img/01-tools-found.png)
 
 ## 5. Follow the Getting Started checklist
 
@@ -185,8 +203,8 @@ The rest of this handbook walks through them.
   address wrong. Make sure the black window/Terminal is still open and shows the
   address, then re-type `http://127.0.0.1:7821` exactly.
 - **The page loads but the lamp says "setup needed."** tar or par2 isn't installed
-  yet (or gpg, if you use encryption). Open Settings and follow the install hint for whichever shows
-  **missing**.
+  yet (or gpg, if you use encryption). Open Settings and install whichever shows
+  **not installed** in the External tools panel.
 - **The very first time you open Settings it feels slow, then is fine.** That's
   normal — the app is checking your tools for the first time. It is fast
   afterward.

@@ -24,8 +24,6 @@ Have your external hard drive plugged in. A "mounted" drive means it shows up wi
 2. In the **Create archive** box, type a clear name, for example `Family Photos`, and confirm it.
    You should now see a new row for `Family Photos` in the list of archives.
 
-![The Archives tab with a new archive named Family Photos](../img/03-create-archive.png)
-
 Each archive row has buttons: **Scan folder…**, **Plan packages…**, **Mirror backup…**, **Protection…**, and **Rescan & compare**. We will use the first three.
 
 You can also back up one folder at a time: click the triangle at the start of an archive's row to open its folder tree, pick a folder, and the same actions run on just that folder.
@@ -47,8 +45,6 @@ Scanning reads your files and records a "hash" for each one. A "hash" is a short
 
 4. Click the **Jobs** tab to watch progress.
    You should see a scan job running, then finishing.
-
-![The Jobs tab showing a scan job in progress](../img/03-scan-job.png)
 
 5. Go back to the **Archives** tab.
    The `Family Photos` row should now show a **file count** (how many files it found). That number means the scan worked.
@@ -76,8 +72,6 @@ Now Obelisk groups your files into "packages" — media-sized sealed units, each
 5. Confirm the plan.
    You should now see one or more planned packages for the archive.
 
-![The Plan packages dialog with a target size chosen](../img/03-plan-packages.png)
-
 ---
 
 ## Step 4: Build one package
@@ -93,8 +87,6 @@ Building actually creates the sealed package files in your staging folder (the s
    You should see a lifecycle "rail" (a row of stages) move along:
    **PLANNED → BUILDING → STAGED → WRITING → WRITTEN → VERIFIED**.
    For now, watch it reach **STAGED**. (Red means **FAILED** — see the troubleshooting section if that happens.)
-
-![The Packages tab showing the lifecycle rail reaching STAGED](../img/03-build-staged.png)
 
 You can watch detailed progress on the **Jobs** tab at any time.
 
@@ -127,8 +119,6 @@ Writing copies the built package onto your physical drive. A "Copy" is one packa
 7. Wait for the lifecycle rail to reach **VERIFIED**.
    When it says **VERIFIED**, the copy is trusted — Obelisk confirmed it is a perfect match.
 
-![The Jobs tab showing MB/s and ETA during a write](../img/03-write-verify.png)
-
 ---
 
 ## Step 6: See your backup and read the RESTORE.txt
@@ -147,8 +137,6 @@ This last step is the reassuring part. Let's open the drive and look at what Obe
 
 3. Open **RESTORE.txt** in any text editor and read it together.
    It explains, in plain English, how to get your files back using **three free tools** (par2, gpg, and tar) — **even if Obelisk no longer exists**.
-
-![The package folder open, showing RESTORE.txt and the other files](../img/03-restore-txt.png)
 
 That RESTORE.txt is your safety net. Your backup does not depend on this app being around forever. As long as you have the drive and those three free tools, you can recover your files by hand.
 

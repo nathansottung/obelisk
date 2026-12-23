@@ -2,10 +2,11 @@
 
 Obelisk (say it "neh-MOSS-uh-nee") is a program that helps you **back up files
 you never want to lose** — photos, videos, scans, a lifetime of work — and prove,
-years from now, that every copy is still perfect.
+years from now, which copies still read back as they were written.
 
-It is built for one job: to help keep your files **safe and provable for
-decades**, not just until next week.
+It is built for one job: to help keep your files **safe over the long term**,
+not just until next week. It is still in testing, so use it next to your
+existing backups, not instead of them.
 
 ## What it does, in one page
 
@@ -24,9 +25,9 @@ decades**, not just until next week.
    Blu-ray/DVD discs — and **immediately reads each copy back** to confirm it was
    written perfectly. A copy it can't verify is not trusted.
 
-4. **It tracks where every copy lives** and reminds you to re-check them on a
-   schedule, so you catch problems early — on a calm Tuesday, not during a real
-   emergency.
+4. **It tracks where every copy lives** and reminds you when a check is due, so
+   you can catch problems early — on a calm Tuesday, not during a real
+   emergency. Obelisk does not run the check by itself: you start it.
 
 You drive all of this from a simple page in your web browser. There is nothing to
 learn about the command line (the text window where you type commands) — though if
@@ -34,22 +35,32 @@ you ever want to, you can.
 
 ## The promise
 
-**Your files, verifiable forever, and restorable with three free tools even if
-this app disappears.**
+**Packages built to be restored with three free tools, even if this app
+disappears.**
 
 Every package the app writes includes a plain-text file called `RESTORE.txt` that
 explains, in ordinary language, how to get your files back using three free,
 standard tools — `par2`, `gpg`, and `tar` — that run on Windows, Mac, and Linux.
-So you are **never locked in**. Even if Obelisk vanished tomorrow, and even
-decades from now, anyone technical could follow that page and recover your files
-straight from the media.
+The aim is that you are **not locked in**: if Obelisk vanished, someone technical
+could follow that page and recover your files straight from the media. A test
+that restores a package with only those three tools is still pending, so try a
+restore of your own before you rely on it. Media written by earlier versions may
+carry an older `RESTORE.txt`; [getting files back](08-getting-files-back.md)
+covers that.
 
 ## What it will NEVER do
 
-- **It never touches your originals.** It only ever *reads* your source folders.
+- **It never changes your originals.** It only ever *reads* your source folders.
   It will not move, rename, change, or delete a single original file. If you ever
   try to point a *write* action at your originals, it refuses.
-- **It never deletes your data.** Nothing you back up is removed by the app.
+- **It leaves your original files in place.** Obelisk reads your source folders.
+  You choose where copies go. Before you approve an overwrite, look at the
+  destination files it lists.
+- **It keeps its own history separate from your files.** To save space, Obelisk
+  removes the oldest of its own records: daily catalog backups, each drive's scan
+  lists and saved comparisons. It always keeps the newest good one, and nothing
+  made in the last day is removed. The count is in **Settings**, under "Kept
+  automatically, and left behind". This never removes your backed-up files.
 - **It never phones home.** It runs entirely on your own computer. It does not
   send your files, your file names, or any information about you anywhere. There
   is no account, no cloud, no tracking.

@@ -260,7 +260,7 @@ func (a *App) retainedVersionsMD() (string, error) {
 	}
 	var b strings.Builder
 	b.WriteString("\n## Files with multiple retained versions\n\n")
-	b.WriteString(fmt.Sprintf("%d file(s) below have changed since first archived. Obelisk never deleted the old bytes — they stay sealed in whatever package still holds them — so **every listed version remains restorable**. Each line is `vN · date · in PACKAGE on MEDIUM`; restore a specific one with Obelisk (file → version) or by hand from the named package per `RESTORE_RUNBOOK.md`.\n\n", len(files)))
+	b.WriteString(fmt.Sprintf("%d file(s) below have changed since first archived. This list shows versions Obelisk has seen. Each line is `vN · date · in PACKAGE on MEDIUM`; restore a specific one with Obelisk (file → version) or by hand from the named package per `RESTORE_RUNBOOK.md`.\n\n", len(files)))
 	for _, f := range files {
 		views, err := a.Store.FileVersions(f.ID)
 		if err != nil {

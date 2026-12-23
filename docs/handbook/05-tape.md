@@ -47,8 +47,6 @@ You should now see the tape appear on your computer as a drive letter, the same 
 1. In Obelisk, open the **Settings** tab on the left.
 2. Look for the line that reports whether an LTFS tape is detected.
 
-![Settings showing a detected LTFS tape](../img/05-tape-settings.png)
-
 You should now see Settings confirm that an LTFS tape is detected. If it does, the driver is working and you are ready to write. If it does not, see **If something went wrong** at the bottom.
 
 ---
@@ -62,8 +60,6 @@ A "plan" decides how your work is cut into media-sized Packages that fit your ta
 3. When asked for the target media, pick **LTO-8** or **LTO-9** to match the cartridges you bought.
 4. Let the plan finish.
 
-![Plan packages dialog with LTO target selected](../img/05-tape-plan.png)
-
 You should now see one or more planned Packages sized to fit your chosen tape.
 
 ---
@@ -76,8 +72,6 @@ If a Package fits on one tape, this is all you do.
 2. On the **Packages** tab, find the package you want to write.
 3. Start the write to tape. Every path box has a **Browse…** button if you need to point at the tape's drive letter.
 4. Watch the **Jobs** tab. Long jobs run in the background there, with a progress bar, a live speed in MB/s (megabytes per second), and an ETA (estimated time remaining).
-
-![Jobs tab showing a tape write in progress with MB/s and ETA](../img/05-tape-write.png)
 
 You should now see the job finish, then automatically verify (re-read and re-check the fingerprint). When it says the copy is verified, the tape was read back and its fingerprint matched. Known gaps in how these results are recorded are being fixed.
 
@@ -99,8 +93,6 @@ A spanned package shows a **Write next segment →** button. Here is the rhythm:
 6. Insert the next blank tape and wait for it to mount.
 7. Click **Write next segment →** again.
 8. Repeat this eject-and-label rhythm until every segment is done.
-
-![Packages tab showing the Write next segment button for a spanned package](../img/05-tape-span.png)
 
 You should now see each tape verified one by one, and the package marked complete when the last segment passes. Known gaps in how these results are recorded are being fixed.
 

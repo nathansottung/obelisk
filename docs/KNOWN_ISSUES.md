@@ -135,13 +135,28 @@ Verify of a mirror made from two or more source folders in one run fails even wh
 
 ## A file edited after it was backed up
 
-A file you edit and scan again can still show as fully protected by the copy of its older version. **Back up changes** with **Everything not fully protected** then skips it. Use **Everything not yet on this volume**, which does copy it.
+A file you edit and scan again can still show as fully protected by the copy of its older version. **Back up changes** with **Everything not fully protected** can then skip it. **Everything not yet on this volume** is not a safe way round this: it also skips a file when the same bytes are already anywhere on that drive. Neither choice is reliable for an edited file yet. After a backup, check that the file on the drive matches the file in your folder (compare the size and modified time, or its SHA-256), and copy it by hand if it does not.
 
 ## Found while dogfooding, not fixed yet
 
 - Restoring from a damaged copy does not check for free space before it repairs, and does not say that it repaired.
 - An earlier "verified" can still be shown after a later check of the copy failed. Go by the newest check.
 - The Verify results do not say whether a damaged package can be repaired with its `par2` files. The copy's line in Archives does.
+
+## Found in a later review, not fixed yet
+
+Each of these was found by reading the code, and none is fixed. The advice under each is what to do until it is.
+
+- **A mirror path is skipped when the same bytes exist elsewhere on the drive.** **Back up changes** works out what to copy from file contents, so a file whose bytes are already on the drive under another name or folder is not copied to its own path. Check that every path you expect is on the drive.
+- **A mirror of two folders can change layout when only one folder changed.** **Back up changes** adds the folder names to the paths only when files from more than one folder are in the run. A run where only one folder changed puts its files at the top of the destination folder, not under its folder name. Rescan, and look at the drive after each run.
+- **An update to a mirror renews the check date of the whole mirror.** After **Back up changes**, the whole mirror shows as freshly verified, though only the files copied in that run were read. Run **Verify a medium…** at level B (Full) on the drive when you need to know it is all good.
+- **A package folder missing from a drive is left out of Verify, not reported missing.** **Verify a medium…** only reports packages whose folder is on the drive. If a folder was deleted or moved, nothing says so. Compare the list of packages on the drive with the Packages tab.
+- **The weekly preview uses the last scan.** **Back up changes** shows and copies what the catalog holds, not what is in your folders now. Run **Rescan & compare** first.
+- **A package that has not been built can be offered as a restore source.** A file's version list names planned packages as holding its bytes, though nothing is written yet. Restore from a package that shows a verified copy on a volume.
+- **Versions cannot restore from a plain mirror.** The version list can name a mirror as holding a file, but restoring a version needs a package. Copy the file back from the mirror by hand.
+- **A restored folder cannot be packaged again unchanged.** A restore of a whole package leaves a file called `manifest-sha256.txt` at the top, which Obelisk makes itself and reserves for its own package list. Move that file out of the restored folder before you scan it.
+- **Two partitions of one disk count as two copies.** Copies are counted by volume, and each partition is its own volume, so one disk can satisfy "two copies". Count your own disks, not the number shown.
+- **A spanned set counts as offsite when only some of its parts are.** One tape or disc of the set at an offsite location is enough. Move every part of the set offsite before you rely on it.
 
 ## Being fixed
 

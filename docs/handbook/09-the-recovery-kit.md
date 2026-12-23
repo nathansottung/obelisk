@@ -19,7 +19,6 @@ Big reassurance: making a Recovery Kit only **reads** from your archive and **wr
 
 2. Click the **Keys** tab on the left.
    You should now see your keys and, near the top or bottom, an **Export Recovery Kit…** button.
-   ![The Keys tab with the Export Recovery Kit button](../img/09-keys-export.png)
 
 3. Click **Export Recovery Kit…**.
    A window opens asking where to save the kit.
@@ -45,8 +44,6 @@ Open the new `obelisk-recovery-kit-<date>-<time>` folder. You should now see:
 - **`RESTORE_RUNBOOK.md`** — the authoritative, long-form restore instructions, written to still make sense **30 years** from now. This is the deep, careful version of the by-hand method (par2 → gpg → tar).
 - **`FORMATS.md`** — a "how to read these formats" reference: which kinds of files you have (like `.nef` or `.jpg`), and the free open-source tools that open each one. So a helper decades from now knows what opens a Nikon raw file, not just how to un-package it.
 - **A `keys/` folder** — inside it, for **each** encryption key, one **QR-code image** (a `.png` file) plus a matching **text card** (a `.txt` file). The text card lists the key's name; the QR image encodes the actual passphrase.
-
-![The contents of the recovery kit folder](../img/09-kit-contents.png)
 
 If you do not use encryption, the `keys/` folder will be empty or absent — that is normal, and nothing about your restore needs a passphrase.
 

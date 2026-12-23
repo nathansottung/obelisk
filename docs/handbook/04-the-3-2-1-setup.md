@@ -43,8 +43,6 @@ change anything. Here is how to check or set it.
 3. In the **Archive-level profile** panel, click **Assign profile…**, choose **3-2-1 Standard**, and save.
    The panel should now show the archive is using **3-2-1 Standard**.
 
-![The Protection tab assigning the 3-2-1 Standard profile](../img/04-assign-profile.png)
-
 You can also reach this from the **Archives** tab using the **Protection…** button on the archive's row.
 
 ---
@@ -68,8 +66,6 @@ An example PARTIAL message reads: **"2/3 copies · kinds ok · 0/1 offsite"**. H
 - **kinds ok** — you already have enough different **kinds** of media (2 kinds).
 - **0/1 offsite** — you have 0 of the 1 required offsite copies. You still need to send one copy somewhere else.
 
-![A file showing PARTIAL status with the 2/3 copies message](../img/04-partial-status.png)
-
 The goal is to turn every part of that message green: 3/3 copies, kinds ok, and 1/1 offsite. When all parts are met, the status becomes **COMPLETE (green)**.
 
 ---
@@ -92,8 +88,6 @@ More copies come from writing the same package to more volumes.
 5. Start the write and watch the **Jobs** tab until the package reaches **VERIFIED**.
    Your **copies** count should now go up (for example, from 1/3 to 2/3).
 
-![Writing the package to a second volume of a different kind](../img/04-second-copy.png)
-
 Repeat for a third copy so you reach **3/3 copies**.
 
 ---
@@ -112,8 +106,6 @@ To mark an existing volume offsite:
 
 3. Click **Mark offsite**.
    The volume should now show as **Offsite**.
-
-![A volume's detail page with the Mark offsite button](../img/04-mark-offsite.png)
 
 4. Now physically take that drive (or tape, or discs) to its offsite home — a relative's house, a safe deposit box, or your workplace.
 

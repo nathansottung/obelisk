@@ -30,7 +30,6 @@ Use this when you deleted or lost a single file and you know which package it li
 
 3. Find the package that contains your file and click its **Restore package…** button.
    A restore window opens.
-   ![The restore window](../img/08-restore-window.png)
 
 4. In the box labeled **Package folder (leave empty to use the place it was written to)**, click **Browse…** and point to the package folder on your drive. If you leave it blank, Obelisk uses the location it remembers.
    You should now see the source path filled in (or left blank on purpose).
@@ -64,7 +63,7 @@ You should now see all of the package's files appear in your output folder.
 
 ### The by-hand way (works even if Obelisk is gone)
 
-This is the promise that makes Obelisk trustworthy for the long haul: you do **not** need this app to get your files back. Every package carries a plain text file called **`RESTORE.txt`** that tells you exactly what to do, using three small tools that are **free** and available on Windows, Mac, and Linux:
+This is the way to get your files back without this app. Every package carries a plain text file called **`RESTORE.txt`** that tells you exactly what to do, using three small tools that are **free** and available on Windows, Mac, and Linux:
 
 - **`par2`** — checks the package for damage and repairs a limited amount.
 - **`gpg`** — decrypts (unscrambles) an encrypted package, after asking for the passphrase. You only need this if the package was encrypted.
@@ -72,8 +71,10 @@ This is the promise that makes Obelisk trustworthy for the long haul: you do **n
 
 Here is how to do it:
 
-1. Plug in the medium and open the package folder on it.
-   You should now see files like `NAME.tar` (or `NAME.tar.gpg`), a `.par2` file, a `.manifest.json`, and `RESTORE.txt`.
+1. **Copy first.** Keep the original medium unchanged. Plug it in and copy the **whole package folder**, repair files included (every `.par2` file), to a healthy working drive with enough free space. Work only on that copy from here on. (`par2 repair` changes the files it repairs, so never run it on your only copy.) Make a new, empty folder next to the copy for the restored files.
+   You should now see files like `NAME.tar` (or `NAME.tar.gpg`), a `.par2` file, a `.manifest.json`, and `RESTORE.txt` in the copy.
+
+   The `RESTORE.txt` on media written by earlier versions of Obelisk may tell you to run the commands in the package's own folder on the medium. Copy the package first anyway.
 
 2. Open `RESTORE.txt` by double-clicking it (it opens in a plain text viewer like Notepad or TextEdit).
    You should now see step-by-step restore instructions written for this exact package, including the real file names to type.
@@ -114,6 +115,10 @@ Here is how to do it:
    ```
    tar -xf NAME.tar path/to/one/file
    ```
+
+   To keep the restored files apart from the package, point tar at the empty folder you made: `tar -xf NAME.tar -C path/to/the/empty/folder`.
+
+7. **Compare before you rely on it.** Check that the restored file names and counts match the file list in the `.manifest.json` (the same list is in the catalog). If the manifest lists hashes, compare a few files' SHA-256 with it as well (`sha256sum` on Mac/Linux, `Get-FileHash` in PowerShell).
 
 That is the whole secret. Three free tools, in that order: **par2**, then **gpg** (only if encrypted), then **tar**. `RESTORE.txt` on every medium spells it out for you, so you never have to remember it.
 

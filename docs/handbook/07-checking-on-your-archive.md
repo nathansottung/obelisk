@@ -17,7 +17,7 @@ Some words you'll see:
 
 Storage fails quietly. A disc develops a bad spot, a drive gets a flaky sector, a tape sheds a little — and nothing warns you. **Bit-rot** happens with no error message. If you only find out during a real emergency (you've lost the originals and reach for the backup), that's the worst possible time.
 
-A yearly checkup flips this around. You find problems **on your own schedule**, while you still have the originals and can simply make a fresh copy. That is the whole point of this ritual: no surprises later.
+Obelisk reminds you when a check is due; it does not run one on its own. You start every check yourself. A yearly checkup flips this around. You find problems **on your own schedule**, while you still have the originals and can simply make a fresh copy. That is the whole point of this ritual: no surprises later.
 
 ---
 
@@ -28,16 +28,15 @@ This step re-reads a physical medium and re-checks every package's fingerprint a
 1. Insert the medium (tape, disc, or drive) and wait until it mounts as a drive letter.
 2. Open the **Packages** tab.
 3. Choose **Verify a medium…**.
-4. When asked for a level, choose the depth of the check:
-   - **A — Census:** just confirms each package exists and is the right size. Takes seconds. This does **not** prove the contents are good.
+4. When asked for a level, choose the depth of the check. The level applies only to **mirror** backups (plain copies of your folders), not to packages:
+   - **A — Census:** just confirms each mirror file exists and is the right size. Takes seconds. This does **not** prove the contents are good.
    - **B — Full:** reads the complete contents and re-checks the whole fingerprint. This is the **only** level that counts as truly verified.
-   - **C — Sample:** checks only the ends of each package. Fast, but partial.
-5. Pick **B (Full)**. It is the default and the recommended choice. Use A or C only for a quick spot-check between real verifies.
+   - **C — Sample:** checks only the first and last 4 MiB of each mirror file. Fast, but partial.
+   - **Packages** (the sealed units built from a plan) are **always** given a full check (B), whatever level you pick.
+5. Pick **B (Full)**. It is the default and the recommended choice. Use A or C only for a quick spot-check of a mirror between real verifies. Levels A and C leave the "verified" status and the verify-due date as they were; only a full check renews them.
 6. Let it run. The **Jobs** tab shows progress; long checks run in the background there.
 
-![Verify a medium dialog with level B selected](../img/07-checking-on-your-archive-verify.png)
-
-You should now see each package on that medium pass its full check. A package that passes level B is truly re-verified as of today.
+You should now see each package on that medium pass its full check. A package or mirror that passes level B is re-verified as of today, which means its stored data still matches the fingerprints in the catalog. It does not prove that a restore will work; see [getting files back](08-getting-files-back.md) and try one.
 
 ---
 
@@ -50,8 +49,6 @@ The second step looks the other way — at your **original source folders** — 
 3. Choose **Rescan & compare** for that archive.
 4. Let it re-fingerprint your source folders. Watch the **Jobs** tab for progress.
 
-![Rescan and compare showing a drift report](../img/07-checking-on-your-archive-drift.png)
-
 You should now see a **drift report**. It sorts every file into one of these states:
 
 - **Unarchived (added):** a new file in your source that was never backed up. Back it up.
@@ -59,7 +56,7 @@ You should now see a **drift report**. It sorts every file into one of these sta
 - **Missing:** a file that's gone from your source. Your backup still has it — decide if that's on purpose.
 - **Moved:** a file that's the same, just in a new place. Usually nothing to fix; the app recognized it by content.
 
-The rescan also flags any package as **verify due** if it hasn't had a full (level B) check within the window — 12 months by default. That's your reminder to run a verify campaign (Part 1) on the media holding it.
+Separately, the **Home** tab counts any package as **verify due** if it hasn't had a full (level B) check within the window — 12 months by default. That's your reminder to run a verify campaign (Part 1) on the media holding it. Obelisk only reminds you; it does not start the check.
 
 ---
 
@@ -73,7 +70,7 @@ white):
 
 | Colour | Status | What it means | What to do |
 |--------|--------|---------------|------------|
-| Green | **COMPLETE** | Fully backed up and verified, meeting your goal. | Nothing. You're good. |
+| Green | **COMPLETE** | Every goal in the profile is met by copies that passed a full (level B) check. It does not prove the files open today or that a restore works. | Nothing to fix now. Test a restore now and then. |
 | Blue | **OVER_COMPLETE** | More protected than your goal asks (e.g. an extra copy). | Nothing — this is a good "problem." |
 | Amber | **PARTIAL** | Backed up, but a gap remains (e.g. "2/3 copies · 0/1 offsite"). | Add whatever the message says is short. |
 | Red | **NOT_BACKED_UP** | No verified copy exists yet. | Back it up now. |
@@ -82,7 +79,7 @@ white):
 
 Work down the list by colour: clear the reds first (no copy at all), then the
 ambers (a gap), then the purples (overdue or out-of-policy), then any grays (give
-them a goal). Greens and blues need nothing.
+them a goal). Greens and blues need nothing to fix, but they are not a promise: keep checking on schedule.
 
 ---
 
@@ -114,7 +111,7 @@ You should now have every archive rescanned, every medium freshly verified, and 
 - **The medium won't verify because it won't mount.** Confirm it shows as a drive letter in your normal file manager first. A tape needs its LTFS driver loaded (see guide 05).
 - **The drift report shows many "missing" files.** Check that you pointed the rescan at the right source folder, and that the drive holding your source is fully connected. Missing usually means the source moved, not that anything was deleted from your backup.
 - **A status stays purple after you verified.** The verify may not have been level B, or the copy is on a medium your policy disallows. Re-run the verify at level B, or move that copy to an allowed medium.
-- **You're overwhelmed by the report.** Start with red only. One red item fixed is real progress. The app never deletes anything, so you can take your time.
+- **You're overwhelmed by the report.** Start with red only. One red item fixed is real progress. Checking only reads, so you can take your time.
 
 ## Seeing what happened
 

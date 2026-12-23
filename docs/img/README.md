@@ -1,9 +1,8 @@
 # Screenshots — capture these
 
-The main `README.md` references the images below. They don't exist yet —
-**capture them from a running instance and commit them here** (PNG, ~1400px
-wide, light theme, trimmed to the content area). Until then the README links
-render as broken-image placeholders, which is expected.
+These are the screenshots we would like to have. None of them exist yet, so
+no page embeds them. When one is captured, commit it here and then add the
+embed to the page that needs it.
 
 | File | View | What to show |
 |------|------|--------------|

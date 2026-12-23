@@ -32,8 +32,6 @@ Obelisk uses a separate burning program on your computer to actually write discs
 
    Other burners work too: **growisofs** on Linux, and **ImgBurn** (a common free choice) on Windows. Whatever you pick, the burn command just needs to write the `{SRC}` folder to the disc and return success (exit code 0).
 
-![Settings showing the burn command configured](../img/06-discs-and-drives-burncmd.png)
-
 You should now see a burn command saved in Settings. Without this, the Burn tab has nothing to run.
 
 ### Step 2: Create a burn queue
@@ -43,8 +41,6 @@ You should now see a burn command saved in Settings. Without this, the Burn tab 
 3. Pick the **Archive** you want to burn.
 4. Pick the **media kind**: Blu-ray or DVD.
 5. Optionally give the queue a name so you can recognize it later.
-
-![Create burn queue dialog](../img/06-discs-and-drives-queue.png)
 
 You should now see a new queue with one square for each disc to burn. Each square is a package.
 
@@ -57,8 +53,6 @@ You should now see a new queue with one square for each disc to burn. Each squar
 5. Insert the next blank and repeat until every square is done.
 
 **Before you reuse a rewritable disc,** make sure it shows in the verify folder when you click Burn. Obelisk then sees which package it held and stops counting that copy. If the disc is not shown, Obelisk cannot know what it held: a copy of another package that was on it may still read as verified. Verify the other package before you rely on it.
-
-![Burn tab showing coloured disc squares](../img/06-discs-and-drives-squares.png)
 
 The squares change colour so you always know where you are:
 
@@ -99,8 +93,6 @@ A **mirror** copies an archive's files onto an external drive as ordinary, brows
 4. Pick the target external drive as the destination.
 5. Start the mirror and watch the **Jobs** tab for progress, MB/s, and ETA.
 
-![Mirror backup dialog in the Archives tab](../img/06-discs-and-drives-mirror.png)
-
 As it works, each file is copied and then **re-read and checked** against its fingerprint, so you know every copied file is perfect — not just that it copied.
 
 You should now see the job finish with every file copied and verified. Open the drive in your normal file manager and your files are right there as plain folders.
@@ -127,8 +119,6 @@ Dock recognizes files by their **contents** (their fingerprints), not by name. T
 2. Start a new session.
 3. Pick which **Archive** (or archives) to check the drives against.
 
-![Dock tab starting a session and choosing archives](../img/06-discs-and-drives-dock-start.png)
-
 You should now see the session waiting for a drive.
 
 ### Step 2: Plug in a drive and inventory it
@@ -138,8 +128,6 @@ You should now see the session waiting for a drive.
 3. Click **Inventory this drive**.
 
 Obelisk fingerprints every file on the drive and matches it **by content** against your archive. Because it matches by content, it still recognizes your files even if they were renamed or moved into different folders on that old drive. Every match is recorded as a verified copy, and a small inventory file is written onto the drive.
-
-![Dock session showing a drive ready to inventory with a coverage bar](../img/06-discs-and-drives-dock-ingest.png)
 
 You should now see a **coverage bar** showing how much of the archive that drive covers, and each matched file recorded as a verified copy.
 
