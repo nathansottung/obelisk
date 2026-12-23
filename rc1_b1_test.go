@@ -255,3 +255,81 @@ func TestRC1_B1_MirrorToTheWrongDrive_Control(t *testing.T) {
 		t.Error("a mirror to the right drive must be recorded on it")
 	}
 }
+
+// rc1BackUpFixture is a scanned archive of three files, volumes "Elements A" and
+// "Passport B" (both known), and the Back up changes request in mirror mode, made
+// through the route the B4 tests use.
+type rc1BackUpFixture struct {
+	s    *itServer
+	cid  int
+	a    *Volume
+	send func(t *testing.T, dest string) (status, text string)
+}
+
+func newRC1BackUpFixture(t *testing.T) *rc1BackUpFixture {
+	t.Helper()
+	rc1QuietDestinations(t)
+	s := newIT(t)
+	s.setConfig(nil)
+	src := s.makeSource(map[string][]byte{"f0.txt": []byte("zero\n"), "f1.txt": []byte("one\n"), "f2.txt": []byte("two\n")})
+	cid := int(s.obj("POST", "/api/collections", map[string]any{"name": "B1"})["id"].(float64))
+	s.job(s.obj("POST", "/api/collections/"+itoa(cid)+"/scan", map[string]any{"path": src}))
+	a := s.app.Store.AddVolume(Volume{Label: "Elements A", Kind: "HDD", Serial: "SER-A", PartitionID: "PART-A"})
+	s.app.Store.AddVolume(Volume{Label: "Passport B", Kind: "HDD", Serial: "SER-B", PartitionID: "PART-B"})
+	return &rc1BackUpFixture{s: s, cid: cid, a: a, send: func(t *testing.T, dest string) (string, string) {
+		return rc1Requests()[1].send(t, s, cid, a.ID, dest)
+	}}
+}
+
+// B1 test 5: Back up changes (mirror mode) to a folder on drive B under volume A is
+// refused (an HTTP error, NOT_STARTED or a FAILED job), the words name both drives,
+// nothing is copied, and nothing is recorded on A.
+//
+// Package mode is not a separate case: it only plans packages and writes nothing, and
+// the packages are later written through the package write, which test 1 covers.
+func TestRC1_B1_BackUpChangesToTheWrongDriveIsRefused(t *testing.T) {
+	f := newRC1BackUpFixture(t)
+	onB := t.TempDir()
+	rc1Folders(t, map[string]rc1Drive{onB: {"SER-B", "PART-B"}})
+
+	status, text := f.send(t, onB)
+	if status == "COMPLETED" {
+		t.Errorf("Back up changes to drive B under volume A went through: %s", text)
+	}
+	for _, want := range []string{"Elements A", "Passport B"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the refusal must name both drives; missing %q in: %q", want, text)
+		}
+	}
+	if files := rc1Files(t, onB); len(files) != 0 {
+		t.Errorf("a refused Back up changes copied %d file(s) to the wrong drive: %v", len(files), files)
+	}
+	if got := mirrorChunksFor(f.s.app, f.cid, f.a.ID); len(got) != 0 {
+		t.Errorf("%d mirror(s) were recorded on Elements A, which holds none", len(got))
+	}
+	if n := len(f.s.app.Store.BackupSessions(f.cid)); n != 0 {
+		t.Errorf("%d backup session(s) were recorded for a refused request", n)
+	}
+}
+
+// Control for test 5: the same request to a folder on drive A completes, and the files
+// are there.
+func TestRC1_B1_BackUpChangesToTheWrongDrive_Control(t *testing.T) {
+	f := newRC1BackUpFixture(t)
+	onA := t.TempDir()
+	rc1Folders(t, map[string]rc1Drive{onA: {"SER-A", "PART-A"}})
+
+	status, text := f.send(t, onA)
+	if status != "COMPLETED" {
+		t.Fatalf("Back up changes to the right drive ended %q: %s", status, text)
+	}
+	n := 0
+	for _, p := range rc1Files(t, onA) {
+		if rc1UserFile.MatchString(filepath.Base(p)) {
+			n++
+		}
+	}
+	if n != 3 {
+		t.Errorf("Back up changes to the right drive copied %d of 3 files: %v", n, rc1Files(t, onA))
+	}
+}

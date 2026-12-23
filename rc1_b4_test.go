@@ -45,6 +45,13 @@ func rc1StartHeldScan(t *testing.T, s *itServer) *rc1HeldScan {
 	}
 	src := s.makeSource(files)
 	cid := int(s.obj("POST", "/api/collections", map[string]any{"name": "B4"})["id"].(float64))
+	return rc1HoldScan(t, s, cid, src)
+}
+
+// rc1HoldScan scans src into archive cid and holds the scan after two files. It is also
+// how a rescan is held.
+func rc1HoldScan(t *testing.T, s *itServer, cid int, src string) *rc1HeldScan {
+	t.Helper()
 
 	var calls int32
 	entered, free := make(chan struct{}), make(chan struct{})
@@ -290,4 +297,75 @@ func rc1QuietDestinations(t *testing.T) {
 	destFactsOf = func(string) destFacts { return destFacts{} }
 	volumeIdentityOf = func(string, bool) (string, bool) { return "", false }
 	t.Cleanup(func() { destFactsOf, volumeIdentityOf = oldFacts, oldVol })
+}
+
+// B4 test 3: Build. A package planned from a finished scan is asked to build while a
+// rescan of its archive runs. It is refused with words that say a scan is running, and
+// nothing is built or left in staging. (A build reads the files as they are now, so a
+// rescan that is changing the catalog must finish first.)
+func TestRC1_B4_BuildDuringScanIsRefused(t *testing.T) {
+	s, _, pid := rc1PlannedThenRescanning(t)
+	status, text := rc1Build(s, pid)
+	c := s.app.Store.Chunk(pid)
+	if status == "COMPLETED" || c.Status == "STAGED" {
+		t.Errorf("a build during the rescan went through: job %q, package status %s", status, c.Status)
+	}
+	if !strings.Contains(strings.ToLower(text), "scan") {
+		t.Errorf("the refusal must say a scan is running; got %q", text)
+	}
+	if files := rc1Files(t, s.staging); len(files) != 0 {
+		t.Errorf("a refused build left %d file(s) in staging: %v", len(files), files)
+	}
+}
+
+// Control for test 3: the same build, once the rescan has finished, succeeds.
+func TestRC1_B4_BuildDuringScan_Control(t *testing.T) {
+	s, h, pid := rc1PlannedThenRescanning(t)
+	h.release()
+	h.waitScanEnd(t)
+	status, text := rc1Build(s, pid)
+	if status != "COMPLETED" {
+		t.Fatalf("the build after the rescan ended %q: %s", status, text)
+	}
+	if c := s.app.Store.Chunk(pid); c.Status != "STAGED" {
+		t.Errorf("the package built after the rescan is %s, want STAGED", c.Status)
+	}
+	if len(rc1Files(t, s.staging)) == 0 {
+		t.Error("the build after the rescan left nothing in staging")
+	}
+}
+
+// rc1PlannedThenRescanning scans a folder in full, plans it, then holds a rescan of the
+// same folder. It returns the held rescan and the planned package.
+func rc1PlannedThenRescanning(t *testing.T) (*itServer, *rc1HeldScan, int) {
+	t.Helper()
+	s := newIT(t)
+	s.setConfig(nil)
+	files := map[string][]byte{}
+	for i := 0; i < rc1ScanFiles; i++ {
+		files["f"+itoa(i)+".txt"] = []byte("file number " + itoa(i) + "\n")
+	}
+	src := s.makeSource(files)
+	cid := int(s.obj("POST", "/api/collections", map[string]any{"name": "B4"})["id"].(float64))
+	s.job(s.obj("POST", "/api/collections/"+itoa(cid)+"/scan", map[string]any{"path": src}))
+	plan := s.obj("POST", "/api/plan", rc1PlanBody(cid))
+	pkgs, _ := plan["chunks_created"].([]any)
+	if len(pkgs) == 0 {
+		t.Fatalf("the plan made no package (broken fixture): %v", plan)
+	}
+	pid := int(pkgs[0].(map[string]any)["id"].(float64))
+	return s, rc1HoldScan(t, s, cid, src), pid
+}
+
+// rc1Build asks for a build and returns the job's end status ("" when none started)
+// and the text of the refusal, or the job's label.
+func rc1Build(s *itServer, pid int) (status, text string) {
+	m := s.obj("POST", "/api/chunks/"+itoa(pid)+"/build", nil)
+	if s.status(m) != 200 {
+		return "", toJSONText(m)
+	}
+	if jid, ok := m["job_id"].(float64); ok {
+		return rc1JobEnd(s, jid)
+	}
+	return "", ""
 }
