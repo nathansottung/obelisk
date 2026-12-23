@@ -636,3 +636,121 @@ func TestCopyCredit_FailedMarkFollowsTheVersion(t *testing.T) {
 		}
 	})
 }
+
+// The folder tree keeps what it learned from the packages' listings until the catalog
+// changes, and never credits a copy after a change that takes the credit away: a copy
+// that fails a check, a file edited, a package removed.
+func TestCopyCredit_TreeCreditIsNotStale(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		app := newSetupApp(t)
+		st := app.Store
+		coll := st.AddCollectionKind("Work", ArchiveSourced)
+		if err := st.SetAssignment(coll.ID, "", "single-copy"); err != nil {
+			t.Fatal(err)
+		}
+		src := t.TempDir()
+		writeFile(t, src, "a.txt", "alpha")
+		writeFile(t, src, "b.txt", "bravo")
+		scanInto(t, app, coll.ID, src)
+		vol := st.AddVolume(Volume{Label: "DRIVE-A", Kind: "HDD"})
+		by := map[string]*File{}
+		for _, f := range testFiles(t, st.FilesOf(coll.ID)) {
+			by[f.RelPath] = f
+		}
+		refs := []ChunkFileRef{}
+		for _, f := range by {
+			refs = append(refs, ChunkFileRef{FileID: f.ID, RelPath: f.RelPath, SizeBytes: f.SizeBytes, Hash: f.Hash})
+		}
+		pkg := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "P1", Status: "WRITTEN", MediaKind: "HDD", Files: refs})
+		st.RecordCopy(pkg, vol.ID, "/p1", true)
+		complete := func() int64 {
+			t.Helper()
+			_, res, _, err := st.levelAggregate(coll.ID, "", "protection")
+			if err != nil {
+				t.Fatal(err)
+			}
+			return res.StatusBytes[StatusComplete]
+		}
+		both := by["a.txt"].SizeBytes + by["b.txt"].SizeBytes
+		if got := complete(); got != both {
+			t.Fatalf("complete bytes %d, want %d", got, both)
+		}
+		if got := complete(); got != both { // from what was kept
+			t.Fatalf("complete bytes %d the second time, want %d", got, both)
+		}
+		// An edit: the tree reads the file as it is now.
+		writeFile(t, src, "a.txt", "alpha, edited")
+		scanInto(t, app, coll.ID, src)
+		if got := complete(); got != by["b.txt"].SizeBytes {
+			t.Errorf("after an edit: complete bytes %d, want b.txt's %d", got, by["b.txt"].SizeBytes)
+		}
+		// A copy that fails a check no longer credits anything.
+		bad := false
+		c := st.Chunk(pkg.ID)
+		c.Copies[0].VerifyOK = &bad
+		if err := st.UpdateChunkErr(c); err != nil {
+			t.Fatal(err)
+		}
+		if got := complete(); got != 0 {
+			t.Errorf("after a failed check: complete bytes %d, want 0", got)
+		}
+	})
+}
+
+// A renamed file whose copies are a mirror and a package restores from the package,
+// even when the mirror comes first in the catalog.
+func TestCopyCredit_RestorePrefersAPackageToAMirror(t *testing.T) {
+	tools := nativeTools(t)
+	onEachEngine(t, func(t *testing.T) {
+		app, _ := newTestApp(t, tools)
+		st := app.Store
+		coll := st.AddCollectionKind("Work", ArchiveSourced)
+		if err := st.SetAssignment(coll.ID, "", "single-copy"); err != nil {
+			t.Fatal(err)
+		}
+		drive := st.AddVolume(Volume{Label: "MIRROR-DRIVE", Kind: "HDD"})
+		disk := st.AddVolume(Volume{Label: "PACKAGE-DRIVE", Kind: "HDD"})
+		src, medium := t.TempDir(), t.TempDir()
+		mirror := createdForTest(t, app, filepath.Join(t.TempDir(), "mirror"))
+		writeFile(t, src, "first.txt", "the quick brown fox\n")
+		scanInto(t, app, coll.ID, src)
+		if _, err := app.BackupChanges(coll.ID, nil, drive.ID, BaseVolume, ModeMirror, mirror, 0, "", noProg); err != nil {
+			t.Fatal(err)
+		}
+		plan := noErr[*PlanResult](t)(app.Plan(coll.ID, "CUSTOM", 1, 5, false, ""))
+		if len(plan.Chunks) != 1 {
+			t.Fatalf("planned %d packages", len(plan.Chunks))
+		}
+		id := plan.Chunks[0].ID
+		if err := app.BuildChunk(id, noProg); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := app.WriteChunk(id, medium, 0.02, 1, 0, disk.ID, noProg); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(filepath.Join(src, "first.txt"), filepath.Join(src, "second.txt")); err != nil {
+			t.Fatal(err)
+		}
+		scanInto(t, app, coll.ID, src)
+		var f *File
+		for _, x := range testFiles(t, st.FilesOf(coll.ID)) {
+			if x.RelPath == "second.txt" {
+				f = x
+			}
+		}
+		vs := noErr[[]FileVersionView](t)(st.FileVersions(f.ID))
+		pk := vs[len(vs)-1].Packages
+		if len(pk) != 2 || !pk[0].Mirror || pk[1].Mirror {
+			t.Fatalf("the version is located at %+v, want the mirror then the package", pk)
+		}
+		out := t.TempDir()
+		res, err := app.RestoreFileVersion(f.ID, VersionSelector{}, medium, out, noProg)
+		if err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+		b, rerr := os.ReadFile(filepath.Join(out, "first.txt"))
+		if rerr != nil || string(b) != "the quick brown fox\n" || res["from_package"] != pk[1].Chunk {
+			t.Errorf("restored %q (%v) from %v, want the package %s", b, rerr, res["from_package"], pk[1].Chunk)
+		}
+	})
+}

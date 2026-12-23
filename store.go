@@ -1297,6 +1297,9 @@ type Store struct {
 	// saveGen counts saves asked for, so a job can tell whether it changed the
 	// catalog (see SaveGen and ChangedSince).
 	saveGen uint64
+	// credits caches the index of copies credited to files, per archive (0 = all), for
+	// the catalog as of saveGen and its number of packages (see creditsLocked).
+	credits map[int]*creditEntry
 	// failSave is a test-only fault-injection seam: nil in production. When set, it is
 	// consulted at the top of writeCatalog so a test can simulate a disk-write failure
 	// and prove persistence errors propagate instead of being silently dropped.
@@ -2715,10 +2718,9 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 	for _, v := range s.c.Volumes {
 		vol[v.ID] = v
 	}
-	locs := s.locationsMapLocked()
 	// Per-file protection status (the six-status model) so search speaks the same
 	// language as the dashboard and protection tree.
-	fileCopies, err := s.fileCopiesLocked(vol, locs, func(*Chunk) bool { return true })
+	fileCopies, _, err := s.creditsLocked(0)
 	if err != nil {
 		return nil, err
 	}

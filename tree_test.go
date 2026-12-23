@@ -131,6 +131,7 @@ func TestTreeExpansionBudget(t *testing.T) {
 	st.c.Collections = []*Collection{coll}
 	st.c.Folders = []*Folder{folder}
 	st.c.Files = make([]*File, 0, nFiles)
+	var refs []ChunkFileRef // each file's listing in a package, below
 	// The WIDE folder: `wide` immediate subfolders, one file each — this is the level
 	// whose expansion is measured.
 	for i := 0; i < wide && i < nFiles; i++ {
@@ -139,6 +140,8 @@ func TestTreeExpansionBudget(t *testing.T) {
 			RelPath:   fmt.Sprintf("wide/sub-%06d/photo-%06d.nef", i, i),
 			SizeBytes: 20_000_000 + int64(i), HashAlg: "SHA256", Hash: fakeHash(i),
 		})
+		f := st.c.Files[len(st.c.Files)-1]
+		refs = append(refs, ChunkFileRef{FileID: f.ID, RelPath: f.RelPath, SizeBytes: f.SizeBytes, Hash: f.Hash})
 	}
 	// Filler to reach nFiles, spread across a deep-but-normal bulk tree.
 	for j := len(st.c.Files); j < nFiles; j++ {
@@ -147,6 +150,8 @@ func TestTreeExpansionBudget(t *testing.T) {
 			RelPath:   fmt.Sprintf("bulk/dir%04d/file%08d.nef", j%1000, j),
 			SizeBytes: 20_000_000 + int64(j%1000), HashAlg: "SHA256", Hash: fakeHash(j),
 		})
+		f := st.c.Files[len(st.c.Files)-1]
+		refs = append(refs, ChunkFileRef{FileID: f.ID, RelPath: f.RelPath, SizeBytes: f.SizeBytes, Hash: f.Hash})
 	}
 	st.c.NextID = map[string]int{"file": len(st.c.Files), "collection": 1, "folder": 1}
 	if st.UsesDatabase() {
@@ -168,10 +173,29 @@ func TestTreeExpansionBudget(t *testing.T) {
 		}
 	}
 
+	// Every file in a package of 10,000 with a verified copy, as after a backup: the
+	// level read must not read the packages' listings again each time it is opened
+	// (the credit index is kept until the catalog changes).
+	vol := st.AddVolume(Volume{Label: "SCALE-01", Kind: "HDD", Serial: "SCALE1"})
+	st.BeginBatch()
+	for k := 0; k*10_000 < nFiles; k++ {
+		part := refs[k*10_000 : min((k+1)*10_000, nFiles)]
+		ch, err := st.AddChunkErr(Chunk{CollectionID: 1, Name: fmt.Sprintf("NSP-C%05d", k+1), Status: "VERIFIED", HashAlg: "SHA256", FileCount: len(part), Files: part})
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.RecordCopy(ch, vol.ID, "D:/"+ch.Name, true)
+	}
+	if err := st.EndBatch(); err != nil {
+		t.Fatal(err)
+	}
+
 	// Warm once (fault in pages), then take the best of a few runs to shed GC noise —
 	// the budget is about the algorithm, not scheduler jitter.
 	widest := "/srv/scale/wide"
+	tCold := time.Now()
 	_ = noErr[FolderTreeResult](t)(st.FolderTree(1, widest, 0, 0))
+	cold := time.Since(tCold)
 	best := time.Hour
 	var res FolderTreeResult
 	for i := 0; i < 3; i++ {
@@ -191,8 +215,8 @@ func TestTreeExpansionBudget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	t.Logf("tree expansion @ %d files, widest folder = %d subfolders: server %v (best of 3), payload %d bytes",
-		nFiles, wide, best, len(payload))
+	t.Logf("tree expansion @ %d files, widest folder = %d subfolders: server %v (best of 3; first read %v), payload %d bytes",
+		nFiles, wide, best, cold, len(payload))
 	if best > serverBudget {
 		t.Fatalf("server budget exceeded: %v > %v", best, serverBudget)
 	}

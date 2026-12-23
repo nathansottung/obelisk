@@ -428,13 +428,8 @@ func (s *Store) Protection(collectionID int) (ProtectionResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	vols := map[int]*Volume{}
-	for _, v := range s.c.Volumes {
-		vols[v.ID] = v
-	}
-	locs := s.locationsMapLocked()
-	// fileID -> deduped verified physical copies (across every non-FAILED chunk).
-	fileCopies, err := s.fileCopiesLocked(vols, locs, func(ch *Chunk) bool { return ch.CollectionID == collectionID })
+	// The copies credited to files (across every non-FAILED package of the archive).
+	fileCopies, _, err := s.creditsLocked(collectionID)
 	if err != nil {
 		return ProtectionResult{}, err
 	}
@@ -576,12 +571,7 @@ func (s *Store) Protection(collectionID int) (ProtectionResult, error) {
 func (s *Store) fileDimsForCollection(collectionID int) (map[int]fileDims, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	vols := map[int]*Volume{}
-	for _, v := range s.c.Volumes {
-		vols[v.ID] = v
-	}
-	locs := s.locationsMapLocked()
-	fileCopies, err := s.fileCopiesLocked(vols, locs, func(ch *Chunk) bool { return ch.CollectionID == collectionID })
+	fileCopies, _, err := s.creditsLocked(collectionID)
 	if err != nil {
 		return nil, err
 	}
@@ -603,12 +593,7 @@ func (s *Store) fileDimsForCollection(collectionID int) (map[int]fileDims, error
 func (s *Store) FileStatuses(collectionID int) (map[int]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	vols := map[int]*Volume{}
-	for _, v := range s.c.Volumes {
-		vols[v.ID] = v
-	}
-	locs := s.locationsMapLocked()
-	fileCopies, err := s.fileCopiesLocked(vols, locs, func(ch *Chunk) bool { return ch.CollectionID == collectionID })
+	fileCopies, _, err := s.creditsLocked(collectionID)
 	if err != nil {
 		return nil, err
 	}

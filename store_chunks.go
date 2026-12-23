@@ -732,26 +732,67 @@ func (fc *fileCredits) of(f *File) map[string]physCopy {
 	return m
 }
 
-// fileCopiesLocked credits files with the verified physical copies
-// (chunkPhysCopies) of the packages keep selects, among those not FAILED, by the
-// content their listings hold (see fileCredits). One pass over the listings: it
-// builds an index of content, not a list per file.
-func (s *Store) fileCopiesLocked(vols map[int]*Volume, locs map[int]*Location, keep func(*Chunk) bool) (*fileCredits, error) {
+// creditEntry is the credit index of one archive, as of a state of the catalog.
+type creditEntry struct {
+	gen     uint64 // Store.saveGen when it was built
+	chunks  int    // packages in the catalog then
+	credits *fileCredits
+	// failed holds the files, by hash, of listings in packages with a copy whose last
+	// verify failed (the folder tree's "validation" colouring).
+	failed map[creditFileKey]bool
+}
+
+// creditsLocked is the credit index of an archive (0 for every archive): the
+// verified physical copies (chunkPhysCopies) of its packages, not FAILED, credited to
+// files by the content their listings hold (see fileCredits), and the files whose
+// listings sit in a package with a failed copy. One pass over the listings, built
+// again only when the catalog has changed since (every change to a file, package,
+// listing, copy or volume is saved, which counts in saveGen), so opening one level
+// of the folder tree after another does not read the listings each time. The result
+// is shared: read it only. Caller holds s.mu.
+func (s *Store) creditsLocked(collectionID int) (*fileCredits, map[creditFileKey]bool, error) {
+	if e := s.credits[collectionID]; e != nil && e.gen == s.saveGen && e.chunks == len(s.c.Chunks) {
+		return e.credits, e.failed, nil
+	}
+	vols := map[int]*Volume{}
+	for _, v := range s.c.Volumes {
+		vols[v.ID] = v
+	}
+	locs := s.locationsMapLocked()
 	pcsOf := map[int]map[string]physCopy{}
+	failedChunk := map[int]bool{}
 	for _, ch := range s.c.Chunks {
-		if ch.Status == "FAILED" || !keep(ch) {
+		if ch.Status == "FAILED" || collectionID != 0 && ch.CollectionID != collectionID {
 			continue
+		}
+		for _, cp := range ch.Copies {
+			if cp.VerifyOK != nil && !*cp.VerifyOK {
+				failedChunk[ch.ID] = true
+				break
+			}
 		}
 		if pcs := chunkPhysCopies(ch, vols, locs); len(pcs) > 0 {
 			pcsOf[ch.ID] = pcs
 		}
 	}
-	credits := newFileCredits()
-	err := s.eachListingHashLocked(func(ch *Chunk) bool { return pcsOf[ch.ID] != nil }, func(ch *Chunk, fileID int, hash string, size int64) error {
-		credits.add(ch.CollectionID, fileID, hash, size, pcsOf[ch.ID])
+	credits, failed := newFileCredits(), map[creditFileKey]bool{}
+	err := s.eachListingHashLocked(func(ch *Chunk) bool { return failedChunk[ch.ID] || pcsOf[ch.ID] != nil }, func(ch *Chunk, fileID int, hash string, size int64) error {
+		if failedChunk[ch.ID] {
+			failed[creditFileKey{fileID, hash}] = true
+		}
+		if pcs := pcsOf[ch.ID]; pcs != nil {
+			credits.add(ch.CollectionID, fileID, hash, size, pcs)
+		}
 		return nil
 	})
-	return credits, err
+	if err != nil {
+		return nil, nil, err
+	}
+	if s.credits == nil {
+		s.credits = map[int]*creditEntry{}
+	}
+	s.credits[collectionID] = &creditEntry{s.saveGen, len(s.c.Chunks), credits, failed}
+	return credits, failed, nil
 }
 
 // PackageRecord returns a copy of a package with both of its listings filled in,

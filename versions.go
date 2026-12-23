@@ -35,6 +35,9 @@ type FileVersionPackage struct {
 	// Member is the path of the version inside this package: the listing that holds
 	// its bytes, which may be another file's (a renamed or equal file).
 	Member string `json:"member,omitempty"`
+	// Mirror is true for a mirror: plain files in a folder, with no package to restore
+	// from (restore picks a package first).
+	Mirror bool `json:"mirror,omitempty"`
 }
 
 // FileVersionView is one known content version of a file (current or superseded)
@@ -116,7 +119,7 @@ func (s *Store) FileVersions(fileID int) ([]FileVersionView, error) {
 		}
 		seen[k] = true
 		found = append(found, ordered{ordOf[ch.ID], cf.Hash, hit{
-			pkg: FileVersionPackage{ChunkID: ch.ID, Chunk: ch.Name, Status: ch.Status, Volumes: chunkVersionVolumes(ch, vol), Member: cf.RelPath},
+			pkg: FileVersionPackage{ChunkID: ch.ID, Chunk: ch.Name, Status: ch.Status, Volumes: chunkVersionVolumes(ch, vol), Member: cf.RelPath, Mirror: ch.Mirror},
 			rel: cf.RelPath,
 			own: cf.FileID == fileID || cf.FileID == 0,
 		}})
@@ -352,16 +355,32 @@ func versionAsOf(views []FileVersionView, t time.Time) (FileVersionView, error) 
 	return FileVersionView{}, fmt.Errorf("no version of this file existed as of %s", t.UTC().Format("2006-01-02"))
 }
 
-// pickRestorePackage chooses which package to restore a located version from:
-// prefer one already written to a volume (a real medium in hand), falling back
-// to the first package holding the bytes.
+// pickRestorePackage chooses which package to restore a located version from. A
+// restore extracts from a package, so a package that is not a mirror comes first;
+// among those, one already written to a volume (a real medium in hand), then one
+// whose volume was verified. Only when no package holds the bytes is a mirror picked
+// (and the restore then says there is no package to read, as before).
 func pickRestorePackage(v FileVersionView) FileVersionPackage {
+	best, bestRank := v.Packages[0], -1
 	for _, p := range v.Packages {
+		rank := 0
+		if !p.Mirror {
+			rank += 4
+		}
 		if len(p.Volumes) > 0 {
-			return p
+			rank += 2
+		}
+		for _, vv := range p.Volumes {
+			if vv.Verified {
+				rank++
+				break
+			}
+		}
+		if rank > bestRank {
+			best, bestRank = p, rank
 		}
 	}
-	return v.Packages[0]
+	return best
 }
 
 // RestoreFileVersion restores a single file at a chosen version to outputDir. The

@@ -139,44 +139,13 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 		}
 	}
 
-	// Per-file verified physical copies, deduped across every non-FAILED chunk —
-	// the same basis Protection uses.
-	vols := map[int]*Volume{}
-	for _, v := range s.c.Volumes {
-		vols[v.ID] = v
-	}
-	locs := s.locationsMapLocked()
-	fileCopies := newFileCredits()
-	// failedFiles: files backed by a chunk copy whose last verify FAILED (VerifyOK
-	// explicitly false). Used only by the "validation" coloring — a verified copy
-	// (fileCopies) still wins, so red marks files whose backups failed a check.
-	failedFiles := map[creditFileKey]bool{} // by file and the hash the failed copy lists, like a verified copy
-	failedChunk := map[int]bool{}
-	pcsOf := map[int]map[string]physCopy{}
-	for _, ch := range s.chunksLocked() {
-		if ch.CollectionID != collectionID || ch.Status == "FAILED" {
-			continue
-		}
-		for _, cp := range ch.Copies {
-			if cp.VerifyOK != nil && !*cp.VerifyOK {
-				failedChunk[ch.ID] = true
-				break
-			}
-		}
-		if pcs := chunkPhysCopies(ch, vols, locs); len(pcs) > 0 {
-			pcsOf[ch.ID] = pcs
-		}
-	}
-	if err := s.eachListingHashLocked(func(ch *Chunk) bool { return failedChunk[ch.ID] || pcsOf[ch.ID] != nil },
-		func(ch *Chunk, fileID int, hash string, size int64) error {
-			if failedChunk[ch.ID] {
-				failedFiles[creditFileKey{fileID, hash}] = true
-			}
-			if pcs := pcsOf[ch.ID]; pcs != nil {
-				fileCopies.add(ch.CollectionID, fileID, hash, size, pcs) // a copy counts for the content it lists
-			}
-			return nil
-		}); err != nil {
+	// Per-file verified physical copies, deduped across every non-FAILED chunk, and
+	// the files backed by a chunk copy whose last verify FAILED (VerifyOK explicitly
+	// false), by hash like a verified copy. The failed set is used only by the
+	// "validation" coloring: a verified copy (fileCopies) still wins, so red marks
+	// files whose backups failed a check.
+	fileCopies, failedFiles, err := s.creditsLocked(collectionID)
+	if err != nil {
 		return nil, TreemapResult{}, nil, err
 	}
 
