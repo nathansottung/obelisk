@@ -275,12 +275,7 @@ func (s *Store) EventRollups(collectionID int) ([]EventRollup, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	vols := map[int]*Volume{}
-	for _, v := range s.c.Volumes {
-		vols[v.ID] = v
-	}
-	locs := s.locationsMapLocked()
-	fileCopies, err := s.fileCopiesLocked(vols, locs, func(*Chunk) bool { return true })
+	fileCopies, _, err := s.creditsLocked(0)
 	if err != nil {
 		return nil, err
 	}

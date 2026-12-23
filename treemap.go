@@ -139,53 +139,13 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 		}
 	}
 
-	// Per-file verified physical copies, deduped across every non-FAILED chunk —
-	// the same basis Protection uses.
-	vols := map[int]*Volume{}
-	for _, v := range s.c.Volumes {
-		vols[v.ID] = v
-	}
-	locs := s.locationsMapLocked()
-	fileCopies := map[int]map[string]physCopy{}
-	// failedFiles: files backed by a chunk copy whose last verify FAILED (VerifyOK
-	// explicitly false). Used only by the "validation" coloring — a verified copy
-	// (fileCopies) still wins, so red marks files whose backups failed a check.
-	failedFiles := map[int]bool{}
-	failedChunk := map[int]bool{}
-	pcsOf := map[int]map[string]physCopy{}
-	for _, ch := range s.chunksLocked() {
-		if ch.CollectionID != collectionID || ch.Status == "FAILED" {
-			continue
-		}
-		for _, cp := range ch.Copies {
-			if cp.VerifyOK != nil && !*cp.VerifyOK {
-				failedChunk[ch.ID] = true
-				break
-			}
-		}
-		if pcs := chunkPhysCopies(ch, vols, locs); len(pcs) > 0 {
-			pcsOf[ch.ID] = pcs
-		}
-	}
-	if err := s.eachListingLocked(func(ch *Chunk) bool { return failedChunk[ch.ID] || pcsOf[ch.ID] != nil }, true,
-		func(ch *Chunk, cf ChunkFileRef) error {
-			if failedChunk[ch.ID] {
-				failedFiles[cf.FileID] = true
-			}
-			pcs := pcsOf[ch.ID]
-			if pcs == nil {
-				return nil
-			}
-			m := fileCopies[cf.FileID]
-			if m == nil {
-				m = map[string]physCopy{}
-				fileCopies[cf.FileID] = m
-			}
-			for sig, pc := range pcs {
-				m[sig] = pc
-			}
-			return nil
-		}); err != nil {
+	// Per-file verified physical copies, deduped across every non-FAILED chunk, and
+	// the files backed by a chunk copy whose last verify FAILED (VerifyOK explicitly
+	// false), by hash like a verified copy. The failed set is used only by the
+	// "validation" coloring: a verified copy (fileCopies) still wins, so red marks
+	// files whose backups failed a check.
+	fileCopies, failedFiles, err := s.creditsLocked(collectionID)
+	if err != nil {
 		return nil, TreemapResult{}, nil, err
 	}
 
@@ -338,9 +298,9 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 			// file whose backup failed a check is red; a hashed-but-unverified file is
 			// neutral; an unhashed one is grey.
 			switch {
-			case len(fileCopies[f.ID]) > 0:
+			case len(fileCopies.of(f)) > 0:
 				st = "VERIFIED"
-			case failedFiles[f.ID]:
+			case failedFiles[creditFileKey{f.ID, f.Hash}] || failedFiles[creditFileKey{f.ID, ""}]:
 				st = "FAILED"
 			case f.Hash != "":
 				st = "HASHED"
@@ -356,7 +316,7 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 		} else {
 			fileDir := path.Dir(full)
 			prof := resolve(fileDir)
-			dims := dimsFromCopies(fileCopies[f.ID], prof)
+			dims := dimsFromCopies(fileCopies.of(f), prof)
 			st = statusFor(prof, dims)
 		}
 

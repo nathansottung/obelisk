@@ -168,6 +168,85 @@ func (b *dbBackend) unlinkedListings(hashes []string, fn func(chunkID int, ref C
 	return rows.Err()
 }
 
+// listingsOfHash calls fn for every Files listing that holds the bytes hash: one
+// that records it, and one that records none of its own and follows a file that holds
+// it. Two index lookups, never a scan of the listings.
+func (b *dbBackend) listingsOfHash(hash string, fn func(chunkID int, ref ChunkFileRef) error) error {
+	raw, ok := hashBytes(hash)
+	if !ok {
+		return nil
+	}
+	c, err := b.conn()
+	if err != nil {
+		return err
+	}
+	for _, where := range []string{
+		`cf.list = 0 AND cf.sha256 = ?`,
+		`cf.list = 0 AND cf.sha256 IS NULL AND cf.file_id IN (SELECT id FROM file WHERE sha256 = ?)`,
+	} {
+		rows, err := c.Query(chunkListingSelect+` WHERE `+where+` ORDER BY cf.chunk_id, cf.ord`, raw)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			chunkID, ref, err := scanListing(rows)
+			if err == nil {
+				err = fn(chunkID, ref)
+			}
+			if err != nil {
+				rows.Close()
+				return err
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// listingHashScan calls fn for every Files listing of the packages chunkIDs with
+// its file ID and the hash and size it records: its own, or the file's when it has
+// none of its own (a listing with no hash of its own and a zero-length one are told
+// apart here: the first reads as the file's hash, the second as ""). It reads those
+// columns only, joining the file by key.
+func (b *dbBackend) listingHashScan(chunkIDs []int, fn func(chunkID, fileID int, hash string, size int64) error) error {
+	c, err := b.conn()
+	if err != nil {
+		return err
+	}
+	rows, err := c.Query(`SELECT cf.chunk_id, cf.file_id, cf.sha256, cf.sha256 IS NULL, f.sha256, cf.size_bytes, f.size_bytes
+		FROM chunk_file cf LEFT JOIN file f ON f.id = cf.file_id
+		WHERE cf.list = 0 AND cf.chunk_id IN (SELECT value FROM json_each(?)) ORDER BY cf.chunk_id, cf.ord`, idsJSON(chunkIDs))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var chunkID, fileID int
+		var sha, fileSha []byte
+		var shaNull bool
+		var size, fileSize sql.NullInt64
+		if err := rows.Scan(&chunkID, &fileID, &sha, &shaNull, &fileSha, &size, &fileSize); err != nil {
+			return err
+		}
+		hash := hget(sha)
+		if shaNull {
+			hash = hget(fileSha)
+		}
+		n := size.Int64
+		if !size.Valid {
+			n = fileSize.Int64
+		}
+		if err := fn(chunkID, fileID, hash, n); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
+}
+
 // listingScan calls fn for every Files listing of the packages chunkIDs, or of
 // any package naming one of fileIDs. With idsOnly, only the file ID is read.
 func (b *dbBackend) listingScan(chunkIDs, fileIDs []int, idsOnly bool, fn func(chunkID int, ref ChunkFileRef) error) error {

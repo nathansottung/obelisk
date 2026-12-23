@@ -20,6 +20,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -89,11 +91,11 @@ func normMode(v string, vol *Volume) string {
 	}
 }
 
-// hashesOnVolume is the set of content hashes already recorded as a current copy on
-// a volume, and not in one that failed — the "volume" base subtracts these. claimed
-// also takes failed copies and files held back: whatever some backup has on record.
-func (a *App) hashesOnVolume(volumeID int, claimed bool) (map[string]bool, error) {
-	set := map[string]bool{}
+// onVolumeChunks calls fn for each file listed (Files, and with claimed also
+// UnknownFiles) by a package with a current copy on a volume, and not in one that
+// failed. claimed also takes failed copies and files held back: whatever some backup
+// has on record.
+func (a *App) onVolumeChunks(volumeID int, claimed bool, fn func(c *Chunk, r ChunkFileRef)) error {
 	for _, c := range a.Store.Chunks(0) {
 		on := false
 		for _, cp := range c.Copies {
@@ -107,22 +109,70 @@ func (a *App) hashesOnVolume(volumeID int, claimed bool) (map[string]bool, error
 		}
 		listed, err := a.Store.ChunkFiles(c.ID)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if claimed {
 			unknown, err := a.Store.ChunkUnknownFiles(c.ID)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			listed = append(listed, unknown...)
 		}
 		for _, r := range listed {
-			if r.Hash != "" {
-				set[r.Hash] = true
-			}
+			fn(c, r)
 		}
 	}
-	return set, nil
+	return nil
+}
+
+// hashesOnVolume is the set of content hashes some backup has on record on a volume,
+// failed copies and files held back included: what may be at a path there, whichever
+// file it was backed up as.
+func (a *App) hashesOnVolume(volumeID int) (map[string]bool, error) {
+	set := map[string]bool{}
+	err := a.onVolumeChunks(volumeID, true, func(_ *Chunk, r ChunkFileRef) {
+		if r.Hash != "" {
+			set[r.Hash] = true
+		}
+	})
+	return set, err
+}
+
+// fileVersion is one version of one catalog file.
+type fileVersion struct {
+	fileID int
+	hash   string
+}
+
+// adoptedAt is bytes an adopted listing (one that names no catalog file) holds at a
+// path, in one archive.
+type adoptedAt struct {
+	collectionID int
+	rel, hash    string
+}
+
+// versionsOnVolume is what the "volume" base subtracts: the versions of files
+// already recorded as a current copy on a volume, and not in one that failed. A file
+// is on the volume only as the version a listing names, so a file whose bytes equal
+// another file's is still copied. This base is about paths, unlike protection credit,
+// which goes by content: a renamed file counts as protected, but a mirror copies it
+// again to its new path. A listing of no catalog file (an adopted one) names a path
+// and bytes, and counts for a file of the same archive at that path with those bytes.
+// content is every (archive, hash, size) the volume holds under any path.
+func (a *App) versionsOnVolume(volumeID int) (versions map[fileVersion]bool, adopted map[adoptedAt]bool, content map[contentKey]bool, err error) {
+	versions, adopted, content = map[fileVersion]bool{}, map[adoptedAt]bool{}, map[contentKey]bool{}
+	err = a.onVolumeChunks(volumeID, false, func(c *Chunk, r ChunkFileRef) {
+		switch {
+		case r.Hash == "":
+		case r.FileID == 0:
+			content[contentKey{c.CollectionID, r.Hash, r.SizeBytes}] = true
+			adopted[adoptedAt{c.CollectionID, filepath.ToSlash(r.RelPath), r.Hash}] = true
+		default:
+			versions[fileVersion{r.FileID, r.Hash}] = true
+			content[contentKey{c.CollectionID, r.Hash, r.SizeBytes}] = true
+		}
+	})
+	return versions, adopted, content, err
 }
 
 // incrementalDelta computes the delta file set for a base over a collection, scoped
@@ -161,6 +211,8 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 		return true
 	}
 
+	gone := newGoneCheck(func(folderID int) string { return folderPath[folderID] })
+
 	var eligible func(f *File) bool
 	switch normBase(base) {
 	case BaseProtection:
@@ -173,11 +225,29 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 			return st != StatusComplete && st != StatusOverComplete
 		}
 	default: // volume
-		onVol, err := a.hashesOnVolume(volumeID, false)
+		onVol, adopted, content, err := a.versionsOnVolume(volumeID)
 		if err != nil {
 			return nil, err
 		}
-		eligible = func(f *File) bool { return f.Hash == "" || !onVol[f.Hash] }
+		eligible = func(f *File) bool {
+			if f.Hash == "" {
+				return true
+			}
+			if onVol[fileVersion{f.ID, f.Hash}] || adopted[adoptedAt{f.CollectionID, filepath.ToSlash(f.RelPath), f.Hash}] {
+				return false
+			}
+			// Not at its own path on the volume. A file that has gone from its source
+			// (renamed or deleted; a scan never drops its record) whose exact bytes the
+			// volume holds under another path is backed up, and is not offered every run.
+			// A file still at its source is copied to its own path, whatever else the
+			// volume holds. "Gone" means the source is demonstrably there and the file is
+			// not (see goneCheck): a drive that is unplugged, a share that is unreachable
+			// or an empty mount folder says nothing about the file, which stays in the delta.
+			if content[contentKey{f.CollectionID, f.Hash, f.SizeBytes}] {
+				return !gone.has(f)
+			}
+			return true
+		}
 	}
 
 	var out []*File
@@ -839,4 +909,144 @@ func mediaVolumeWord(k string) string {
 		return "disc"
 	}
 	return "tape"
+}
+
+// goneCheck tells whether a catalog file has gone from its source folder, for the
+// files a volume-base delta would offer. It says so only when the source is
+// demonstrably there: the folder is a readable directory that is not empty (an unplugged
+// drive, an unreachable share or an unmounted mount folder shows as missing or empty),
+// and the file's folder, or the nearest folder above it that exists inside the source,
+// can be read and does not list the file (or the missing folder). Any error along the
+// way means unknown, and the file is kept. Each folder is looked at once.
+type goneCheck struct {
+	root     func(folderID int) string
+	rules    PathRules
+	mounted  map[int]bool
+	names    map[string]map[string]bool // a folder's names as keys; nil value: not readable
+	state    map[string]dirState        // what a folder is
+	missing  map[string]bool            // a folder that is missing: is it gone for sure
+	asked    map[string]int
+	lstatMax int
+}
+
+type dirState int
+
+const (
+	dirUnknown dirState = iota
+	dirThere
+	dirMissing
+)
+
+func newGoneCheck(root func(folderID int) string) *goneCheck {
+	return &goneCheck{root: root, rules: HostPathRules(), mounted: map[int]bool{}, names: map[string]map[string]bool{},
+		state: map[string]dirState{}, missing: map[string]bool{}, asked: map[string]int{}, lstatMax: 32}
+}
+
+func (g *goneCheck) dirState(p string) dirState {
+	if st, ok := g.state[p]; ok {
+		return st
+	}
+	st := dirUnknown
+	switch fi, err := os.Stat(p); {
+	case err == nil && fi.IsDir():
+		st = dirThere
+	case errors.Is(err, fs.ErrNotExist):
+		st = dirMissing
+	}
+	g.state[p] = st
+	return st
+}
+
+// listing is the names in a folder, as comparison keys (nil when it cannot be read).
+func (g *goneCheck) listing(dir string) map[string]bool {
+	if names, ok := g.names[dir]; ok {
+		return names
+	}
+	var names map[string]bool
+	if ents, err := os.ReadDir(dir); err == nil {
+		names = make(map[string]bool, len(ents))
+		for _, e := range ents {
+			names[g.rules.key(e.Name())] = true
+		}
+	}
+	g.names[dir] = names
+	return names
+}
+
+func (g *goneCheck) isMounted(folderID int) bool {
+	if m, ok := g.mounted[folderID]; ok {
+		return m
+	}
+	m := false
+	if root := g.root(folderID); root != "" && g.dirState(root) == dirThere {
+		if d, err := os.Open(root); err == nil {
+			names, rerr := d.Readdirnames(1)
+			m = rerr == nil && len(names) == 1 // not empty
+			d.Close()
+		}
+	}
+	g.mounted[folderID] = m
+	return m
+}
+
+func (g *goneCheck) has(f *File) bool {
+	if !g.isMounted(f.FolderID) {
+		return false
+	}
+	root := g.root(f.FolderID)
+	full := filepath.Join(root, filepath.FromSlash(f.RelPath))
+	parent := filepath.Dir(full)
+	switch g.dirState(parent) {
+	case dirThere:
+		// A few files of a folder are stat one by one (the folder may hold a million);
+		// past that, the folder is read once.
+		if _, read := g.names[parent]; !read && g.asked[parent] < g.lstatMax && isASCII(filepath.Base(full)) {
+			g.asked[parent]++
+			_, err := os.Lstat(full)
+			return errors.Is(err, fs.ErrNotExist)
+		}
+		// A name with other letters is matched in the folder's listing: the same name can
+		// be stored in two forms (see HostPathRules), which a stat tells apart.
+		names := g.listing(parent)
+		return names != nil && !names[g.rules.key(filepath.Base(full))]
+	case dirMissing:
+		if gone, ok := g.missing[parent]; ok {
+			return gone
+		}
+		gone := g.missingFolderGone(root, parent)
+		g.missing[parent] = gone
+		return gone
+	}
+	return false
+}
+
+// missingFolderGone: the folder parent, inside root, does not exist. It is gone for
+// sure when the nearest folder above it that exists can be read and does not list the
+// name that leads down to it.
+func (g *goneCheck) missingFolderGone(root, parent string) bool {
+	for cur := parent; cur != root; {
+		up := filepath.Dir(cur)
+		if up == cur {
+			return false
+		}
+		switch g.dirState(up) {
+		case dirThere:
+			names := g.listing(up)
+			return names != nil && !names[g.rules.key(filepath.Base(cur))]
+		case dirMissing:
+			cur = up
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }

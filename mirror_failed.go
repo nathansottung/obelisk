@@ -88,7 +88,7 @@ func (a *App) mirrorMessage(dest *DestRoot, vol *Volume, m failedMirror, clash i
 	say(len(res.Collisions), "were not copied, because another file has the same path: %s.", res.Collisions)
 	say(res.Failed, "could not be copied or confirmed; the log says why.%s", nil)
 	say(len(m.owed), "on this mirror's record are not known to be right, so it does not count as a copy.%s", nil)
-	claimed, err := a.hashesOnVolume(vol.ID, true)
+	claimed, err := a.hashesOnVolume(vol.ID)
 	owned, unread := false, false // what is at the paths named
 	for _, rel := range slices.Concat(m.left, res.Collisions) {
 		h, herr := dest.HashRel(rel)
