@@ -28,7 +28,7 @@ Obelisk does not check that the drive you write to is the volume you picked. If 
 
 **2. An edited file can keep credit from its old version**, and **3. a renamed file can show "no backup" when it has one.**
 Both are fixed on main by [#128](https://github.com/nathansottung/obelisk/pull/128), after this build: a copy now counts for a file only when it holds the file's current bytes.
-*In v0.9.2-beta.1:* after a rescan, open **Review changes…** and back up everything marked "needs backup". Then check each edited file with SHA-256, as in [A file edited after it was backed up](#a-file-edited-after-it-was-backed-up): **Back up changes** can still skip it on this build. A renamed file is listed there under Moved, with its old name; search for the old name to see its copies.
+*In v0.9.2-beta.1:* after a rescan, open **Review changes…** and back up everything marked "needs backup". Then check each edited file with SHA-256, as in [A file edited after it was backed up](#a-file-edited-after-it-was-backed-up): **Back up changes** can still skip it on this build. A renamed file is listed in **Review changes…** under Moved, with its old name; search for the old name to see its copies.
 
 **4. Planning during a scan packs only part of the archive.**
 The plan takes the files scanned so far and says nothing. In the test it packed 75 of 388. Home does list the rest as having no backup.
