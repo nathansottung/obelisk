@@ -58,7 +58,7 @@ Slotted before M3, so the dogfood runs on a build that has been through it. Plac
 
 | # | Item | Ref | Rulings |
 |---|---|---|---|
-| S.0 | A file edited and scanned again must not keep COMPLETE from the copy of its older content | none yet | D02, D100 |
+| S.0 | A file edited and scanned again must not keep COMPLETE from the copy of its older content (done: credit goes by content) | [#128](https://github.com/nathansottung/obelisk/pull/128) | D02, D100 |
 | S.1 | Re-check the findings of the security and safety reviews against main ([R05-security.md](review/R05-security.md), [R02-safety.md](review/R02-safety.md)); add a second-account CI job for the owner re-entry file | [#58](https://github.com/nathansottung/obelisk/pull/58), [#59](https://github.com/nathansottung/obelisk/pull/59) | D71, D96, D98, D106 |
 | S.2 | Windows: two names that differ only by case, or a name Windows cannot create, must be refused when a package is built and when it is restored, not stop a restore part way | none yet | D03, D40 |
 | S.3 | Read-back that skips the operating system's cache (same work as 1.4; do it once) | none yet | D02 |

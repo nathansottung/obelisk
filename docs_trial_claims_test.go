@@ -206,9 +206,12 @@ func TestDocs_KnownIssuesNamesTheOpenGaps(t *testing.T) {
 	if strings.Contains(text, "which does copy it") {
 		t.Error("KNOWN_ISSUES.md still offers the edited-file workaround")
 	}
+	// Closed by #128: Back up changes, with Everything not yet on this volume, picks files by path.
+	if !strings.Contains(text, "Everything not yet on this volume** now picks files by path") {
+		t.Error("KNOWN_ISSUES.md does not list the by-path fix under Fixed on main")
+	}
 	low := strings.ToLower(text)
 	for _, want := range []string{
-		"same bytes exist elsewhere on the drive",
 		"mirror of two folders",
 		"renews the check date of the whole mirror",
 		"left out of verify",
