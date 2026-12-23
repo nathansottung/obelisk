@@ -93,7 +93,7 @@ A **mirror** copies an archive's files onto an external drive as ordinary, brows
 4. Pick the target external drive as the destination.
 5. Start the mirror and watch the **Jobs** tab for progress, MB/s, and ETA.
 
-As it works, each file is copied and then **re-read and checked** against its fingerprint, so you know every copied file is perfect — not just that it copied.
+As it works, each file is copied and then **re-read and checked** against its fingerprint, so you know it matched what was written — not just that it copied. (On some systems the read-back may be answered from the computer's memory; the README says which.)
 
 You should now see the job finish with every file copied and verified. Open the drive in your normal file manager and your files are right there as plain folders.
 
@@ -154,12 +154,3 @@ You should now see rising coverage as you work through the box, and a saved repo
 - **The app restarted mid-burn.** That's fine. The queue survived. The disc that was burning is now grey (pending); discard it and re-burn on a new blank.
 - **Dock finds no matches on an old drive.** Almost always this means the original source was never scanned into an Archive, so there's nothing to compare against. Scan the source first (see the prerequisite), then run the Dock session again. Your files are safe either way — Dock only reads.
 - **A drive doesn't appear in Dock.** Give it a few more seconds. Confirm it mounts (shows a drive letter) in your normal file manager first.
-
-## Screenshots to capture
-
-- `../img/06-discs-and-drives-burncmd.png` — Settings tab with the burn command configured.
-- `../img/06-discs-and-drives-queue.png` — Create burn queue dialog with archive and media kind selected.
-- `../img/06-discs-and-drives-squares.png` — Burn tab showing green/amber/red/grey disc squares.
-- `../img/06-discs-and-drives-mirror.png` — Archives tab "Mirror backup…" dialog picking folders and a target drive.
-- `../img/06-discs-and-drives-dock-start.png` — Dock tab starting a session and choosing archives.
-- `../img/06-discs-and-drives-dock-ingest.png` — Dock session with a drive ready to inventory and a coverage bar.

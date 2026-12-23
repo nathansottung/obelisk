@@ -2,7 +2,7 @@
 
 Your first backup is a snapshot in time. But you keep working — new shoots land, edits happen, projects grow. **Keeping a backup current** means topping it up with just what's new, without re-copying everything. Obelisk makes this a short ritual you can do weekly. Mirror backups made this way are not yet a reliable recovery copy, so keep your originals and see [Known issues](../KNOWN_ISSUES.md) before you rely on one.
 
-The good news up front: **you never have to think about "full vs. incremental" backups.** Old backup tools make you schedule a slow "full" backup now and then, with faster "incrementals" in between, and pray the chain stays intact. Obelisk doesn't work that way. It tracks **every file individually** — so it always knows, file by file, what's already safe and what isn't. "Back up changes" just copies the difference. There's no chain to break, and nothing to remember.
+The good news up front: **you never have to think about "full vs. incremental" backups.** Old backup tools make you schedule a slow "full" backup now and then, with faster "incrementals" in between, and pray the chain stays intact. Obelisk doesn't work that way. It tracks **every file individually** — so it can work out, file by file, what the catalog says is already backed up. "Back up changes" copies the difference, as of your last scan. There's no chain to break, but there is a step to remember: rescan first.
 
 Some words you'll see:
 
@@ -20,7 +20,7 @@ Some words you'll see:
 3. Click **Back up changes…** on the archive you're keeping current.
 4. Choose **what to back up** (see the two options below). Pick the destination volume — or register a new one right there.
 5. Read the preview: it shows **how many files, how many gigabytes, a per-type breakdown, and whether it fits** on the drive. Nothing has moved yet.
-6. Click **Back up changes**. Each file is copied and immediately re-read to verify it landed intact, then recorded as a verified copy. Done.
+6. Click **Back up changes**. Each file is copied and then read back and checked against its fingerprint, then recorded as a verified copy. The read-back may be answered from the computer's memory on some systems (see the README). Then check the drive against your source list before you rely on it.
 
 Do it weekly (or whenever you've done a batch of work). Before you rely on the result, check that the files on the drive match your source list.
 
@@ -34,7 +34,7 @@ When you click **Back up changes**, you pick one of two things to copy:
 
 - **"Everything not fully protected."** Copies the files that haven't yet met your safety goal (their **profile** — how many copies, on how many kinds of media, how many offsite). Use this when your aim is to **raise overall protection** — for example, making a second or third copy of everything that's still short.
 
-Either way, the preview tells you exactly what will happen before you commit.
+Either way, the preview shows what Obelisk plans to copy, judged from the last scan, before you commit.
 
 ---
 
@@ -62,8 +62,3 @@ Every run is recorded as a named **session** — for example, *"Incremental to A
 - **"No files to copy, judged from the last scan."** The catalog lists nothing in scope that this drive lacks. That is only as current as your last scan, so run **Rescan & compare** and look again if you have worked on the files since.
 - **"Too big."** The delta may not fit on the destination's free space. This count includes files that are already there, as after an interrupted run, so you can still start it: Obelisk reads the drive first, and copies nothing if the rest does not fit. Otherwise free some room, use a larger drive, or narrow the scope with **Limit to specific folders**.
 - **The preview shows more than you expected.** If you modified a lot of files (or a re-edit touched many sidecars), they all count as "changed." Check the **Rescan & compare** view to see exactly what differs.
-
-## Screenshots to capture
-
-- `../img/11-back-up-changes.png` — The "Back up changes" dialog with the two base choices and the live delta preview.
-- `../img/11-backup-history.png` — The Backup history list on an archive.

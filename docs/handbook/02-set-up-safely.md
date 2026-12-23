@@ -95,9 +95,3 @@ You can also export a **Recovery Kit** for safekeeping: on the **Keys** tab, cli
 - **Browse… does not open a picker.** Make sure Obelisk is still running and refresh the page in your browser (press F5).
 - **Not enough space when building later.** Your staging folder's drive may be too full. Free up space, or choose a staging folder on a drive with more room. Remember it only needs room for your single biggest package.
 - Need a reminder on any screen? Click the small **i** help button on that screen.
-
-## Screenshots to capture
-
-- `../img/02-staging-folder.png` — The Settings page with the staging folder path filled in.
-- `../img/02-two-keystores.png` — The Keys tab showing two keystores listed as reachable.
-- `../img/02-qr-card.png` — A printed QR key card (or the print preview of one).

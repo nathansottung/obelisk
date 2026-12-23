@@ -35,6 +35,10 @@ func userDocs(t *testing.T) map[string]string {
 }
 
 // TestDocs_NoOverclaims: wording that promised more than the program does.
+// The exact-phrase checks are deliberate: each phrase is one that was written and
+// was untrue, so the test names it. It is a guard against those lines coming back,
+// not a review of the prose. "forever" and "perfect" are matched as whole words, so
+// "perfectly" in a true sentence (a drive that reads files perfectly) does not trip.
 func TestDocs_NoOverclaims(t *testing.T) {
 	banned := []string{
 		"verifiable forever",
@@ -46,13 +50,27 @@ func TestDocs_NoOverclaims(t *testing.T) {
 		"topped up to match your originals",
 		"re-verify it on a schedule",
 		"It never deletes your data",
+		"written perfectly",
+		"perfectly-verified",
+		"verify it forever",
 	}
+	whole := regexp.MustCompile(`(?i)\b(forever|perfect)\b`)
 	for name, text := range userDocs(t) {
 		low := strings.ToLower(text)
 		for _, b := range banned {
 			if strings.Contains(low, strings.ToLower(b)) {
 				t.Errorf("%s still says %q", name, b)
 			}
+		}
+		if m := whole.FindString(strings.ReplaceAll(text, "gone forever", "")); m != "" { // "gone forever" is the true warning about a lost key
+			t.Errorf("%s still says %q", name, m)
+		}
+	}
+	// The screens: the About panel and the sidebar tagline must not promise "forever".
+	ui := docText(t, "ui/index.html")
+	for _, b := range []string{"verify it forever", "on schedule"} {
+		if strings.Contains(strings.ToLower(ui), b) {
+			t.Errorf("ui/index.html still says %q", b)
 		}
 	}
 }
@@ -73,7 +91,7 @@ func TestDocs_NoFastForTrial(t *testing.T) {
 			t.Errorf("testing guidance lacks %q", want)
 		}
 	}
-	if strings.Contains(strings.ToLower(guide), "fast") {
+	if regexp.MustCompile(`(?i)\bfast\b`).MatchString(guide) { // "fastest" is not the FAST preset
 		t.Errorf("testing guidance mentions FAST")
 	}
 }
@@ -101,13 +119,20 @@ func TestDocs_NoMissingImages(t *testing.T) {
 func TestDocs_HandRestoreUsesACopy(t *testing.T) {
 	for _, rel := range []string{"docs/handbook/08-getting-files-back.md", "docs/RESTORE_RUNBOOK.md"} {
 		text := docText(t, rel)
-		for _, want := range []string{"Keep the original medium unchanged", "whole package folder", "empty folder", "earlier versions"} {
+		for _, want := range []string{"Keep the original medium unchanged", "whole package folder", "empty folder", "including those this version writes", "tar -xf"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("%s lacks %q", rel, want)
 			}
 		}
-		if !strings.Contains(text, "copy") {
-			t.Errorf("%s never says to work on a copy", rel)
+		if !strings.Contains(text, "Work only on that copy") && !strings.Contains(text, "on that copy only") {
+			t.Errorf("%s never says to work only on the copy", rel)
+		}
+		// Every tar extraction line must point at a folder with -C.
+		for _, line := range strings.Split(text, "\n") {
+			l := strings.TrimSpace(line)
+			if strings.HasPrefix(l, "tar -xf ") && !strings.Contains(l, " -C ") {
+				t.Errorf("%s has a tar command without -C: %q", rel, l)
+			}
 		}
 	}
 }

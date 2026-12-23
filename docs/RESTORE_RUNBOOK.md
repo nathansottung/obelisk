@@ -48,8 +48,9 @@ Keep the original medium unchanged. Copy the whole package folder, repair files
 copy only: `par2 repair` rewrites the files it repairs. Extract into a separate,
 empty folder. When it is done, compare the restored names and counts with the
 manifest, and the hashes too if the manifest lists them, before you rely on the
-result. The `RESTORE.txt` on media written by earlier versions may say to run the
-commands in the package's own folder; copy the package first anyway.
+result. The `RESTORE.txt` on every medium, including those this version writes, runs the
+commands in the package's own folder; copy the package first and extract into an
+empty folder anyway.
 
 ## The three commands
 
@@ -67,7 +68,11 @@ tar -xf PHOTOS-C0003.tar -C /path/to/empty/folder "2025/Smith Wedding/highlights
 ```
 
 Low disk space? Pipe instead of staging the tar:
-`gpg -d PHOTOS-C0003.tar.gpg | tar -x`
+`gpg -d PHOTOS-C0003.tar.gpg | tar -x -C /path/to/empty/folder`
+
+Do not use a pipe, or `>` to a file, in Windows PowerShell 5.1: it turns the bytes
+into text and corrupts the data. There, use `gpg -d -o NAME.tar NAME.tar.gpg` and
+then `tar -xf NAME.tar -C <empty folder>`.
 
 Names on Windows: a package made on Linux or macOS can hold `Photo.jpg` and `photo.jpg`, or names Windows reserves (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`), or names ending in a dot or a space. Windows tar, and any exFAT or NTFS drive, lets the second of two names that differ only in case overwrite the first, and fails on the reserved or odd names, partway through. Obelisk refuses such a restore before anything reaches the output folder and lists the names. By hand, extract on a Linux or macOS drive that tells case apart, or extract one member at a time and give it a new name.
 

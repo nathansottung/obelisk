@@ -24,7 +24,7 @@ This guide gets you from "nothing" to "the app is open and ready."
    folder. On Windows, right-click the zip and choose **Extract All**; do not run
    the program from inside the zip.
 
-Obelisk has so far been tested on Windows (x64) only. On a Mac, writing a backup to a drive is not supported yet, so use Windows or Linux for your first test.
+Obelisk has so far been tested on Windows (x64) only. On a Mac, Obelisk refuses mirror, backup and plan jobs for now, so use Windows for your first test.
 
 You should now have a folder with the program in it, plus the README, the
 hand-restore guide and, on Windows, a file called `Start Obelisk.cmd`.
@@ -211,9 +211,3 @@ The rest of this handbook walks through them.
 - **Windows blocked the file.** Click **More info → Run anyway** on the blue box.
   The file is safe; it is just new and unsigned.
 - Still stuck? See **[troubleshooting](troubleshooting.md)**.
-
-## Screenshots to capture
-
-- `../img/01-download.png` — the Releases page with the Windows/Mac/Linux files.
-- `../img/01-getting-started.png` — the Getting started checklist on first run.
-- `../img/01-tools-found.png` — Settings with tar/gpg/par2 all showing "found."

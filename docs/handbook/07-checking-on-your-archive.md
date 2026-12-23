@@ -27,7 +27,7 @@ This step re-reads a physical medium and re-checks every package's fingerprint a
 
 1. Insert the medium (tape, disc, or drive) and wait until it mounts as a drive letter.
 2. Open the **Packages** tab.
-3. Choose **Verify a medium…**.
+3. Choose **Verify a medium…**. For a mirror, point it at the exact folder the mirror was written to; from any other folder it does not check the mirror.
 4. When asked for a level, choose the depth of the check. The level applies only to **mirror** backups (plain copies of your folders), not to packages:
    - **A — Census:** just confirms each mirror file exists and is the right size. Takes seconds. This does **not** prove the contents are good.
    - **B — Full:** reads the complete contents and re-checks the whole fingerprint. This is the **only** level that counts as truly verified.
@@ -155,10 +155,3 @@ The same Explorer browses an **unplugged drive** you've inventoried — pick it 
 sizes, roles) without plugging it back in.
 
 ---
-
-## Screenshots to capture
-
-- `../img/07-checking-on-your-archive-verify.png` — "Verify a medium…" dialog on the Packages tab with level B selected.
-- `../img/07-checking-on-your-archive-drift.png` — "Rescan & compare" drift report showing unarchived/modified/missing/moved files.
-- `../img/07-checking-on-your-archive-jobdetail.png` — a finished job's detail view with its Artifacts list and Show actions.
-- `../img/07-checking-on-your-archive-explorer.png` — the Explorer with Validation colouring, greens and reds beside the breakdown panel.

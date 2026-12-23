@@ -13,7 +13,7 @@ existing backups, not instead of them.
 1. **It remembers your files.** You point it at a folder. It reads every file and
    records a *hash* for each one. (A "hash" is a short fingerprint of a file's
    exact contents — if even one byte changes, the fingerprint changes. That's how
-   the app can later tell whether a file is still perfect or has quietly gone
+   the app can later tell whether a file is unchanged or has quietly gone
    bad.)
 
 2. **It packages them for storage.** It bundles your files into sealed units
@@ -22,8 +22,9 @@ existing backups, not instead of them.
    on a drive.
 
 3. **It writes copies to real media** — external hard drives, LTO tapes, or
-   Blu-ray/DVD discs — and **immediately reads each copy back** to confirm it was
-   written perfectly. A copy it can't verify is not trusted.
+   Blu-ray/DVD discs — and **immediately reads each copy back** to check it
+   matches what was written. On some systems that read may be answered from the
+   computer's memory (the README says which). A copy it can't verify is not trusted.
 
 4. **It tracks where every copy lives** and reminds you when a check is due, so
    you can catch problems early — on a calm Tuesday, not during a real
@@ -81,8 +82,3 @@ what you should see so you always know it worked.
   finish.
 - Stuck on a word? See the **[glossary](glossary.md)**.
 - Something acting up? See **[troubleshooting](troubleshooting.md)**.
-
-## Screenshots to capture
-
-- `../img/00-home.png` — the app's Home screen on first open, showing the left-hand
-  tabs and the "Getting started" checklist.

@@ -104,9 +104,3 @@ No special software, no account, no company that has to still be in business. Ju
 - **"Refusing: <path> is inside a source root."** You pointed the kit's output at a folder inside one of your scanned source folders. The app never writes into your originals — choose a different folder, such as a USB stick.
 - **You cannot find the Export Recovery Kit button.** It lives on the **Keys** tab. If the tab looks empty, make sure the app finished loading and refresh the page (press F5).
 - **You are unsure whether to encrypt at all.** If you never encrypted your packages, you do not need the QR cards, and restoring needs no passphrase — the kit is still worth keeping for its inventory and runbook.
-
-## Screenshots to capture
-
-- `../img/09-keys-export.png` — The Keys tab with the Export Recovery Kit button.
-- `../img/09-kit-contents.png` — The `obelisk-recovery-kit` folder open, showing its files and the `keys/` folder.
-- `../img/09-qr-card.png` — One QR card image and its matching text card.

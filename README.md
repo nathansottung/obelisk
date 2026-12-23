@@ -10,8 +10,8 @@
 > folder. Leave encryption off. Choose "Most careful (ARCHIVAL)" and build a
 > package. Write it to the spare drive, run Verify, then restore to a new folder
 > and compare it with your test files. Keep your originals and your existing
-> backups. Use Windows or Linux for this test: on macOS, writing to a drive is
-> not supported yet.
+> backups. Use Windows for this test: it is the only system Obelisk has been
+> tested on so far. On macOS, mirror, backup and plan jobs are refused.
 
 **Back up your data, and be reminded when a check is due.** &nbsp;*(formerly Mnemosyne)*
 
@@ -34,8 +34,10 @@ that catalogs your files and packages them at a size that fits your chosen
 medium, can encrypt each package, and adds error-correction. It writes every
 copy through a memory buffer and then reads it back to confirm it landed
 intact. Where the system does not allow a direct read of the drive, the
-read-back may be answered from the computer's memory instead; the release notes
-say which systems that applies to. Obelisk also records which physical volume,
+read-back may be answered from the computer's memory instead. Windows reads past
+the cache (it opens the file with `FILE_FLAG_NO_BUFFERING`). macOS turns caching
+off for the file (`F_NOCACHE`), which does not drop pages already cached. Linux
+only asks the kernel to drop the cache, and the kernel may decline. Obelisk also records which physical volume,
 in which drawer and which house, each verified copy lives on.
 
 > Not another sync tool. Obelisk is for **cold, offline, decades-long
@@ -720,7 +722,7 @@ reason, and is logged — because re-opening a sealed box should leave a mark.
 
 ### Format sustainability — will you still open these in 2050?
 
-A perfectly-verified copy is worthless if nothing can *read* the file. So
+A verified copy is worthless if nothing can *read* the file. So
 Obelisk keeps an **editable format registry** and shows a **per-archive
 census**: every file extension tagged with a longevity **tier**, a one-line
 rationale, the open-source **reader projects** that decode it, and — where one
@@ -741,7 +743,7 @@ exists — a **migration** suggestion.
 **Crucially, vendor financial health is *not* a criterion.** A format from a
 giant company can be AT-RISK (a proprietary catalog only one app reads), and a
 format from a defunct camera line can be DOCUMENTED-PROPRIETARY (because
-`libraw`/`dcraw` decode it robustly, forever, regardless of the vendor).
+`libraw`/`dcraw` decode it robustly, regardless of the vendor).
 
 **Worked example — NEF vs DNG.** A Nikon `.NEF` is **DOCUMENTED-PROPRIETARY**:
 Nikon never published the spec, but `libraw`, `dcraw`, RawTherapee and darktable
@@ -1112,7 +1114,7 @@ deliberate and exact:
 - **The storage format is never a bag.** Obelisk does **not** restructure
   packages into a BagIt `data/` tree. The manifest describes the tree; it doesn't
   relocate it. Extraction yields exactly your files (plus that one manifest file at
-  the root), forever readable with plain `tar`.
+  the root), readable with plain `tar`.
 - **A conformant bag is an explicit export, never the storage.** *Export as BagIt*
   (per package, or per archive) materializes a fully conformant bag — `data/`
   payload, `bagit.txt`, `manifest-sha256.txt` + `tagmanifest-sha256.txt`, and

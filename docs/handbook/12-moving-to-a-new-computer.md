@@ -129,12 +129,3 @@ re-scanning. The same is true the next time you insert each tape or drive.
   database, a restore never replaces it while something else is using it. Close any
   other copy of Obelisk (or a tool reading `catalog.db`) and restore again. Nothing
   was changed.
-
-## Screenshots to capture
-
-- `../img/12-moving-backup-dialog.png` — the "Back up this app's records" dialog with a
-  destination folder chosen and the keystore checkbox visible.
-- `../img/12-moving-restore-firstrun.png` — the first-run "Start fresh / Restore from an
-  app backup" chooser.
-- `../img/12-moving-restore-summary.png` — the post-restore summary showing recovered
-  counts and the "plug in any drive" next step.

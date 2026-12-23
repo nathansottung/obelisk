@@ -7,7 +7,7 @@ Some words you'll see:
 - **LTO** = a kind of magnetic tape cartridge made for long-term backup. One cartridge holds a lot and lasts for decades.
 - **Package** = one media-sized sealed unit that Obelisk makes. Inside it are your files (bundled into one big file), extra "recovery" data to repair damage, a list of what's inside, and a plain-text restore guide.
 - **Mount / mounted** = when a drive or tape shows up on your computer as a drive letter (like `E:\`) or a folder you can open.
-- **Hash** = a short fingerprint of a file's exact contents. Change one single byte and the fingerprint changes. This is how the app checks that a file is still perfect.
+- **Hash** = a short fingerprint of a file's exact contents. Change one single byte and the fingerprint changes. This is how the app checks that a file is unchanged.
 - **Verify** = the app re-reads what it wrote and re-checks the fingerprint, to prove the copy is good.
 
 ---
@@ -115,10 +115,3 @@ If all of these are true, each tape was read back and matched when written. Know
 - **The write job stalls or fails on the Jobs tab.** Your originals are untouched — nothing is lost. Try a fresh blank tape; the old one may have a bad spot. Make sure the tape is not write-protected (many cartridges have a small tab).
 - **A segment failed to verify.** Do not eject and move on. A failed verify means that tape is not trustworthy. Insert a fresh blank and write that segment again.
 - **You lost track of tape order.** That is what the marker labels are for. If any tape is unlabeled, re-verify the set (see guide 07) and label as you go.
-
-## Screenshots to capture
-
-- `../img/05-tape-settings.png` — Settings tab showing an LTFS tape detected.
-- `../img/05-tape-plan.png` — Plan packages dialog with LTO-8/LTO-9 chosen as the target.
-- `../img/05-tape-write.png` — Jobs tab with a tape write running, showing MB/s and ETA.
-- `../img/05-tape-span.png` — Packages tab showing the "Write next segment →" button on a spanned package.
