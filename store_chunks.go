@@ -754,6 +754,7 @@ func (s *Store) creditsLocked(collectionID int) (*fileCredits, map[creditFileKey
 	if e := s.credits[collectionID]; e != nil && e.gen == s.saveGen && e.chunks == len(s.c.Chunks) {
 		return e.credits, e.failed, nil
 	}
+	s.creditBuilds++
 	vols := map[int]*Volume{}
 	for _, v := range s.c.Volumes {
 		vols[v.ID] = v

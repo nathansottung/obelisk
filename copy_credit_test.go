@@ -675,8 +675,9 @@ func TestCopyCredit_TreeCreditIsNotStale(t *testing.T) {
 		if got := complete(); got != both {
 			t.Fatalf("complete bytes %d, want %d", got, both)
 		}
-		if got := complete(); got != both { // from what was kept
-			t.Fatalf("complete bytes %d the second time, want %d", got, both)
+		builds := st.creditBuilds
+		if got := complete(); got != both || st.creditBuilds != builds { // from what was kept
+			t.Fatalf("complete bytes %d the second time (index built %d more times), want %d and none", got, st.creditBuilds-builds, both)
 		}
 		// An edit: the tree reads the file as it is now.
 		writeFile(t, src, "a.txt", "alpha, edited")
@@ -694,6 +695,9 @@ func TestCopyCredit_TreeCreditIsNotStale(t *testing.T) {
 		if got := complete(); got != 0 {
 			t.Errorf("after a failed check: complete bytes %d, want 0", got)
 		}
+		if st.creditBuilds <= builds {
+			t.Error("the index was not built again after the catalog changed")
+		}
 	})
 }
 
@@ -704,10 +708,7 @@ func TestCopyCredit_RestorePrefersAPackageToAMirror(t *testing.T) {
 	onEachEngine(t, func(t *testing.T) {
 		app, _ := newTestApp(t, tools)
 		st := app.Store
-		coll := st.AddCollectionKind("Work", ArchiveSourced)
-		if err := st.SetAssignment(coll.ID, "", "single-copy"); err != nil {
-			t.Fatal(err)
-		}
+		coll := st.AddCollectionKind("Work", ArchiveSourced) // no profile, so the mirror does not stop the plan
 		drive := st.AddVolume(Volume{Label: "MIRROR-DRIVE", Kind: "HDD"})
 		disk := st.AddVolume(Volume{Label: "PACKAGE-DRIVE", Kind: "HDD"})
 		src, medium := t.TempDir(), t.TempDir()
@@ -717,11 +718,12 @@ func TestCopyCredit_RestorePrefersAPackageToAMirror(t *testing.T) {
 		if _, err := app.BackupChanges(coll.ID, nil, drive.ID, BaseVolume, ModeMirror, mirror, 0, "", noProg); err != nil {
 			t.Fatal(err)
 		}
-		plan := noErr[*PlanResult](t)(app.Plan(coll.ID, "CUSTOM", 1, 5, false, ""))
-		if len(plan.Chunks) != 1 {
-			t.Fatalf("planned %d packages", len(plan.Chunks))
-		}
-		id := plan.Chunks[0].ID
+		// The package is made after the mirror, so the mirror is first in the catalog.
+		first := testFiles(t, st.FilesOf(coll.ID))[0]
+		pkgRec := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "PKG-1", Status: "PLANNED", MediaKind: "CUSTOM",
+			TargetBytes: 1 << 30, DataBytes: first.SizeBytes, FileCount: 1, SrcRoot: src, HashAlg: "SHA256", Par2: 5,
+			Files: []ChunkFileRef{{FileID: first.ID, RelPath: first.RelPath, SizeBytes: first.SizeBytes, Hash: first.Hash}}})
+		id := pkgRec.ID
 		if err := app.BuildChunk(id, noProg); err != nil {
 			t.Fatal(err)
 		}

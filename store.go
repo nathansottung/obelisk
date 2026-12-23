@@ -1300,6 +1300,8 @@ type Store struct {
 	// credits caches the index of copies credited to files, per archive (0 = all), for
 	// the catalog as of saveGen and its number of packages (see creditsLocked).
 	credits map[int]*creditEntry
+	// creditBuilds counts the times an index was built, for tests of the cache.
+	creditBuilds int
 	// failSave is a test-only fault-injection seam: nil in production. When set, it is
 	// consulted at the top of writeCatalog so a test can simulate a disk-write failure
 	// and prove persistence errors propagate instead of being silently dropped.
