@@ -84,20 +84,32 @@ One drive written on one machine, read and restored on the others, including a M
 
 **Exit test (DOGFOOD.md pass/fail table; ROADMAP "Mac milestone", "Docker"):** every cell of the table is filled for every device that applies, with the source and date; the full suite passes on macOS in CI and backup, verify and restore work on a real Mac; a release publishes a versioned image, CI tests it, and `:ro` sources are shown unchanged.
 
+## Release candidate (D124)
+
+Hard drives, flash drives and discs, unencrypted, on Windows. The full plan is in [handoff/RC1.md](handoff/RC1.md).
+
+| # | Item | Ref | Rulings |
+|---|---|---|---|
+| R.1 | Blockers B1 to B5, then the must-fix items M1 to M19 | [handoff/RC1.md](handoff/RC1.md) sections 5 and 6 | D124, D125 |
+| R.2 | Discs: BD-R written, verified and restored on Windows (was 4.1) | [handoff/RC1.md](handoff/RC1.md) section 10 | D32, D95, D124 |
+| R.3 | Real-media checks on hard drives, flash drives and discs: USB pull, sleep, drive identity, media near full (was part of 4.6) | [handoff/RC1.md](handoff/RC1.md) section 10, [AUDIT-2026-12-deferred-checks.md](review/AUDIT-2026-12-deferred-checks.md) | D95, D124 |
+
+**Exit test:** the "Ready to tag when" list in [handoff/RC1.md](handoff/RC1.md) section 10.
+
 ## M4 Tape
 
 The user sets the RAM buffer size; writing pauses to refill at each wrap if LTFS allows it, otherwise at a low-buffer mark; stops and speed are measured.
 
-Blu-ray here is a proposal; D120 names only tape.
+Discs, and the real-media checks on drives, moved to the release candidate (D124).
 
 | # | Item | Ref | Rulings |
 |---|---|---|---|
-| 4.1 | Blu-ray: written, verified and restored | [shakedown.md](scope/shakedown.md) | D32, D95 |
+| 4.1 | Moved to R.2 (D124) | [shakedown.md](scope/shakedown.md) | D32, D95 |
 | 4.2 | Whole-set check for spans qualifies tape (1.3 first) | [#38](https://github.com/nathansottung/obelisk/issues/38) | D95 |
 | 4.3 | Capacity check before writing spanned media | [#65](https://github.com/nathansottung/obelisk/pull/65) (open) | no ruling yet |
 | 4.4 | LTO: buffer size setting, refill at wrap, stops and speed measured | none yet | D120 |
 | 4.5 | LTO restore drill on a different machine | [shakedown.md](scope/shakedown.md) | D32 |
-| 4.6 | Real-media checks listed in [AUDIT-2026-12-deferred-checks.md](review/AUDIT-2026-12-deferred-checks.md): USB pull, sleep, drive identity, media near full, fake-capacity stick | none yet | D95 |
+| 4.6 | Real-media checks listed in [AUDIT-2026-12-deferred-checks.md](review/AUDIT-2026-12-deferred-checks.md) that R.3 does not cover: tape media, and the fake-capacity stick | none yet | D95 |
 
 **Exit test (ROADMAP "Proof" steps 2 and 3):** each step is written up with what was restored and checked; the whole-set check passes on a spanned set; the tape run records stops and speed.
 
