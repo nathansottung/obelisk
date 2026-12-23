@@ -200,7 +200,7 @@ Each line is one PR unless it grows. Lines in the same step can run in parallel 
 
 ## 8. Decisions for Nathan
 
-Suggested answers, **not rulings**. Ask before building on one that changes a ruling.
+Suggested answers, **not rulings**, except rows marked Ruled. Ask before building on one that changes a ruling.
 
 | # | Question | Blocks | Suggested |
 |---|---|---|---|
