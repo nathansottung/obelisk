@@ -418,7 +418,7 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	// object actually opened, and every destination mutation below — payload,
 	// read-back, sidecar, cleanup — goes through the returned handle. This is the
 	// full set of this caller's destination effects, not just the shared helper.
-	driveUnconfirmed, err := a.checkDriveMatch(volumeID, destDir)
+	driveUnconfirmed, _, err := a.checkDriveMatch(volumeID, driveFolder(destDir), a.sourceFolders(collectionID))
 	if err != nil {
 		return nil, err
 	}
@@ -625,10 +625,9 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	}
 	counts := len(failed.owed) == 0
 	if len(refs) > 0 || counts && len(failed.skip) > 0 {
-		if err := a.mergeMirrorRefs(collectionID, vol, destDir, refs, counts); err != nil {
+		if err := a.mergeMirrorRefs(collectionID, vol, destDir, refs, counts, &driveUnconfirmed); err != nil {
 			return nil, err
 		}
-		a.markMirrorDrive(collectionID, vol.ID, destDir, driveUnconfirmed)
 	}
 	if res.Files > 0 {
 		a.recordBackupSession(collectionID, vol, base, mode, res.Files, res.Bytes, folderIDs, scopePrefix, destDir, res)
@@ -675,7 +674,7 @@ func (a *App) recordBackupSession(collectionID int, vol *Volume, base, mode stri
 // reflects the FULL set of files now on that volume — the incremental analogue of
 // upsertMirrorChunk (which replaces wholesale for a full mirror). counts false only
 // lists the files: the mirror failed its check, and not all of it is known to be right.
-func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaRefs []ChunkFileRef, counts bool) error {
+func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaRefs []ChunkFileRef, counts bool, unconfirmed *bool) error {
 	now := time.Now().UTC()
 	ok := true
 	for _, c := range a.Store.Chunks(archiveID) {
@@ -722,7 +721,7 @@ func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaR
 			return err
 		}
 		if counts {
-			a.Store.RecordCopy(c, vol.ID, destDir, true)
+			a.Store.RecordCopyMark(c, vol.ID, destDir, true, unconfirmed)
 			a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: true, Path: destDir, Note: "incremental mirror backup"})
 		}
 		a.Store.UpdateChunk(c)
@@ -730,7 +729,7 @@ func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaR
 	}
 	// No mirror chunk on this volume yet — create one from the delta (same shape as a
 	// first full mirror).
-	_, err := a.upsertMirrorChunk(archiveID, vol, destDir, deltaRefs, "mirror")
+	_, err := a.upsertMirrorChunkMark(archiveID, vol, "", destDir, deltaRefs, "mirror", nil, unconfirmed)
 	return err
 }
 

@@ -297,6 +297,9 @@ func rewriteCopyTargets(a *App, p map[string]any) ([]destructiveTarget, error) {
 	if err := keyDrivePrecheck(a, c, filepath.Dir(cp.Path), p); err != nil {
 		return nil, err
 	}
+	if err := drivePrecheckOp(a, c, p, vol, "", "", cp.Path); err != nil {
+		return nil, err
+	}
 	out := []destructiveTarget{recordTarget(fmt.Sprintf("copy of %s on volume %d", c.Name, vol), cp, "marked superseded, and a new copy is written")}
 	files, err := treeTargets(cp.Path, "replaced by the re-written copy")
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -348,7 +351,7 @@ func init() {
 		targets: writeOverTargets,
 		run: func(a *App, p map[string]any) (any, error) {
 			id, dest := paramInt(p, "id"), paramString(p, "dest_dir")
-			vol := resolveVolume(a, p, dest) // the volume chosen, or the new one asked for
+			vol := resolveVolume(a, p, readDrive(driveFolder(filepath.Join(dest, paramName(a, id))))) // the volume chosen, or the new one asked for
 			if err := sealGuard(a, vol); err != nil {
 				return nil, refuseDestructive(409, "%s", err.Error())
 			}
@@ -372,6 +375,10 @@ func writeOverTargets(a *App, p map[string]any) ([]destructiveTarget, error) {
 		return nil, refuseDestructive(400, "dest_dir required")
 	}
 	if err := keyDrivePrecheck(a, c, dest, p); err != nil {
+		return nil, err
+	}
+	vid, nl, nk := volumeAsked(p)
+	if err := drivePrecheckOp(a, c, p, vid, nl, nk, filepath.Join(dest, c.Name)); err != nil {
 		return nil, err
 	}
 	dir := filepath.Join(dest, c.Name)
@@ -415,7 +422,7 @@ func init() {
 		targets: writeOverTargets,
 		run: func(a *App, p map[string]any) (any, error) {
 			id, dest := paramInt(p, "id"), paramString(p, "dest_dir")
-			vol := resolveVolume(a, p, "") // the volume chosen, or the new one asked for
+			vol := resolveVolume(a, p, readDrive(driveFolder(dest))) // the volume chosen, or the new one asked for
 			if err := sealGuard(a, vol); err != nil {
 				return nil, refuseDestructive(409, "%s", err.Error())
 			}
@@ -425,4 +432,20 @@ func init() {
 			})
 		},
 	}
+}
+
+// paramName is the package's name, "" when there is no such package.
+func paramName(a *App, id int) string {
+	if c := a.Store.Chunk(id); c != nil {
+		return c.Name
+	}
+	return ""
+}
+
+// drivePrecheckOp refuses, before an overwrite or re-write is confirmed, a folder on a
+// drive that is not the volume's, and asks about a drive that cannot be told, unless the
+// request already says confirm_drive (drive_match.go).
+func drivePrecheckOp(a *App, c *Chunk, p map[string]any, vid int, newLabel, newKind, target string) error {
+	confirmed, _ := p["confirm_drive"].(bool)
+	return a.drivePrecheck(vid, newLabel, newKind, driveFolder(target), append(a.sourceFolders(c.CollectionID), c.SrcRoot), confirmed)
 }

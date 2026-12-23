@@ -954,11 +954,16 @@ func (s *Store) SetCopyDriveMark(c *Chunk, volumeID int, path string, unconfirme
 }
 
 // confirmDriveLocked runs when a full check read a copy's ID file and found the copy.
-// A volume with no drive identity on record takes the one read now, and a copy marked
-// "drive not confirmed" on a drive that matches loses the mark. The copy's own ID is the
-// evidence; nothing is guessed from a path.
+//   - A copy marked "drive not confirmed" loses the mark only when the volume has a drive
+//     on record and the drive read is that drive. It never gives the volume a drive: the
+//     copy was never shown to be on it, so what it was read on proves nothing about the
+//     volume.
+//   - A copy that is not marked, on a volume with no drive on record (a volume from before
+//     drive identities), gives the volume the drive read, unless another volume already
+//     holds that drive. The copy's own ID is the evidence; nothing is guessed from a path.
 func (s *Store) confirmDriveLocked(cp *Copy, at CopyAt) {
-	if at.Serial == "" && at.Partition == "" {
+	r := DriveRead{Serial: at.Serial, Part: at.Partition}
+	if !r.known() {
 		return
 	}
 	var vol *Volume
@@ -970,14 +975,21 @@ func (s *Store) confirmDriveLocked(cp *Copy, at CopyAt) {
 	if vol == nil || !drivesApart(vol) {
 		return
 	}
-	if !volumeKnown(vol) {
-		vol.Serial, vol.PartitionID = at.Serial, at.Partition
-		now := time.Now().UTC()
-		vol.DeviceAt = &now
-		cp.DriveUnconfirmed = false
+	if volumeKnown(vol) {
+		if compareDrive(vol, r) == driveSame {
+			cp.DriveUnconfirmed = false
+		}
 		return
 	}
-	if compareDrive(vol, at.Serial, at.Partition) == driveSame {
-		cp.DriveUnconfirmed = false
+	if cp.DriveUnconfirmed {
+		return
 	}
+	for _, v := range s.c.Volumes {
+		if v.ID != vol.ID && compareDrive(v, r) == driveSame {
+			return // another volume is this drive
+		}
+	}
+	vol.Serial, vol.PartitionID = r.Serial, r.Part
+	now := time.Now().UTC()
+	vol.DeviceAt = &now
 }

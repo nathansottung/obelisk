@@ -210,7 +210,11 @@ func (s *itServer) scanPlanBuild(src string, targetGB float64, encrypted bool, p
 }
 
 func (s *itServer) addVolume(label, loc string) int {
-	m := s.obj("POST", "/api/volumes", map[string]any{"label": label, "kind": "HDD", "location": loc})
+	kind := "HDD"
+	if strings.HasPrefix(label, "TAPE") || strings.HasPrefix(label, "LTO") {
+		kind = "TAPE"
+	}
+	m := s.obj("POST", "/api/volumes", map[string]any{"label": label, "kind": kind, "location": loc})
 	// POST /api/volumes returns {volume, detected} (consistent with the GET views).
 	v, ok := m["volume"].(map[string]any)
 	if !ok {

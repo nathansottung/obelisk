@@ -269,8 +269,8 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 	// the volume carries the drive's real serial/model/capacity. Best-effort: a
 	// masked serial or an unmapped mount (network path, optical) changes nothing.
 	if vol != nil {
-		if _, changed := a.resolveVolumeIdentity(vol, mountPath); changed {
-			a.Store.UpdateVolume(vol)
+		if err := a.adoptDrive(vol, mountPath); err != nil {
+			return nil, err
 		}
 	}
 
@@ -511,8 +511,8 @@ func (a *App) AdoptFolder(mountPath string, collectionID, volumeID int, progress
 	}
 	a.Store.BeginBatch()
 	defer endBatchInto(a.Store, &err)
-	if _, changed := a.resolveVolumeIdentity(vol, mountPath); changed {
-		a.Store.UpdateVolume(vol)
+	if err := a.adoptDrive(vol, mountPath); err != nil {
+		return nil, err
 	}
 
 	// Walk and hash the folder read-only, recording what it cannot read (the same

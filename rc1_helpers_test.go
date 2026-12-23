@@ -117,3 +117,14 @@ func confirmDriveForTests(method, path string, body any) any {
 	out["confirm_drive"] = true
 	return out
 }
+
+// confirmedParams is params with confirm_drive set, for a gated operation whose test is not
+// about the drive question.
+func confirmedParams(params map[string]any) map[string]any {
+	out := make(map[string]any, len(params)+1)
+	for k, v := range params {
+		out[k] = v
+	}
+	out["confirm_drive"] = true
+	return out
+}

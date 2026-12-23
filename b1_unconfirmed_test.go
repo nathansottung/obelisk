@@ -169,38 +169,66 @@ func TestDriveConfirm_AppRecordsUnconfirmedCopy(t *testing.T) {
 	})
 }
 
-// A volume with no drive identity takes the one read the next time a full check finds
-// the copy's own ID file on that drive, and the copy then loses its "drive not
-// confirmed" mark. Nothing is filled in from a path: a check that cannot read the drive
-// leaves both as they were.
-func TestDriveConfirm_CopyIDReadFillsIdentityAndClearsTheMark(t *testing.T) {
+// An older volume (no drive identity) with a copy that is not marked takes the drive read
+// the next time a full check finds the copy's own ID file on it. A copy that IS marked
+// "drive not confirmed" never teaches the volume a drive: it was never shown to be on that
+// volume. Nothing is filled in by a check that cannot read the drive.
+func TestDriveConfirm_CopyIDReadFillsIdentityOnlyFromAnUnmarkedCopy(t *testing.T) {
+	for _, marked := range []bool{false, true} {
+		t.Run(map[bool]string{false: "unmarked copy of an older volume", true: "marked copy"}[marked], func(t *testing.T) {
+			onEachEngine(t, func(t *testing.T) {
+				app, _ := newTestApp(t, nativeTools(t))
+				c, _ := privateChunk(t, app, "FILL-PKG", false)
+				v := app.Store.AddVolume(Volume{Label: "Old Drive", Kind: "HDD"}) // from before identities
+				dest := t.TempDir()
+				rc1Folders(t, map[string]rc1Drive{dest: {}})
+				if _, err := app.WriteChunk(c.ID, dest, 0, 0, 0, v.ID, noProg); err != nil {
+					t.Fatal(err)
+				}
+				if !marked { // a copy written before the mark existed
+					app.Store.SetCopyDriveMark(app.Store.Chunk(c.ID), v.ID, app.Store.Chunk(c.ID).Copies[0].Path, false)
+				}
+				// A check that cannot read the drive changes nothing.
+				if _, err := app.VerifyCampaign(dest, VerifyB, noProg); err != nil {
+					t.Fatal(err)
+				}
+				if got := app.Store.Volume(v.ID); got.Serial != "" || got.PartitionID != "" {
+					t.Fatalf("a check that could not read the drive must change nothing: %+v", got)
+				}
+				rc1Folders(t, map[string]rc1Drive{dest: {"SER-OLD", "PART-OLD"}})
+				if _, err := app.VerifyCampaign(dest, VerifyB, noProg); err != nil {
+					t.Fatal(err)
+				}
+				got := app.Store.Volume(v.ID)
+				if marked && (got.Serial != "" || got.PartitionID != "" || !app.Store.Chunk(c.ID).Copies[0].DriveUnconfirmed) {
+					t.Errorf("a marked copy must neither teach the volume a drive nor lose its mark: %+v", got)
+				}
+				if !marked && (got.Serial != "SER-OLD" || got.PartitionID != "PART-OLD") {
+					t.Errorf("an unmarked copy's ID read must give the volume the drive: %+v", got)
+				}
+			})
+		})
+	}
+}
+
+// A marked copy on a volume that HAS a drive on record loses the mark when its ID is read
+// on that drive.
+func TestDriveConfirm_MarkClearsWhenReadOnTheVolumesDrive(t *testing.T) {
 	onEachEngine(t, func(t *testing.T) {
 		app, _ := newTestApp(t, nativeTools(t))
-		c, _ := privateChunk(t, app, "FILL-PKG", false)
-		v := app.Store.AddVolume(Volume{Label: "Old Drive", Kind: "HDD"}) // from before identities
+		c, _ := privateChunk(t, app, "CLEAR-PKG", false)
+		v := app.Store.AddVolume(Volume{Label: "Drive One", Kind: "HDD", Serial: "SER-ONE", PartitionID: "PART-ONE"})
 		dest := t.TempDir()
-		rc1Folders(t, map[string]rc1Drive{dest: {}})
+		rc1Folders(t, map[string]rc1Drive{dest: {}}) // unreadable at write time: marked
 		if _, err := app.WriteChunk(c.ID, dest, 0, 0, 0, v.ID, noProg); err != nil {
 			t.Fatal(err)
 		}
-		// A check that cannot read the drive changes nothing.
+		rc1Folders(t, map[string]rc1Drive{dest: {"SER-ONE", "PART-ONE"}})
 		if _, err := app.VerifyCampaign(dest, VerifyB, noProg); err != nil {
 			t.Fatal(err)
-		}
-		if got := app.Store.Volume(v.ID); got.Serial != "" || got.PartitionID != "" || !app.Store.Chunk(c.ID).Copies[0].DriveUnconfirmed {
-			t.Fatalf("a check that could not read the drive must change nothing: %+v", got)
-		}
-		// The drive reads now.
-		rc1Folders(t, map[string]rc1Drive{dest: {"SER-OLD", "PART-OLD"}})
-		if _, err := app.VerifyCampaign(dest, VerifyB, noProg); err != nil {
-			t.Fatal(err)
-		}
-		got := app.Store.Volume(v.ID)
-		if got.Serial != "SER-OLD" || got.PartitionID != "PART-OLD" {
-			t.Errorf("the volume must take the identity read with the copy's ID: %+v", got)
 		}
 		if cp := app.Store.Chunk(c.ID).Copies[0]; cp.DriveUnconfirmed {
-			t.Errorf("the mark must clear once the copy's ID is read on a known drive: %+v", cp)
+			t.Errorf("the mark must clear once the copy's ID is read on the volume's drive: %+v", cp)
 		}
 	})
 }

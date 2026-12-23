@@ -186,7 +186,7 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	if vol == nil {
 		return nil, fmt.Errorf("volume %d not found", volumeID)
 	}
-	driveUnconfirmed, err := a.checkDriveMatch(volumeID, destDir)
+	driveUnconfirmed, _, err := a.checkDriveMatch(volumeID, driveFolder(destDir), a.sourceFolders(collectionID))
 	if err != nil {
 		return nil, err
 	}
@@ -405,11 +405,9 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		if err != nil {
 			return nil, err
 		}
-		mc, err := a.upsertMirrorChunkAt(collectionID, vol, "", destDir, refs, "mirror", unknown)
-		if err != nil {
+		if _, err := a.upsertMirrorChunkMark(collectionID, vol, "", destDir, refs, "mirror", unknown, &driveUnconfirmed); err != nil {
 			return nil, err
 		}
-		a.Store.SetCopyDriveMark(mc, vol.ID, destDir, driveUnconfirmed)
 	}
 
 	progress(0.96, "refreshing volume inventory sidecar")

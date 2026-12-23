@@ -568,7 +568,7 @@ func sealGuard(app *App, volumeID int) error {
 // resolveVolume returns the volume id for a write/burn/span request: an
 // existing volume_id, or a freshly registered volume from an inline new_volume
 // object, or 0 (which the write path maps to "(unregistered)").
-func resolveVolume(app *App, b map[string]any, dest string) int {
+func resolveVolume(app *App, b map[string]any, dr DriveRead) int {
 	if id := int(f(b, "volume_id")); id > 0 {
 		return id
 	}
@@ -578,8 +578,9 @@ func resolveVolume(app *App, b map[string]any, dest string) int {
 		// A volume made while writing is the drive the folder is on: its identity is
 		// recorded now, as POST /api/volumes does for a mount_path. A drive that does not
 		// report one is left without, and the write asks first (drive_match.go).
-		if strings.TrimSpace(dest) != "" && drivesApart(&nv2) {
-			nv2.Serial, nv2.PartitionID = driveSerialAt(dest), partitionIDAt(dest)
+		// Never the identity of a volume already registered: that drive is counted once.
+		if dr.known() && drivesApart(&nv2) && app.Store.VolumeByIdentity(dr.Serial, dr.Part) == nil {
+			nv2.Serial, nv2.PartitionID = dr.Serial, dr.Part
 		}
 		v := app.Store.AddVolume(nv2)
 		return v.ID
@@ -1270,7 +1271,7 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, fmt.Errorf("path (the drive/folder) required"))
 			return
 		}
-		vol := resolveVolume(app, b, "")
+		vol := resolveVolume(app, b, readDrive(driveFolder(path)))
 		startedOn(w).write(runJob(app, "adopt-folder", "Adopt drive → "+c.Name, func(p func(float64, string)) (map[string]any, error) {
 			return app.AdoptFolder(path, id, vol, p)
 		}))
@@ -1367,6 +1368,7 @@ func api(mux routeRegistrar, app *App) {
 		}
 		// Every destination must be acceptable, or chosen by the user, before any job
 		// starts: one refused or undecided target stops the whole request.
+		targetReads := map[string]DriveRead{}
 		for _, t := range targets {
 			tm, _ := t.(map[string]any)
 			if dest := s(tm, "dest_dir"); strings.TrimSpace(dest) != "" && !destinationGate(w, app, dest) {
@@ -1374,9 +1376,11 @@ func api(mux routeRegistrar, app *App) {
 			}
 			if dest := s(tm, "dest_dir"); strings.TrimSpace(dest) != "" {
 				vid, nl, nk := volumeAsked(tm)
-				if !driveGate(w, app, vid, nl, nk, dest, bl(b, "confirm_drive") || bl(tm, "confirm_drive")) {
+				r, ok := driveGate(w, app, vid, nl, nk, driveFolder(dest), app.sourceFolders(cid), bl(b, "confirm_drive") || bl(tm, "confirm_drive"))
+				if !ok {
 					return
 				}
+				targetReads[dest] = r
 			}
 		}
 		jobs := []map[string]any{}
@@ -1387,7 +1391,7 @@ func api(mux routeRegistrar, app *App) {
 				jsonErr(w, 400, fmt.Errorf("each target needs a dest_dir"))
 				return
 			}
-			vol := resolveVolume(app, tm, dest) // volume_id or inline new_volume
+			vol := resolveVolume(app, tm, targetReads[dest]) // volume_id or inline new_volume
 			if vol <= 0 {
 				jsonErr(w, 400, fmt.Errorf("each target needs a volume_id or new_volume"))
 				return
@@ -1526,10 +1530,14 @@ func api(mux routeRegistrar, app *App) {
 		if normMode(s(b, "mode"), modeVol) == ModeMirror {
 			driveDest = strings.TrimSpace(s(b, "dest_dir"))
 		}
-		if driveDest != "" && !driveGate(w, app, vid, nl, nk, driveDest, bl(b, "confirm_drive")) {
-			return
+		var dr DriveRead
+		if driveDest != "" {
+			var ok bool
+			if dr, ok = driveGate(w, app, vid, nl, nk, driveFolder(driveDest), app.sourceFolders(id), bl(b, "confirm_drive")); !ok {
+				return
+			}
 		}
-		vol := resolveVolume(app, b, driveDest)
+		vol := resolveVolume(app, b, dr)
 		if vol <= 0 {
 			jsonErr(w, 400, fmt.Errorf("volume_id or new_volume required"))
 			return
@@ -2506,16 +2514,20 @@ func api(mux routeRegistrar, app *App) {
 		if !keyDriveGate(w, app, c, dest, keyOpt) {
 			return
 		}
+		// Which drive the folder is on is decided first, so that a write over what is
+		// there (the offer below) has asked about the drive too.
+		vid, nl, nk := volumeAsked(b)
+		dr, ok := driveGate(w, app, vid, nl, nk, driveFolder(filepath.Join(dest, c.Name)), append(app.sourceFolders(c.CollectionID), c.SrcRoot), bl(b, "confirm_drive"))
+		if !ok {
+			return
+		}
 		// What is already at the target is said next, once the folder is decided,
 		// before any job starts. A volume asked for is made only after.
 		if wo := inspectWriteTarget(c, filepath.Join(dest, c.Name)); wo != nil {
 			writeOverResponse(w, wo)
 			return
 		}
-		if vid, nl, nk := volumeAsked(b); !driveGate(w, app, vid, nl, nk, dest, bl(b, "confirm_drive")) {
-			return
-		}
-		vol := resolveVolume(app, b, dest)
+		vol := resolveVolume(app, b, dr)
 		if err := sealGuard(app, vol); err != nil {
 			jsonErr(w, 409, err)
 			return
@@ -2553,7 +2565,7 @@ func api(mux routeRegistrar, app *App) {
 			writeOverResponse(w, wo)
 			return
 		}
-		vol := resolveVolume(app, b, "")
+		vol := resolveVolume(app, b, readDrive(driveFolder(s(b, "dest_dir"))))
 		if err := sealGuard(app, vol); err != nil {
 			jsonErr(w, 409, err)
 			return
@@ -2605,7 +2617,7 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, fmt.Errorf("collection_id required (the archive to adopt into)"))
 			return
 		}
-		vol := resolveVolume(app, b, "")
+		vol := resolveVolume(app, b, readDrive(driveFolder(mount)))
 		if err := sealGuard(app, vol); err != nil {
 			jsonErr(w, 409, err)
 			return

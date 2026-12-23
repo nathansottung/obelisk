@@ -194,6 +194,10 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	}
 	// The medium is decided by where it really is, and every file is written
 	// beneath the folder that was decided about (see outfolder.go).
+	// The tape or drive must be the volume chosen, checked before anything is written.
+	if err := a.checkSpanDrive(volumeID, driveFolder(filepath.Join(destDir, c.Name)), append(a.sourceFolders(c.CollectionID), c.SrcRoot)); err != nil {
+		return nil, err
+	}
 	openOut := a.openOutFolder
 	if over {
 		openOut = a.openOutFolderOver

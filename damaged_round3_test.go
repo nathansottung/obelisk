@@ -30,10 +30,11 @@ func recordOf(r *damageRig) string {
 func TestDamaged_PayloadNotThereChangesNothing(t *testing.T) {
 	was := driveSerialAt
 	defer func() { driveSerialAt = was }()
-	driveSerialAt = func(string) string { return "SER1" }
 	for _, variant := range []string{"folder emptied", "payload deleted"} {
 		for _, given := range []bool{false, true} {
+			driveSerialAt = was
 			r := newDamageRig(t, "NOTHERE-1", 1)
+			driveSerialAt = func(string) string { return "SER1" } // after the rig has written
 			r.vols[0].Serial = "SER1"
 			r.app.Store.UpdateVolume(r.vols[0])
 			d := filepath.Join(r.dirs[0], "NOTHERE-1")

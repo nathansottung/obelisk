@@ -27,6 +27,9 @@ func oldRouteRefused(t *testing.T, app *App, method, path, body string) {
 
 func prepareForTest(t *testing.T, app *App, op string, params map[string]any) *PreparedAction {
 	t.Helper()
+	if (op == "write-over" || op == "rewrite-copy") && params["confirm_drive"] == nil { // as a person answering the drive question would
+		params = confirmedParams(params)
+	}
 	p, err := app.PrepareDestructive(testSession, op, params)
 	if err != nil {
 		t.Fatalf("prepare %s: %v", op, err)

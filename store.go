@@ -3785,6 +3785,12 @@ func (s *Store) NextBarcode(prefix string) string {
 //
 // A superseded copy is always left untouched as history.
 func (s *Store) RecordCopy(c *Chunk, volumeID int, path string, verifiedOK bool) {
+	s.RecordCopyMark(c, volumeID, path, verifiedOK, nil)
+}
+
+// RecordCopyMark is RecordCopy that also sets "drive not confirmed" on the copy it records,
+// in the same save; nil leaves the mark as it is.
+func (s *Store) RecordCopyMark(c *Chunk, volumeID int, path string, verifiedOK bool, unconfirmed *bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
@@ -3815,11 +3821,17 @@ func (s *Store) RecordCopy(c *Chunk, volumeID int, path string, verifiedOK bool)
 	if same >= 0 {
 		cp := &c.Copies[same]
 		cp.Path, cp.LastVerifiedAt, cp.VerifyOK, cp.Repairable = path, &now, &ok, false
+		if unconfirmed != nil {
+			cp.DriveUnconfirmed = *unconfirmed
+		}
 		c.stampCopy(cp)
 		_ = s.save()
 		return
 	}
 	fresh := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, LastVerifiedAt: &now, VerifyOK: &ok}
+	if unconfirmed != nil {
+		fresh.DriveUnconfirmed = *unconfirmed
+	}
 	c.stampCopy(&fresh)
 	c.Copies = append(c.Copies, fresh)
 	_ = s.save()

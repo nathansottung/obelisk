@@ -229,7 +229,7 @@ func overwriteSetup(t *testing.T, tools map[string]string, spanned bool) (app *A
 	t.Helper()
 	app, _ = newTestApp(t, tools)
 	c, _ = privateChunk(t, app, "DUR-KILL-OVER", spanned)
-	vol = app.Store.AddVolume(Volume{Label: "DUR-KILL-02", Kind: "HDD"})
+	vol = app.Store.AddVolume(Volume{Label: "DUR-KILL-02", Kind: map[bool]string{false: "HDD", true: "TAPE"}[spanned]})
 	medium, job = t.TempDir(), "package over"
 	if spanned {
 		medium, job = writeSpanSet(t, app, c.ID, t.TempDir(), "tape", vol.ID)[0], "span over"

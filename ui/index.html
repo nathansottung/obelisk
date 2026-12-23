@@ -868,7 +868,7 @@ function repairAdvice(c){if(!c||c.spanned)return '';
   if(!c.adopted)return ' This package was made without repair files (par2 is 0%), so a new copy would not have them either.';
   return ' Obelisk does not know whether this package has repair files. Restore it to a folder and back those files up as a new package.'}
 // A copy written to a drive Obelisk could not tell apart from other drives says so, wherever it is shown.
-function driveMark(cp){return cp&&cp.drive_unconfirmed?` <span style="color:var(--warn)" title="This drive does not report a serial number, so Obelisk could not check that it is the drive of this volume. Verify the copy to confirm it.">· drive not confirmed</span>`:''}
+function driveMark(cp){return cp&&cp.drive_unconfirmed?` <span style="color:var(--warn)" title="The drive does not report a serial number, or the volume has none on record, so Obelisk could not check that this copy is on the volume's drive. A check that reads this copy's ID on a drive that matches the volume clears it, and so does the next write to this volume whose drive can be checked.">· drive not confirmed</span>`:''}
 function copyVerifyLabel(cp,c){return copyVerifyLabelBase(cp,c)+driveMark(cp)}
 function copyVerifyLabelBase(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEVELS[lvl]||{}).name||lvl;
   // A copy earns credit only once the medium is known to hold its copy ID.
@@ -2961,7 +2961,7 @@ function writeOverOffer(wo,id,op,body){
   const v=d.querySelector('#dwoverify');
   if(v)v.onclick=async()=>{d.close();try{const r=await api('POST',`/api/chunks/${id}/verify`,{dest_dir:body.dest_dir});verifyToast(r);route()}catch(e){toast(e,1)}};
   d.querySelector('#dwoover').onclick=async()=>{d.close();
-    try{let r;if(!(await keyDriveRetry(Object.assign({id},body),async b=>{r=await confirmDestructive(op,b)})))return;if(r){toast('Write started — see Jobs');loc('jobs')}}catch(e){toast(e,1)}};
+    try{let r;if(!(await keyDriveRetry(Object.assign({id},body),async b=>{await driveRetry(b,async()=>{r=await confirmDestructive(op,b)})})))return;if(r){toast('Write started — see Jobs');loc('jobs')}}catch(e){toast(e,1)}};
   d.showModal();
 }
 let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
@@ -3168,7 +3168,7 @@ async function doRewriteCopy(id,vol,label){
     const cp=(c.copies||[]).find(x=>x.volume_id===Number(vol)&&!x.superseded);
     const dir=cp&&cp.path?cp.path.replace(/[\\/][^\\/]*[\\/]?$/,''):'';
     if(dir&&!(await destGate(dir)))return;
-    let r;if(!(await keyDriveRetry({id:Number(id),volume_id:Number(vol)},async b=>{r=await confirmDestructive('rewrite-copy',b)}))||!r)return;
+    let r;if(!(await keyDriveRetry({id:Number(id),volume_id:Number(vol)},async b=>{await driveRetry(b,async()=>{r=await confirmDestructive('rewrite-copy',b)})}))||!r)return;
     toast('Re-write started — see Jobs. When it verifies, the copy is protected again.');loc('jobs')}catch(e){toast(e,1)}}
 
 // Volume kinds: the stored value, and the plain name shown. Stored values never change.

@@ -89,7 +89,7 @@ func TestUnchecked_WritesKeepTheRepairFilesItCameWith(t *testing.T) {
 				t.Run(fmt.Sprintf("%s damaged=%v %s", filepath.Base(from), damaged, how), func(t *testing.T) {
 					f, c, made := uncheckedStaged(t, from, damaged)
 					medium := t.TempDir()
-					vol := f.app.Store.AddVolume(Volume{Label: "NEW", Kind: "HDD"}).ID
+					vol := f.app.Store.AddVolume(Volume{Label: "NEW", Kind: "TAPE"}).ID
 					var err error
 					switch how {
 					case "write":

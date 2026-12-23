@@ -373,7 +373,7 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		return nil, err
 	}
 	// The folder must be on the volume chosen (drive_match.go), checked before anything is written.
-	driveUnconfirmed, err := a.checkDriveMatch(volumeID, destDir)
+	driveUnconfirmed, driveRead, err := a.checkDriveMatch(volumeID, driveFolder(filepath.Join(destDir, c.Name)), append(a.sourceFolders(c.CollectionID), c.SrcRoot))
 	if err != nil {
 		return nil, err
 	}
@@ -405,7 +405,11 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	dest := out.Join(c.Name)
 	prior := priorBuildAt(c, dest) // which build this folder holds, before anything is written
 	prior.Gone = a.goneCopyFolders(c)
-	prior.Serial, prior.Partition = driveSerialAt(dest), partitionIDAt(dest)
+	if driveRead.known() { // read once, before anything was written
+		prior.Serial, prior.Partition = driveRead.Serial, driveRead.Part
+	} else {
+		prior.Serial, prior.Partition = driveSerialAt(dest), partitionIDAt(dest)
+	}
 	prior.DriveUnconfirmed = driveUnconfirmed
 	var need int64
 	entries, _ := os.ReadDir(c.StagedDir)
