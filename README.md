@@ -37,7 +37,7 @@ intact. Where the system does not allow a direct read of the drive, the
 read-back may be answered from the computer's memory instead. Windows reads past
 the cache (it opens the file with `FILE_FLAG_NO_BUFFERING`). macOS turns caching
 off for the file (`F_NOCACHE`), which does not drop pages already cached. Linux
-only asks the kernel to drop the cache, and the kernel may decline. Obelisk also records which physical volume,
+only asks the kernel to drop the cache, and the kernel may decline. Where the file system refuses an uncached read, Obelisk reads normally, which the cache may answer, and the job note says which kind of read it was. Obelisk also records which physical volume,
 in which drawer and which house, each verified copy lives on.
 
 > Not another sync tool. Obelisk is for **cold, offline, decades-long

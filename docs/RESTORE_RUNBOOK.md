@@ -68,7 +68,7 @@ tar -xf PHOTOS-C0003.tar -C /path/to/empty/folder "2025/Smith Wedding/highlights
 ```
 
 Low disk space? Pipe instead of staging the tar:
-`gpg -d PHOTOS-C0003.tar.gpg | tar -x -C /path/to/empty/folder`
+`gpg -d PHOTOS-C0003.tar.gpg | tar -xf - -C /path/to/empty/folder`
 
 Do not use a pipe, or `>` to a file, in Windows PowerShell 5.1: it turns the bytes
 into text and corrupts the data. There, use `gpg -d -o NAME.tar NAME.tar.gpg` and

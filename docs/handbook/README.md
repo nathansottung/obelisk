@@ -28,11 +28,10 @@ Reference:
 
 ## Screenshots
 
-Each guide ends with a **"Screenshots to capture"** checklist naming the images it
-references. All handbook images live in [`../img/`](../img/) using the naming
-pattern `<guide-number>-<step>.png` (for example `03-create-archive.png`). The
-guides are complete and usable without the images; the checklists are a to-do list
-for whoever captures them.
+The guides do not embed screenshots yet. The shots we would like, and the naming
+pattern for them (`<guide-number>-<step>.png`), are listed in
+[`../img/README.md`](../img/README.md). The guides are complete and usable without
+them.
 
 ## For contributors
 
