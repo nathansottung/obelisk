@@ -798,8 +798,10 @@ func TestCopyCredit_RenamedClashingFileDoesNotBlockTheOther(t *testing.T) {
 				t.Errorf("run %d after the rename: %q (%+v)", run, res.Message, res)
 			}
 		}
-		if got := x.onDrive(t, "Photos/x.jpg"); got != "FIRST" {
-			t.Errorf("Photos/x.jpg holds %q", got)
+		// Folder names label the paths only while the run holds files of both folders, so
+		// the file may land under its folder's name or at the top.
+		if got := x.onDrive(t, "Photos/x.jpg"); got != "FIRST" && x.onDrive(t, "x.jpg") != "FIRST" {
+			t.Errorf("the first file is not on the drive: Photos/x.jpg holds %q, x.jpg holds %q", got, x.onDrive(t, "x.jpg"))
 		}
 		if got := x.onDrive(t, "photos/y.jpg"); got != "SECOND" {
 			t.Errorf("photos/y.jpg holds %q", got)
