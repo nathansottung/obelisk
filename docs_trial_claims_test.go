@@ -119,12 +119,14 @@ func TestDocs_NoMissingImages(t *testing.T) {
 func TestDocs_HandRestoreUsesACopy(t *testing.T) {
 	for _, rel := range []string{"docs/handbook/08-getting-files-back.md", "docs/RESTORE_RUNBOOK.md"} {
 		text := docText(t, rel)
+		// Phrases may wrap across lines in the Markdown source.
+		flat := strings.Join(strings.Fields(text), " ")
 		for _, want := range []string{"Keep the original medium unchanged", "whole package folder", "empty folder", "including those this version writes", "tar -xf"} {
-			if !strings.Contains(text, want) {
+			if !strings.Contains(flat, want) {
 				t.Errorf("%s lacks %q", rel, want)
 			}
 		}
-		if !strings.Contains(text, "Work only on that copy") && !strings.Contains(text, "on that copy only") {
+		if !strings.Contains(flat, "Work only on that copy") && !strings.Contains(flat, "on that copy only") {
 			t.Errorf("%s never says to work only on the copy", rel)
 		}
 		// Every tar extraction line must point at a folder with -C.
