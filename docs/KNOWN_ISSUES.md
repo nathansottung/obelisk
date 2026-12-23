@@ -135,7 +135,9 @@ Verify of a mirror made from two or more source folders in one run fails even wh
 
 ## A file edited after it was backed up
 
-A file you edit and scan again can still show as fully protected by the copy of its older version. **Back up changes** with **Everything not fully protected** then skips it. Use **Everything not yet on this volume**, which does copy it.
+Fixed. A copy now counts for a file only when it holds the file's current version, at that file's path. A file you edit and scan again shows as partly protected until its new version is copied, and **Back up changes** copies it under either choice. **Everything not yet on this volume** also no longer skips a file whose bytes match another file's: each file is copied to its own path.
+
+The first run after the upgrade copies files that were wrongly skipped before, and files edited since their last backup change from COMPLETE to PARTIAL. Their older versions stay listed, with where they are. A listing that records no hash (from a very old catalog) still counts for its file, as before.
 
 ## Found while dogfooding, not fixed yet
 

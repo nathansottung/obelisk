@@ -123,6 +123,31 @@ func (s *Store) eachListingLocked(keep func(*Chunk) bool, idsOnly bool, fn func(
 	})
 }
 
+// eachListingHashLocked is eachListingLocked reading each listing's file ID and
+// hash alone: the hash the listing records for that file, which is the file's own
+// when the listing records none of its own (the database engine pins a listing to
+// the file's hash before the file changes). One pass; on the database engine it
+// joins the file only by its key.
+func (s *Store) eachListingHashLocked(keep func(*Chunk) bool, fn func(ch *Chunk, fileID int, hash string) error) error {
+	if s.be == nil {
+		return s.eachListingLocked(keep, false, func(ch *Chunk, ref ChunkFileRef) error { return fn(ch, ref.FileID, ref.Hash) })
+	}
+	byID := map[int]*Chunk{}
+	var ids []int
+	for _, ch := range s.c.Chunks {
+		if keep(ch) {
+			byID[ch.ID] = ch
+			ids = append(ids, ch.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.be.listingHashScan(ids, func(chunkID, fileID int, hash string) error {
+		return fn(byID[chunkID], fileID, hash)
+	})
+}
+
 // listingsOfFilesLocked calls fn for every package listing (Files) that names one
 // of fileIDs, in any package.
 func (s *Store) listingsOfFilesLocked(fileIDs []int, fn func(ch *Chunk, ref ChunkFileRef) error) error {
@@ -582,9 +607,61 @@ func (s *Store) noteOldTapes(c *Chunk, oldSegments []Segment) (added int) {
 	return added
 }
 
-// fileCopiesLocked maps each file listed by the packages keep selects, among those
-// not FAILED, to the verified physical copies its packages have (chunkPhysCopies).
-func (s *Store) fileCopiesLocked(vols map[int]*Volume, locs map[int]*Location, keep func(*Chunk) bool) (map[int]map[string]physCopy, error) {
+// creditKey names one version of one file: a package credits a file only for the
+// version its listing names.
+type creditKey struct {
+	fileID int
+	hash   string
+}
+
+// fileCredits holds the verified physical copies (chunkPhysCopies) credited to each
+// version of each file. Read it with of; a copy counts for a file only when the
+// copy's listing is for that file, at the file's current hash.
+type fileCredits map[creditKey]map[string]physCopy
+
+func (fc fileCredits) add(fileID int, hash string, pcs map[string]physCopy) {
+	k := creditKey{fileID, hash}
+	m := fc[k]
+	if m == nil {
+		m = map[string]physCopy{}
+		fc[k] = m
+	}
+	for sig, pc := range pcs {
+		m[sig] = pc
+	}
+}
+
+// of is the copies that count for f: those of listings that name f at its current
+// hash. A listing with no hash recorded (a legacy or hand-made one, which names no
+// version) counts for whatever f is now, as it did before listings were compared by
+// hash. A file with no hash yet is matched by no listing that has one.
+func (fc fileCredits) of(f *File) map[string]physCopy {
+	cur := fc[creditKey{f.ID, f.Hash}]
+	if f.Hash == "" {
+		return cur
+	}
+	legacy := fc[creditKey{f.ID, ""}]
+	switch {
+	case len(legacy) == 0:
+		return cur
+	case len(cur) == 0:
+		return legacy
+	}
+	m := make(map[string]physCopy, len(cur)+len(legacy))
+	for sig, pc := range legacy {
+		m[sig] = pc
+	}
+	for sig, pc := range cur {
+		m[sig] = pc
+	}
+	return m
+}
+
+// fileCopiesLocked credits each file listed by the packages keep selects, among
+// those not FAILED, with the verified physical copies its packages have
+// (chunkPhysCopies), for the version each listing names. A listing with FileID 0
+// (an adopted or unknown file) credits no catalog file.
+func (s *Store) fileCopiesLocked(vols map[int]*Volume, locs map[int]*Location, keep func(*Chunk) bool) (fileCredits, error) {
 	pcsOf := map[int]map[string]physCopy{}
 	for _, ch := range s.c.Chunks {
 		if ch.Status == "FAILED" || !keep(ch) {
@@ -594,19 +671,14 @@ func (s *Store) fileCopiesLocked(vols map[int]*Volume, locs map[int]*Location, k
 			pcsOf[ch.ID] = pcs
 		}
 	}
-	fileCopies := map[int]map[string]physCopy{}
-	err := s.eachListingLocked(func(ch *Chunk) bool { return pcsOf[ch.ID] != nil }, true, func(ch *Chunk, ref ChunkFileRef) error {
-		m := fileCopies[ref.FileID]
-		if m == nil {
-			m = map[string]physCopy{}
-			fileCopies[ref.FileID] = m
-		}
-		for sig, pc := range pcsOf[ch.ID] {
-			m[sig] = pc
+	credits := fileCredits{}
+	err := s.eachListingHashLocked(func(ch *Chunk) bool { return pcsOf[ch.ID] != nil }, func(ch *Chunk, fileID int, hash string) error {
+		if fileID != 0 {
+			credits.add(fileID, hash, pcsOf[ch.ID])
 		}
 		return nil
 	})
-	return fileCopies, err
+	return credits, err
 }
 
 // PackageRecord returns a copy of a package with both of its listings filled in,

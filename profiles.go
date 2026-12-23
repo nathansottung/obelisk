@@ -506,13 +506,13 @@ func (s *Store) Protection(collectionID int) (ProtectionResult, error) {
 		return di
 	}
 
-	if err := s.eachFileLocked(fileQuery{CollectionID: collectionID, PathsOnly: true}, func(f *File) error {
+	if err := s.eachFileLocked(fileQuery{CollectionID: collectionID, PathsOnly: true, HashToo: true}, func(f *File) error {
 		if f.CollectionID != collectionID {
 			return nil
 		}
 		di := infoFor(f)
 		prof := di.prof
-		dims := dimsFromCopies(fileCopies[f.ID], prof)
+		dims := dimsFromCopies(fileCopies.of(f), prof)
 		st := statusFor(prof, dims)
 		summary[st]++
 		total++
@@ -586,11 +586,14 @@ func (s *Store) fileDimsForCollection(collectionID int) (map[int]fileDims, error
 		return nil, err
 	}
 	prof := s.resolveProfileLocked(collectionID, "")
-	out := make(map[int]fileDims, len(fileCopies))
-	for fid, cps := range fileCopies {
-		out[fid] = dimsFromCopies(cps, prof)
-	}
-	return out, nil
+	out := map[int]fileDims{}
+	err = s.eachFileLocked(fileQuery{CollectionID: collectionID, PathsOnly: true, HashToo: true}, func(f *File) error {
+		if cps := fileCopies.of(f); len(cps) > 0 {
+			out[f.ID] = dimsFromCopies(cps, prof)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // FileStatuses returns the six-status protection verdict for every file in a
@@ -616,7 +619,7 @@ func (s *Store) FileStatuses(collectionID int) (map[int]string, error) {
 		}
 	}
 	out := map[int]string{}
-	if err := s.eachFileLocked(fileQuery{CollectionID: collectionID, PathsOnly: true}, func(f *File) error {
+	if err := s.eachFileLocked(fileQuery{CollectionID: collectionID, PathsOnly: true, HashToo: true}, func(f *File) error {
 		if f.CollectionID != collectionID {
 			return nil
 		}
@@ -632,11 +635,11 @@ func (s *Store) FileStatuses(collectionID int) (map[int]string, error) {
 // fileProtectionLocked derives the six-status + detail + resolved profile for one
 // file, given precomputed volume/copy/folder-path maps. Caller holds s.mu. Shared
 // by the protection view and search so both speak the same six-status language.
-func (s *Store) fileProtectionLocked(f *File, fileCopies map[int]map[string]physCopy, folderPath map[int]string) (string, string, *Profile) {
+func (s *Store) fileProtectionLocked(f *File, fileCopies fileCredits, folderPath map[int]string) (string, string, *Profile) {
 	root := folderPath[f.FolderID]
 	full := filepath.ToSlash(filepath.Join(root, f.RelPath))
 	prof := s.resolveProfileLocked(f.CollectionID, path.Dir(full))
-	dims := dimsFromCopies(fileCopies[f.ID], prof)
+	dims := dimsFromCopies(fileCopies.of(f), prof)
 	st := statusFor(prof, dims)
 	return st, statusDetail(prof, dims, st), prof
 }

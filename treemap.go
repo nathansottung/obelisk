@@ -146,7 +146,7 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 		vols[v.ID] = v
 	}
 	locs := s.locationsMapLocked()
-	fileCopies := map[int]map[string]physCopy{}
+	fileCopies := fileCredits{}
 	// failedFiles: files backed by a chunk copy whose last verify FAILED (VerifyOK
 	// explicitly false). Used only by the "validation" coloring — a verified copy
 	// (fileCopies) still wins, so red marks files whose backups failed a check.
@@ -167,22 +167,13 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 			pcsOf[ch.ID] = pcs
 		}
 	}
-	if err := s.eachListingLocked(func(ch *Chunk) bool { return failedChunk[ch.ID] || pcsOf[ch.ID] != nil }, true,
-		func(ch *Chunk, cf ChunkFileRef) error {
+	if err := s.eachListingHashLocked(func(ch *Chunk) bool { return failedChunk[ch.ID] || pcsOf[ch.ID] != nil },
+		func(ch *Chunk, fileID int, hash string) error {
 			if failedChunk[ch.ID] {
-				failedFiles[cf.FileID] = true
+				failedFiles[fileID] = true
 			}
-			pcs := pcsOf[ch.ID]
-			if pcs == nil {
-				return nil
-			}
-			m := fileCopies[cf.FileID]
-			if m == nil {
-				m = map[string]physCopy{}
-				fileCopies[cf.FileID] = m
-			}
-			for sig, pc := range pcs {
-				m[sig] = pc
+			if pcs := pcsOf[ch.ID]; pcs != nil && fileID != 0 {
+				fileCopies.add(fileID, hash, pcs) // a copy counts for the version it lists
 			}
 			return nil
 		}); err != nil {
@@ -338,7 +329,7 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 			// file whose backup failed a check is red; a hashed-but-unverified file is
 			// neutral; an unhashed one is grey.
 			switch {
-			case len(fileCopies[f.ID]) > 0:
+			case len(fileCopies.of(f)) > 0:
 				st = "VERIFIED"
 			case failedFiles[f.ID]:
 				st = "FAILED"
@@ -356,7 +347,7 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 		} else {
 			fileDir := path.Dir(full)
 			prof := resolve(fileDir)
-			dims := dimsFromCopies(fileCopies[f.ID], prof)
+			dims := dimsFromCopies(fileCopies.of(f), prof)
 			st = statusFor(prof, dims)
 		}
 

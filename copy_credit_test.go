@@ -1,0 +1,334 @@
+//go:build !guionly
+
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// A copy counts for a file only when it holds that file's current version, at that
+// file's path: an edited file is not protected by its old backup, and a file whose
+// bytes equal another file's is still copied to its own path.
+
+type creditFix struct {
+	app  *App
+	coll int
+	vol  int
+	src  string
+	dest string
+}
+
+func newCreditFix(t *testing.T) *creditFix {
+	t.Helper()
+	app := newSetupApp(t)
+	coll := app.Store.AddCollectionKind("Work", ArchiveSourced)
+	if err := app.Store.SetAssignment(coll.ID, "", "single-copy"); err != nil {
+		t.Fatal(err)
+	}
+	vol := app.Store.AddVolume(Volume{Label: "DRIVE-A", Kind: "HDD"})
+	return &creditFix{app: app, coll: coll.ID, vol: vol.ID, src: t.TempDir(), dest: createdForTest(t, app, filepath.Join(t.TempDir(), "mirror"))}
+}
+
+func (x *creditFix) run(t *testing.T, base string) *BackupChangesResult {
+	t.Helper()
+	r, err := x.app.BackupChanges(x.coll, nil, x.vol, base, ModeMirror, x.dest, 0, "", func(float64, string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Failed != 0 || len(r.Collisions) != 0 {
+		t.Fatalf("failed=%d collisions=%v", r.Failed, r.Collisions)
+	}
+	return r
+}
+
+func (x *creditFix) preview(t *testing.T, base string) int {
+	t.Helper()
+	d, err := x.app.BackupDeltaPreview(x.coll, nil, x.vol, base, ModeMirror, x.dest, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d.Files
+}
+
+func (x *creditFix) file(t *testing.T, rel string) *File {
+	t.Helper()
+	for _, f := range testFiles(t, x.app.Store.FilesOf(x.coll)) {
+		if f.RelPath == rel {
+			return f
+		}
+	}
+	t.Fatalf("no file %s", rel)
+	return nil
+}
+
+func (x *creditFix) status(t *testing.T, rel string) string {
+	t.Helper()
+	return noErr[map[int]string](t)(x.app.Store.FileStatuses(x.coll))[x.file(t, rel).ID]
+}
+
+func (x *creditFix) onDrive(t *testing.T, rel string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(x.dest, filepath.FromSlash(rel)))
+	if err != nil {
+		return "<" + err.Error() + ">"
+	}
+	return string(b)
+}
+
+// An edited file is not COMPLETE after its scan; the protection run copies the new
+// version; the status then holds across a reopened catalog, and the old version
+// stays listed with where it is.
+func TestCopyCredit_EditedFileIsNotProtectedByItsOldVersion(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		x := newCreditFix(t)
+		writeFile(t, x.src, "edit.xmp", "version-A")
+		scanInto(t, x.app, x.coll, x.src)
+		x.run(t, BaseVolume)
+		if got := x.status(t, "edit.xmp"); got != StatusComplete {
+			t.Fatalf("after the first backup: %s", got)
+		}
+		writeFile(t, x.src, "edit.xmp", "version-B")
+		scanInto(t, x.app, x.coll, x.src)
+		f := x.file(t, "edit.xmp")
+		if f.Hash != sha256Of("version-B") {
+			t.Fatal("the scan did not record the edit")
+		}
+
+		if got := x.status(t, "edit.xmp"); got == StatusComplete || got == StatusOverComplete {
+			t.Errorf("an edited file shows %s", got)
+		}
+		prot := noErr[ProtectionResult](t)(x.app.Store.Protection(x.coll))
+		if prot.Summary[StatusComplete] != 0 {
+			t.Errorf("the protection tree counts %d complete files: %v", prot.Summary[StatusComplete], prot.Summary)
+		}
+		if n := x.preview(t, BaseProtection); n != 1 {
+			t.Errorf("protection preview offers %d files, want 1", n)
+		}
+		if n := x.preview(t, BaseVolume); n != 1 {
+			t.Errorf("volume preview offers %d files, want 1", n)
+		}
+		if hits, err := x.app.Store.Search(SearchQuery{Text: "edit.xmp", CollectionID: x.coll}); err != nil || len(hits) != 1 || hits[0]["protection_status"] == StatusComplete {
+			t.Errorf("search shows %v (%v)", hits, err)
+		}
+		// The old version is still listed, and located in the package that holds it.
+		vs := noErr[[]FileVersionView](t)(x.app.Store.FileVersions(f.ID))
+		var old *FileVersionView
+		for i := range vs {
+			if vs[i].Hash == sha256Of("version-A") {
+				old = &vs[i]
+			}
+		}
+		if old == nil || old.Current || len(old.Packages) == 0 {
+			t.Errorf("the old version is not listed and located: %+v", vs)
+		}
+
+		r := x.run(t, BaseProtection)
+		if r.Files != 1 || x.onDrive(t, "edit.xmp") != "version-B" {
+			t.Errorf("the run copied %d files; the drive holds %q", r.Files, x.onDrive(t, "edit.xmp"))
+		}
+		if got := x.status(t, "edit.xmp"); got != StatusComplete {
+			t.Errorf("after the run: %s", got)
+		}
+		if n := x.preview(t, BaseProtection) + x.preview(t, BaseVolume); n != 0 {
+			t.Errorf("previews offer %d files after the run", n)
+		}
+		if r := x.run(t, BaseVolume); r.Files != 0 {
+			t.Errorf("an unchanged file was copied again (%d)", r.Files)
+		}
+
+		x.app = reopened(t, x.app, func() {})
+		if got := x.status(t, "edit.xmp"); got != StatusComplete {
+			t.Errorf("after reopening: %s", got)
+		}
+		if n := x.preview(t, BaseProtection) + x.preview(t, BaseVolume); n != 0 {
+			t.Errorf("previews offer %d files after reopening", n)
+		}
+	})
+}
+
+// A file that goes back to the bytes of its backed-up version counts as backed up.
+func TestCopyCredit_FileBackToItsBackedUpVersion(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		x := newCreditFix(t)
+		writeFile(t, x.src, "a.xmp", "version-A")
+		scanInto(t, x.app, x.coll, x.src)
+		x.run(t, BaseVolume)
+		writeFile(t, x.src, "a.xmp", "version-B")
+		scanInto(t, x.app, x.coll, x.src)
+		writeFile(t, x.src, "a.xmp", "version-A")
+		scanInto(t, x.app, x.coll, x.src)
+		if got := x.status(t, "a.xmp"); got != StatusComplete {
+			t.Errorf("status %s", got)
+		}
+		if n := x.preview(t, BaseProtection) + x.preview(t, BaseVolume); n != 0 {
+			t.Errorf("previews offer %d files", n)
+		}
+	})
+}
+
+// A changed file whose new bytes match another file, and a new file with the same
+// bytes, land at their own paths.
+func TestCopyCredit_VolumeBaseCopiesPathsNotJustBytes(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		x := newCreditFix(t)
+		writeFile(t, x.src, "a.xmp", "one")
+		writeFile(t, x.src, "b.xmp", "two")
+		scanInto(t, x.app, x.coll, x.src)
+		x.run(t, BaseVolume)
+		writeFile(t, x.src, "a.xmp", "two")
+		writeFile(t, x.src, "new.xmp", "two")
+		scanInto(t, x.app, x.coll, x.src)
+
+		if n := x.preview(t, BaseVolume); n != 2 {
+			t.Errorf("volume preview offers %d files, want 2", n)
+		}
+		if r := x.run(t, BaseVolume); r.Files != 2 {
+			t.Errorf("copied %d files, want 2", r.Files)
+		}
+		for _, rel := range []string{"a.xmp", "b.xmp", "new.xmp"} {
+			if got := x.onDrive(t, rel); got != "two" {
+				t.Errorf("%s on the drive holds %q", rel, got)
+			}
+		}
+		if n := x.preview(t, BaseVolume) + x.preview(t, BaseProtection); n != 0 {
+			t.Errorf("previews offer %d files after the run", n)
+		}
+		if r := x.run(t, BaseVolume); r.Files != 0 {
+			t.Errorf("a clean rerun copied %d files", r.Files)
+		}
+	})
+}
+
+// Five rounds of new NEF and XMP files, sidecars with the same content in one run and
+// unique content in the other: every path lands with its own bytes.
+func TestCopyCredit_BatchesLandEveryPath(t *testing.T) {
+	const rounds, stems = 3, 40
+	for _, shared := range []bool{false, true} {
+		t.Run(fmt.Sprintf("shared_sidecars_%v", shared), func(t *testing.T) {
+			onEachEngine(t, func(t *testing.T) {
+				x := newCreditFix(t)
+				want := map[string]string{}
+				for r := 1; r <= rounds; r++ {
+					for i := 1; i <= stems; i++ {
+						stem := fmt.Sprintf("Shoot_%02d/IMG_%04d", r, i)
+						raw, xmp := "photo "+stem, "sidecar "+stem
+						if shared {
+							xmp = "same sidecar"
+						}
+						writeFile(t, x.src, stem+".NEF", raw)
+						writeFile(t, x.src, stem+".XMP", xmp)
+						want[stem+".NEF"], want[stem+".XMP"] = raw, xmp
+					}
+					scanInto(t, x.app, x.coll, x.src)
+					x.run(t, BaseVolume)
+				}
+				missing, wrong := 0, 0
+				for rel, body := range want {
+					switch got := x.onDrive(t, rel); {
+					case got == body:
+					case len(got) > 0 && got[0] == '<':
+						missing++
+					default:
+						wrong++
+					}
+				}
+				if missing+wrong != 0 {
+					t.Errorf("of %d paths, %d never landed and %d hold other bytes", len(want), missing, wrong)
+				}
+				if r := x.run(t, BaseVolume); r.Files != 0 {
+					t.Errorf("a clean rerun copied %d files", r.Files)
+				}
+				if n := x.preview(t, BaseVolume) + x.preview(t, BaseProtection); n != 0 {
+					t.Errorf("previews offer %d files after the last round", n)
+				}
+			})
+		})
+	}
+}
+
+// The volume base on a volume of packages: a file whose ID and hash a package there
+// holds is skipped; another file with the same bytes is not, but an adopted listing
+// (no catalog file) that names the bytes still skips them.
+func TestCopyCredit_VolumeBaseOnPackages(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		app := newSetupApp(t)
+		st := app.Store
+		coll := st.AddCollectionKind("Work", ArchiveSourced)
+		src := t.TempDir()
+		writeFile(t, src, "held.txt", "held bytes")
+		writeFile(t, src, "twin.txt", "held bytes")
+		writeFile(t, src, "adopted.txt", "adopted bytes")
+		writeFile(t, src, "other.txt", "other bytes")
+		scanInto(t, app, coll.ID, src)
+		vol := st.AddVolume(Volume{Label: "TAPE-01", Kind: "TAPE"})
+		ids := map[string]*File{}
+		for _, f := range testFiles(t, st.FilesOf(coll.ID)) {
+			ids[f.RelPath] = f
+		}
+		refs := []ChunkFileRef{
+			{FileID: ids["held.txt"].ID, RelPath: "held.txt", SizeBytes: ids["held.txt"].SizeBytes, Hash: ids["held.txt"].Hash},
+			{FileID: 0, RelPath: "adopted.txt", SizeBytes: ids["adopted.txt"].SizeBytes, Hash: ids["adopted.txt"].Hash},
+		}
+		pkg := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "P1", Status: "WRITTEN", MediaKind: "TAPE", Files: refs})
+		st.RecordCopy(pkg, vol.ID, "/p1", true)
+
+		d, err := app.BackupDeltaPreview(coll.ID, nil, vol.ID, BaseVolume, ModePackage, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Files != 2 {
+			t.Errorf("volume preview offers %d files, want twin.txt and other.txt", d.Files)
+		}
+		files, err := app.incrementalDelta(coll.ID, nil, vol.ID, BaseVolume, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]bool{}
+		for _, f := range files {
+			got[f.RelPath] = true
+		}
+		if !got["twin.txt"] || !got["other.txt"] || got["held.txt"] || got["adopted.txt"] {
+			t.Errorf("offered %v", got)
+		}
+	})
+}
+
+// A listing that records no hash names no version: it keeps counting for its file, as
+// it did before listings were compared by hash.
+func TestCopyCredit_ListingWithoutAHashStillCounts(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		app := newSetupApp(t)
+		st := app.Store
+		coll := st.AddCollectionKind("Work", ArchiveSourced)
+		if err := st.SetAssignment(coll.ID, "", "single-copy"); err != nil {
+			t.Fatal(err)
+		}
+		src := t.TempDir()
+		writeFile(t, src, "a.txt", "alpha")
+		writeFile(t, src, "b.txt", "bravo")
+		scanInto(t, app, coll.ID, src)
+		vol := st.AddVolume(Volume{Label: "DRIVE-A", Kind: "HDD"})
+		var a, b *File
+		for _, f := range testFiles(t, st.FilesOf(coll.ID)) {
+			if f.RelPath == "a.txt" {
+				a = f
+			} else {
+				b = f
+			}
+		}
+		pkg := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "P1", Status: "WRITTEN", MediaKind: "HDD",
+			Files: []ChunkFileRef{{FileID: a.ID, RelPath: "a.txt", SizeBytes: a.SizeBytes}, // no hash
+				{FileID: b.ID, RelPath: "b.txt", SizeBytes: b.SizeBytes, Hash: sha256Of("not bravo")}}})
+		st.RecordCopy(pkg, vol.ID, "/p1", true)
+		got := noErr[map[int]string](t)(st.FileStatuses(coll.ID))
+		if got[a.ID] != StatusComplete {
+			t.Errorf("a listing with no hash stopped counting: %s", got[a.ID])
+		}
+		if got[b.ID] == StatusComplete {
+			t.Errorf("a listing of other bytes counts for b.txt")
+		}
+	})
+}

@@ -89,11 +89,11 @@ func normMode(v string, vol *Volume) string {
 	}
 }
 
-// hashesOnVolume is the set of content hashes already recorded as a current copy on
-// a volume, and not in one that failed — the "volume" base subtracts these. claimed
-// also takes failed copies and files held back: whatever some backup has on record.
-func (a *App) hashesOnVolume(volumeID int, claimed bool) (map[string]bool, error) {
-	set := map[string]bool{}
+// onVolumeChunks calls fn for each file listed (Files, and with claimed also
+// UnknownFiles) by a package with a current copy on a volume, and not in one that
+// failed. claimed also takes failed copies and files held back: whatever some backup
+// has on record.
+func (a *App) onVolumeChunks(volumeID int, claimed bool, fn func(r ChunkFileRef)) error {
 	for _, c := range a.Store.Chunks(0) {
 		on := false
 		for _, cp := range c.Copies {
@@ -107,22 +107,58 @@ func (a *App) hashesOnVolume(volumeID int, claimed bool) (map[string]bool, error
 		}
 		listed, err := a.Store.ChunkFiles(c.ID)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if claimed {
 			unknown, err := a.Store.ChunkUnknownFiles(c.ID)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			listed = append(listed, unknown...)
 		}
 		for _, r := range listed {
-			if r.Hash != "" {
-				set[r.Hash] = true
-			}
+			fn(r)
 		}
 	}
-	return set, nil
+	return nil
+}
+
+// hashesOnVolume is the set of content hashes some backup has on record on a volume,
+// failed copies and files held back included: what may be at a path there, whichever
+// file it was backed up as.
+func (a *App) hashesOnVolume(volumeID int) (map[string]bool, error) {
+	set := map[string]bool{}
+	err := a.onVolumeChunks(volumeID, true, func(r ChunkFileRef) {
+		if r.Hash != "" {
+			set[r.Hash] = true
+		}
+	})
+	return set, err
+}
+
+// fileVersion is one version of one catalog file.
+type fileVersion struct {
+	fileID int
+	hash   string
+}
+
+// versionsOnVolume is what the "volume" base subtracts: the versions of files
+// already recorded as a current copy on a volume, and not in one that failed. A file
+// is on the volume only as the version a listing names, so a file whose bytes equal
+// another file's is still copied. A listing of no catalog file (an adopted one)
+// names bytes only, so those count by hash for any file.
+func (a *App) versionsOnVolume(volumeID int) (versions map[fileVersion]bool, adopted map[string]bool, err error) {
+	versions, adopted = map[fileVersion]bool{}, map[string]bool{}
+	err = a.onVolumeChunks(volumeID, false, func(r ChunkFileRef) {
+		switch {
+		case r.Hash == "":
+		case r.FileID == 0:
+			adopted[r.Hash] = true
+		default:
+			versions[fileVersion{r.FileID, r.Hash}] = true
+		}
+	})
+	return versions, adopted, err
 }
 
 // incrementalDelta computes the delta file set for a base over a collection, scoped
@@ -173,11 +209,13 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 			return st != StatusComplete && st != StatusOverComplete
 		}
 	default: // volume
-		onVol, err := a.hashesOnVolume(volumeID, false)
+		onVol, adopted, err := a.versionsOnVolume(volumeID)
 		if err != nil {
 			return nil, err
 		}
-		eligible = func(f *File) bool { return f.Hash == "" || !onVol[f.Hash] }
+		eligible = func(f *File) bool {
+			return f.Hash == "" || !onVol[fileVersion{f.ID, f.Hash}] && !adopted[f.Hash]
+		}
 	}
 
 	var out []*File

@@ -16,6 +16,10 @@ Milestone order (see D120 in [DECISIONS.md](DECISIONS.md)):
 4. **M4 Tape** — the user sets the RAM buffer size; writing pauses to refill at each wrap if LTFS allows it, otherwise at a low-buffer mark; stops and speed are measured.
 5. **M5 Encryption** — [#45](https://github.com/nathansottung/obelisk/pull/45), then the key test, then [#43](https://github.com/nathansottung/obelisk/issues/43).
 
+## Upgrade notes
+
+- **Edited files and copy credit.** A copy counts for a file only when it holds the file's current version, at its path. After the upgrade, files edited since their last backup change from COMPLETE to PARTIAL, and the first "Back up changes" run copies files that were wrongly skipped (a file whose bytes matched another file's, or a changed file). This is expected; the older versions stay listed. See [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
 Work done and open, item by item. Phases match [ROADMAP.md](ROADMAP.md). Known defects are
 tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS.md).
 
