@@ -3,14 +3,98 @@
 ## Status
 
 Obelisk is pre-release. A full review in November 2026 found data-safety
-problems. Do not trust it with your only copy of anything until a beta is
-published.
+problems. Do not trust it with your only copy of anything. v0.9.2-beta.1 is a
+test build: use it on copies, and keep your originals and another backup.
 
 Sign-in keeps out other accounts on the PC and web pages. It does not keep out
 programs running under your own account, or an administrator.
 
 Download links open with a normal click or a middle-click. "Save link as" does
 not work.
+
+## Found in v0.9.2-beta.1
+
+v0.9.2-beta.1 is a test build. **Use it on copies, and keep your originals and another backup.**
+
+The release build was run from first launch to restore, with faults added on purpose. Restore held up: all 387 test files came back byte for byte, and a damaged package was caught. But some screens claim more than is true, and discs are not ready. Here is what turned up, and what to do until each is fixed. The numbers match the pinned issue and the release page.
+
+*How this was tested: the Linux x64 release build, in a browser, with made-up files and virtual drives. Windows, real drives and real discs were not part of this run. Item 7 is from the names in the disc image, and item 9 from ImgBurn users' reports; neither was seen on a Windows PC.*
+
+### Check these before you trust a copy
+
+**1. A copy can be recorded on the wrong drive.**
+Obelisk does not check that the drive you write to is the volume you picked. If the drive is unplugged, or the folder is on another disk, the copy goes where the path leads and still counts as verified on the volume you named. Two copies on one drive can count as two.
+*Until fixed:* open the drive in your file manager before each write, and check that the new package folder is on it. If the write window says "This is the same disk as your original files", stop.
+
+**2. An edited file can keep credit from its old version**, and **3. a renamed file can show "no backup" when it has one.**
+Both are fixed on main by [#128](https://github.com/nathansottung/obelisk/pull/128), after this build: a copy now counts for a file only when it holds the file's current bytes.
+*In v0.9.2-beta.1:* after a rescan, open **Review changes…** and back up everything marked "needs backup". A renamed file is listed there under Moved, with its old name; search for the old name to see its copies.
+
+**4. Planning during a scan packs only part of the archive.**
+The plan takes the files scanned so far and says nothing. In the test it packed 75 of 388. Home does list the rest as having no backup.
+*Until fixed:* wait until the scan says COMPLETED on Jobs, then plan.
+
+### Discs (Blu-ray and DVD)
+
+**Don't rely on disc backups yet.** No disc has been burned and restored on real hardware with this build. These turned up with a stand-in burner that wrote real disc images.
+
+**5. A good disc can be marked "not burned".**
+The suggested xorriso command ejects the disc, and Obelisk tries to read it back at once, before the drive can load it again. The burn is then marked failed, and the page says "That disc was not burned", even when the disc is fine.
+*Until fixed:* leaving `-eject` off the end of the burn command may help; it has not been tried on a real drive. Don't throw away a "failed" disc before you have looked at it.
+
+**6. A disc marked failed can't be put right.**
+**Verify a medium…** can read it and find it good, but the copy still gets no credit. **Retry failed discs** burns a new blank.
+*Until fixed:* there is no way round this. The files on the disc are still good to restore by hand.
+
+**7. Discs from the suggested xorriso command show changed names on Windows.**
+Windows does not read the kind of long names that command writes. `Name.tar.vol000+200.par2` becomes `NAME_TAR_VOL000_.PAR`, so the steps in `RESTORE.txt` don't match the disc.
+*Until fixed:* add `-joliet on` before `-map`. Discs already burned can be read with their real names on Linux.
+
+**8. Long package names stop xorriso.**
+A disc label may have at most 32 characters. A longer package name makes the burn fail before it starts.
+*Until fixed:* use a short archive name.
+
+**9. Big packages on discs are not proven on Windows.**
+A full Blu-ray holds one file far larger than 4 GB. The suggested ImgBurn command does not choose a disc format that allows this, and ImgBurn may stop and ask.
+*Until fixed:* watch the first burn, and choose UDF if ImgBurn asks.
+
+### Messages and searches that mislead
+
+**10. Failed jobs don't show on Home.** In Guided view, Jobs is not in the menu either. *Until fixed:* switch to **Standard** and look at Jobs after each write.
+
+**11. New files found by a rescan have no type or capture date.** Searching for Originals, or by date, can miss them. *Until fixed:* search by name.
+
+**12. Two copy goals.** Home uses your archive's profile (3 copies by default). Packages uses the number in Settings (2 by default). *Until fixed:* go by Home.
+
+**13. An unencrypted package may say "decrypt round-trip".** Nothing was encrypted. The content check beside it is real.
+
+**14. "Recognized backups" can praise a drive that holds only a few files,** or one with a failed copy. *Until fixed:* go by the Health list.
+
+**15. Skipped files are not mentioned after a scan.** Folder links are skipped, and the scan says only how many files it did record.
+
+**16. Dates are in UTC,** so an evening job can show tomorrow's date.
+
+### Slow or awkward
+
+**17. Every rescan reads every file in full.** On a large archive this can take a day or more.
+
+**18. A running job can't be stopped or resumed.** If a write is cut off, the half copy gets no credit, but a hidden `.obelisk-stage` folder can stay on the drive.
+
+**19. The first launch needs a flag.** On Windows, use `Start Obelisk.cmd`. On Linux and Mac, add `-init-config` the first time only.
+
+**20. On Linux, another program can block writes.** The message says the destination "is busy". Wait and try again.
+
+### Not ready
+
+Encryption, tape, Mac as the writing machine, and Docker. See the [release notes](../RELEASE-NOTES-0.9.2.md).
+
+### What comes next
+
+The next goal is a release candidate that does three things well: hard drives, flash drives and discs. Items 1 and 4 to 9 come first. The plan is in [handoff/RC1.md](handoff/RC1.md).
+
+### Reporting a problem
+
+Say what you did, what you expected and what you saw, with your system and the version shown at the top left. **Leave out file names, folder paths and keys.**
 
 ## Fixed on main
 
