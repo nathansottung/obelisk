@@ -16,7 +16,7 @@ not work.
 
 v0.9.2-beta.1 is a test build. **Use it on copies, and keep your originals and another backup.**
 
-The release build was run from first launch to restore, with faults added on purpose. Restore held up: all 387 test files came back byte for byte, and a damaged package was caught. But some screens claim more than is true, and discs are not ready. Here is what turned up, and what to do until each is fixed. The numbers match the pinned issue and the release page.
+The release build was run from first launch to restore, with faults added on purpose. Restore held up: all 387 test files came back byte for byte, and a damaged package was caught. But some screens claim more than is true, and discs are not ready. Here is what turned up, and what to do until each is fixed.
 
 *How this was tested: the Linux x64 release build, in a browser, with made-up files and virtual drives. Windows, real drives and real discs were not part of this run. Item 7 is from the names in the disc image, and item 9 from ImgBurn users' reports; neither was seen on a Windows PC.*
 
@@ -28,7 +28,7 @@ Obelisk does not check that the drive you write to is the volume you picked. If 
 
 **2. An edited file can keep credit from its old version**, and **3. a renamed file can show "no backup" when it has one.**
 Both are fixed on main by [#128](https://github.com/nathansottung/obelisk/pull/128), after this build: a copy now counts for a file only when it holds the file's current bytes.
-*In v0.9.2-beta.1:* after a rescan, open **Review changes…** and back up everything marked "needs backup". A renamed file is listed there under Moved, with its old name; search for the old name to see its copies.
+*In v0.9.2-beta.1:* after a rescan, open **Review changes…** and back up everything marked "needs backup". Then check each edited file with SHA-256, as in [A file edited after it was backed up](#a-file-edited-after-it-was-backed-up): **Back up changes** can still skip it on this build. A renamed file is listed there under Moved, with its old name; search for the old name to see its copies.
 
 **4. Planning during a scan packs only part of the archive.**
 The plan takes the files scanned so far and says nothing. In the test it packed 75 of 388. Home does list the rest as having no backup.

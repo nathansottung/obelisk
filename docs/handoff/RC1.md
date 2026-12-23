@@ -3,7 +3,7 @@
 *Written 11:32 PM EST, December 22, 2026, against `main` @ `4d8b26f` (tag `v0.9.2-beta.1`).*
 *For Claude Code sessions working toward the release candidate. Repo: github.com/nathansottung/obelisk.*
 
-*Added to the repo on December 23, 2026. Section 1, the opening prompt, is left out. Since this was written, step 0 wording ([#127](https://github.com/nathansottung/obelisk/pull/127)) and B2, copy credit by content ([#128](https://github.com/nathansottung/obelisk/pull/128)), have merged. #128 credits only the file a listing names, or a file at that path with those bytes, not every file with the same hash.*
+*Added to the repo on December 23, 2026. Section 1, the opening prompt, is left out. Since this was written, step 0 wording ([#127](https://github.com/nathansottung/obelisk/pull/127)) and B2, copy credit by content ([#128](https://github.com/nathansottung/obelisk/pull/128)), have merged. #128 credits a copy to every file in the archive whose current hash and size its listing holds.*
 
 **Goal: a release candidate that reliably backs up to, checks, and restores from hard drives, flash drives and optical discs, unencrypted, on Windows.**
 
@@ -174,7 +174,7 @@ Recommend **ImgBurn as the Windows default**. xorriso is awkward to get on Windo
 | M18 | The same deliberate delete or rename returns on every rescan | the Drift page | "I meant to do that" records it (D121) |
 | M19 | A link to a file can stop a package building (**read**, from the December audit) | `tarpkg.go` | Skipped and named at scan, or stored. Never a build that fails late |
 
-**Can wait past the release candidate:** the 6-page menu, the new Home, Protect a folder as one flow, schedules, alerts, installers, the Linux lock on `/` (`acquireDestLease` in `destpolicy_linux.go`), phone layout. The review document covers them. If B1, M12, M13 and M15 are done well, the first run is already much shorter.
+**Can wait past the release candidate:** the 6-page menu, the new Home, Protect a folder as one flow, schedules, alerts, installers, the Linux lock on `/` (`acquireDestLease` in `destpolicy_linux.go`), phone layout. The UI/UX review document, which is not in the repo, covers them. If B1, M12, M13 and M15 are done well, the first run is already much shorter.
 
 ---
 
