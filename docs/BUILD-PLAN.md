@@ -1,6 +1,6 @@
 # Build plan
 
-What is left to build, in order. It follows the milestone order in D120 ([DECISIONS.md](DECISIONS.md)) and the items in [ROADMAP.md](ROADMAP.md). It does not replace either. Where a row has no ruling, it says "no ruling yet" and does not guess.
+What is left to build, in order. It follows the milestone order in D120, changed by D124 ([DECISIONS.md](DECISIONS.md)) and the items in [ROADMAP.md](ROADMAP.md). It does not replace either. Where a row has no ruling, it says "no ruling yet" and does not guess.
 
 - Scope documents (what each feature does, before it is built): [scope/README.md](scope/README.md).
 - Reviews of the code, with what is still open: [review/README.md](review/README.md).

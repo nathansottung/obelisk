@@ -3,18 +3,19 @@
 ## Current work
 
 - **Phase** — Safety work before the beta
-- **Next** — what is left of M1 and M2, with the problems found while dogfooding (M3). Encryption ([#45](https://github.com/nathansottung/obelisk/pull/45)) is last.
+- **Next** — the release candidate (D124 in [DECISIONS.md](DECISIONS.md)): hard drives, flash drives and discs, unencrypted, on Windows. The plan is in [handoff/RC1.md](handoff/RC1.md). Tape and encryption come after it.
 - **Required before the beta** — recognise a put-away keystore drive ([#43](https://github.com/nathansottung/obelisk/issues/43)). It is now the last step of M5 Encryption. Which milestone ships as the beta is not decided.
 - **In review** — [open pull requests](https://github.com/nathansottung/obelisk/pulls)
 - **Finished runs** — [RUNLOG.md](RUNLOG.md)
 
-Milestone order (see D120 in [DECISIONS.md](DECISIONS.md)):
+Milestone order (see D120 and D124 in [DECISIONS.md](DECISIONS.md)):
 
 1. **M1 Catalog** — survives crashes, restores on a clean machine, never overstates a copy. The durable-write, clean-machine recovery and copy-credit fixes are merged ([#72](https://github.com/nathansottung/obelisk/pull/72), [#74](https://github.com/nathansottung/obelisk/pull/74), [#80](https://github.com/nathansottung/obelisk/pull/80) to [#83](https://github.com/nathansottung/obelisk/pull/83)). What is left is in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 2. **M2 Core loop, unencrypted** — inventory, archive (tar and par2), hash check, find, full restore. Every screen reads the same copy record.
 3. **M3 Dogfood on several machines**, including a Mac and Docker — one drive written on one machine, read and restored on the others. Started: the laptop steps have run in part, see [DOGFOOD.md](DOGFOOD.md).
-4. **M4 Tape** — the user sets the RAM buffer size; writing pauses to refill at each wrap if LTFS allows it, otherwise at a low-buffer mark; stops and speed are measured.
-5. **M5 Encryption** — [#45](https://github.com/nathansottung/obelisk/pull/45), then the key test, then [#43](https://github.com/nathansottung/obelisk/issues/43).
+4. **Release candidate** — hard drives, flash drives and discs, unencrypted, on Windows ([handoff/RC1.md](handoff/RC1.md)).
+5. **M4 Tape** — the user sets the RAM buffer size; writing pauses to refill at each wrap if LTFS allows it, otherwise at a low-buffer mark; stops and speed are measured.
+6. **M5 Encryption** — [#45](https://github.com/nathansottung/obelisk/pull/45), then the key test, then [#43](https://github.com/nathansottung/obelisk/issues/43).
 
 Work done and open, item by item. Phases match [ROADMAP.md](ROADMAP.md). Known defects are
 tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS.md).
@@ -77,6 +78,9 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
 | Do not require a last percentage from par2 in the progress test | Platform | In review | [#97](https://github.com/nathansottung/obelisk/pull/97) | 2026-12-21 |
 | Wording: the README, handbook and a few screen texts say only what the program does today; the missing screenshot embeds are removed; the known issues list is extended | Safety | Merged | [#127](https://github.com/nathansottung/obelisk/pull/127) | 2026-12-23 |
 | Copy credit by content: a copy counts for a file only when it holds the file's current bytes; restore and search find a renamed file's copies in a package; Back up changes, with Everything not yet on this volume, picks files by path | Safety | Merged | [#128](https://github.com/nathansottung/obelisk/pull/128) | 2026-12-23 |
+| Known issues found in the beta build test, the release candidate handoff, stale lines in the release notes, build plan and README; status for the wording and copy credit work | Safety | Merged | [#129](https://github.com/nathansottung/obelisk/pull/129), [#130](https://github.com/nathansottung/obelisk/pull/130) | 2026-12-23 |
+| Handoff note: the release workflow is on, and a pushed tag publishes | Platform | Merged | [#126](https://github.com/nathansottung/obelisk/pull/126) | 2026-12-23 |
+| Owner rulings D124 (release candidate before tape and encryption) and D125 (a drive that cannot be identified) | Safety | In review | this PR | 2026-12-23 |
 
 ## Branches kept, not merged
 
