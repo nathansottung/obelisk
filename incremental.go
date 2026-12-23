@@ -156,18 +156,21 @@ type adoptedAt struct {
 // which goes by content: a renamed file counts as protected, but a mirror copies it
 // again to its new path. A listing of no catalog file (an adopted one) names a path
 // and bytes, and counts for a file of the same archive at that path with those bytes.
-func (a *App) versionsOnVolume(volumeID int) (versions map[fileVersion]bool, adopted map[adoptedAt]bool, err error) {
-	versions, adopted = map[fileVersion]bool{}, map[adoptedAt]bool{}
+// content is every (archive, hash, size) the volume holds under any path.
+func (a *App) versionsOnVolume(volumeID int) (versions map[fileVersion]bool, adopted map[adoptedAt]bool, content map[contentKey]bool, err error) {
+	versions, adopted, content = map[fileVersion]bool{}, map[adoptedAt]bool{}, map[contentKey]bool{}
 	err = a.onVolumeChunks(volumeID, false, func(c *Chunk, r ChunkFileRef) {
 		switch {
 		case r.Hash == "":
 		case r.FileID == 0:
+			content[contentKey{c.CollectionID, r.Hash, r.SizeBytes}] = true
 			adopted[adoptedAt{c.CollectionID, filepath.ToSlash(r.RelPath), r.Hash}] = true
 		default:
 			versions[fileVersion{r.FileID, r.Hash}] = true
+			content[contentKey{c.CollectionID, r.Hash, r.SizeBytes}] = true
 		}
 	})
-	return versions, adopted, err
+	return versions, adopted, content, err
 }
 
 // incrementalDelta computes the delta file set for a base over a collection, scoped
@@ -218,7 +221,7 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 			return st != StatusComplete && st != StatusOverComplete
 		}
 	default: // volume
-		onVol, adopted, err := a.versionsOnVolume(volumeID)
+		onVol, adopted, _, err := a.versionsOnVolume(volumeID)
 		if err != nil {
 			return nil, err
 		}
@@ -447,15 +450,44 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	}
 
 	refs := make([]ChunkFileRef, 0, len(files))
-	mrels := make([]string, len(files))
-	for i, f := range files {
-		mrels[i] = f.RelPath
-		if multi {
-			mrels[i] = label[f.FolderID] + "/" + f.RelPath
+	pathsOf := func() []string {
+		out := make([]string, len(files))
+		for i, f := range files {
+			out[i] = f.RelPath
+			if multi {
+				out[i] = label[f.FolderID] + "/" + f.RelPath
+			}
 		}
+		return out
 	}
+	mrels := pathsOf()
 	// Two files that would land at one path: neither is copied or credited.
 	shared := collidingPaths(mrels)
+	if len(shared) > 0 {
+		// A file of the clash whose exact bytes the drive already holds (under another
+		// path, as after a rename the catalog has not dropped the old name of) is not
+		// one of the clash: its content is there and counts as backed up. This is what
+		// lets the other file be copied, as it was when the base went by content.
+		_, _, held, herr := a.versionsOnVolume(vol.ID)
+		if herr != nil {
+			return nil, herr
+		}
+		kept := files[:0:0]
+		for i, f := range files {
+			if !(shared[i] && held[contentKey{collectionID, f.Hash, f.SizeBytes}] && f.Hash != "") {
+				kept = append(kept, f)
+			}
+		}
+		if len(kept) < len(files) {
+			files = kept
+			totalBytes = 0
+			for _, f := range files {
+				totalBytes += f.SizeBytes
+			}
+			mrels = pathsOf()
+			shared = collidingPaths(mrels)
+		}
+	}
 	// Nor is a file whose path the destination already holds, unless what is
 	// there is this same file's earlier copy (its recorded hash): an earlier
 	// run's copy of another file (folder labels can shift between runs) or

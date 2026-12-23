@@ -756,3 +756,40 @@ func TestCopyCredit_RestorePrefersAPackageToAMirror(t *testing.T) {
 		}
 	})
 }
+
+// Two files share a path, then one is renamed and the catalog still holds its old
+// name. The renamed file is copied; the old name, whose bytes the drive now holds, is
+// not one of the clash, so the other file is copied too, and nothing is warned of.
+func TestCopyCredit_RenamedClashingFileDoesNotBlockTheOther(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		x := newCreditFix(t)
+		a, b := filepath.Join(t.TempDir(), "Photos"), filepath.Join(t.TempDir(), "photos")
+		writeFile(t, a, "x.jpg", "FIRST")
+		writeFile(t, b, "x.jpg", "SECOND")
+		scanInto(t, x.app, x.coll, a)
+		scanInto(t, x.app, x.coll, b)
+		first, err := x.app.BackupChanges(x.coll, nil, x.vol, BaseVolume, ModeMirror, x.dest, 0, "", noProg)
+		if err != nil || first.Files != 0 || len(first.Collisions) != 2 {
+			t.Fatalf("the clash: %+v (%v)", first, err)
+		}
+		if err := os.Rename(filepath.Join(b, "x.jpg"), filepath.Join(b, "y.jpg")); err != nil {
+			t.Fatal(err)
+		}
+		scanInto(t, x.app, x.coll, b)
+		var res *BackupChangesResult
+		for range 2 {
+			if res, err = x.app.BackupChanges(x.coll, nil, x.vol, BaseVolume, ModeMirror, x.dest, 0, "", noProg); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(res.Collisions) != 0 || res.Failed != 0 {
+			t.Errorf("after the rename and two runs: %+v", res)
+		}
+		if got := x.onDrive(t, "Photos/x.jpg"); got != "FIRST" {
+			t.Errorf("Photos/x.jpg holds %q", got)
+		}
+		if got := x.onDrive(t, "photos/y.jpg"); got != "SECOND" {
+			t.Errorf("photos/y.jpg holds %q", got)
+		}
+	})
+}
