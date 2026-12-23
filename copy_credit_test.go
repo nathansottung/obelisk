@@ -897,7 +897,7 @@ func TestCopyCredit_OfflineSourceIsNotReadAsGone(t *testing.T) {
 
 // In a folder with many candidates the folder is read once; the live files are still
 // offered and only those that have gone are skipped.
-func TestCopyCredit_GoneFilesInABigFolderAreTelledFromLiveOnes(t *testing.T) {
+func TestCopyCredit_GoneFilesInABigFolderAreToldFromLiveOnes(t *testing.T) {
 	onEachEngine(t, func(t *testing.T) {
 		x := newCreditFix(t)
 		writeFile(t, x.src, "sub/a.xmp", "same bytes")
