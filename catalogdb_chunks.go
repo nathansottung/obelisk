@@ -168,6 +168,45 @@ func (b *dbBackend) unlinkedListings(hashes []string, fn func(chunkID int, ref C
 	return rows.Err()
 }
 
+// listingsOfHash calls fn for every Files listing that holds the bytes hash: one
+// that records it, and one that records none of its own and follows a file that holds
+// it. Two index lookups, never a scan of the listings.
+func (b *dbBackend) listingsOfHash(hash string, fn func(chunkID int, ref ChunkFileRef) error) error {
+	raw, ok := hashBytes(hash)
+	if !ok {
+		return nil
+	}
+	c, err := b.conn()
+	if err != nil {
+		return err
+	}
+	for _, where := range []string{
+		`cf.list = 0 AND cf.sha256 = ?`,
+		`cf.list = 0 AND cf.sha256 IS NULL AND cf.file_id IN (SELECT id FROM file WHERE sha256 = ?)`,
+	} {
+		rows, err := c.Query(chunkListingSelect+` WHERE `+where+` ORDER BY cf.chunk_id, cf.ord`, raw)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			chunkID, ref, err := scanListing(rows)
+			if err == nil {
+				err = fn(chunkID, ref)
+			}
+			if err != nil {
+				rows.Close()
+				return err
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // listingHashScan calls fn for every Files listing of the packages chunkIDs with
 // its file ID and the hash and size it records: its own, or the file's when it has
 // none of its own (a listing with no hash of its own and a zero-length one are told

@@ -179,6 +179,40 @@ func (s *Store) listingsOfFilesLocked(fileIDs []int, fn func(ch *Chunk, ref Chun
 	})
 }
 
+// listingsOfContentLocked calls fn for every Files listing, of any file or none, in a
+// package of archive collectionID that holds the bytes hash with the size size. A
+// listing that records no hash never matches.
+func (s *Store) listingsOfContentLocked(collectionID int, hash string, size int64, fn func(ch *Chunk, ref ChunkFileRef) error) error {
+	if hash == "" {
+		return nil
+	}
+	if s.be == nil {
+		for _, ch := range s.c.Chunks {
+			if ch.CollectionID != collectionID {
+				continue
+			}
+			for _, ref := range ch.Files {
+				if ref.Hash == hash && ref.SizeBytes == size {
+					if err := fn(ch, ref); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
+	}
+	byID := map[int]*Chunk{}
+	for _, ch := range s.c.Chunks {
+		byID[ch.ID] = ch
+	}
+	return s.be.listingsOfHash(hash, func(chunkID int, ref ChunkFileRef) error {
+		if ch := byID[chunkID]; ch != nil && ch.CollectionID == collectionID && ref.Hash == hash && ref.SizeBytes == size {
+			return fn(ch, ref)
+		}
+		return nil
+	})
+}
+
 // unlinkedListingsLocked calls fn for every Files listing that names no file
 // (FileID 0, as a package adopted from a medium's manifest lists them) and holds
 // one of hashes.

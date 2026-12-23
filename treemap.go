@@ -150,7 +150,7 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 	// failedFiles: files backed by a chunk copy whose last verify FAILED (VerifyOK
 	// explicitly false). Used only by the "validation" coloring — a verified copy
 	// (fileCopies) still wins, so red marks files whose backups failed a check.
-	failedFiles := map[int]bool{}
+	failedFiles := map[creditFileKey]bool{} // by file and the hash the failed copy lists, like a verified copy
 	failedChunk := map[int]bool{}
 	pcsOf := map[int]map[string]physCopy{}
 	for _, ch := range s.chunksLocked() {
@@ -170,7 +170,7 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 	if err := s.eachListingHashLocked(func(ch *Chunk) bool { return failedChunk[ch.ID] || pcsOf[ch.ID] != nil },
 		func(ch *Chunk, fileID int, hash string, size int64) error {
 			if failedChunk[ch.ID] {
-				failedFiles[fileID] = true
+				failedFiles[creditFileKey{fileID, hash}] = true
 			}
 			if pcs := pcsOf[ch.ID]; pcs != nil {
 				fileCopies.add(ch.CollectionID, fileID, hash, size, pcs) // a copy counts for the content it lists
@@ -331,7 +331,7 @@ func (s *Store) levelAggregate(collectionID int, dirPath, colorBy string) ([]*tr
 			switch {
 			case len(fileCopies.of(f)) > 0:
 				st = "VERIFIED"
-			case failedFiles[f.ID]:
+			case failedFiles[creditFileKey{f.ID, f.Hash}] || failedFiles[creditFileKey{f.ID, ""}]:
 				st = "FAILED"
 			case f.Hash != "":
 				st = "HASHED"

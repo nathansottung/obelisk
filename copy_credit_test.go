@@ -202,8 +202,8 @@ func TestCopyCredit_VolumeBaseCopiesPathsNotJustBytes(t *testing.T) {
 	})
 }
 
-// Five rounds of new NEF and XMP files, sidecars with the same content in one run and
-// unique content in the other: every path lands with its own bytes.
+// Three rounds of 40 new NEF and XMP files, sidecars with the same content in one run
+// and unique content in the other: every path lands with its own bytes.
 func TestCopyCredit_BatchesLandEveryPath(t *testing.T) {
 	const rounds, stems = 3, 40
 	for _, shared := range []bool{false, true} {
@@ -251,7 +251,8 @@ func TestCopyCredit_BatchesLandEveryPath(t *testing.T) {
 
 // The volume base on a volume of packages: a file whose ID and hash a package there
 // holds is skipped; another file with the same bytes is not, but an adopted listing
-// (no catalog file) that names the bytes still skips them.
+// (no catalog file) skips only a file of its archive at its path with its bytes: the
+// same bytes at another path, or a listing of another archive, do not.
 func TestCopyCredit_VolumeBaseOnPackages(t *testing.T) {
 	onEachEngine(t, func(t *testing.T) {
 		app := newSetupApp(t)
@@ -262,6 +263,8 @@ func TestCopyCredit_VolumeBaseOnPackages(t *testing.T) {
 		writeFile(t, src, "twin.txt", "held bytes")
 		writeFile(t, src, "adopted.txt", "adopted bytes")
 		writeFile(t, src, "other.txt", "other bytes")
+		writeFile(t, src, "moved.txt", "adopted bytes") // the adopted bytes, at another path
+		writeFile(t, src, "cross.txt", "cross bytes")   // listed at its path, but in another archive
 		scanInto(t, app, coll.ID, src)
 		vol := st.AddVolume(Volume{Label: "TAPE-01", Kind: "TAPE"})
 		ids := map[string]*File{}
@@ -274,13 +277,18 @@ func TestCopyCredit_VolumeBaseOnPackages(t *testing.T) {
 		}
 		pkg := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "P1", Status: "WRITTEN", MediaKind: "TAPE", Files: refs})
 		st.RecordCopy(pkg, vol.ID, "/p1", true)
+		// An adopted listing of another archive, at the path and with the bytes of cross.txt.
+		elsewhere := st.AddCollectionKind("Elsewhere", ArchiveSourced)
+		pkg2 := st.AddChunk(Chunk{CollectionID: elsewhere.ID, Name: "P2", Status: "WRITTEN", MediaKind: "TAPE",
+			Files: []ChunkFileRef{{FileID: 0, RelPath: "cross.txt", SizeBytes: ids["cross.txt"].SizeBytes, Hash: ids["cross.txt"].Hash}}})
+		st.RecordCopy(pkg2, vol.ID, "/p2", true)
 
 		d, err := app.BackupDeltaPreview(coll.ID, nil, vol.ID, BaseVolume, ModePackage, "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if d.Files != 2 {
-			t.Errorf("volume preview offers %d files, want twin.txt and other.txt", d.Files)
+		if d.Files != 4 {
+			t.Errorf("volume preview offers %d files, want twin, other, moved and cross", d.Files)
 		}
 		files, err := app.incrementalDelta(coll.ID, nil, vol.ID, BaseVolume, "")
 		if err != nil {
@@ -290,7 +298,7 @@ func TestCopyCredit_VolumeBaseOnPackages(t *testing.T) {
 		for _, f := range files {
 			got[f.RelPath] = true
 		}
-		if !got["twin.txt"] || !got["other.txt"] || got["held.txt"] || got["adopted.txt"] {
+		if !got["twin.txt"] || !got["other.txt"] || !got["moved.txt"] || !got["cross.txt"] || got["held.txt"] || got["adopted.txt"] {
 			t.Errorf("offered %v", got)
 		}
 	})
@@ -451,6 +459,180 @@ func TestCopyCredit_EmptyHashListingCreditsOnlyItsOwnFile(t *testing.T) {
 		}
 		if got[by["b.txt"].ID] == StatusComplete {
 			t.Error("a listing with no hash credited another file")
+		}
+	})
+}
+
+// A listing that records a hash and no size names its own file by that hash, and
+// nothing else: another file with the same bytes does not count by it.
+func TestCopyCredit_ListingWithAHashAndNoSize(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		app := newSetupApp(t)
+		st := app.Store
+		coll := st.AddCollectionKind("Work", ArchiveSourced)
+		if err := st.SetAssignment(coll.ID, "", "single-copy"); err != nil {
+			t.Fatal(err)
+		}
+		src := t.TempDir()
+		writeFile(t, src, "a.txt", "same bytes")
+		writeFile(t, src, "twin.txt", "same bytes")
+		writeFile(t, src, "b.txt", "other bytes")
+		scanInto(t, app, coll.ID, src)
+		vol := st.AddVolume(Volume{Label: "DRIVE-A", Kind: "HDD"})
+		by := map[string]*File{}
+		for _, f := range testFiles(t, st.FilesOf(coll.ID)) {
+			by[f.RelPath] = f
+		}
+		pkg := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "P1", Status: "WRITTEN", MediaKind: "HDD",
+			Files: []ChunkFileRef{{FileID: by["a.txt"].ID, RelPath: "a.txt", Hash: by["a.txt"].Hash},
+				{FileID: by["b.txt"].ID, RelPath: "b.txt", Hash: sha256Of("not b")}}})
+		st.RecordCopy(pkg, vol.ID, "/p1", true)
+		app = reopened(t, app, func() {})
+		got := noErr[map[int]string](t)(app.Store.FileStatuses(coll.ID))
+		if got[by["a.txt"].ID] != StatusComplete {
+			t.Errorf("its own file shows %s", got[by["a.txt"].ID])
+		}
+		if got[by["twin.txt"].ID] == StatusComplete {
+			t.Error("a listing with no size credited another file by content")
+		}
+		if got[by["b.txt"].ID] == StatusComplete {
+			t.Error("a listing of other bytes counted by its file ID")
+		}
+	})
+}
+
+// Files with no hash yet, and a listing of one of them with no hash: it credits that
+// file and not the other.
+func TestCopyCredit_UnhashedListingCreditsOnlyItsFile(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		app := newSetupApp(t)
+		st := app.Store
+		coll := st.AddCollectionKind("Work", ArchiveSourced)
+		if err := st.SetAssignment(coll.ID, "", "single-copy"); err != nil {
+			t.Fatal(err)
+		}
+		fo := st.AddFolder(coll.ID, "/srv/a")
+		a := st.UpsertFile(File{CollectionID: coll.ID, FolderID: fo.ID, RelPath: "a.nef", SizeBytes: 5})
+		b := st.UpsertFile(File{CollectionID: coll.ID, FolderID: fo.ID, RelPath: "b.nef", SizeBytes: 5})
+		vol := st.AddVolume(Volume{Label: "DRIVE-A", Kind: "HDD"})
+		pkg := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "P1", Status: "WRITTEN", MediaKind: "HDD",
+			Files: []ChunkFileRef{{FileID: a.ID, RelPath: "a.nef", SizeBytes: 5}}})
+		st.RecordCopy(pkg, vol.ID, "/p1", true)
+		app = reopened(t, app, func() {})
+		got := noErr[map[int]string](t)(app.Store.FileStatuses(coll.ID))
+		if got[a.ID] != StatusComplete {
+			t.Errorf("its own file shows %s", got[a.ID])
+		}
+		if got[b.ID] == StatusComplete {
+			t.Error("an unhashed listing of a.nef credited b.nef")
+		}
+	})
+}
+
+// Protection is never shown for a copy that restore cannot reach: a renamed file,
+// and a file with the same bytes as a packaged one, are found in the package under
+// the other name, listed there, shown in Search, and restored with their bytes.
+func TestCopyCredit_CreditedCopiesCanBeRestored(t *testing.T) {
+	tools := nativeTools(t)
+	for _, name := range []string{"renamed", "twin"} {
+		t.Run(name, func(t *testing.T) {
+			onEachEngine(t, func(t *testing.T) {
+				app, _ := newTestApp(t, tools)
+				st := app.Store
+				coll := st.AddCollectionKind("Work", ArchiveSourced)
+				if err := st.SetAssignment(coll.ID, "", "single-copy"); err != nil {
+					t.Fatal(err)
+				}
+				vol := st.AddVolume(Volume{Label: "DRIVE-A", Kind: "HDD"})
+				src, medium := t.TempDir(), t.TempDir()
+				writeFile(t, src, "first.txt", "the quick brown fox\n")
+				scanInto(t, app, coll.ID, src)
+				plan := noErr[*PlanResult](t)(app.Plan(coll.ID, "CUSTOM", 1, 5, false, ""))
+				if len(plan.Chunks) != 1 {
+					t.Fatalf("planned %d packages", len(plan.Chunks))
+				}
+				id := plan.Chunks[0].ID
+				if err := app.BuildChunk(id, noProg); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := app.WriteChunk(id, medium, 0.02, 1, 0, vol.ID, noProg); err != nil {
+					t.Fatal(err)
+				}
+				noErr[map[string]any](t)(app.VerifyCampaign(medium, VerifyB, noProg))
+				if name == "renamed" {
+					if err := os.Rename(filepath.Join(src, "first.txt"), filepath.Join(src, "second.txt")); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					writeFile(t, src, "second.txt", "the quick brown fox\n")
+				}
+				scanInto(t, app, coll.ID, src)
+				var f *File
+				for _, x := range testFiles(t, st.FilesOf(coll.ID)) {
+					if x.RelPath == "second.txt" {
+						f = x
+					}
+				}
+				if f == nil {
+					t.Fatal("no second.txt")
+				}
+				if got := noErr[map[int]string](t)(st.FileStatuses(coll.ID))[f.ID]; got != StatusComplete {
+					t.Fatalf("second.txt shows %s", got)
+				}
+				vs := noErr[[]FileVersionView](t)(st.FileVersions(f.ID))
+				cur := vs[len(vs)-1]
+				if len(cur.Packages) != 1 || cur.Packages[0].ChunkID != id || cur.Packages[0].Member != "first.txt" {
+					t.Fatalf("the current version is located at %+v", cur.Packages)
+				}
+				hits, err := st.Search(SearchQuery{Text: "second.txt", CollectionID: coll.ID})
+				if err != nil || len(hits) != 1 || hits[0]["chunk"] != cur.Packages[0].Chunk {
+					t.Errorf("search shows the package as %v (%v)", hits, err)
+				}
+				out := t.TempDir()
+				res, err := app.RestoreFileVersion(f.ID, VersionSelector{}, medium, out, noProg)
+				if err != nil {
+					t.Fatalf("restore: %v", err)
+				}
+				b, rerr := os.ReadFile(filepath.Join(out, "first.txt"))
+				if rerr != nil || string(b) != "the quick brown fox\n" || res["hash_verified"] != true {
+					t.Errorf("restored %q (%v); verified=%v", b, rerr, res["hash_verified"])
+				}
+			})
+		})
+	}
+}
+
+// The folder tree's "failed" mark is for the version whose copy failed a check, like a
+// verified copy: an edited file is not marked by the failed copy of its old version.
+func TestCopyCredit_FailedMarkFollowsTheVersion(t *testing.T) {
+	onEachEngine(t, func(t *testing.T) {
+		app := newSetupApp(t)
+		st := app.Store
+		coll := st.AddCollectionKind("Work", ArchiveSourced)
+		src := t.TempDir()
+		writeFile(t, src, "a.txt", "old bytes")
+		writeFile(t, src, "b.txt", "bravo")
+		scanInto(t, app, coll.ID, src)
+		vol := st.AddVolume(Volume{Label: "DRIVE-A", Kind: "HDD"})
+		by := map[string]*File{}
+		for _, f := range testFiles(t, st.FilesOf(coll.ID)) {
+			by[f.RelPath] = f
+		}
+		bad := false
+		pkg := st.AddChunk(Chunk{CollectionID: coll.ID, Name: "P1", Status: "WRITTEN", MediaKind: "HDD",
+			Files: []ChunkFileRef{
+				{FileID: by["a.txt"].ID, RelPath: "a.txt", SizeBytes: by["a.txt"].SizeBytes, Hash: by["a.txt"].Hash},
+				{FileID: by["b.txt"].ID, RelPath: "b.txt", SizeBytes: by["b.txt"].SizeBytes, Hash: by["b.txt"].Hash}},
+			Copies: []Copy{{VolumeID: vol.ID, Path: "/p1", VerifyOK: &bad}}})
+		_ = pkg
+		writeFile(t, src, "a.txt", "new bytes") // edited after the failed check
+		scanInto(t, app, coll.ID, src)
+		_, res, _, err := st.levelAggregate(coll.ID, "", "validation")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusBytes["FAILED"] != by["b.txt"].SizeBytes {
+			t.Errorf("failed bytes %d, want only b.txt's %d (%v)", res.StatusBytes["FAILED"], by["b.txt"].SizeBytes, res.StatusBytes)
 		}
 	})
 }

@@ -93,7 +93,7 @@ func normMode(v string, vol *Volume) string {
 // UnknownFiles) by a package with a current copy on a volume, and not in one that
 // failed. claimed also takes failed copies and files held back: whatever some backup
 // has on record.
-func (a *App) onVolumeChunks(volumeID int, claimed bool, fn func(r ChunkFileRef)) error {
+func (a *App) onVolumeChunks(volumeID int, claimed bool, fn func(c *Chunk, r ChunkFileRef)) error {
 	for _, c := range a.Store.Chunks(0) {
 		on := false
 		for _, cp := range c.Copies {
@@ -117,7 +117,7 @@ func (a *App) onVolumeChunks(volumeID int, claimed bool, fn func(r ChunkFileRef)
 			listed = append(listed, unknown...)
 		}
 		for _, r := range listed {
-			fn(r)
+			fn(c, r)
 		}
 	}
 	return nil
@@ -128,7 +128,7 @@ func (a *App) onVolumeChunks(volumeID int, claimed bool, fn func(r ChunkFileRef)
 // file it was backed up as.
 func (a *App) hashesOnVolume(volumeID int) (map[string]bool, error) {
 	set := map[string]bool{}
-	err := a.onVolumeChunks(volumeID, true, func(r ChunkFileRef) {
+	err := a.onVolumeChunks(volumeID, true, func(_ *Chunk, r ChunkFileRef) {
 		if r.Hash != "" {
 			set[r.Hash] = true
 		}
@@ -142,20 +142,27 @@ type fileVersion struct {
 	hash   string
 }
 
+// adoptedAt is bytes an adopted listing (one that names no catalog file) holds at a
+// path, in one archive.
+type adoptedAt struct {
+	collectionID int
+	rel, hash    string
+}
+
 // versionsOnVolume is what the "volume" base subtracts: the versions of files
 // already recorded as a current copy on a volume, and not in one that failed. A file
 // is on the volume only as the version a listing names, so a file whose bytes equal
 // another file's is still copied. This base is about paths, unlike protection credit,
 // which goes by content: a renamed file counts as protected, but a mirror copies it
-// again to its new path. A listing of no catalog file (an adopted one)
-// names bytes only, so those count by hash for any file.
-func (a *App) versionsOnVolume(volumeID int) (versions map[fileVersion]bool, adopted map[string]bool, err error) {
-	versions, adopted = map[fileVersion]bool{}, map[string]bool{}
-	err = a.onVolumeChunks(volumeID, false, func(r ChunkFileRef) {
+// again to its new path. A listing of no catalog file (an adopted one) names a path
+// and bytes, and counts for a file of the same archive at that path with those bytes.
+func (a *App) versionsOnVolume(volumeID int) (versions map[fileVersion]bool, adopted map[adoptedAt]bool, err error) {
+	versions, adopted = map[fileVersion]bool{}, map[adoptedAt]bool{}
+	err = a.onVolumeChunks(volumeID, false, func(c *Chunk, r ChunkFileRef) {
 		switch {
 		case r.Hash == "":
 		case r.FileID == 0:
-			adopted[r.Hash] = true
+			adopted[adoptedAt{c.CollectionID, filepath.ToSlash(r.RelPath), r.Hash}] = true
 		default:
 			versions[fileVersion{r.FileID, r.Hash}] = true
 		}
@@ -216,7 +223,7 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 			return nil, err
 		}
 		eligible = func(f *File) bool {
-			return f.Hash == "" || !onVol[fileVersion{f.ID, f.Hash}] && !adopted[f.Hash]
+			return f.Hash == "" || !onVol[fileVersion{f.ID, f.Hash}] && !adopted[adoptedAt{f.CollectionID, filepath.ToSlash(f.RelPath), f.Hash}]
 		}
 	}
 

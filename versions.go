@@ -32,6 +32,9 @@ type FileVersionPackage struct {
 	Chunk   string              `json:"chunk"`
 	Status  string              `json:"status"`
 	Volumes []FileVersionVolume `json:"volumes,omitempty"`
+	// Member is the path of the version inside this package: the listing that holds
+	// its bytes, which may be another file's (a renamed or equal file).
+	Member string `json:"member,omitempty"`
 }
 
 // FileVersionView is one known content version of a file (current or superseded)
@@ -83,11 +86,14 @@ func (s *Store) FileVersions(fileID int) ([]FileVersionView, error) {
 	type hit struct {
 		pkg FileVersionPackage
 		rel string
+		own bool // the listing is this file's, or names no file
 	}
 	byHash := map[string][]hit{}
-	// This file's own listings, and listings that name no file (a package adopted
-	// from a medium's manifest) holding one of its versions' bytes. Another file
-	// with identical content is not offered. Hits keep catalog order.
+	// This file's own listings, listings that name no file (a package adopted from a
+	// medium's manifest) holding one of its versions' bytes, and, for the current
+	// version, the listings of any other file of the archive with the same hash and
+	// size: the places Protection credits, so a restore can reach what it credits.
+	// Hits keep catalog order.
 	type ordered struct {
 		ord  int
 		hash string
@@ -98,13 +104,21 @@ func (s *Store) FileVersions(fileID int) ([]FileVersionView, error) {
 	for i, ch := range s.chunksLocked() {
 		ordOf[ch.ID] = i
 	}
+	type seenKey struct {
+		chunk, file int
+		rel, hash   string
+	}
+	seen := map[seenKey]bool{}
 	take := func(ch *Chunk, cf ChunkFileRef) error {
-		if ch.Status == "FAILED" || cf.Hash == "" {
+		k := seenKey{ch.ID, cf.FileID, cf.RelPath, cf.Hash}
+		if ch.Status == "FAILED" || cf.Hash == "" || seen[k] {
 			return nil
 		}
+		seen[k] = true
 		found = append(found, ordered{ordOf[ch.ID], cf.Hash, hit{
-			pkg: FileVersionPackage{ChunkID: ch.ID, Chunk: ch.Name, Status: ch.Status, Volumes: chunkVersionVolumes(ch, vol)},
+			pkg: FileVersionPackage{ChunkID: ch.ID, Chunk: ch.Name, Status: ch.Status, Volumes: chunkVersionVolumes(ch, vol), Member: cf.RelPath},
 			rel: cf.RelPath,
+			own: cf.FileID == fileID || cf.FileID == 0,
 		}})
 		return nil
 	}
@@ -118,6 +132,9 @@ func (s *Store) FileVersions(fileID int) ([]FileVersionView, error) {
 	if err := s.unlinkedListingsLocked(hashes, take); err != nil {
 		return nil, err
 	}
+	if err := s.listingsOfContentLocked(f.CollectionID, f.Hash, f.SizeBytes, take); err != nil {
+		return nil, err
+	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].ord < found[j].ord })
 	for _, o := range found {
 		byHash[o.hash] = append(byHash[o.hash], o.h)
@@ -126,10 +143,14 @@ func (s *Store) FileVersions(fileID int) ([]FileVersionView, error) {
 	build := func(hash, alg string, size int64, mtime, firstSeen time.Time, superseded *time.Time, current bool) FileVersionView {
 		v := FileVersionView{Hash: hash, HashAlg: alg, SizeBytes: size,
 			ModTime: tp(mtime), FirstSeen: tp(firstSeen), SupersededAt: superseded, Current: current, RelPath: f.RelPath}
+		inPkg := map[int]bool{}
 		for _, h := range byHash[hash] {
-			v.Packages = append(v.Packages, h.pkg)
-			if h.rel != "" {
+			if h.own && h.rel != "" {
 				v.RelPath = h.rel // the path as stored in the package tar
+			}
+			if !inPkg[h.pkg.ChunkID] { // a package once, by its first listing of these bytes
+				inPkg[h.pkg.ChunkID] = true
+				v.Packages = append(v.Packages, h.pkg)
 			}
 		}
 		return v
@@ -365,6 +386,9 @@ func (a *App) RestoreFileVersion(fileID int, sel VersionSelector, sourceDir, out
 	}
 	pkg := pickRestorePackage(v)
 	member := v.RelPath
+	if pkg.Member != "" {
+		member = pkg.Member
+	}
 	res, err := a.RestoreChunk(pkg.ChunkID, sourceDir, outputDir, []string{member}, progress)
 	if err != nil {
 		return nil, err
