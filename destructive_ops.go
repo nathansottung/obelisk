@@ -351,7 +351,7 @@ func init() {
 		targets: writeOverTargets,
 		run: func(a *App, p map[string]any) (any, error) {
 			id, dest := paramInt(p, "id"), paramString(p, "dest_dir")
-			vol := resolveVolume(a, p, readDrive(driveFolder(filepath.Join(dest, paramName(a, id))))) // the volume chosen, or the new one asked for
+			vol := resolveVolume(a, p, readDrive(driveFolder(filepath.Join(dest, paramName(a, id)))), paramSources(a, id)...) // the volume chosen, or the new one asked for
 			if err := sealGuard(a, vol); err != nil {
 				return nil, refuseDestructive(409, "%s", err.Error())
 			}
@@ -422,7 +422,7 @@ func init() {
 		targets: writeOverTargets,
 		run: func(a *App, p map[string]any) (any, error) {
 			id, dest := paramInt(p, "id"), paramString(p, "dest_dir")
-			vol := resolveVolume(a, p, readDrive(driveFolder(dest))) // the volume chosen, or the new one asked for
+			vol := resolveVolume(a, p, readDrive(driveFolder(dest)), paramSources(a, id)...) // the volume chosen, or the new one asked for
 			if err := sealGuard(a, vol); err != nil {
 				return nil, refuseDestructive(409, "%s", err.Error())
 			}
@@ -442,10 +442,26 @@ func paramName(a *App, id int) string {
 	return ""
 }
 
+// paramSources is the source folders of the package's archive.
+func paramSources(a *App, id int) []string {
+	if c := a.Store.Chunk(id); c != nil {
+		return append(a.sourceFolders(c.CollectionID), c.SrcRoot)
+	}
+	return nil
+}
+
 // drivePrecheckOp refuses, before an overwrite or re-write is confirmed, a folder on a
 // drive that is not the volume's, and asks about a drive that cannot be told, unless the
 // request already says confirm_drive (drive_match.go).
 func drivePrecheckOp(a *App, c *Chunk, p map[string]any, vid int, newLabel, newKind, target string) error {
 	confirmed, _ := p["confirm_drive"].(bool)
-	return a.drivePrecheck(vid, newLabel, newKind, driveFolder(target), append(a.sourceFolders(c.CollectionID), c.SrcRoot), confirmed)
+	sources := append(a.sourceFolders(c.CollectionID), c.SrcRoot)
+	if c.Spanned { // a spanned set can't be kept as "drive not confirmed", so it never asks
+		_, unconfirmed, label, err := a.driveDecide(vid, newLabel, newKind, driveFolder(target), sources)
+		if err == nil && unconfirmed {
+			err = spanCannotTell(label)
+		}
+		return err
+	}
+	return a.drivePrecheck(vid, newLabel, newKind, driveFolder(target), sources, confirmed)
 }

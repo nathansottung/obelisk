@@ -581,11 +581,8 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		if at.VolumeID > 0 && cp.VolumeID != at.VolumeID {
 			return true
 		}
-		if vs := serialOf[cp.VolumeID]; at.Serial != "" && vs != "" && !strings.EqualFold(vs, at.Serial) {
-			return true
-		}
-		same, known := partitionCompare(partOf[cp.VolumeID], at.Partition)
-		return known && !same
+		d, _ := compareIdentity(serialOf[cp.VolumeID], partOf[cp.VolumeID], at.Serial, at.Partition)
+		return d == driveDiffers
 	}
 	fits := func(cp *Copy) bool { return normPath(cp.Path) == normPath(at.Path) && !contradicts(cp) }
 	now := time.Now().UTC()
@@ -597,9 +594,7 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		checked(i)
 		v := ok
 		cp := &c.Copies[i]
-		if ok && at.IDState == "ok" && cp.CopyID == at.CopyID {
-			s.confirmDriveLocked(cp, at)
-		}
+		s.judgeCheckedCopyLocked(cp, at, ok && at.Unproven == "")
 		if ok && at.Unproven != "" { // read and identified, but nothing proves the bytes
 			cp.VerifyOK, cp.Unidentified, cp.Repairable = nil, "", false
 			return
@@ -936,6 +931,33 @@ func (s *Store) copySnapshots() map[string][]copySnap {
 	return out
 }
 
+// copiesOn is the current copies of c on the volume, a spanned set's included when one of
+// its tapes is there, read under the lock.
+func (s *Store) copiesOn(c *Chunk, volumeID int) []Copy {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Copy
+	for _, cp := range c.Copies {
+		if !cp.Superseded && copyOnAny(cp.VolumeID, cp.Segments, map[int]bool{volumeID: true}) {
+			out = append(out, cp)
+		}
+	}
+	return out
+}
+
+// copiesOfID is the current copies of c with that copy ID, read under the lock.
+func (s *Store) copiesOfID(c *Chunk, id string) []Copy {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Copy
+	for _, cp := range c.Copies {
+		if !cp.Superseded && id != "" && cp.CopyID == id {
+			out = append(out, cp)
+		}
+	}
+	return out
+}
+
 // SetCopyDriveMark sets or clears "drive not confirmed" on the current copy of c at
 // path on the volume.
 func (s *Store) SetCopyDriveMark(c *Chunk, volumeID int, path string, unconfirmed bool) {
@@ -953,43 +975,53 @@ func (s *Store) SetCopyDriveMark(c *Chunk, volumeID int, path string, unconfirme
 	}
 }
 
-// confirmDriveLocked runs when a full check read a copy's ID file and found the copy.
-//   - A copy marked "drive not confirmed" loses the mark only when the volume has a drive
-//     on record and the drive read is that drive. It never gives the volume a drive: the
-//     copy was never shown to be on it, so what it was read on proves nothing about the
-//     volume.
-//   - A copy that is not marked, on a volume with no drive on record (a volume from before
-//     drive identities), gives the volume the drive read, unless another volume already
-//     holds that drive. The copy's own ID is the evidence; nothing is guessed from a path.
-func (s *Store) confirmDriveLocked(cp *Copy, at CopyAt) {
+// judgeCheckedCopyLocked is what a check that read cp on the drive at says of the mark
+// "drive not confirmed" (the rules of drive_match.go). whole: the whole copy was read
+// and was right.
+//   - A volume with a drive on record: a whole read on a drive that matches it clears the
+//     mark. A drive that cannot be told from it (the same partition with another serial,
+//     or a serial more than one volume holds) sets it.
+//   - A volume with none: a copy read on the system disk, a source disk or another
+//     volume's drive is marked. The volume takes the drive read only when every current
+//     copy on it was found there by copy ID (at.LearnVolume); a whole read then clears
+//     the mark. Nothing is guessed from a path.
+func (s *Store) judgeCheckedCopyLocked(cp *Copy, at CopyAt, whole bool) {
 	r := DriveRead{Serial: at.Serial, Part: at.Partition}
-	if !r.known() {
-		return
-	}
 	var vol *Volume
 	for _, v := range s.c.Volumes {
 		if v.ID == cp.VolumeID {
 			vol = v
 		}
 	}
-	if vol == nil || !drivesApart(vol) {
+	if vol == nil || !drivesApart(vol) || !r.known() {
 		return
 	}
-	if volumeKnown(vol) {
-		if compareDrive(vol, r) == driveSame {
+	verdict, other := judgeDrive(s.c.Volumes, vol, r)
+	if !volumeKnown(vol) {
+		switch {
+		case at.SystemDisk || other != nil:
+			cp.DriveUnconfirmed = true
+			return
+		case !whole || at.LearnVolume != vol.ID:
+			return
+		}
+		vol.Serial, vol.PartitionID = usableSerial(r.Serial), r.Part
+		now := time.Now().UTC()
+		vol.DeviceAt = &now
+		cp.DriveUnconfirmed = false
+		return
+	}
+	switch {
+	case verdict == driveSame:
+		if whole {
 			cp.DriveUnconfirmed = false
 		}
-		return
-	}
-	if cp.DriveUnconfirmed {
-		return
-	}
-	for _, v := range s.c.Volumes {
-		if v.ID != vol.ID && compareDrive(v, r) == driveSame {
-			return // another volume is this drive
+	case compareDrive(vol, r) == driveSame: // a serial more than one volume holds
+		cp.DriveUnconfirmed = true
+	default:
+		vs, rs := usableSerial(vol.Serial), usableSerial(r.Serial)
+		if same, known := partitionCompare(vol.PartitionID, r.Part); known && same && vs != "" && rs != "" {
+			cp.DriveUnconfirmed = true // another serial for the same partition
 		}
 	}
-	vol.Serial, vol.PartitionID = r.Serial, r.Part
-	now := time.Now().UTC()
-	vol.DeviceAt = &now
 }

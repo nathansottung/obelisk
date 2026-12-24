@@ -108,12 +108,15 @@ func TestDriveMatch_NewVolumeOnARegisteredDriveIsRefused(t *testing.T) {
 	})
 }
 
-// M2: the partition decides when both are known, whatever the serial looks like; two
-// partitions of one disk differ.
+// M2: the partition decides when both are known; two partitions of one disk differ. The
+// same partition with another serial (a clone, or a dock reporting its own) cannot be told.
 func TestDriveMatch_PartitionDecidesWhenBothAreKnown(t *testing.T) {
 	v := &Volume{Serial: "disk-serial-as-lsblk-spells-it", PartitionID: "PART-1"}
-	if compareDrive(v, DriveRead{"DISK SERIAL AS GET-DISK SPELLS IT", "PART-1"}) != driveSame {
-		t.Error("the same partition must be the same drive whatever the serial looks like")
+	if compareDrive(v, DriveRead{"DISK SERIAL AS GET-DISK SPELLS IT", "PART-1"}) != driveUnknown {
+		t.Error("the same partition with another serial cannot be told")
+	}
+	if compareDrive(v, DriveRead{"", "PART-1"}) != driveSame {
+		t.Error("the same partition must be the same drive when a serial is missing")
 	}
 	if compareDrive(v, DriveRead{"disk-serial-as-lsblk-spells-it", "PART-2"}) != driveDiffers {
 		t.Error("two partitions of one disk must differ")

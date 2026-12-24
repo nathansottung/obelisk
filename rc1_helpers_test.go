@@ -116,6 +116,17 @@ func confirmDriveForTests(method, path string, body any) any {
 		out[k] = v
 	}
 	out["confirm_drive"] = true
+	// A mirror to several drives takes the answer for each one.
+	if targets, ok := m["targets"].([]any); ok {
+		each := make([]any, len(targets))
+		for i, x := range targets {
+			each[i] = x
+			if tm, ok := x.(map[string]any); ok {
+				each[i] = confirmedParams(tm)
+			}
+		}
+		out["targets"] = each
+	}
 	return out
 }
 

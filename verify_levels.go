@@ -322,7 +322,7 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 		if m.ReadErrors > 0 {
 			note += fmt.Sprintf(" · the drive reported an error reading %d file(s): %s", m.ReadErrors, m.SysErr)
 		}
-		a.Store.CreditCopyCheck(t.c, CopyAt{VolumeID: volumeID, Serial: liveSerial, Partition: livePart}, ok, level)
+		a.creditCopyCheck(t.c, CopyAt{VolumeID: volumeID, Serial: liveSerial, Partition: livePart}, ok, level)
 		if ok && level == VerifyB {
 			t.c.VerifiedAt = &now
 		}

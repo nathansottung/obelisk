@@ -210,6 +210,11 @@ func (a *App) IngestDrive(sessionID int, mountPath, serial, label, mode, level s
 	if vol == nil && part == "" && a.Store.VolumesWithSerial(serial) > 1 {
 		return nil, fmt.Errorf("drive %s holds more than one recorded partition and the partition at %s could not be read, so it cannot be told which one this is", serial, mountPath)
 	}
+	// A folder on the system disk or a source disk is not a docked drive (drive_match.go).
+	var sources []string
+	for _, aid := range ds.ArchiveIDs {
+		sources = append(sources, a.sourceFolders(aid)...)
+	}
 	reinserted := vol != nil
 	if vol == nil {
 		vol = a.Store.AddVolume(Volume{Label: nonEmpty(label, mountLabel(mountPath)), Kind: kindOrUnknown(mountPath),
@@ -333,6 +338,12 @@ func (a *App) mirrorAdopt(ds *DockSession, mountPath string, vol *Volume, mode s
 	// would double-count it and is never intended — read-only or not.)
 	if err := a.Store.CheckOutsideSources(mountPath); err != nil {
 		return nil, err
+	}
+
+	// The drive must stay the one the volume is, from before the read to the record.
+	driveRead := readDrive(mountPath)
+	if driveRead.known() && volumeKnown(vol) && compareDrive(vol, driveRead) == driveDiffers {
+		return nil, wrongDrive(vol, nil, false)
 	}
 
 	// Content index from the selected archives, by SHA-256: the hash every drive
@@ -531,7 +542,17 @@ func (a *App) mirrorAdopt(ds *DockSession, mountPath string, vol *Volume, mode s
 		}
 		sort.Slice(refs, func(i, j int) bool { return refs[i].RelPath < refs[j].RelPath })
 		sort.Slice(unknown, func(i, j int) bool { return unknown[i].RelPath < unknown[j].RelPath })
-		c, err := a.upsertMirrorChunkAt(aid, vol, "", mountPath, refs, mode, &unknown)
+		// A drive that cannot be told from others leaves the copy "drive not
+		// confirmed". A drive read in full that matches clears it.
+		unsure := a.dockDriveUnsure(vol, driveRead) || onSystemOrSource(driveRead, a.allSources())
+		mark := &unsure
+		if !unsure && snap.Scan == ScanPartial {
+			mark = nil
+		}
+		if !sameRead(driveRead, readDrive(mountPath)) {
+			return nil, fmt.Errorf("the drive at %s changed while it was being read, so no copy was recorded. Plug in %s and ingest it again", mountPath, vol.Label)
+		}
+		c, err := a.upsertMirrorChunkMark(aid, vol, "", mountPath, refs, mode, &unknown, mark)
 		if err != nil {
 			return nil, err
 		}

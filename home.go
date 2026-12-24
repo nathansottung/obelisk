@@ -385,7 +385,7 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 	}
 
 	var pkgPer map[int]homeArchPackages
-	data.Health.Packages, pkgPer = homePackageHealth(chunks, retired, cfg.RequiredCopies, archInfo)
+	data.Health.Packages, pkgPer = homePackageHealth(chunks, retired, cfg.RequiredCopies, archInfo, a.volumesByID())
 	for i := range data.Archives {
 		ap := pkgPer[data.Archives[i].ID]
 		data.Archives[i].Packages, data.Archives[i].PackagesDue = ap.Packages, ap.Due

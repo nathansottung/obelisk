@@ -744,7 +744,12 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 	res.Notes = dest.Notes()
 	logDestinationNotes(a.Store, "plan", dest, 0)
 	known := len(res.Notes)
-	a.ensurePlanDestVolume(plan)
+	// The destination must be on the plan's volume, by the rules of a write.
+	driveRead, driveUnconfirmed, sources, err := a.planDrive(plan, mountPath)
+	if err != nil {
+		return nil, err
+	}
+	a.ensurePlanDestVolume(plan, driveRead, sources)
 	// The run's start is saved before anything is copied: the destination volume,
 	// so a run that stops here does not make another, and the executing status.
 	// The run changes only these fields of the stored header, so a change made
@@ -869,7 +874,12 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 		}
 	}
 
-	a.recordPlanDestCopies(plan, refs)
+	if len(refs) > 0 {
+		if err := a.recheckDrive(plan.DestVolumeID, plan.DestinationRoot, sources, driveRead); err != nil {
+			return nil, err
+		}
+	}
+	a.recordPlanDestCopies(plan, refs, driveUnconfirmed)
 	var finish func(p *Plan)
 	if cov, _ := a.planCoverageWith(m); cov.Pct >= 100 {
 		now := time.Now().UTC()
@@ -929,15 +939,39 @@ func planRel(p string) (string, error) {
 	return destRel(strings.ReplaceAll(p, `\`, "/"))
 }
 
+// planDrive is the drive check for running a plan from the drive at mountPath: the
+// destination is compared with the plan's destination volume, or the one about to be made.
+func (a *App) planDrive(plan *Plan, mountPath string) (r DriveRead, unconfirmed bool, sources []string, err error) {
+	sources = []string{mountPath}
+	for _, aid := range plan.ArchiveIDs {
+		sources = append(sources, a.sourceFolders(aid)...)
+	}
+	v := a.planDestVolume(plan)
+	r = readDrive(driveFolder(plan.DestinationRoot))
+	unconfirmed, err = a.assessDrive(v, r, sources)
+	return r, unconfirmed, sources, err
+}
+
+// planDestVolume is the plan's destination volume, or the one a run would make.
+func (a *App) planDestVolume(plan *Plan) *Volume {
+	if v := a.Store.Volume(plan.DestVolumeID); plan.DestVolumeID != 0 && v != nil {
+		return v
+	}
+	return &Volume{Label: plan.Name + " — destination", Kind: kindOrUnknown(plan.DestinationRoot),
+		Notes: "reorganized destination for plan #" + fmt.Sprint(plan.ID)}
+}
+
 // ensurePlanDestVolume lazily creates the volume the reorganized copies are recorded
 // on (so protection/coverage count the destination), once per plan.
-func (a *App) ensurePlanDestVolume(plan *Plan) {
+func (a *App) ensurePlanDestVolume(plan *Plan, r DriveRead, sources []string) {
 	if plan.DestVolumeID != 0 && a.Store.Volume(plan.DestVolumeID) != nil {
 		return
 	}
-	v := a.Store.AddVolume(Volume{Label: plan.Name + " — destination", Kind: kindOrUnknown(plan.DestinationRoot),
-		Notes: "reorganized destination for plan #" + fmt.Sprint(plan.ID)})
-	plan.DestVolumeID = v.ID
+	nv := *a.planDestVolume(plan)
+	if a.recordableDrive(&nv, r, sources) {
+		nv.Serial, nv.PartitionID = r.Serial, r.Part
+	}
+	plan.DestVolumeID = a.Store.AddVolume(nv).ID
 }
 
 // recordPlanDestCopies records the just-copied files as verified copies on the
@@ -945,7 +979,7 @@ func (a *App) ensurePlanDestVolume(plan *Plan) {
 // credits the reorganized destination. Source drives keep their historical copies —
 // nothing is ever removed. Best-effort: with no archive scope there's nothing to
 // credit and it no-ops.
-func (a *App) recordPlanDestCopies(plan *Plan, refs []ChunkFileRef) error {
+func (a *App) recordPlanDestCopies(plan *Plan, refs []ChunkFileRef, unconfirmed bool) error {
 	if len(refs) == 0 || plan.DestVolumeID == 0 || len(plan.ArchiveIDs) == 0 {
 		return nil
 	}
@@ -969,7 +1003,7 @@ func (a *App) recordPlanDestCopies(plan *Plan, refs []ChunkFileRef) error {
 		}
 		if len(ar) > 0 {
 			sort.Slice(ar, func(i, j int) bool { return ar[i].RelPath < ar[j].RelPath })
-			if _, err := a.upsertMirrorChunk(aid, vol, plan.DestinationRoot, ar, "mirror"); err != nil {
+			if _, err := a.upsertMirrorChunkMark(aid, vol, "", plan.DestinationRoot, ar, "mirror", nil, &unconfirmed); err != nil {
 				return err
 			}
 		}

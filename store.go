@@ -2866,7 +2866,7 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 			if len(copies) == 0 && len(retired) > 0 {
 				row["retired_copies"] = retired
 			}
-			row["verified_copies"] = ch.VerifiedCopyCount()
+			row["verified_copies"] = ch.verifiedPlaces(vol)
 		}
 		out = append(out, row)
 		if len(out) >= limit {
@@ -3122,7 +3122,7 @@ func (s *Store) VolumesWithSerial(serial string) int {
 //
 // Anything else, including two volumes that could fit, matches none.
 func (s *Store) VolumeByIdentity(serial, partition string) *Volume {
-	serial, partition = strings.TrimSpace(serial), strings.TrimSpace(partition)
+	serial, partition = usableSerial(serial), strings.TrimSpace(partition)
 	if serial == "" && partition == "" {
 		return nil
 	}
@@ -3130,7 +3130,7 @@ func (s *Store) VolumeByIdentity(serial, partition string) *Volume {
 	defer s.mu.Unlock()
 	var sameSerial, samePart, unpartitioned []*Volume
 	for _, v := range s.c.Volumes {
-		vs := strings.TrimSpace(v.Serial)
+		vs := usableSerial(v.Serial)
 		same, known := partitionCompare(v.PartitionID, partition)
 		if known && same {
 			if serial == "" || vs == "" || strings.EqualFold(vs, serial) {
@@ -3900,6 +3900,11 @@ type CopyAt struct {
 	// Unproven is why a payload that matches the catalog still earns no credit: an
 	// adopted one that nothing recorded when it was made can prove.
 	Unproven string
+	// SystemDisk says the drive read is the system disk or a source disk. LearnVolume is
+	// the volume with no drive identity whose every current copy was found, by copy ID,
+	// on the drive read: the check may record that drive on it (checkFacts).
+	SystemDisk  bool
+	LearnVolume int
 }
 
 // CreditCopyCheck records a check's result on the copy it read, and only that
@@ -3928,6 +3933,7 @@ func (s *Store) CreditCopyCheck(c *Chunk, at CopyAt, ok bool, level string) int 
 	now := time.Now().UTC()
 	for _, i := range fit {
 		v, lvl := ok, level
+		s.judgeCheckedCopyLocked(&c.Copies[i], at, ok && level == "B")
 		c.Copies[i].LastCheckAt, c.Copies[i].LastCheckLevel, c.Copies[i].LastCheckOK = &now, lvl, &v
 		switch {
 		case level == "B":
@@ -3954,12 +3960,8 @@ func (s *Store) copiesReadLocked(c *Chunk, at CopyAt) (fit []int, moved bool, un
 	for _, v := range s.c.Volumes {
 		serialOf[v.ID], partOf[v.ID] = v.Serial, v.PartitionID
 	}
-	// Credits never cross partitions: a copy on a volume whose recorded
-	// partition is known to differ from the one read is never credited.
-	otherPartition := func(volID int) bool {
-		same, known := partitionCompare(partOf[volID], at.Partition)
-		return known && !same
-	}
+	// Credits never cross drives: a copy on a volume whose drive differs from the one
+	// read (compareIdentity) is never credited.
 	vols := map[int]bool{}
 	for i := range c.Copies {
 		cp := c.Copies[i]
@@ -3972,10 +3974,7 @@ func (s *Store) copiesReadLocked(c *Chunk, at CopyAt) (fit []int, moved bool, un
 		if at.VolumeID > 0 && cp.VolumeID != at.VolumeID {
 			continue
 		}
-		if vs := serialOf[cp.VolumeID]; at.Serial != "" && vs != "" && !strings.EqualFold(vs, at.Serial) {
-			continue
-		}
-		if otherPartition(cp.VolumeID) {
+		if d, _ := compareIdentity(serialOf[cp.VolumeID], partOf[cp.VolumeID], at.Serial, at.Partition); d == driveDiffers {
 			continue
 		}
 		fit = append(fit, i)

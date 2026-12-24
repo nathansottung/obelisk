@@ -32,6 +32,10 @@ func (d DeviceIdentity) resolved() bool {
 	return d.Serial != "" || d.Model != "" || d.SizeBytes > 0 || d.Partition != ""
 }
 
+// deviceIdentityOf reads the device behind a path for a volume. A variable so tests
+// need not probe disks.
+var deviceIdentityOf = resolveDeviceIdentity
+
 // resolveVolumeIdentity fills a volume's Serial/Model/DeviceSize/DeviceNote from
 // the device behind path, best-effort. It never overwrites a good serial with a
 // blank one (a later resolve from a dock that masks the serial must not erase a
@@ -40,7 +44,7 @@ func (d DeviceIdentity) resolved() bool {
 // partition recorded is never updated from another partition. One with none
 // recorded takes the partition read only when all its copies are on it.
 func (a *App) resolveVolumeIdentity(v *Volume, path string) (DeviceIdentity, bool) {
-	id, err := resolveDeviceIdentity(path)
+	id, err := deviceIdentityOf(path)
 	if err != nil || !id.resolved() {
 		return id, false
 	}

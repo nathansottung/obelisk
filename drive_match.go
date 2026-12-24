@@ -1,25 +1,29 @@
 package main
 
 // drive_match.go: a copy is recorded on the volume the person chose only when the
-// folder it was written to is on that volume's drive.
+// folder it was written to is on that volume's drive. The rules are all here, and every
+// path that records, checks or counts a copy on a volume uses them.
 //
-// The drive behind a folder is read as a serial number and a partition ID (driveSerialAt
-// and partitionIDAt). A volume keeps the same two. The answers:
-//   - the folder's drive is another registered volume, or differs from the volume's:
-//     refuse before a byte is written, and name both;
-//   - a volume with no drive on record, and the folder is on the system disk or a source
-//     disk: refuse, the volume isn't plugged in;
-//   - the same: go on;
-//   - cannot be told (the drive hides its serial, or the volume has none on record): the
-//     page asks once and sends the request again with confirm_drive; the copy is then
-//     stored as "drive not confirmed". It counts as a copy, but not toward offsite or a
-//     second kind of media until its drive is confirmed (dimsFromCopies).
+// Comparing (compareIdentity). A drive is read as a serial number and a partition ID
+// (driveSerialAt and partitionIDAt); a volume keeps the same two. A serial that is all
+// zeros or one character repeated counts as none. When both partition IDs are known they
+// decide, except that equal partitions with two serials that differ cannot be told
+// (a cloned drive, or a dock that reports its own serial). Without both partitions the
+// serials decide, and a serial that more than one volume holds cannot be told.
 //
-// Discs and tape have no serial and keep their own rules. A spanned set has no place to
-// keep the mark, so it refuses a drive that cannot be told instead of asking.
+// Recording a copy (assessDrive): a different drive is refused; a folder on the system
+// disk, a source disk or another volume's drive is refused; a drive that cannot be told
+// is asked about once and the copy is stored "drive not confirmed". Such a copy counts as
+// a copy, but not toward offsite or a second kind of media (dimsFromCopies).
 //
-// The drive is read once per request: the gate that runs before a job reads it and hands
-// the answer to the job (rememberGateRead / driveReadFor). A direct call reads it itself.
+// Checking a copy (store_copies.go, judgeCheckedCopyLocked): a check never clears the
+// mark unless the whole copy was read on a drive that matches the volume, and a volume
+// learns its drive from a check only when every current copy on it was found, by copy ID,
+// on the drive read.
+//
+// Discs and tape have no drive identity to compare: only the system disk, source disk
+// and other-volume rules apply to them. A spanned set has no place to keep the mark, so
+// it refuses a drive that cannot be told instead of asking.
 
 import (
 	"encoding/json"
@@ -28,16 +32,15 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
-	"time"
 )
 
 // DriveRead is the serial and partition ID read behind a folder; "" for each one that
 // could not be read.
 type DriveRead struct{ Serial, Part string }
 
+// known reports whether the read can tell this drive from any other.
 func (r DriveRead) known() bool {
-	return strings.TrimSpace(r.Serial) != "" || strings.TrimSpace(r.Part) != ""
+	return usableSerial(r.Serial) != "" || strings.TrimSpace(r.Part) != ""
 }
 
 func readDrive(path string) DriveRead {
@@ -51,32 +54,6 @@ func driveFolder(path string) string {
 		return p
 	}
 	return path
-}
-
-// The drive the gate read, kept for the job it lets start.
-type gateRead struct {
-	r  DriveRead
-	at time.Time
-}
-
-var gateReads sync.Map // normPath of the folder -> gateRead
-
-const gateReadFresh = 2 * time.Minute
-
-func rememberGateRead(path string, r DriveRead) {
-	gateReads.Store(normPath(path), gateRead{r, time.Now()})
-}
-func forgetGateRead(path string) { gateReads.Delete(normPath(path)) }
-
-// driveReadFor is the drive of the folder, from the gate's reading when the request has
-// passed one, else read now.
-func driveReadFor(path string) DriveRead {
-	if v, ok := gateReads.LoadAndDelete(normPath(path)); ok {
-		if g := v.(gateRead); time.Since(g.at) < gateReadFresh {
-			return g.r
-		}
-	}
-	return readDrive(path)
 }
 
 type driveVerdict int
@@ -125,38 +102,74 @@ func volumeKnown(v *Volume) bool {
 // drive: a drive volume with no identity on record. Discs and tape are not compared.
 func cannotConfirm(v *Volume) bool { return v != nil && drivesApart(v) && !volumeKnown(v) }
 
-// compareDrive compares a volume's recorded drive with the drive read behind a folder.
-// The partition decides when both are known, because the serial is spelled differently by
-// each system's tools; the serial is used only when a partition is missing. Two partitions
-// of one disk differ.
-func compareDrive(v *Volume, r DriveRead) driveVerdict {
-	if !volumeKnown(v) || !r.known() {
-		return driveUnknown
-	}
-	if same, known := partitionCompare(v.PartitionID, r.Part); known {
-		if same {
-			return driveSame
+// compareIdentity is the one comparison of two drive identities. bySerial says the
+// serials decided it because a partition ID was missing.
+func compareIdentity(aSerial, aPart, bSerial, bPart string) (verdict driveVerdict, bySerial bool) {
+	as, bs := usableSerial(aSerial), usableSerial(bSerial)
+	serials := as != "" && bs != ""
+	if same, known := partitionCompare(aPart, bPart); known {
+		switch {
+		case !same:
+			return driveDiffers, false
+		case serials && !strings.EqualFold(as, bs):
+			return driveUnknown, false
 		}
-		return driveDiffers
+		return driveSame, false
 	}
-	if vs := strings.TrimSpace(v.Serial); vs != "" && r.Serial != "" {
-		if strings.EqualFold(vs, r.Serial) {
-			return driveSame
-		}
-		return driveDiffers
+	switch {
+	case !serials:
+		return driveUnknown, false
+	case strings.EqualFold(as, bs):
+		return driveSame, true
 	}
-	return driveUnknown
+	return driveDiffers, true
 }
 
-// sameDriveRead reports whether two reads are the same drive, when they can be compared.
-func sameDriveRead(a, b DriveRead) (same, known bool) {
-	if s, k := partitionCompare(a.Part, b.Part); k {
-		return s, true
+// compareDrive compares a volume's recorded drive with the drive read behind a folder.
+func compareDrive(v *Volume, r DriveRead) driveVerdict {
+	d, _ := compareIdentity(v.Serial, v.PartitionID, r.Serial, r.Part)
+	return d
+}
+
+// judgeDrive is what the registered volumes say of a drive read, for the volume v.
+// other is another volume the drive read is, when v is not shown to be it. A drive that
+// fits v and another volume equally cannot be told. v may be a volume not yet made (ID 0).
+func judgeDrive(vols []*Volume, v *Volume, r DriveRead) (verdict driveVerdict, other *Volume) {
+	verdict, bySerial := compareIdentity(v.Serial, v.PartitionID, r.Serial, r.Part)
+	own := verdict
+	for _, w := range vols {
+		if w.ID == v.ID || !drivesApart(w) {
+			continue
+		}
+		fit, fitBySerial := compareIdentity(w.Serial, w.PartitionID, r.Serial, r.Part)
+		if fit != driveSame {
+			continue
+		}
+		if own != driveSame {
+			if other == nil || !fitBySerial {
+				other = w
+			}
+		} else if bySerial || !fitBySerial {
+			verdict = driveUnknown
+		}
 	}
-	if a.Serial != "" && b.Serial != "" {
-		return strings.EqualFold(a.Serial, b.Serial), true
+	return verdict, other
+}
+
+// sameDisk reports whether two reads are on one disk: the same serial, whatever the
+// partition, or the same partition ID.
+func sameDisk(a, b DriveRead) bool {
+	if as, bs := usableSerial(a.Serial), usableSerial(b.Serial); as != "" && strings.EqualFold(as, bs) {
+		return true
 	}
-	return false, false
+	same, known := partitionCompare(a.Part, b.Part)
+	return known && same
+}
+
+// sameRead reports whether two reads of one folder found the same drive.
+func sameRead(a, b DriveRead) bool {
+	return strings.EqualFold(usableSerial(a.Serial), usableSerial(b.Serial)) &&
+		strings.EqualFold(strings.TrimSpace(a.Part), strings.TrimSpace(b.Part))
 }
 
 // drivesApart reports whether the volume's drive has a serial or partition to compare:
@@ -176,45 +189,48 @@ func systemRoot() string {
 // onSystemOrSource reports whether the drive read is the system disk or the disk of one
 // of the source folders.
 func onSystemOrSource(r DriveRead, sources []string) bool {
+	if !r.known() {
+		return false
+	}
 	for _, p := range append([]string{systemRoot()}, sources...) {
-		if p == "" {
-			continue
-		}
-		if same, known := sameDriveRead(r, readDrive(driveFolder(p))); known && same {
+		if p != "" && sameDisk(r, readDrive(driveFolder(p))) {
 			return true
 		}
 	}
 	return false
 }
 
-// assessDrive says what the drive read behind a folder means for the volume chosen:
-// unconfirmed when it cannot be told, an error (a *driveRefusal) when it is another drive.
-func (a *App) assessDrive(v *Volume, r DriveRead, sources []string) (unconfirmed bool, err error) {
-	if !drivesApart(v) {
-		return false, nil
+// assessDrive says what recording a copy on the volume v, from a folder whose drive reads
+// as r, means: unconfirmed when the drive cannot be told, an error (a *driveRefusal) when
+// the copy must not be recorded. v may be a volume not yet made (ID 0).
+func (a *App) assessDrive(v *Volume, r DriveRead, sources []string, adopting ...bool) (unconfirmed bool, err error) {
+	if v == nil || v.Label == "(unregistered)" {
+		return false, nil // no volume is named, so there is none to be on
 	}
-	if !r.known() {
-		return true, nil
-	}
-	other := a.Store.VolumeByIdentity(r.Serial, r.Part)
-	if other != nil && other.ID != v.ID {
+	verdict, other := judgeDrive(a.Store.Volumes(), v, r)
+	disc := !drivesApart(v)
+	if other != nil {
 		return false, wrongDrive(v, other, false)
 	}
-	if volumeKnown(v) {
-		switch compareDrive(v, r) {
-		case driveDiffers:
-			return false, wrongDrive(v, nil, onSystemOrSource(r, sources))
-		case driveSame:
-			return false, nil
+	if (disc || verdict != driveSame) && onSystemOrSource(r, sources) {
+		// The routes refuse this. Adopting reads files already there, so the functions
+		// behind them keep the record and mark it.
+		if len(adopting) > 0 && adopting[0] {
+			return !disc, nil
 		}
-		return true, nil
-	}
-	// A volume with no drive on record: what can still be told is that the folder is not
-	// on the system disk or a source disk.
-	if onSystemOrSource(r, sources) {
 		return false, wrongDrive(v, nil, true)
 	}
-	return true, nil
+	switch {
+	case disc:
+		return false, nil
+	case verdict == driveDiffers:
+		return false, wrongDrive(v, nil, false)
+	}
+	// A volume about to be made takes the drive read, when it can be read.
+	if v.ID == 0 && r.known() {
+		return false, nil
+	}
+	return verdict != driveSame, nil
 }
 
 // wrongDrive is the refusal for a folder on a drive that is not the volume's. other is
@@ -242,98 +258,137 @@ func wrongDrive(v, other *Volume, onSystem bool) error {
 		fmt.Errorf("this folder isn't on %q: it is on another drive. Nothing was written. Plug in %q and choose its folder", v.Label, v.Label))}
 }
 
+// unconfirmedWhy says why a drive cannot be told, and unconfirmedTodo what going on means.
+const (
+	unconfirmedWhy  = "The drive does not report a serial number that tells it apart, or the volume has none on record, so Obelisk can't check that this folder is on that drive."
+	unconfirmedTodo = "Go on only if you are sure it is the right drive. The copy shows as \"drive not confirmed\", and does not count as offsite or a second kind of media. To confirm it later, use \"Detect drive identity…\" on the volume page, then Verify the drive."
+)
+
 // unconfirmedRefusal asks about a drive that cannot be told apart.
 func unconfirmedRefusal(label string) error {
 	return &driveRefusal{code: driveCodeUnconfirmed, err: refusal(
 		fmt.Sprintf("Obelisk can't tell if this folder is on %s.", label),
-		"The drive does not report a serial number, or the volume has none on record, so Obelisk can't check that this folder is on that drive.",
-		"Go on only if you are sure it is the right drive. The copy shows as \"drive not confirmed\", and does not count as offsite or a second kind of media until confirmed.",
+		unconfirmedWhy,
+		unconfirmedTodo,
 		fmt.Errorf("the drive for %q can't be identified: no serial number is available to compare with the volume", label))}
 }
 
-// checkDriveMatch compares the folder's drive with the volume's before anything is
-// written. It refuses a different drive, naming both. For a drive that cannot be told
-// apart it returns unconfirmed, and the copy is stored as such. folder is where to read
-// the drive (driveFolder of the destination).
-func (a *App) checkDriveMatch(volumeID int, folder string, sources []string) (unconfirmed bool, r DriveRead, err error) {
+// unconfirmedTargets is unconfirmedRefusal for several mirror targets, naming each.
+func unconfirmedTargets(asked []string) error {
+	list := strings.Join(asked, "; ")
+	return &driveRefusal{code: driveCodeUnconfirmed, err: refusal(
+		fmt.Sprintf("Obelisk can't tell if each of these folders is on its volume's drive: %s.", list),
+		unconfirmedWhy,
+		unconfirmedTodo,
+		fmt.Errorf("these drives can't be identified: %s", list))}
+}
+
+// checkDriveMatch reads the drive of folder and compares it with the volume's before
+// anything is written. It refuses a different drive, naming both. For a drive that cannot
+// be told apart it returns unconfirmed, and the copy is stored as such. folder is where
+// to read the drive (driveFolder of the destination).
+func (a *App) checkDriveMatch(volumeID int, folder string, sources []string, adopting ...bool) (unconfirmed bool, r DriveRead, err error) {
 	v := a.Store.Volume(volumeID)
-	if !drivesApart(v) {
+	if v == nil || v.Label == "(unregistered)" {
 		return false, DriveRead{}, nil
 	}
-	r = driveReadFor(folder)
-	unconfirmed, err = a.assessDrive(v, r, sources)
+	r = readDrive(folder)
+	unconfirmed, err = a.assessDrive(v, r, sources, adopting...)
 	return unconfirmed, r, err
+}
+
+// recheckDrive reads the folder's drive again, once the job has the destination open and
+// again just before it records, so a drive swapped during the job earns no credit. start
+// is what the job read first.
+func (a *App) recheckDrive(volumeID int, folder string, sources []string, start DriveRead, adopting ...bool) error {
+	v := a.Store.Volume(volumeID)
+	if v == nil || v.Label == "(unregistered)" {
+		return nil
+	}
+	now := readDrive(driveFolder(folder))
+	if _, err := a.assessDrive(v, now, sources, adopting...); err != nil {
+		return err
+	}
+	if sameRead(start, now) {
+		return nil
+	}
+	return &driveRefusal{code: "wrong_drive", err: refusal(
+		fmt.Sprintf("The drive changed while Obelisk was copying to %s.", v.Label),
+		"The folder is no longer on the drive the job started on, so no copy was recorded.",
+		fmt.Sprintf("Plug in %s, then run the job again.", v.Label),
+		fmt.Errorf("the drive changed while copying to %q: no copy was recorded. Plug in %q and run the job again", v.Label, v.Label))}
 }
 
 // checkSpanDrive is checkDriveMatch for one tape or drive of a spanned set. A segment has
 // no place for "drive not confirmed", so a drive that cannot be told is refused.
-func (a *App) checkSpanDrive(volumeID int, folder string, sources []string) error {
-	unconfirmed, _, err := a.checkDriveMatch(volumeID, folder, sources)
-	if err != nil {
-		return err
+func (a *App) checkSpanDrive(volumeID int, folder string, sources []string) (DriveRead, error) {
+	unconfirmed, r, err := a.checkDriveMatch(volumeID, folder, sources)
+	if err == nil && unconfirmed {
+		err = spanCannotTell(a.Store.Volume(volumeID).Label)
 	}
-	if unconfirmed {
-		v := a.Store.Volume(volumeID)
-		return &driveRefusal{code: "wrong_drive", err: refusal(
-			fmt.Sprintf("Obelisk can't tell if this drive is %s.", v.Label),
-			"A spanned set can't be kept with \"drive not confirmed\", so it is written only to a drive that can be checked.",
-			fmt.Sprintf("Use a volume whose drive reports a serial number, or register %s from this drive first. Nothing was written.", v.Label),
-			fmt.Errorf("the drive for %q can't be identified, and a spanned set can't record that. Nothing was written", v.Label))}
-	}
-	return nil
+	return r, err
+}
+
+func spanCannotTell(label string) error {
+	return &driveRefusal{code: "wrong_drive", err: refusal(
+		fmt.Sprintf("Obelisk can't tell if this drive is %s.", label),
+		"A spanned set can't be kept with \"drive not confirmed\", so it is written only to a drive that can be checked.",
+		fmt.Sprintf("Use \"Detect drive identity…\" on the %s volume page with its drive plugged in, or use a drive that reports a serial number. Nothing was written.", label),
+		fmt.Errorf("the drive for %q can't be identified, and a spanned set can't record that. Nothing was written", label))}
 }
 
 // driveDecide is what a request to write to folder under the volume asked for needs: an
 // error when it is refused, unconfirmed when the person has to say go on, and the drive
 // read.
 func (a *App) driveDecide(volumeID int, newLabel, newKind, folder string, sources []string) (r DriveRead, unconfirmed bool, label string, err error) {
-	if volumeID > 0 {
-		v := a.Store.Volume(volumeID)
-		if !drivesApart(v) {
-			return DriveRead{}, false, "", nil
-		}
-		r = readDrive(folder)
-		unconfirmed, err = a.assessDrive(v, r, sources)
-		return r, unconfirmed, v.Label, err
+	v := a.Store.Volume(volumeID)
+	if volumeID <= 0 && strings.TrimSpace(newLabel) != "" {
+		v = &Volume{Label: newLabel, Kind: newKind}
 	}
-	if strings.TrimSpace(newLabel) == "" || !drivesApart(&Volume{Label: newLabel, Kind: newKind}) {
+	if v == nil || v.Label == "(unregistered)" {
 		return DriveRead{}, false, "", nil
 	}
 	r = readDrive(folder)
-	if r.known() {
-		if other := a.Store.VolumeByIdentity(r.Serial, r.Part); other != nil {
-			return r, false, newLabel, &driveRefusal{code: "wrong_drive", err: refusal(
-				fmt.Sprintf("This folder is on %s, which is already a volume.", other.Label),
-				"A second volume for the same drive would count one drive twice.",
-				fmt.Sprintf("Choose %s from the list instead of making a new volume. Nothing was written.", other.Label),
-				fmt.Errorf("this folder is on %q, which is already a volume: choose it from the list instead of making %q. Nothing was written", other.Label, newLabel))}
-		}
-		return r, false, newLabel, nil
+	unconfirmed, err = a.assessDrive(v, r, sources)
+	return r, unconfirmed, v.Label, err
+}
+
+// dockFolderRefusal refuses, before a docked drive is read, a folder on the system disk
+// or a source disk: what is there is not on another drive.
+func (a *App) dockFolderRefusal(mount string) error {
+	if !onSystemOrSource(readDrive(driveFolder(mount)), a.allSources()) {
+		return nil
 	}
-	return r, true, newLabel, nil
+	return &driveRefusal{code: "wrong_drive", err: refusal(
+		"This folder is on the system disk or the disk of your source files.",
+		"A copy there is lost together with the originals, so it is not recorded.",
+		"Choose the folder of the docked drive. Nothing was recorded.",
+		fmt.Errorf("%s is on the system disk or the disk of your source files, so it cannot be recorded as a copy on another drive. Nothing was recorded", mount))}
 }
 
 // driveGate runs before a job starts. A different drive is refused. A drive that cannot be
 // identified is refused with the code drive_unconfirmed until the request carries
-// confirm_drive. It reports the drive read and whether the request may go on; when it may,
-// the job is handed the reading.
+// confirm_drive. It reports the drive read and whether the request may go on.
 func driveGate(w http.ResponseWriter, app *App, volumeID int, newLabel, newKind, folder string, sources []string, confirmed bool) (DriveRead, bool) {
-	forgetGateRead(folder)
 	r, unconfirmed, label, err := app.driveDecide(volumeID, newLabel, newKind, folder, sources)
 	if err == nil && unconfirmed && !confirmed {
 		err = unconfirmedRefusal(label)
 	}
 	if err != nil {
-		code := "wrong_drive"
-		var dr *driveRefusal
-		if errors.As(err, &dr) {
-			code = dr.code
-		}
-		jsonErrCode(w, 409, err, code)
+		driveErr(w, err, nil)
 		return r, false
 	}
-	rememberGateRead(folder, r)
 	return r, true
+}
+
+// driveErr answers a drive refusal with its code; extra adds fields the page reads.
+func driveErr(w http.ResponseWriter, err error, extra map[string]any) {
+	code := "wrong_drive"
+	var dr *driveRefusal
+	if errors.As(err, &dr) {
+		code = dr.code
+	}
+	jsonErrCode(w, 409, err, code, extra)
 }
 
 // drivePrecheck is driveGate for the gated operations (write over, re-write), which
@@ -346,9 +401,67 @@ func (a *App) drivePrecheck(volumeID int, newLabel, newKind, folder string, sour
 	return err
 }
 
+// allSources is every registered source folder.
+func (a *App) allSources() []string {
+	var out []string
+	for _, c := range a.Store.Collections() {
+		out = append(out, a.sourceFolders(c.ID)...)
+	}
+	return out
+}
+
+// checkFacts reads what a check's judgement needs of the drives (judgeCheckedCopyLocked),
+// outside the catalog lock.
+func (a *App) checkFacts(c *Chunk, at *CopyAt) {
+	r := DriveRead{Serial: at.Serial, Part: at.Partition}
+	if !r.known() {
+		return
+	}
+	at.SystemDisk = onSystemOrSource(r, a.allSources())
+	if at.SystemDisk || at.IDState != "ok" {
+		return
+	}
+	var vol *Volume
+	for _, cp := range a.Store.copiesOfID(c, at.CopyID) {
+		if v := a.Store.Volume(cp.VolumeID); v != nil && cannotConfirm(v) {
+			vol = v
+		}
+	}
+	if vol == nil || !a.recordableDrive(vol, r, nil) {
+		return
+	}
+	for _, ch := range a.Store.Chunks(0) {
+		for _, held := range a.Store.copiesOn(ch, vol.ID) {
+			// Each current copy must be found, by its ID, on the drive read. A mirror or
+			// a spanned set carries no ID that shows it, so only the user can record the
+			// drive of a volume holding one.
+			dir := held.Path
+			if ch.ID == c.ID && held.CopyID == at.CopyID {
+				dir = at.Path
+			}
+			if held.CopyID == "" || len(held.Segments) > 0 || ch.Mirror {
+				return
+			}
+			if id, state := copyIDAt(ch, dir); state != "ok" || id != held.CopyID || !sameRead(r, readDrive(dir)) {
+				return
+			}
+		}
+	}
+	at.LearnVolume = vol.ID
+}
+
+// creditCopyCheck is the store's CreditCopyCheck with the drive facts read.
+func (a *App) creditCopyCheck(c *Chunk, at CopyAt, ok bool, level string) int {
+	a.checkFacts(c, &at)
+	return a.Store.CreditCopyCheck(c, at, ok, level)
+}
+
 // jsonErrCode is jsonErr with a code the page reads.
-func jsonErrCode(w http.ResponseWriter, status int, err error, code string) {
+func jsonErrCode(w http.ResponseWriter, status int, err error, code string, extra map[string]any) {
 	body := map[string]any{}
+	for k, v := range extra {
+		body[k] = v
+	}
 	for k, v := range refusalBody(err) {
 		body[k] = v
 	}
@@ -370,34 +483,69 @@ func volumeAsked(b map[string]any) (id int, newLabel string, kind string) {
 	return 0, "", ""
 }
 
-// adoptDrive runs before a drive or folder is adopted into a volume. A folder on a drive
-// that is not the volume's is refused, as for a write. The volume's own drive is never
-// replaced by the one read; a volume with no drive on record and no copies yet (one just
-// made) takes the drive adopted from, and an older one learns its drive only when a check
-// reads a copy's ID on it (confirmDriveLocked).
-func (a *App) adoptDrive(vol *Volume, mountPath string) error {
+// dockDriveUnsure reports whether a docked drive's copy is "drive not confirmed": the
+// volume has no identity, the drive read cannot be shown to be it, or another volume has
+// the same identity or partition.
+func (a *App) dockDriveUnsure(vol *Volume, read DriveRead) bool {
 	if !drivesApart(vol) {
+		return false
+	}
+	if !volumeKnown(vol) || read.known() && compareDrive(vol, read) != driveSame {
+		return true
+	}
+	if verdict, _ := judgeDrive(a.Store.Volumes(), vol, DriveRead{vol.Serial, vol.PartitionID}); verdict != driveSame {
+		return true
+	}
+	for _, w := range a.Store.Volumes() {
+		if same, known := partitionCompare(vol.PartitionID, w.PartitionID); w.ID != vol.ID && drivesApart(w) && known && same {
+			return true
+		}
+	}
+	return false
+}
+
+// identityRefusal refuses a drive identity the user asks to record on v: the system
+// disk, or a drive another volume already is, which would count one drive twice.
+func (a *App) identityRefusal(v *Volume) error {
+	r := DriveRead{Serial: v.Serial, Part: v.PartitionID}
+	if !drivesApart(v) || !r.known() {
 		return nil
 	}
-	r := readDrive(driveFolder(mountPath))
-	if volumeKnown(vol) {
-		_, err := a.assessDrive(vol, r, nil)
-		return err
+	for _, w := range a.Store.Volumes() {
+		if w.ID == v.ID || !drivesApart(w) {
+			continue
+		}
+		if fit, _ := compareIdentity(w.Serial, w.PartitionID, r.Serial, r.Part); fit == driveSame {
+			return &driveRefusal{code: "wrong_drive", err: refusal(
+				fmt.Sprintf("This drive is already recorded on %s.", w.Label),
+				"Two volumes for one drive would count one drive twice.",
+				fmt.Sprintf("Use %s for this drive, or plug in the drive for %s. Nothing was changed.", w.Label, v.Label),
+				fmt.Errorf("this drive is already recorded on %q. Nothing was changed", w.Label))}
+		}
 	}
-	// No drive on record: adopting from the system disk is allowed (a loose folder), but a
-	// drive another volume holds is not this volume.
-	if other := a.Store.VolumeByIdentity(r.Serial, r.Part); r.known() && other != nil && other.ID != vol.ID {
-		return wrongDrive(vol, other, false)
+	if onSystemOrSource(r, nil) {
+		return &driveRefusal{code: "wrong_drive", err: refusal(
+			"This folder is on the system disk.",
+			"A copy there is not on another drive.",
+			fmt.Sprintf("Plug in the drive for %s and choose its folder. Nothing was changed.", v.Label),
+			fmt.Errorf("this folder is on the system disk, so it cannot be recorded as %q. Nothing was changed", v.Label))}
 	}
-	for _, c := range a.Store.Chunks(0) {
-		for _, cp := range c.Copies {
-			if cp.VolumeID == vol.ID {
-				return nil
+	return nil
+}
+
+// recordableDrive reports whether the drive read may be recorded as the volume's: it can
+// be told from others, it is no other volume's, and it is not the system disk or a source
+// disk.
+func (a *App) recordableDrive(v *Volume, r DriveRead, sources []string) bool {
+	if !drivesApart(v) || !r.known() || onSystemOrSource(r, sources) {
+		return false
+	}
+	for _, w := range a.Store.Volumes() {
+		if w.ID != v.ID && drivesApart(w) {
+			if fit, _ := compareIdentity(w.Serial, w.PartitionID, r.Serial, r.Part); fit == driveSame {
+				return false
 			}
 		}
 	}
-	if _, changed := a.resolveVolumeIdentity(vol, mountPath); changed {
-		a.Store.UpdateVolume(vol)
-	}
-	return nil
+	return true
 }

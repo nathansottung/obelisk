@@ -186,7 +186,7 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	if vol == nil {
 		return nil, fmt.Errorf("volume %d not found", volumeID)
 	}
-	driveUnconfirmed, _, err := a.checkDriveMatch(volumeID, driveFolder(destDir), a.sourceFolders(collectionID))
+	driveUnconfirmed, driveRead, err := a.checkDriveMatch(volumeID, driveFolder(destDir), a.sourceFolders(collectionID))
 	if err != nil {
 		return nil, err
 	}
@@ -387,6 +387,9 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	// The copies are recorded only if the destination is still the folder checked.
 	if stop := a.stopOnDestinationChange("mirror", dest.checkRoot(), res.Mirrored); stop != nil {
 		return nil, stop
+	}
+	if err := a.recheckDrive(volumeID, destDir, a.sourceFolders(collectionID), driveRead); err != nil {
+		return nil, err
 	}
 	// Before anything else is written to the drive, which may fail there too.
 	if err := a.settleRecord(collectionID, vol, plan, unstored, refs); err != nil {

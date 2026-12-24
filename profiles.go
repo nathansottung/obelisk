@@ -230,7 +230,7 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 		// A set counts only if it shares no tape's volume with one already counted.
 		for _, ps := range disjointPlaces(found) {
 			pc := byKey[ps.Key]
-			pc.vols = ps.Vols
+			pc.vols = sharedPlaces(ps.Vols, vols)
 			out[ps.Key] = pc
 		}
 		return out
@@ -247,12 +247,60 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 			kinds:       map[string]bool{normalizeKind(v.Kind): true},
 			offsite:     volumeOffsite(v, locs),
 			locations:   map[int]bool{v.LocationID: true},
-			vols:        []int{cp.VolumeID},
+			vols:        sharedPlaces([]int{cp.VolumeID}, vols),
 			verifiedAt:  cp.LastVerifiedAt,
 			unconfirmed: cp.DriveUnconfirmed,
 		})
 	}
 	return out
+}
+
+// sharedPlaces adds to a copy's volumes a place of its own for each other volume recorded
+// for the same drive, so that copies on two such volumes count once (disjointPlaces).
+func sharedPlaces(on []int, vols map[int]*Volume) []int {
+	out := append([]int(nil), on...)
+	for _, id := range on {
+		v := vols[id]
+		if v == nil || !drivesApart(v) || !volumeKnown(v) {
+			continue
+		}
+		for _, w := range vols {
+			if w.ID != id && drivesApart(w) && oneDrive(v, w) {
+				lo, hi := min(id, w.ID), max(id, w.ID)
+				out = append(out, -(lo*1_000_000 + hi)) // negative: no volume's ID
+			}
+		}
+	}
+	return out
+}
+
+// verifiedPlaces is VerifiedCopyCount with copies on volumes recorded for one drive
+// counted once. It is the count shown to the user.
+func (c *Chunk) verifiedPlaces(vols map[int]*Volume) int {
+	var in []placeSet
+	for _, cp := range c.Copies {
+		if !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK && cp.Unidentified == "" {
+			p := copyPlace(cp)
+			p.Vols = sharedPlaces(p.Vols, vols)
+			in = append(in, p)
+		}
+	}
+	return len(disjointPlaces(in))
+}
+
+// volumesByID is the registered volumes by ID.
+func (a *App) volumesByID() map[int]*Volume {
+	out := map[int]*Volume{}
+	for _, v := range a.Store.Volumes() {
+		out[v.ID] = v
+	}
+	return out
+}
+
+// oneDrive reports whether two volumes are recorded for one drive.
+func oneDrive(v, w *Volume) bool {
+	d, _ := compareIdentity(v.Serial, v.PartitionID, w.Serial, w.PartitionID)
+	return d == driveSame
 }
 
 // fileDims are a file's protection numbers, evaluated across the three 3-2-1

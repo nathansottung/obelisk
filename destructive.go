@@ -252,7 +252,7 @@ func destructiveHTTPError(w http.ResponseWriter, err error) {
 	}
 	var dr *driveRefusal
 	if errors.As(err, &dr) {
-		jsonErrCode(w, 409, err, dr.code)
+		jsonErrCode(w, 409, err, dr.code, nil)
 		return
 	}
 	var de *destructiveError

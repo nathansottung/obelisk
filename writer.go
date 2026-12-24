@@ -378,6 +378,7 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		return nil, err
 	}
 	enc := payloadPathIn(c.StagedDir, c)
+	sources := append(a.sourceFolders(c.CollectionID), c.SrcRoot)
 	// The destination is decided by where it really is, and every file is written
 	// beneath the folder that was decided about (see outfolder.go).
 	if out == nil {
@@ -403,6 +404,9 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		return nil, err
 	}
 	dest := out.Join(c.Name)
+	if err := a.recheckDrive(volumeID, dest, sources, driveRead); err != nil {
+		return nil, err
+	}
 	prior := priorBuildAt(c, dest) // which build this folder holds, before anything is written
 	prior.Gone = a.goneCopyFolders(c)
 	if driveRead.known() { // read once, before anything was written
@@ -591,6 +595,10 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	// Record the result on THIS copy; derive package status from all copies. A
 	// bad read-back marks only this copy failed — the package stays healthy if
 	// the staged payload or another verified copy is intact.
+	if err := a.recheckDrive(volumeID, dest, sources, driveRead); err != nil {
+		replacedFile() // what was there is gone, and what took its place earns nothing
+		return mediumFail(err)
+	}
 	a.Store.RecordWrittenCopy(c, volumeID, dest, ok, copyID, prior)
 	// Awareness: if this landed on a tape whose drive is actively encrypting (stenc),
 	// record it on the volume so kits/inventories shout about the drive-key risk.
@@ -619,7 +627,7 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		progress(1.0, "read-back MISMATCH — copy marked failed")
 	}
 	res := map[string]any{"chunk": c.Name, "dest": dest, "verify_ok": ok,
-		"status": c.Status, "verified_copies": c.VerifiedCopyCount(), "ring_buffer": stats, "volume_id": volumeID}
+		"status": c.Status, "verified_copies": c.verifiedPlaces(a.volumesByID()), "ring_buffer": stats, "volume_id": volumeID}
 	if readWords != "" {
 		res["read_back"] = readWords
 	}
@@ -731,7 +739,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	case read.Failed(): // the drive reported an error reading the data
 		credited, why, who, saveErr := a.driveReadFailure(c, at, enc, "media verify", read)
 		res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": false, "repairable": false, "credited": credited, "not_credited": why,
-			"reason": read.Text, "read_error": read.SysErr, "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
+			"reason": read.Text, "read_error": read.SysErr, "status": c.Status, "verified_copies": c.verifiedPlaces(a.volumesByID())}
 		addCopyRef(res, who)
 		noteNotSaved(res, saveErr)
 		return res, nil
@@ -805,7 +813,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	}
 	saveErr := a.recordCheck(c, VerifyEvent{At: now, OK: ok, Path: enc, Note: note, Advisory: credited == 0})
 	res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": ok, "expected": vals.PayloadHash, "actual": rb,
-		"repairable": repairable, "credited": credited, "not_credited": why, "reason": adoptedAs.lostCredit(payloadOK, credited, why), "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
+		"repairable": repairable, "credited": credited, "not_credited": why, "reason": adoptedAs.lostCredit(payloadOK, credited, why), "status": c.Status, "verified_copies": c.verifiedPlaces(a.volumesByID())}
 	if emptyCopy {
 		res["reason"] = "The package on this copy holds no files: an earlier version replaced its data. The copy was not credited."
 	}
@@ -830,6 +838,7 @@ func (a *App) creditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (int,
 	if c.Spanned && at.RepairLost {
 		return 0, "the repair files of this spanned set are not whole in this folder"
 	}
+	a.checkFacts(c, &at)
 	return a.Store.CreditPackageCheck(c, at, ok, repairable)
 }
 
@@ -908,7 +917,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		skipped++
 		results = append(results, map[string]any{"chunk": nd.c.Name, "ok": false, "no_data_file": true,
 			"skipped": "Its data file is not on this drive, so it was not checked", "path": nd.path, "level": VerifyB,
-			"status": nd.c.Status, "verified_copies": nd.c.VerifiedCopyCount()})
+			"status": nd.c.Status, "verified_copies": nd.c.verifiedPlaces(a.volumesByID())})
 	}
 	for i, cd := range cands {
 		progress(float64(i)/float64(len(cands)+len(mirrorTargets)), "verify "+cd.c.Name)
@@ -916,7 +925,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if busy != nil { // neither a pass nor a failure: it was not read
 			skipped++
 			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "skipped": busy.Error(), "path": cd.path, "level": VerifyB,
-				"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+				"status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())})
 			continue
 		}
 		// Package payloads are ALWAYS level B — full content hash, no option.
@@ -936,7 +945,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			release()
 			skipped++
 			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
-				"error": read.SysErr, "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+				"error": read.SysErr, "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())})
 			continue
 		}
 		var herr error // the drive reported an error reading the data
@@ -950,7 +959,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			release()
 			skipped++
 			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
-				"error": at.IDErr.Error(), "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+				"error": at.IDErr.Error(), "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())})
 			continue
 		}
 		vals, found := a.Store.copyValuesAt(cd.c, at)
@@ -1008,7 +1017,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 				why = sideNot.Error()
 			}
 			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
-				"error": why, "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+				"error": why, "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())})
 			continue
 		}
 		if n := repair.note(); n != "" {
@@ -1036,7 +1045,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		release()
 		row := map[string]any{"chunk": cd.c.Name, "ok": ok, "repairable": repairable, "path": cd.path, "level": VerifyB,
 			"credited": credited, "reason": adoptedAs.lostCredit(payloadOK, credited, why),
-			"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()}
+			"status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())}
 		a.addRepairResult(row, repair, cd.c, payloadOK, credited, sideErr)
 		if herr != nil {
 			row["reason"], row["read_error"] = read.Text, read.SysErr
@@ -1081,7 +1090,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		}
 		var credited int
 		who := a.creditedBy(c, func() {
-			credited = a.Store.CreditCopyCheck(c, CopyAt{Path: destDir, Serial: serial, Partition: part}, ok, level)
+			credited = a.creditCopyCheck(c, CopyAt{Path: destDir, Serial: serial, Partition: part}, ok, level)
 		})
 		if credited == 0 {
 			note += " · the drive could not be told apart from another with a copy here, so no copy was credited"

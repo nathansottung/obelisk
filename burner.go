@@ -298,6 +298,26 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	if copyPath == "" {
 		copyPath = "optical disc " + c.Name
 	}
+	// A disc is never read back from the system disk, a source disk or another
+	// volume's drive: checked before the burn and again before it is recorded.
+	discVol := &Volume{Label: "the disc", Kind: "OPTICAL"}
+	if v := a.Store.Volume(bv.ID); bv.ID > 0 && v != nil {
+		discVol = v
+	} else if bv.New != nil {
+		nv := *bv.New
+		discVol = &nv
+	}
+	sources := append(a.sourceFolders(c.CollectionID), c.SrcRoot)
+	discDrive := func(mount string) (bool, error) {
+		if mount == "" {
+			return false, nil
+		}
+		return a.assessDrive(discVol, readDrive(driveFolder(mount)), sources)
+	}
+	if _, err := discDrive(strings.TrimSpace(cfg.BurnVerifyMount)); err != nil {
+		set("FAILED", "nothing was burned: "+err.Error())
+		return nil, errors.New(disc.Detail)
+	}
 	// The disc in the drive is about to be written over: the credit of the copies it
 	// may hold is held back first (burn_hold.go).
 	mount := strings.TrimSpace(cfg.BurnVerifyMount)
@@ -411,6 +431,12 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		}
 	}
 
+	unconfirmed, err := discDrive(mount)
+	if err != nil {
+		set("FAILED", "the burn was not recorded: "+err.Error()+a.afterFailure(holds, c, mount))
+		return nil, errors.New(disc.Detail)
+	}
+	prior.DriveUnconfirmed = unconfirmed
 	now := time.Now().UTC()
 	disc.BurnedAt = &now
 	// verify_ok reflects whether a mount read-back actually happened.

@@ -4,11 +4,9 @@ package main
 
 // rc1_b1_test.go: a copy must be credited only to the drive it is on.
 //
-// Every test whose name starts TestRC1_B1_ and does not end in _Control is expected
-// to FAIL until the fix lands: today a write to a folder on another drive, or on the
-// system disk, is recorded as a verified copy on the volume the person chose. The
-// _Control tests pass today; they use the same fixture with the right drive, so a
-// failure above cannot come from a broken fixture.
+// The TestRC1_B1_ tests write to a folder on another drive, or on the system disk, and
+// expect a refusal. The _Control tests use the same fixture with the right drive, so a
+// failure elsewhere cannot come from a broken fixture.
 //
 // No test probes a real disk: the drive behind a folder is whatever the test says it is.
 

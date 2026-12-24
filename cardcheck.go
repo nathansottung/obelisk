@@ -173,8 +173,8 @@ func (d cardDevice) placeOf(v *Volume, copyPath string) (onCard, known bool) {
 	if same, ok := partitionCompare(v.PartitionID, d.partition); ok && same {
 		return true, true
 	}
-	vs := strings.TrimSpace(v.Serial)
-	if d.serial != "" && vs != "" {
+	vs := usableSerial(v.Serial) // a placeholder serial identifies no drive
+	if usableSerial(d.serial) != "" && vs != "" {
 		return strings.EqualFold(vs, d.serial), true
 	}
 	// Without both serials the device cannot be told apart. A copy recorded under the

@@ -175,7 +175,7 @@ func TestDriveConfirm_AppRecordsUnconfirmedCopy(t *testing.T) {
 // volume. Nothing is filled in by a check that cannot read the drive.
 func TestDriveConfirm_CopyIDReadFillsIdentityOnlyFromAnUnmarkedCopy(t *testing.T) {
 	for _, marked := range []bool{false, true} {
-		t.Run(map[bool]string{false: "unmarked copy of an older volume", true: "marked copy"}[marked], func(t *testing.T) {
+		t.Run(map[bool]string{false: "unmarked copy of an older volume", true: "marked copy of an older volume"}[marked], func(t *testing.T) {
 			onEachEngine(t, func(t *testing.T) {
 				app, _ := newTestApp(t, nativeTools(t))
 				c, _ := privateChunk(t, app, "FILL-PKG", false)
@@ -200,11 +200,13 @@ func TestDriveConfirm_CopyIDReadFillsIdentityOnlyFromAnUnmarkedCopy(t *testing.T
 					t.Fatal(err)
 				}
 				got := app.Store.Volume(v.ID)
-				if marked && (got.Serial != "" || got.PartitionID != "" || !app.Store.Chunk(c.ID).Copies[0].DriveUnconfirmed) {
-					t.Errorf("a marked copy must neither teach the volume a drive nor lose its mark: %+v", got)
+				// Every current copy on the volume was found, by its ID, on this drive, so
+				// the volume takes it, marked or not, and the mark clears.
+				if got.Serial != "SER-OLD" || got.PartitionID != "PART-OLD" {
+					t.Errorf("the copy's ID read must give the volume the drive: %+v", got)
 				}
-				if !marked && (got.Serial != "SER-OLD" || got.PartitionID != "PART-OLD") {
-					t.Errorf("an unmarked copy's ID read must give the volume the drive: %+v", got)
+				if app.Store.Chunk(c.ID).Copies[0].DriveUnconfirmed {
+					t.Errorf("a whole copy read on the volume's drive must lose the mark")
 				}
 			})
 		})

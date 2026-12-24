@@ -418,7 +418,7 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	// object actually opened, and every destination mutation below — payload,
 	// read-back, sidecar, cleanup — goes through the returned handle. This is the
 	// full set of this caller's destination effects, not just the shared helper.
-	driveUnconfirmed, _, err := a.checkDriveMatch(volumeID, driveFolder(destDir), a.sourceFolders(collectionID))
+	driveUnconfirmed, driveRead, err := a.checkDriveMatch(volumeID, driveFolder(destDir), a.sourceFolders(collectionID))
 	if err != nil {
 		return nil, err
 	}
@@ -609,6 +609,9 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	if stop := a.stopOnDestinationChange("backup", dest.checkRoot(), res.Files); stop != nil {
 		return nil, stop
 	}
+	if err := a.recheckDrive(volumeID, destDir, a.sourceFolders(collectionID), driveRead); err != nil {
+		return nil, err
+	}
 	if err := a.settleRecord(collectionID, vol, plan, unstored, refs); err != nil {
 		return nil, err
 	}
@@ -721,7 +724,13 @@ func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaR
 			return err
 		}
 		if counts {
-			a.Store.RecordCopyMark(c, vol.ID, destDir, true, unconfirmed)
+			// A delta wrote and read only its own files: it may set "drive not
+			// confirmed", and clears it only when that is the whole copy.
+			mark := unconfirmed
+			if mark != nil && !*mark && !holdsOnly(refs, deltaRefs) {
+				mark = nil
+			}
+			a.Store.RecordCopyMark(c, vol.ID, destDir, true, mark)
 			a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: true, Path: destDir, Note: "incremental mirror backup"})
 		}
 		a.Store.UpdateChunk(c)
@@ -731,6 +740,20 @@ func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaR
 	// first full mirror).
 	_, err := a.upsertMirrorChunkMark(archiveID, vol, "", destDir, deltaRefs, "mirror", nil, unconfirmed)
 	return err
+}
+
+// holdsOnly reports whether every file of refs is one of written.
+func holdsOnly(refs, written []ChunkFileRef) bool {
+	ids := map[int]bool{}
+	for _, r := range written {
+		ids[r.FileID] = true
+	}
+	for _, r := range refs {
+		if !ids[r.FileID] {
+			return false
+		}
+	}
+	return true
 }
 
 // planDeltaPackages plans media-sized PLANNED packages from an explicit delta file
