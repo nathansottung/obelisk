@@ -770,7 +770,8 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	// credits nothing.
 	var credited int
 	var why string
-	who := a.creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, ok, repairable) })
+	unread := sideErr == nil && repair.unreadOnly()
+	who := a.creditedBy(c, func() { credited, why = a.creditCheck(c, at, ok, repairable, unread) })
 	if ok && credited > 0 {
 		c.VerifiedAt = &now
 	}
@@ -820,7 +821,7 @@ func (a *App) creditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (int,
 	return a.creditCheck(c, at, ok, repairable, false)
 }
 
-// creditCheck is creditPackageCheck for a check that may have met a read error.
+// creditCheck is creditPackageCheck for a check that may not have read all it needed.
 func (a *App) creditCheck(c *Chunk, at CopyAt, ok, repairable, readErr bool) (int, string) {
 	if c.Spanned && at.RepairLost {
 		return 0, "the repair files of this spanned set are not whole in this folder"
@@ -1029,7 +1030,8 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		// campaign does not fail a package with other verified copies).
 		var credited int
 		var why string
-		who := a.creditedBy(cd.c, func() { credited, why = a.creditCheck(cd.c, at, ok, repairable, herr != nil) })
+		unread := herr != nil || sideErr == nil && repair.unreadOnly()
+		who := a.creditedBy(cd.c, func() { credited, why = a.creditCheck(cd.c, at, ok, repairable, unread) })
 		if ok {
 			passed++
 		}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // burn_hold.go — the credit of the copies a burn may replace. A burn writes over the
@@ -164,15 +165,15 @@ func (h burnHolds) heldNotes(c *Chunk) string {
 	return strings.Join(notes, " ")
 }
 
-// retire makes history of the held copies after a burn that was read back. It says
+// retire makes history of the held copies after a burn that was read back, except
+// one checked since the burn began: that medium is not the one written over. It says
 // of each copy of another package that it no longer counts, for the disc line and the log.
-func (h burnHolds) retire(c *Chunk) string {
+func (h burnHolds) retire(c *Chunk, since time.Time) string {
 	var notes []string
 	for _, x := range h {
-		if x.ch.ID != c.ID && len(x.credit.taken) > 0 {
+		if x.credit.retireTaken(since) > 0 && x.ch.ID != c.ID {
 			notes = append(notes, fmt.Sprintf("The disc held a copy of %s, which no longer counts.", x.ch.Name))
 		}
-		x.credit.retireTaken()
 	}
 	return strings.Join(notes, " ")
 }

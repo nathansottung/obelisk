@@ -57,6 +57,10 @@ const (
 
 // burnReadErrorText is what a disc with a read error says. It marks the disc as one
 // that can be checked again: a read error, unlike a wrong hash, may pass.
+//
+// The words are stored state: readFailed knows a saved disc by the start of its
+// detail. Changing them turns every saved read error into a bad disc, so a new
+// wording must go on recognising this one.
 const burnReadErrorText = "The drive could not read all of this disc. Clean it or try another drive, then check again."
 
 // readFailed is whether a disc failed only because the drive could not read it.
@@ -77,13 +81,19 @@ type discLook struct {
 }
 
 // isStaging is whether dir is the package's own staged folder, by whatever name it
-// is reached. What is there is what was to be burned, not a disc or a copy.
+// is reached. What is there is what was to be burned, not a disc or a copy. The
+// configured staging folder speaks only for a package with no staged folder on
+// record: a real copy may sit where the setting now points.
 func (a *App) isStaging(c *Chunk, dir string) bool {
-	own := []string{c.StagedDir}
-	if cfg, err := a.LoadConfig(); err == nil && cfg.StagingDir != "" {
-		own = append(own, filepath.Join(cfg.StagingDir, c.Name))
+	own := c.StagedDir
+	if own == "" {
+		cfg, err := a.LoadConfig()
+		if err != nil || cfg.StagingDir == "" {
+			return false
+		}
+		own = filepath.Join(cfg.StagingDir, c.Name)
 	}
-	return slices.ContainsFunc(own, func(o string) bool { return o != "" && sameRealFolder(dir, o) })
+	return sameRealFolder(dir, own)
 }
 
 // sameRealFolder is whether two paths are one folder: by the folder's identity, so a
@@ -409,16 +419,16 @@ const burnUncheckedNote = "This burn was not read back, so it is not counted. Se
 	"Or, to keep this disc: set the verify folder, then check this disc."
 
 // resolveUnreadDiscs settles each queued disc of this package that another check has
-// since read (Verify a medium): one waiting to be read, or one the drive could not
-// read, is done when its copy verifies. checked is the copy ID that check recorded
-// on, and readErr that it met a read error.
+// since read (Verify a medium): one waiting to be read, or failed after its burn, is
+// done when its own copy verifies. checked is the copy ID that check recorded on, and
+// readErr that it could not read all it needed to.
 func (s *Store) resolveUnreadDiscs(c *Chunk, checked string, readErr bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed := false
 	for _, q := range s.c.BurnQueues {
 		for _, d := range q.Discs {
-			if d.ChunkID != c.ID || (d.Status != discUnread && d.Status != "DONE" && !readFailed(d)) {
+			if d.ChunkID != c.ID || (d.Status != discUnread && d.Status != "DONE" && d.Status != "FAILED") {
 				continue
 			}
 			i := burnCopyIndexLocked(c, d.BurnedAt)
@@ -430,17 +440,20 @@ func (s *Store) resolveUnreadDiscs(c *Chunk, checked string, readErr bool) {
 			if cp.repairFilesLost() {
 				wrong = "this disc was read back and its repair files (par2) are not whole, so it does not count. Re-burn on a fresh blank."
 			}
+			mine := cp.CopyID != "" && checked == cp.CopyID // this check recorded on it
 			switch {
-			case (d.Status == discUnread || readFailed(d)) && *cp.VerifyOK:
+			case *cp.VerifyOK && (d.Status == discUnread || d.Status == "FAILED" && cp.CopyID != ""):
 				d.Status, d.Detail, changed = "DONE", "", true
+			case d.Status == "DONE" && !*cp.VerifyOK && readErr && mine: // it can be checked again
+				d.Status, d.Detail, changed = "FAILED", burnReadErrorText, true
 			case d.Status == discUnread:
 				d.Status, d.Detail, changed = "FAILED", wrong, true
 				if readErr {
 					d.Detail = burnReadErrorText
 				}
-			case readFailed(d) && !readErr && checked == cp.CopyID: // read now, and wrong
+			case readFailed(d) && !*cp.VerifyOK && !readErr && mine: // read now, and wrong
 				d.Detail, changed = wrong, true
-			case *cp.VerifyOK && strings.Contains(d.Detail, burnUncheckedNote):
+			case d.Status == "DONE" && *cp.VerifyOK && strings.Contains(d.Detail, burnUncheckedNote):
 				d.Detail, changed = strings.TrimSpace(strings.Replace(d.Detail, burnUncheckedNote, "", 1)), true
 			}
 		}

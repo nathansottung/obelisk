@@ -164,14 +164,21 @@ func (s *Store) uncreditVolumeCopiesLocked(c *Chunk, volumeID int) bool {
 }
 
 // retireTaken makes history of the copies whose credit was held back: the burn that
-// held it replaced them and was read back.
-func (r *replacedCredit) retireTaken() {
+// held it replaced them and was read back. A copy something else has recorded on
+// since, or checked after since, is left as it is. It returns how many it retired.
+func (r *replacedCredit) retireTaken(since time.Time) (n int) {
 	r.s.mu.Lock()
 	defer r.s.mu.Unlock()
-	for i := range r.taken {
-		if i < len(r.c.Copies) {
-			r.c.stampIfBare(&r.c.Copies[i])
-			r.c.Copies[i].Superseded = true
+	after := func(at *time.Time) bool { return at != nil && at.After(since) }
+	for i, was := range r.taken {
+		if i >= len(r.c.Copies) {
+			continue
+		}
+		cp := &r.c.Copies[i]
+		if creditOf(cp) == (copyCredit{superseded: was.superseded, unidentified: was.unidentified}) && !after(cp.LastVerifiedAt) && !after(cp.LastCheckAt) {
+			r.c.stampIfBare(cp)
+			cp.Superseded = true
+			n++
 		}
 	}
 	if len(r.taken) > 0 {
@@ -179,6 +186,7 @@ func (r *replacedCredit) retireTaken() {
 		r.refreshStatus()
 		_ = r.s.save()
 	}
+	return n
 }
 
 // clearCopyCredit takes the verified credit from copies a write may have replaced
