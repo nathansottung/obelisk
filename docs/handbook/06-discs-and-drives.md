@@ -67,7 +67,7 @@ You should now see squares turn green one by one as you burn and label each disc
 
 With a verify folder set, Obelisk waits a few minutes after the burn for the drive to show the disc again. If it asks you to close the tray, close it. If the disc still can't be read, the job says it **has not been read back**. It does not count as a copy yet, and it is not marked bad. Keep that disc.
 
-To get it counted, put it in the drive and use **Verify a medium…** on the verify folder. When all of it matches, it counts and its square turns green. If it does not match, or the drive reports errors reading it, the disc is marked failed. (A **Check this disc** button for this is not on the Burn tab yet.) If you gave the disc a new volume, that volume is not made until the disc is read in the job that burned it, so it is listed under **(unregistered)**.
+To get it counted, put it in the drive and use **Verify a medium…** on the verify folder. When all of it matches, it counts and its square turns green. If it does not match, the disc is marked failed. If the drive reports errors reading it, clean the disc or try another drive, then check it again with **Verify a medium…**; it is not burned again unless you ask. (A **Check this disc** button for this is not on the Burn tab yet.) If you gave the disc a new volume, that volume is not made until the disc is read in the job that burned it, so it is listed under **(unregistered)**.
 
 ### About reboots and coasters
 

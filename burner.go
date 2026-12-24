@@ -29,6 +29,9 @@ type BurnDisc struct {
 	BurnedAt *time.Time `json:"burned_at,omitempty"`
 }
 
+// burnAgainDetail marks a disc the person asked to burn again on a new blank.
+const burnAgainDetail = "set to burn again"
+
 type BurnQueue struct {
 	ID        int         `json:"id"`
 	Name      string      `json:"name"`
@@ -209,14 +212,18 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	}
 	if disc == nil {
 		waiting := ""
-		if slices.ContainsFunc(q.Discs, func(d *BurnDisc) bool { return d.Status == discUnread }) {
+		if slices.ContainsFunc(q.Discs, func(d *BurnDisc) bool { return d.Status == discUnread || readFailed(d) }) {
 			waiting = ". A burned disc is still waiting to be read: check that disc; it needs no new blank"
 		}
 		return nil, fmt.Errorf("no PENDING discs left in %q%s", q.Name, waiting)
 	}
 	set := func(st, detail string) { a.Store.setBurnDisc(disc, st, detail) }
-	// A burn time from an earlier try at this disc says nothing about this one.
+	// A burn time from an earlier try at this disc says nothing about this one, except
+	// which disc the person gave up.
 	a.Store.mu.Lock()
+	if disc.Detail == burnAgainDetail && disc.BurnedAt != nil {
+		a.burnWaits.giveUp(q.ID, disc.ChunkID, *disc.BurnedAt)
+	}
 	disc.BurnedAt = nil
 	a.Store.mu.Unlock()
 
@@ -357,7 +364,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	}
 
 	restore()
-	a.burnWaits.noteOverwrite(copyID, onDisc)
+	link := a.burnWaits.noteBurn(q.ID, c.ID, copyID, onDisc)
 
 	// The disc is burned. It is recorded at once, unverified, on the volume the person
 	// chose, so nothing is lost if it cannot be read yet or Obelisk is closed. A new
@@ -421,12 +428,12 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 			set(discUnread, unreadText(why))
 			a.Store.Log("burn", fmt.Sprintf("%s burned in %q, not read back yet", c.Name, q.Name))
 			return nil, errors.New(disc.Detail)
-		case discWrong:
-			a.Store.settleBurnCopy(c, disc.BurnedAt, discWrong, 0, unreg, copyPath, prior)
+		case discWrong, discReadError:
+			a.Store.settleBurnCopy(c, disc.BurnedAt, l.found, 0, unreg, copyPath, prior)
 			recorded()
 			set("FAILED", burnWrongText(l, c.EncHash)+a.afterFailure(holds, c, mount))
 			why := "burn verify: hash mismatch"
-			if l.readErr != "" {
+			if l.found == discReadError {
 				why = "burn verify: " + l.readErr
 			}
 			a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: l.payload, Note: why})
@@ -464,6 +471,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	gone := ""
 	if verified {
 		a.Store.settleBurnCopy(c, disc.BurnedAt, discGood, made, unreg, copyPath, prior)
+		a.Store.retireGivenUp(c, link.givenUp)
 		gone = holds.retire(c) // the disc was read back as the new burn: what it held is gone
 		volumeNote = strings.TrimSpace(volumeNote + " " + gone)
 	} else {
@@ -509,7 +517,8 @@ func (a *App) ResetBurnQueue(id int) (int, error) {
 	}
 	n := 0
 	for _, d := range q.Discs {
-		if d.Status == "FAILED" {
+		// A disc the drive could not read is not burned again unless that is asked for.
+		if d.Status == "FAILED" && !readFailed(d) {
 			d.Status, d.Detail = "PENDING", "retry after reset"
 			n++
 		}

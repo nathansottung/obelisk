@@ -1001,6 +1001,7 @@ func (s *Store) settleBurnCopy(c *Chunk, burnedAt *time.Time, found, volumeID, u
 		if volumeID > 0 {
 			cp.VolumeID = volumeID
 		}
+	case discReadError: // may read another time: the copy keeps its ID and volume
 	case discRepairLost:
 		matched := true
 		cp.VolumeID = unregistered
@@ -1008,7 +1009,7 @@ func (s *Store) settleBurnCopy(c *Chunk, burnedAt *time.Time, found, volumeID, u
 	default:
 		cp.VolumeID, cp.CopyID = unregistered, ""
 	}
-	if !ok {
+	if !ok && found != discReadError {
 		for j := range c.Copies {
 			o := &c.Copies[j]
 			if j != i && !o.Superseded && o.VolumeID == unregistered && normPath(o.Path) == normPath(cp.Path) &&
@@ -1019,7 +1020,7 @@ func (s *Store) settleBurnCopy(c *Chunk, burnedAt *time.Time, found, volumeID, u
 			}
 		}
 	}
-	if found != discWrong {
+	if found == discGood || found == discRepairLost {
 		sure, unsure := s.replacedByWriteLocked(c, cp.VolumeID, cp.Path, prior)
 		for _, j := range sure {
 			if j != i {
@@ -1060,22 +1061,42 @@ func (s *Store) burnCheckRefusal(c *Chunk, burnedAt *time.Time, at CopyAt) error
 	return nil
 }
 
-// setUnreadToBurnAgain puts a disc not read back in line for a new blank, and makes
-// history of the copy on the disc given up.
-func (s *Store) setUnreadToBurnAgain(c *Chunk, d *BurnDisc) error {
+// setUnreadToBurnAgain puts a disc not read back, or not read whole, in line for a
+// new blank. Its burn time stays until that burn starts, to say what was given up.
+func (s *Store) setUnreadToBurnAgain(d *BurnDisc) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if d.Status != discUnread {
+	if d.Status != discUnread && !readFailed(d) {
 		return fmt.Errorf("only a disc that has not been read back can be set to burn again")
 	}
-	if c != nil {
-		if i := burnCopyIndexLocked(c, d.BurnedAt); i >= 0 {
-			c.stampIfBare(&c.Copies[i])
-			c.Copies[i].Superseded = true
+	d.Status, d.Detail = "PENDING", burnAgainDetail
+	return s.save()
+}
+
+// retireGivenUp makes history of the copies on discs the person gave up, now that
+// another disc has read good. One that was read good after all still counts.
+func (s *Store) retireGivenUp(c *Chunk, burns []time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, at := range burns {
+		if i := burnCopyIndexLocked(c, &at); i >= 0 {
+			if cp := &c.Copies[i]; cp.VerifyOK == nil || !*cp.VerifyOK {
+				c.stampIfBare(cp)
+				cp.Superseded = true
+			}
 		}
 	}
-	d.Status, d.Detail, d.BurnedAt = "PENDING", "set to burn again", nil
-	return s.save()
+	_ = s.save()
+}
+
+// checkedSince is whether the copy with this ID was checked after t.
+func (s *Store) checkedSince(c *Chunk, copyID string, t time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	after := func(at *time.Time) bool { return at != nil && at.After(t) }
+	return slices.ContainsFunc(c.Copies, func(cp Copy) bool {
+		return cp.CopyID == copyID && (after(cp.LastVerifiedAt) || after(cp.LastCheckAt))
+	})
 }
 
 // retireFailedBurnCopy makes history of the failed copy an earlier version recorded

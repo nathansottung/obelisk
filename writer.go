@@ -817,14 +817,28 @@ type restoreFinding struct {
 // rejoined in a folder without its whole par2 set changes no copy: the folder lacks
 // those files, which says nothing of the tape they are on.
 func (a *App) creditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (int, string) {
+	return a.creditCheck(c, at, ok, repairable, false)
+}
+
+// creditCheck is creditPackageCheck for a check that may have met a read error.
+func (a *App) creditCheck(c *Chunk, at CopyAt, ok, repairable, readErr bool) (int, string) {
 	if c.Spanned && at.RepairLost {
 		return 0, "the repair files of this spanned set are not whole in this folder"
 	}
-	if at.IDState == "ok" && a.isStaging(c, at.Path) { // the ID left in staging is not a disc's
-		return 0, "this folder is where Obelisk stages packages, not a copy"
+	// A copy ID left in the staged folder is another medium's: nothing found there is
+	// about that copy, unless the copy is recorded in that very folder.
+	if at.IDState == "ok" && a.isStaging(c, at.Path) {
+		if p := a.Store.copyPathWithID(c, at.CopyID); ok || p == "" || !a.isStaging(c, p) {
+			return 0, "this folder is where Obelisk stages this package, not a copy of it"
+		}
 	}
-	defer a.Store.resolveUnreadDiscs(c) // a burned disc waiting to be read may be the one read
-	return a.Store.CreditPackageCheck(c, at, ok, repairable)
+	n, why := a.Store.CreditPackageCheck(c, at, ok, repairable)
+	checked := ""
+	if n > 0 {
+		checked = at.CopyID
+	}
+	a.Store.resolveUnreadDiscs(c, checked, readErr) // a burned disc waiting may be the one read
+	return n, why
 }
 
 // VerifyCampaign scans dest_dir for chunk folders/payloads whose names match
@@ -1015,7 +1029,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		// campaign does not fail a package with other verified copies).
 		var credited int
 		var why string
-		who := a.creditedBy(cd.c, func() { credited, why = a.creditPackageCheck(cd.c, at, ok, repairable) })
+		who := a.creditedBy(cd.c, func() { credited, why = a.creditCheck(cd.c, at, ok, repairable, herr != nil) })
 		if ok {
 			passed++
 		}

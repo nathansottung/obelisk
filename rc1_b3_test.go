@@ -1325,8 +1325,15 @@ func TestB3_ACheckKeepsAnOlderCopyVerifiedSinceTheBurn(t *testing.T) {
 	if err := r.check(BurnVolume{}); err != nil {
 		t.Fatal(err)
 	}
-	if n := r.chunk().VerifiedCopyCount(); n != 2 {
-		t.Errorf("%d verified copies, want 2: %+v", n, r.chunk().Copies)
+	// Two discs recorded on one volume count once, so count the copies themselves.
+	good := 0
+	for _, cp := range r.chunk().Copies {
+		if !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK {
+			good++
+		}
+	}
+	if good != 2 {
+		t.Errorf("%d verified copies current, want 2: %+v", good, r.chunk().Copies)
 	}
 }
 
@@ -1352,6 +1359,8 @@ func TestB3_AGivenUpDiscThatReadsGoodStillCounts(t *testing.T) {
 		t.Fatalf("%d current copies before the replacement is burned", n)
 	}
 	wantVerifies(t, r.app, r.c.ID, first)
+	// The replacement is another disc, so another volume.
+	r.vol = r.app.Store.AddVolume(Volume{Label: "B3-DISC-2", Kind: "OPTICAL"}).ID
 	r.burn = func() error { r.load(t, r.drive); return nil }
 	if _, err := r.next(); err != nil {
 		t.Fatal(err)
