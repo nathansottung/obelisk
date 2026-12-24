@@ -108,5 +108,5 @@ ebe1416c54f24762241a15ff53f83ea5d310fc67119fcc92855863a083a80997  frozen/medium-
 d335ba15ca46005d4b4c5754b4ecd25eee322758e4d027196b7056257485af60  frozen/package-plain-tar-gpg/OLDPLAIN-C0001/OLDPLAIN-C0001.tar.gpg.par2
 6d17e8c062da0c225643fa865545eb901bef472e1b86be9c25991f344d3c2498  frozen/package-plain-tar-gpg/OLDPLAIN-C0001/OLDPLAIN-C0001.tar.gpg.vol000+192.par2
 e3a5b303f1c11986c50d2c08462d0f721fe4d0b92c34f65f23337f8c47debb43  frozen/package-plain-tar-gpg/OLDPLAIN-C0001/RESTORE.txt
-3cfb9b65bbe8bf6559a36ce32f8f933353d2438b129df1008ee385cd52b552ea  frozen/catalog-v9-before-drive-mark/catalog.json
-e8ff05af454f24c9f1cc895737d470a46dd80f8518eaab4d54566843dd664389  frozen/catalog-v2-db-before-drive-mark/catalog.db
+b23d969a5f4f87b0d68b30cb2c2b2d18e47372ca9646acbacd9d0dd3daa6aa0f  frozen/catalog-v9-before-drive-mark/catalog.json
+245b09f64a7c02b752cee06b38e03c0a54b99d7be6bb1be55a1df6ad3bb78974  frozen/catalog-v2-db-before-drive-mark/catalog.db
