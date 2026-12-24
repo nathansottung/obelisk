@@ -67,10 +67,11 @@ func (a *App) ReconcileCollection(collectionID int, scopePrefix string, progress
 	return a.reconcileCollection(collectionID, scopePrefix, progress, nil)
 }
 
-// reconcileCollection is ReconcileCollection that also tells unreadable, when not
-// nil, each entry it could not read. Unlike the report's Unread it is not capped and
-// says what failed. It is not called from two goroutines at once.
-func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress func(float64, string), unreadable func(folderID int, path, kind string)) (*DriftReport, error) {
+// reconcileCollection is ReconcileCollection that also tells seen, when not nil,
+// each file it found (kind "found") and each entry it could not read. Unlike the
+// report's Unread it is not capped and says what failed. It is not called from two
+// goroutines at once.
+func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress func(float64, string), seen func(folderID int, path, kind string)) (*DriftReport, error) {
 	cfg, cfgErr := a.LoadConfig()
 	if cfgErr != nil {
 		return nil, cfgErr
@@ -176,8 +177,8 @@ func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress
 			if err != nil {
 				// Not read: what it holds is unknown, not missing.
 				noteUnread(p)
-				if unreadable != nil {
-					unreadable(fo.ID, p, "walk")
+				if seen != nil {
+					seen(fo.ID, p, "walk")
 				}
 				return nil
 			}
@@ -192,6 +193,9 @@ func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress
 			}
 			paths = append(paths, p)
 			perFolder[p] = fo.ID
+			if seen != nil {
+				seen(fo.ID, p, "found")
+			}
 			return nil
 		})
 	}
@@ -225,8 +229,8 @@ func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress
 	}, func(p, kind, msg string) {
 		mu.Lock()
 		noteUnread(p)
-		if unreadable != nil {
-			unreadable(perFolder[p], p, kind)
+		if seen != nil {
+			seen(perFolder[p], p, kind)
 		}
 		mu.Unlock()
 	})

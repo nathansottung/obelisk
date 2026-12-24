@@ -26,7 +26,11 @@ package main
 //   - files_not_needed: (back-up preview) those in scope that need no copy.
 //
 // It warns when the last scan or rescan of part of a folder did not finish, or
-// could not read some of it. That is read from the job board: a scan job records
+// could not read some of it. What no scan can read is left out: system folders at
+// the root of a volume, and links whose target is missing. A warning is also kept
+// when a later read finds no files at all where the archive has some on record, as
+// an empty folder stands where a drive is not attached. It is read from the job
+// board: a scan job records
 // its archive and folder or scope when it starts, and jobs from before that are
 // matched by their label.
 
@@ -293,23 +297,29 @@ func resultID(res map[string]any, key string) int {
 
 // unreadCount is what one folder's scan or rescan could not read.
 type unreadCount struct {
-	N    int  `json:"n"`
-	Walk bool `json:"walk,omitempty"` // a folder may be among them
-	Root bool `json:"root,omitempty"` // the folder itself
+	N       int    `json:"n"`
+	Walk    bool   `json:"walk,omitempty"`    // a folder may be among them
+	Root    bool   `json:"root,omitempty"`    // the folder itself
+	Example string `json:"example,omitempty"` // one of them
+	Empty   bool   `json:"empty,omitempty"`   // no file was found in the folder
 }
 
 // unreadFolders is that for each folder, by its ID.
 type unreadFolders map[string]unreadCount
 
 // add counts one entry that could not be read. A kind that would be there at every
-// scan (a link, or another thing that is not a regular file) is not counted.
+// scan (a link, or another thing that is not a regular file) is not counted, nor is
+// a system folder.
 func (u unreadFolders) add(folderID int, folder, path, kind string) {
-	if kind != "walk" && kind != "stat" && kind != "hash" {
+	if kind != "walk" && kind != "stat" && kind != "hash" || inSystemFolder(folder, path) {
 		return
 	}
 	key := strconv.Itoa(folderID)
 	c := u[key]
 	c.N++
+	if c.Example == "" {
+		c.Example = path
+	}
 	if kind == "walk" {
 		c.Walk = true
 		c.Root = c.Root || normPath(path) == normPath(folder)
@@ -323,10 +333,22 @@ func (a *App) reconcileNoting(collectionID int, scope string, progress func(floa
 	for _, f := range a.Store.FoldersOf(collectionID) {
 		paths[f.ID] = f.Path
 	}
-	unread := unreadFolders{}
+	unread, found := unreadFolders{}, map[int]bool{}
 	d, err := a.reconcileCollection(collectionID, scope, progress, func(folderID int, path, kind string) {
-		unread.add(folderID, paths[folderID], path, kind)
+		if kind == "found" {
+			found[folderID] = true
+			return
+		}
+		unread.add(folderID, paths[folderID], path, settledKind(paths[folderID], path, kind))
 	})
+	for id := range paths {
+		if !found[id] {
+			key := strconv.Itoa(id)
+			c := unread[key]
+			c.Empty = true
+			unread[key] = c
+		}
+	}
 	return d, unread, err
 }
 
@@ -352,14 +374,37 @@ func fromResult(v, out any) {
 type scanGap struct {
 	where  string
 	unread unreadCount
+	empty  bool // a later read found no files there
+}
+
+// gapUnder reports whether path is where, or is under it.
+func gapUnder(path, where string) bool {
+	return underScopePrefix(filepath.ToSlash(path), filepath.ToSlash(where))
+}
+
+// keepEmptied handles a finished read of where that found no files. When the
+// archive has files on record there, what was known to be short there stays so.
+func (a *App) keepEmptied(gaps []scanGap, collectionID, folderID int, where string) bool {
+	under := func(g scanGap) bool { return gapUnder(g.where, where) }
+	if !slices.ContainsFunc(gaps, under) {
+		return false
+	}
+	total, outside, err := a.countFiles(collectionID, []int{folderID}, filepath.ToSlash(where), nil)
+	if err == nil && total == outside {
+		return false
+	}
+	for i := range gaps {
+		if under(gaps[i]) {
+			gaps[i].empty = true
+		}
+	}
+	return true
 }
 
 // cover records that a scan of where has ended. It replaces what was known of
 // where and everything under it; a wider gap stays.
 func cover(gaps []scanGap, where string, done bool, unread unreadCount) []scanGap {
-	gaps = slices.DeleteFunc(gaps, func(g scanGap) bool {
-		return underScopePrefix(filepath.ToSlash(g.where), filepath.ToSlash(where))
-	})
+	gaps = slices.DeleteFunc(gaps, func(g scanGap) bool { return gapUnder(g.where, where) })
 	switch {
 	case !done || unread.Root:
 		unread = unreadCount{}
@@ -367,12 +412,13 @@ func cover(gaps []scanGap, where string, done bool, unread unreadCount) []scanGa
 		return gaps
 	}
 	for i, g := range gaps {
-		if (g.unread.N > 0) == (unread.N > 0) && underScopePrefix(filepath.ToSlash(where), filepath.ToSlash(g.where)) {
+		if !g.empty && (g.unread.N > 0) == (unread.N > 0) && gapUnder(where, g.where) {
 			gaps[i].unread.N = max(g.unread.N, unread.N) // already warned about
+			gaps[i].unread.Example = unread.Example
 			return gaps
 		}
 	}
-	return append(gaps, scanGap{where, unread})
+	return append(gaps, scanGap{where: where, unread: unread})
 }
 
 // scanGaps is what the archive's folders are short of. Scans and rescans still
@@ -400,7 +446,7 @@ func (a *App) scanGaps(collectionID int) []scanGap {
 				root, _ = j.Result["path"].(string)
 			}
 			var problems []ScanProblem
-			fromResult(j.Result["problems"], &problems)
+			decoded := false // only a scan of one of these folders is read
 			for i, f := range folders {
 				same := archive == collectionID && normPath(root) == normPath(f.Path)
 				if archive == 0 {
@@ -409,11 +455,20 @@ func (a *App) scanGaps(collectionID int) []scanGap {
 				if !same {
 					continue
 				}
+				if !decoded {
+					fromResult(j.Result["problems"], &problems)
+					decoded = true
+				}
 				unread := unreadFolders{}
 				for _, p := range problems {
 					unread.add(f.ID, root, p.Path, p.Kind)
 				}
-				gaps[i] = cover(gaps[i], f.Path, done, unread[strconv.Itoa(f.ID)])
+				c := unread[strconv.Itoa(f.ID)]
+				_, counted := j.Result["files"]
+				if done && c.N == 0 && counted && resultID(j.Result, "files") == 0 && a.keepEmptied(gaps[i], collectionID, f.ID, f.Path) {
+					continue
+				}
+				gaps[i] = cover(gaps[i], f.Path, done, c)
 			}
 		case "reconcile":
 			if archive != collectionID && !(archive == 0 && labelIs(j.Label, "Rescan & compare "+coll.Name)) {
@@ -433,7 +488,11 @@ func (a *App) scanGaps(collectionID int) []scanGap {
 					}
 					where = filepath.FromSlash(scope)
 				}
-				gaps[i] = cover(gaps[i], where, done, unread[strconv.Itoa(f.ID)])
+				c := unread[strconv.Itoa(f.ID)]
+				if done && c.N == 0 && c.Empty && a.keepEmptied(gaps[i], collectionID, f.ID, where) {
+					continue
+				}
+				gaps[i] = cover(gaps[i], where, done, c)
 			}
 		}
 	}
@@ -454,15 +513,25 @@ func (a *App) scanWarnings(collectionID int) []string {
 	if a.Store.archiveHeld(archiveScanning, collectionID) {
 		out = append(out, "This archive is being scanned, so files may be missing. Wait for the scan to finish, then try again.")
 	}
-	var unfinished, unread []string
-	n, walk := 0, false
+	var unfinished, unread, empty []string
+	n, walk, example := 0, false, ""
 	for _, g := range a.scanGaps(collectionID) {
+		if g.empty {
+			empty = append(empty, g.where)
+			continue
+		}
 		if g.unread.N == 0 {
 			unfinished = append(unfinished, g.where)
 			continue
 		}
 		unread = append(unread, g.where)
 		n, walk = n+g.unread.N, walk || g.unread.Walk
+		if example == "" {
+			example = g.unread.Example
+		}
+	}
+	if len(empty) > 0 {
+		out = append(out, "No files were found in "+andMore(empty)+" when it was last read, but the archive has files on record there, so the record may not match the folder. Check the drive and folder, then run Rescan & compare. If you emptied it on purpose, this warning goes when a later scan finds a file there.")
 	}
 	if len(unfinished) > 0 {
 		out = append(out, "The last scan of "+andMore(unfinished)+" did not finish, so files may be missing. Run Rescan & compare, then try again.")
@@ -478,7 +547,11 @@ func (a *App) scanWarnings(collectionID int) []string {
 				what += "s"
 			}
 		}
-		out = append(out, fmt.Sprintf("%d %s could not be read in the last scan of %s, so files may be missing. Check the drive, then run Rescan & compare.", n, what, andMore(unread)))
+		where := andMore(unread)
+		if example != "" {
+			where += " (for example " + example + ")"
+		}
+		out = append(out, fmt.Sprintf("%d %s could not be read in the last scan of %s, so files may be missing. Check the drive, then run Rescan & compare.", n, what, where))
 	}
 	return out
 }

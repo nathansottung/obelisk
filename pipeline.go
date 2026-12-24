@@ -769,6 +769,7 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 	// problems is the named result (see the signature); it starts nil exactly as the
 	// local declaration did, and every return statement below is unchanged.
 	addProblem := func(path, kind, msg string) {
+		kind = settledKind(root, path, kind)
 		pmu.Lock()
 		problems = append(problems, ScanProblem{Path: path, Kind: kind, Err: msg})
 		pmu.Unlock()
