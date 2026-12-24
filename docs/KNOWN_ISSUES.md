@@ -38,13 +38,13 @@ The plan takes the files scanned so far and says nothing. In the test it packed 
 
 **Don't rely on disc backups yet.** No disc has been burned and restored on real hardware with this build. These turned up with a stand-in burner that wrote real disc images.
 
-**5. The Burn tab does not yet show a disc that is waiting to be read.**
-A burn now waits for the drive to show the disc before reading it, and a disc that can't be read in that time is kept as **not read back**, not marked failed. The Burn tab still shows it grey and can say "All discs burned ✓" under it, and it has no **Check this disc** button.
-*Until fixed:* read the job's message. Keep the disc, and use **Verify a medium…** on the verify folder to get it counted.
+**5. A good disc can be marked "not burned".**
+Fixed on main by [#B3PR](https://github.com/nathansottung/obelisk/pull/B3PR), after this build: a burn waits for the drive to show the disc, a disc that can't be read in that time is kept as **not read back**, and the suggested command no longer ejects. The Burn tab on main does not show that state yet: it can show the disc grey under "All discs burned ✓". Read the job's message, keep the disc, and use **Verify a medium…** on the verify folder to count it. A burn command you saved with `-eject` still ejects: take `-eject` out in Settings.
+*In v0.9.2-beta.1:* the suggested xorriso command ejects the disc, and Obelisk tries to read it back at once, before the drive can load it again. The burn is then marked failed, and the page says "That disc was not burned", even when the disc is fine. Leaving `-eject` off the end of the burn command may help; it has not been tried on a real drive. Don't throw away a "failed" disc before you have looked at it.
 
-**6. A disc an earlier version marked failed only because it was read too soon.**
-It may be fine, and **Retry failed discs** still burns a new blank for it. Checking it is possible on the server, and the Burn tab has no button for that yet. **Verify a medium…** gives it no credit, as no copy ID was recorded for it.
-*Until fixed:* keep the disc; the files on it can be restored by hand. If your burn command was saved with `-eject`, it still ejects the disc after each burn: close the tray when asked, or take `-eject` out in Settings.
+**6. A disc marked failed can't be put right.**
+Partly fixed on main by [#B3PR](https://github.com/nathansottung/obelisk/pull/B3PR), after this build: a disc that only could not be read is no longer marked failed. One an earlier version marked failed for that reason can be checked on the server, but the Burn tab has no button for it yet, **Verify a medium…** still gives it no credit, and **Retry failed discs** still burns a new blank.
+*In v0.9.2-beta.1:* **Verify a medium…** can read the disc and find it good, but the copy still gets no credit, and **Retry failed discs** burns a new blank. There is no way round this. The files on the disc are still good to restore by hand, so keep it.
 
 **7. Discs from the suggested xorriso command show changed names on Windows.**
 Windows does not read the kind of long names that command writes. `Name.tar.vol000+200.par2` becomes `NAME_TAR_VOL000_.PAR`, so the steps in `RESTORE.txt` don't match the disc.
