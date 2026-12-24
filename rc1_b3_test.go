@@ -3,13 +3,21 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+// What ships, read before init below changes the times for the tests.
+var b3shippedWait, b3shippedCheck, b3shippedPause = burnDiscWaitFor, burnCheckWaitFor, burnDiscPause
 
 // Most burn tests stand for a drive that either shows the disc at once or never
 // does, so by default they look once. A test about waiting sets its own time.
@@ -521,9 +529,7 @@ func TestB3_DiscAnEarlierVersionMarkedFailed(t *testing.T) {
 	disc := filepath.Join(t.TempDir(), "disc")
 	r.load(t, disc)
 	mustWrite(t, filepath.Join(disc, copyIDFile), "obelisk-copy-id 1\n00112233445566778899aabbccddeeff\n")
-	q := r.app.Store.BurnQueue(r.qid)
-	q.Discs[0].Status, q.Discs[0].Detail = "FAILED", "burned disc unreadable: no payload found"
-	r.app.Store.UpdateBurnQueue(q)
+	b3oldFailure(r, "burned disc unreadable: no payload found")
 	r.b3result(t, "burn_failed", false, true)
 
 	b3otherDisc(t, r)
@@ -531,7 +537,7 @@ func TestB3_DiscAnEarlierVersionMarkedFailed(t *testing.T) {
 		t.Fatal("want an error")
 	}
 	r.b3want(t, "FAILED", 0)
-	if len(r.chunk().Copies) != 0 {
+	if len(r.chunk().Copies) != 1 {
 		t.Errorf("a wrong disc recorded %+v", r.chunk().Copies)
 	}
 	r.insert(t, disc)
@@ -539,7 +545,21 @@ func TestB3_DiscAnEarlierVersionMarkedFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.b3want(t, "DONE", 1)
+	// The earlier failure is history now: kept, and no longer a current failed copy.
 	r.b3onVolume(t, r.vol)
+	if n := len(r.chunk().Copies); n != 2 {
+		t.Errorf("%d copies on record, want the retired one and the good one: %+v", n, r.chunk().Copies)
+	}
+}
+
+// b3oldFailure leaves the queued disc and the catalog as an earlier version did when
+// it read the drive before the disc was back.
+func b3oldFailure(r *b3rig, detail string) {
+	unreg := r.app.Store.EnsureUnregistered().ID
+	r.app.Store.recordWrittenCopy(r.chunk(), unreg, r.drive, false, false, "", priorBuild{NotAPlace: true})
+	q := r.app.Store.BurnQueue(r.qid)
+	q.Discs[0].Status, q.Discs[0].Detail = "FAILED", detail
+	r.app.Store.UpdateBurnQueue(q)
 }
 
 func TestB3_DefaultCommandDoesNotEject(t *testing.T) {
@@ -563,5 +583,450 @@ func TestB3_NoVerifyFolderIsNotCalledVerified(t *testing.T) {
 	if cp := r.b3onVolume(t, r.vol); cp.VerifyOK != nil {
 		t.Errorf("an unread copy is neither good nor bad: %+v", cp)
 	}
-	r.b3result(t, "burned_unchecked", true, false)
+	r.b3result(t, "burned_unchecked", true, true)
+}
+
+// ---- the drive, and what is said while waiting ---------------------------
+
+func TestB3_ProgressSaysWhatToDo(t *testing.T) {
+	r := b3new(t)
+	shelf := r.keep(t)
+	b3wait(t, func(n int) {
+		switch n {
+		case 1:
+			b3otherDisc(t, r)
+		case 2:
+			r.insert(t, shelf)
+		}
+	})
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	said := strings.Join(r.said, "\n")
+	tray := strings.Index(said, "Close the tray to check this disc")
+	again := strings.Index(said, "put it back in")
+	reading := strings.Index(said, "Reading B3-PKG back")
+	if tray < 0 || again < tray || reading < again {
+		t.Errorf("progress said %q", r.said)
+	}
+	if reading >= 0 && strings.Contains(said[reading:], "Close the tray") {
+		t.Errorf("the tray is asked for after the read began: %q", r.said)
+	}
+}
+
+func TestB3_ShippedWaits(t *testing.T) {
+	if b3shippedWait != 5*time.Minute || b3shippedCheck != 30*time.Second {
+		t.Errorf("a burn waits %v and a check %v, want 5m and 30s", b3shippedWait, b3shippedCheck)
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	close(stop)
+	go func() { b3shippedPause(stop); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Error("the pause between two looks does not end when the wait is stopped")
+	}
+}
+
+func TestB3_StopDuringTheReadSaysItDidNotStop(t *testing.T) {
+	r := b3new(t)
+	prev := readFault
+	t.Cleanup(func() { readFault = prev })
+	asked := false
+	readFault = func(p string) error {
+		if filepath.Dir(p) == r.drive {
+			asked = true
+			if r.app.StopBurnWait(r.qid) {
+				t.Error("said it stopped while the disc was being read")
+			}
+		}
+		return nil
+	}
+	b3wait(t, func(int) {})
+	r.burn = func() error { r.load(t, r.drive); return nil }
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	if !asked {
+		t.Fatal("the disc was not read")
+	}
+	r.b3want(t, "DONE", 1)
+}
+
+// ---- reading errors once the disc is known to be the one -----------------
+
+func TestB3_UnreadableSectorsMakeAWrongDisc(t *testing.T) {
+	r := b3new(t)
+	prev := readFault
+	t.Cleanup(func() { readFault = prev })
+	readFault = func(p string) error {
+		if filepath.Dir(p) == r.drive {
+			return sampleDriveErr
+		}
+		return nil
+	}
+	r.burn = func() error { r.load(t, r.drive); return nil }
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	r.b3want(t, "FAILED", 0)
+	r.b3result(t, "wrong", false, false)
+}
+
+func TestB3_UnreadableRepairFilesMakeAWrongDisc(t *testing.T) {
+	r := b3new(t)
+	prev := readFault
+	t.Cleanup(func() { readFault = prev })
+	bad := ""
+	readFault = func(p string) error {
+		if p == bad {
+			return sampleDriveErr
+		}
+		return nil
+	}
+	r.burn = func() error {
+		r.load(t, r.drive)
+		sets, _ := filepath.Glob(filepath.Join(r.drive, "*.par2"))
+		if len(sets) == 0 {
+			t.Fatal("no repair files on the disc")
+		}
+		bad = sets[0] // listed, and its data cannot be read
+		if err := os.Remove(bad); err != nil {
+			t.Fatal(err)
+		}
+		return os.Mkdir(bad, 0o755)
+	}
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	r.b3want(t, "FAILED", 0)
+}
+
+func TestB3_AFailedReadIsNotRepeatedThroughTheWait(t *testing.T) {
+	r := b3new(t)
+	prev := readFault
+	t.Cleanup(func() { readFault = prev })
+	reads := 0
+	readFault = func(p string) error {
+		if filepath.Dir(p) == r.drive {
+			reads++
+			return errors.New("the device is not ready")
+		}
+		return nil
+	}
+	b3wait(t, func(int) {})
+	r.burn = func() error { r.load(t, r.drive); return nil }
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	if reads != 1 {
+		t.Errorf("the disc was read %d times", reads)
+	}
+	r.b3want(t, "UNREAD", 0)
+}
+
+// ---- staging is not a disc -----------------------------------------------
+
+// b3stuckID burns a disc that is not read back, with something else now at the name
+// of the copy ID file in staging, so it cannot be removed afterwards.
+func b3stuckID(t *testing.T, r *b3rig) {
+	t.Helper()
+	shelf := filepath.Join(t.TempDir(), "shelf")
+	r.burn = func() error {
+		r.load(t, shelf)
+		idPath := filepath.Join(r.chunk().StagedDir, copyIDFile)
+		b, err := os.ReadFile(idPath)
+		if err != nil {
+			return err
+		}
+		mustWrite(t, idPath+".held", string(b))
+		return os.Rename(idPath+".held", idPath)
+	}
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+}
+
+func TestB3_ACopyIDLeftInStagingIsSaid(t *testing.T) {
+	r := b3new(t)
+	b3stuckID(t, r)
+	if d := r.disc().Detail; !strings.Contains(d, copyIDFile+" could not be removed") {
+		t.Errorf("detail %q", d)
+	}
+}
+
+func TestB3_StagingNeverCountsForTheDisc(t *testing.T) {
+	r := b3new(t)
+	b3stuckID(t, r)
+	staged := r.chunk().StagedDir
+	if _, err := os.Stat(filepath.Join(staged, copyIDFile)); err != nil {
+		t.Fatal("the setup needs the ID still in staging:", err)
+	}
+	_, _ = r.app.VerifyChunk(r.c.ID, staged)
+	r.b3want(t, "UNREAD", 0)
+	_, _ = r.app.VerifyCampaign(filepath.Dir(staged), VerifyB, noProg)
+	r.b3want(t, "UNREAD", 0)
+	for _, mount := range []string{staged, filepath.Dir(staged)} {
+		cfg := mustConfig(t, r.app)
+		cfg.BurnVerifyMount = mount
+		if err := writeConfigForTest(r.app, cfg); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.check(BurnVolume{}); err == nil {
+			t.Errorf("%s was read as a disc", mount)
+		}
+		r.b3want(t, "UNREAD", 0)
+	}
+}
+
+// ---- what a later check does to the queue ---------------------------------
+
+func TestB3_VerifyAMediumFindsTheWaitingDiscBad(t *testing.T) {
+	r := b3new(t)
+	shelf := r.keep(t)
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	flipByte(t, filepath.Join(shelf, payloadName(r.c)))
+	if _, err := r.app.VerifyChunk(r.c.ID, shelf); err != nil {
+		t.Fatal(err)
+	}
+	r.b3want(t, "FAILED", 0)
+	r.b3result(t, "wrong", false, false)
+}
+
+func TestB3_ADoneDiscThatLaterFailsSaysSo(t *testing.T) {
+	r := b3new(t)
+	r.burn = func() error { r.load(t, r.drive); return nil }
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	flipByte(t, filepath.Join(r.drive, payloadName(r.c)))
+	if _, err := r.app.VerifyChunk(r.c.ID, r.drive); err != nil {
+		t.Fatal(err)
+	}
+	r.b3result(t, "check_failed", true, false)
+	if d := r.view(t).Discs[0].Detail; !strings.Contains(d, "no longer counts") {
+		t.Errorf("detail %q", d)
+	}
+}
+
+func TestB3_AnUncheckedDiscCanBeChecked(t *testing.T) {
+	r := b3new(t)
+	cfg := mustConfig(t, r.app)
+	cfg.BurnVerifyMount = ""
+	if err := writeConfigForTest(r.app, cfg); err != nil {
+		t.Fatal(err)
+	}
+	shelf := r.keep(t)
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	if d := r.disc().Detail; !strings.Contains(d, "check this disc") {
+		t.Errorf("detail %q", d)
+	}
+	cfg.BurnVerifyMount = r.drive
+	if err := writeConfigForTest(r.app, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.check(BurnVolume{}); err == nil {
+		t.Fatal("an empty drive: want an error")
+	}
+	r.b3want(t, "DONE", 0)
+	r.b3result(t, "burned_unchecked", true, true)
+	r.insert(t, shelf)
+	if err := r.check(BurnVolume{}); err != nil {
+		t.Fatal(err)
+	}
+	r.b3want(t, "DONE", 1)
+	r.b3result(t, "verified", true, false)
+	if cp := r.b3onVolume(t, r.vol); normPath(cp.Path) != normPath(r.drive) {
+		t.Errorf("recorded at %s", cp.Path)
+	}
+	if d := r.disc().Detail; d != "" {
+		t.Errorf("still says %q", d)
+	}
+}
+
+func TestB3_VerifyAMediumClearsTheUncheckedNote(t *testing.T) {
+	r := b3new(t)
+	cfg := mustConfig(t, r.app)
+	cfg.BurnVerifyMount = ""
+	if err := writeConfigForTest(r.app, cfg); err != nil {
+		t.Fatal(err)
+	}
+	shelf := r.keep(t)
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	wantVerifies(t, r.app, r.c.ID, shelf)
+	if d := r.disc().Detail; d != "" {
+		t.Errorf("still says %q", d)
+	}
+}
+
+func TestB3_EveryEarlierFailureTextCanBeChecked(t *testing.T) {
+	r := b3new(t)
+	b3oldFailure(r, "cannot hash burned payload: the device is not ready")
+	r.b3result(t, "burn_failed", false, true)
+}
+
+// A check keeps to what was settled about two media with one ID, as Verify does.
+func TestB3_CheckRespectsAConflictAndASetAsideDisc(t *testing.T) {
+	for name, mark := range map[string]func(*Copy, string){
+		"conflict": func(cp *Copy, drive string) { cp.Conflict = &CopyLocation{Path: "elsewhere"} },
+		"setaside": func(cp *Copy, drive string) { cp.SetAside = []CopyLocation{{Path: drive}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := b3new(t)
+			shelf := r.keep(t)
+			if _, err := r.next(); err == nil {
+				t.Fatal("want an error")
+			}
+			c := r.chunk()
+			r.app.Store.mu.Lock()
+			mark(&c.Copies[0], r.drive)
+			r.app.Store.mu.Unlock()
+			r.insert(t, shelf)
+			if err := r.check(BurnVolume{}); err == nil {
+				t.Error("want a refusal")
+			}
+			r.b3want(t, "UNREAD", 0)
+		})
+	}
+}
+
+// ---- catalog and history ---------------------------------------------------
+
+func TestB3_ASaveThatFailsAfterTheBurnIsNotABadDisc(t *testing.T) {
+	r := b3new(t)
+	r.burn = func() error {
+		r.load(t, r.drive)
+		r.app.Store.mu.Lock()
+		r.app.Store.failSave = func() error { return errors.New("disk full (injected)") }
+		r.app.Store.mu.Unlock()
+		return nil
+	}
+	_, err := r.next()
+	clearFailSave(r.app.Store)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if d := r.disc(); d.Status != "UNREAD" {
+		t.Errorf("disc is %s (%s), want UNREAD", d.Status, d.Detail)
+	}
+}
+
+func b3current(c *Chunk) (ids []string) {
+	for _, cp := range c.Copies {
+		if !cp.Superseded {
+			ids = append(ids, cp.CopyID)
+		}
+	}
+	return ids
+}
+
+func TestB3_BurnAgainRetiresTheUnreadCopy(t *testing.T) {
+	r := b3new(t)
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	if err := r.app.BurnDiscAgain(r.qid, r.c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ids := b3current(r.chunk()); len(ids) != 0 || len(r.chunk().Copies) != 1 {
+		t.Errorf("want the copy kept as history: current %v of %+v", ids, r.chunk().Copies)
+	}
+}
+
+// A disc that is written over and then checked good takes the place of the unread
+// copy it held.
+func TestB3_ARewrittenDiscRetiresTheUnreadCopyItHeld(t *testing.T) {
+	r := b3new(t)
+	first := r.keep(t)
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	old := b3current(r.chunk())
+	r.insert(t, first)
+	r.qid = r.app.Store.AddBurnQueue(BurnQueue{Name: "Q2", MediaKind: "CUSTOM", Discs: []*BurnDisc{{ChunkID: r.c.ID, Status: "PENDING"}}}).ID
+	second := filepath.Join(t.TempDir(), "second")
+	r.burn = func() error { b3empty(t, r.drive); r.load(t, second); return nil }
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	r.insert(t, second)
+	if err := r.check(BurnVolume{}); err != nil {
+		t.Fatal(err)
+	}
+	if ids := b3current(r.chunk()); len(ids) != 1 || slices.Contains(ids, old[0]) {
+		t.Errorf("current copies %v, the first disc's was %v", ids, old)
+	}
+}
+
+// b3jobsEnd waits for every job to end and fails on one that did not succeed.
+func b3jobsEnd(t *testing.T, app *App) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); ; time.Sleep(10 * time.Millisecond) {
+		running := false
+		for _, j := range app.Store.Jobs() {
+			running = running || j.Status == "RUNNING"
+			if j.Status == "FAILED" {
+				t.Fatalf("job failed: %s", j.Label)
+			}
+		}
+		if !running {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a job did not end")
+		}
+	}
+}
+
+// ---- routes ------------------------------------------------------------------
+
+func TestB3_Routes(t *testing.T) {
+	r := b3new(t)
+	mux := http.NewServeMux()
+	burnRoutes(mux, r.app)
+	post := func(path string) (int, map[string]any) {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader("{}")))
+		var out map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return w.Code, out
+	}
+	at := func(q, chunk int, what string) string {
+		return "/api/burnqueues/" + strconv.Itoa(q) + "/discs/" + strconv.Itoa(chunk) + "/" + what
+	}
+	for _, path := range []string{
+		at(999, r.c.ID, "check"), at(r.qid, 999, "check"),
+		at(999, r.c.ID, "again"), at(r.qid, 999, "again"),
+		"/api/burnqueues/999/stop-waiting",
+	} {
+		if code, out := post(path); code != 404 {
+			t.Errorf("%s: %d %v, want 404", path, code, out)
+		}
+	}
+	if code, out := post(at(r.qid, r.c.ID, "again")); code != 409 {
+		t.Errorf("again on a disc not burned: %d %v", code, out)
+	}
+	if code, out := post("/api/burnqueues/" + strconv.Itoa(r.qid) + "/stop-waiting"); code != 200 || out["stopped"] != false {
+		t.Errorf("stop-waiting with no wait: %d %v", code, out)
+	}
+	shelf := r.keep(t)
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	r.insert(t, shelf)
+	code, out := post(at(r.qid, r.c.ID, "check"))
+	if code != 200 {
+		t.Fatalf("check: %d %v", code, out)
+	}
+	b3jobsEnd(t, r.app)
+	r.b3want(t, "DONE", 1)
+	if code, out := post(at(r.qid, r.c.ID, "again")); code != 409 {
+		t.Errorf("again on a done disc: %d %v", code, out)
+	}
 }
