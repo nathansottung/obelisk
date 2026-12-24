@@ -64,6 +64,13 @@ func chunkVolumes(c *Chunk, volm map[int]*Volume) []string {
 // archive-level report/badge untouched — it only refreshes catalog hashes for the
 // files it actually rescanned.
 func (a *App) ReconcileCollection(collectionID int, scopePrefix string, progress func(float64, string)) (*DriftReport, error) {
+	return a.reconcileCollection(collectionID, scopePrefix, progress, nil)
+}
+
+// reconcileCollection is ReconcileCollection that also tells unreadable, when not
+// nil, each entry it could not read. Unlike the report's Unread it is not capped and
+// says what failed. It is not called from two goroutines at once.
+func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress func(float64, string), unreadable func(folderID int, path, kind string)) (*DriftReport, error) {
 	cfg, cfgErr := a.LoadConfig()
 	if cfgErr != nil {
 		return nil, cfgErr
@@ -169,6 +176,9 @@ func (a *App) ReconcileCollection(collectionID int, scopePrefix string, progress
 			if err != nil {
 				// Not read: what it holds is unknown, not missing.
 				noteUnread(p)
+				if unreadable != nil {
+					unreadable(fo.ID, p, "walk")
+				}
 				return nil
 			}
 			if d.IsDir() {
@@ -215,6 +225,9 @@ func (a *App) ReconcileCollection(collectionID int, scopePrefix string, progress
 	}, func(p, kind, msg string) {
 		mu.Lock()
 		noteUnread(p)
+		if unreadable != nil {
+			unreadable(perFolder[p], p, kind)
+		}
 		mu.Unlock()
 	})
 	if recordErr != nil {

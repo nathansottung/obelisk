@@ -6,11 +6,16 @@ package main
 // never scanned while its files are being planned or copied.
 //
 // Each archive is held in one of two ways: by scans (scan, and Rescan & compare)
-// or by packing (plan, build, mirror, back up changes, listing exports). Any number
-// of one may run at once, as before, but not one of each; a request for the other
-// is refused with 409. Other archives are not affected. The handler takes the hold
+// or by packing (plan, build, mirror, back up changes and its preview, compiling a
+// saved plan that names the archive, and the structure export). Any number of one
+// may run at once, as before, but not one of each; a request for the other is
+// refused with 409. Other archives are not affected. The handler takes the hold
 // before it changes anything, and a job keeps it until its work returns, fails or
 // panics. Holds are in memory, so a crash leaves nothing to clear.
+//
+// Nothing else is held: writing, burning and exporting packages already planned,
+// running or exporting a saved plan, the recovery kit, the catalog export and app
+// backups.
 //
 // A plan also says how many of the archive's files it holds:
 //
@@ -20,16 +25,20 @@ package main
 //   - files_already_packaged: (plan) those already listed in a package;
 //   - files_not_needed: (back-up preview) those in scope that need no copy.
 //
-// It warns when the last scan of one of the archive's folders did not finish. That
-// is read from the job board: a scan job records its archive and folder when it
-// starts, and jobs from before that are matched by their label.
+// It warns when the last scan or rescan of part of a folder did not finish, or
+// could not read some of it. That is read from the job board: a scan job records
+// its archive and folder or scope when it starts, and jobs from before that are
+// matched by their label.
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -40,11 +49,14 @@ const (
 	archivePacking  = "archive-pack"
 )
 
-// Where a scan job records what it scans while it runs, and after it fails. The
-// names differ from a finished job's, which the page offers to view.
+// Where a scan job records what it scans while it runs, and after it fails (the
+// names differ from a finished job's, which the page offers to view), and what a
+// finished rescan could not read.
 const (
 	scannedArchiveKey = "scanned_archive_id"
 	scannedFolderKey  = "scanned_folder"
+	scannedScopeKey   = "scanned_scope"
+	unreadKey         = "unread"
 )
 
 func archiveKey(use string, collectionID int) string {
@@ -109,8 +121,8 @@ func refusalArchiveScanned(made string) error {
 }
 
 func refusalArchiveInUse() error {
-	return refusal("This archive is being planned or copied.", "A scan now would change the file list that work uses.", "Wait for that job to finish, then scan again.",
-		errors.New("this archive is being planned or copied: a scan now would change the file list that work uses. Wait for that job to finish, then scan again"))
+	return refusal("This archive is being planned or copied, or its file list previewed or exported.", "A scan now would change the file list that work uses.", "Wait for it to finish, then scan again.",
+		errors.New("this archive is being planned or copied, or its file list previewed or exported: a scan now would change the file list that work uses. Wait for it to finish, then scan again"))
 }
 
 // holdFor takes the hold, or answers 409.
@@ -144,15 +156,29 @@ var savedPlanBeforeHold func()
 
 // holdSavedPlan holds the archives a saved plan names. A plan that names none takes
 // its files from scanned drives only, and holds nothing.
+// The plan is read again once they are held, so that a change in between does not
+// leave the archives it now names unheld.
 func holdSavedPlan(w http.ResponseWriter, app *App, planID int) (*archiveHold, bool) {
-	var ids []int
-	if p := app.Store.Plan(planID); p != nil {
-		ids = p.ArchiveIDs
+	named := func() []int {
+		if p := app.Store.Plan(planID); p != nil {
+			return p.ArchiveIDs
+		}
+		return nil
 	}
-	if savedPlanBeforeHold != nil {
-		savedPlanBeforeHold()
+	for range gateRetries {
+		ids := slices.Clone(named())
+		if savedPlanBeforeHold != nil {
+			savedPlanBeforeHold()
+		}
+		hold, ok := holdFor(w, app, archivePacking, "A plan", ids...)
+		if !ok || slices.Equal(ids, named()) {
+			return hold, ok
+		}
+		hold.done()
 	}
-	return holdFor(w, app, archivePacking, "A plan", ids...)
+	jsonErr(w, http.StatusConflict, refusal("This saved plan kept changing.", "Its archives could not be held.", "Stop editing it, then compile again.",
+		errors.New("this saved plan kept changing while it was being compiled: stop editing it, then compile again")))
+	return nil, false
 }
 
 // working is fn run under release, which is called however fn ends.
@@ -204,24 +230,30 @@ func (h *archiveHold) runJob(kind, label string, fn func(func(float64, string)) 
 	})
 }
 
-// runScan is runJob for a scan of folder, or a rescan (folder ""). The job records
-// which archive and folder it is scanning, so that one that does not finish is
-// still known after a restart.
+// runScan is runJob for a scan of folder. The job records which archive and folder
+// it is scanning, so that one that does not finish is still known after a restart.
 func (h *archiveHold) runScan(kind, label, folder string, fn func(func(float64, string)) (map[string]any, error)) (map[string]any, error) {
-	return h.start(kind, label, func(jobID int) { h.app.Store.noteScanJob(jobID, h.ids[0], folder) }, fn)
+	return h.start(kind, label, func(jobID int) {
+		h.app.Store.noteScanJob(jobID, map[string]any{scannedArchiveKey: h.ids[0], scannedFolderKey: folder})
+	}, fn)
+}
+
+// runRescan is runScan for a rescan of the part of the archive under scope, or all
+// of it when scope is "".
+func (h *archiveHold) runRescan(label, scope string, fn func(func(float64, string)) (map[string]any, error)) (map[string]any, error) {
+	return h.start("reconcile", label, func(jobID int) {
+		h.app.Store.noteScanJob(jobID, map[string]any{scannedArchiveKey: h.ids[0], scannedScopeKey: scope})
+	}, fn)
 }
 
 // noteScanJob records on a running job what it scans. A failed write leaves the
 // note in memory, to be written when the job ends.
-func (s *Store) noteScanJob(jobID, collectionID int, folder string) {
+func (s *Store) noteScanJob(jobID int, note map[string]any) {
 	s.jobs.mu.Lock()
 	defer s.jobs.mu.Unlock()
 	for _, j := range s.jobs.rows {
 		if j.ID == jobID && j.Status == "RUNNING" {
-			j.Result = map[string]any{scannedArchiveKey: collectionID}
-			if folder != "" {
-				j.Result[scannedFolderKey] = folder
-			}
+			j.Result = note
 			_ = s.saveJobs()
 			return
 		}
@@ -259,16 +291,99 @@ func resultID(res map[string]any, key string) int {
 	return 0
 }
 
-// unfinishedFolders is the archive's folders whose last scan did not finish. A
-// finished scan of a folder, or a finished rescan of the whole archive, clears it.
-// A scan still running says nothing yet.
-func (a *App) unfinishedFolders(collectionID int) []string {
+// unreadCount is what one folder's scan or rescan could not read.
+type unreadCount struct {
+	N    int  `json:"n"`
+	Walk bool `json:"walk,omitempty"` // a folder may be among them
+	Root bool `json:"root,omitempty"` // the folder itself
+}
+
+// unreadFolders is that for each folder, by its ID.
+type unreadFolders map[string]unreadCount
+
+// add counts one entry that could not be read. A kind that would be there at every
+// scan (a link, or another thing that is not a regular file) is not counted.
+func (u unreadFolders) add(folderID int, folder, path, kind string) {
+	if kind != "walk" && kind != "stat" && kind != "hash" {
+		return
+	}
+	key := strconv.Itoa(folderID)
+	c := u[key]
+	c.N++
+	if kind == "walk" {
+		c.Walk = true
+		c.Root = c.Root || normPath(path) == normPath(folder)
+	}
+	u[key] = c
+}
+
+// reconcileNoting is ReconcileCollection, also counting what it could not read.
+func (a *App) reconcileNoting(collectionID int, scope string, progress func(float64, string)) (*DriftReport, unreadFolders, error) {
+	paths := map[int]string{}
+	for _, f := range a.Store.FoldersOf(collectionID) {
+		paths[f.ID] = f.Path
+	}
+	unread := unreadFolders{}
+	d, err := a.reconcileCollection(collectionID, scope, progress, func(folderID int, path, kind string) {
+		unread.add(folderID, paths[folderID], path, kind)
+	})
+	return d, unread, err
+}
+
+// noteRescanRead adds to a finished rescan's result what it covered and could not
+// read.
+func noteRescanRead(res map[string]any, scope string, unread unreadFolders) {
+	res[scannedScopeKey] = scope
+	if len(unread) > 0 {
+		res[unreadKey] = unread
+	}
+}
+
+// fromResult reads a job result value into out, whether the result was made in
+// this run or read back from the job board.
+func fromResult(v, out any) {
+	if b, err := json.Marshal(v); err == nil {
+		_ = json.Unmarshal(b, out) // leaves out as it was when v is absent
+	}
+}
+
+// scanGap is a part of a folder whose last scan left it short: it did not finish,
+// or (unread.N > 0) finished without reading everything.
+type scanGap struct {
+	where  string
+	unread unreadCount
+}
+
+// cover records that a scan of where has ended. It replaces what was known of
+// where and everything under it; a wider gap stays.
+func cover(gaps []scanGap, where string, done bool, unread unreadCount) []scanGap {
+	gaps = slices.DeleteFunc(gaps, func(g scanGap) bool {
+		return underScopePrefix(filepath.ToSlash(g.where), filepath.ToSlash(where))
+	})
+	switch {
+	case !done || unread.Root:
+		unread = unreadCount{}
+	case unread.N == 0:
+		return gaps
+	}
+	for i, g := range gaps {
+		if (g.unread.N > 0) == (unread.N > 0) && underScopePrefix(filepath.ToSlash(where), filepath.ToSlash(g.where)) {
+			gaps[i].unread.N = max(g.unread.N, unread.N) // already warned about
+			return gaps
+		}
+	}
+	return append(gaps, scanGap{where, unread})
+}
+
+// scanGaps is what the archive's folders are short of. Scans and rescans still
+// running say nothing yet.
+func (a *App) scanGaps(collectionID int) []scanGap {
 	coll := a.Store.Collection(collectionID)
 	if coll == nil {
 		return nil
 	}
 	folders := a.Store.FoldersOf(collectionID)
-	unfinished := make([]bool, len(folders))
+	gaps := make([][]scanGap, len(folders))
 	for _, j := range a.Store.scanJobs() {
 		if j.Status == "RUNNING" {
 			continue
@@ -284,34 +399,53 @@ func (a *App) unfinishedFolders(collectionID int) []string {
 			if root == "" {
 				root, _ = j.Result["path"].(string)
 			}
+			var problems []ScanProblem
+			fromResult(j.Result["problems"], &problems)
 			for i, f := range folders {
 				same := archive == collectionID && normPath(root) == normPath(f.Path)
 				if archive == 0 {
 					same = labelIs(j.Label, "Scan "+f.Path)
 				}
-				if same {
-					unfinished[i] = !done
+				if !same {
+					continue
 				}
+				unread := unreadFolders{}
+				for _, p := range problems {
+					unread.add(f.ID, root, p.Path, p.Kind)
+				}
+				gaps[i] = cover(gaps[i], f.Path, done, unread[strconv.Itoa(f.ID)])
 			}
 		case "reconcile":
 			if archive != collectionID && !(archive == 0 && labelIs(j.Label, "Rescan & compare "+coll.Name)) {
 				continue
 			}
-			if scoped, _ := j.Result["scoped"].(bool); done && scoped {
-				continue // only part of the archive was read again
+			scope, _ := j.Result[scannedScopeKey].(string)
+			if scoped, _ := j.Result["scoped"].(bool); done && scoped && scope == "" {
+				continue // from before the scope was recorded: it clears nothing
 			}
-			for i := range unfinished {
-				unfinished[i] = !done
+			var unread unreadFolders
+			fromResult(j.Result[unreadKey], &unread)
+			for i, f := range folders {
+				where := f.Path
+				if scope != "" && !underScopePrefix(filepath.ToSlash(f.Path), scope) {
+					if !underScopePrefix(scope, filepath.ToSlash(f.Path)) {
+						continue // the rescan did not touch this folder
+					}
+					where = filepath.FromSlash(scope)
+				}
+				gaps[i] = cover(gaps[i], where, done, unread[strconv.Itoa(f.ID)])
 			}
 		}
 	}
-	var out []string
-	for i, f := range folders {
-		if unfinished[i] {
-			out = append(out, f.Path)
-		}
+	return slices.Concat(gaps...)
+}
+
+// andMore names the first of paths, and how many others there are.
+func andMore(paths []string) string {
+	if n := len(paths) - 1; n > 0 {
+		return paths[0] + fmt.Sprintf(" and %d more folder(s)", n)
 	}
-	return out
+	return paths[0]
 }
 
 // scanWarnings says why the archive's record of files may be short.
@@ -320,12 +454,31 @@ func (a *App) scanWarnings(collectionID int) []string {
 	if a.Store.archiveHeld(archiveScanning, collectionID) {
 		out = append(out, "This archive is being scanned, so files may be missing. Wait for the scan to finish, then try again.")
 	}
-	if paths := a.unfinishedFolders(collectionID); len(paths) > 0 {
-		where := paths[0]
-		if n := len(paths) - 1; n > 0 {
-			where += fmt.Sprintf(" and %d more folder(s)", n)
+	var unfinished, unread []string
+	n, walk := 0, false
+	for _, g := range a.scanGaps(collectionID) {
+		if g.unread.N == 0 {
+			unfinished = append(unfinished, g.where)
+			continue
 		}
-		out = append(out, "The last scan of "+where+" did not finish, so files may be missing. Run Rescan & compare, then try again.")
+		unread = append(unread, g.where)
+		n, walk = n+g.unread.N, walk || g.unread.Walk
+	}
+	if len(unfinished) > 0 {
+		out = append(out, "The last scan of "+andMore(unfinished)+" did not finish, so files may be missing. Run Rescan & compare, then try again.")
+	}
+	if n > 0 {
+		what := "file"
+		if n > 1 {
+			what = "files"
+		}
+		if walk {
+			what += " or folder"
+			if n > 1 {
+				what += "s"
+			}
+		}
+		out = append(out, fmt.Sprintf("%d %s could not be read in the last scan of %s, so files may be missing. Check the drive, then run Rescan & compare.", n, what, andMore(unread)))
 	}
 	return out
 }
@@ -383,9 +536,9 @@ func (a *App) planAnswer(res *PlanResult, collectionID int, scope string) any {
 		c.Planned += p.FileCount
 	}
 	c.Already = max(total-outside-c.Planned, 0)
-	c.FileText = fmt.Sprintf("%d of %d files in this plan.", c.Planned, c.Total)
+	c.FileText = fmt.Sprintf("%d of %d files on record in this plan.", c.Planned, c.Total)
 	if c.Already > 0 {
-		c.FileText += fmt.Sprintf(" %d already in a package.", c.Already)
+		c.FileText += fmt.Sprintf(" %d already in a planned or built package.", c.Already)
 	}
 	if c.Outside > 0 {
 		c.FileText += fmt.Sprintf(" %d outside the chosen folder.", c.Outside)
@@ -414,7 +567,7 @@ func (a *App) deltaAnswer(d *BackupDelta, collectionID int, folderIDs []int, sco
 		return out
 	}
 	c := &deltaCounts{Planned: d.Files, Total: total, Outside: outside, NotNeeded: max(total-outside-d.Files, 0)}
-	c.FileText = fmt.Sprintf("%d of %d files in this run.", c.Planned, c.Total)
+	c.FileText = fmt.Sprintf("%d of %d files on record in this run.", c.Planned, c.Total)
 	if c.NotNeeded > 0 {
 		c.FileText += fmt.Sprintf(" %d need no copy.", c.NotNeeded)
 	}
@@ -433,7 +586,7 @@ func (a *App) noteRunCounts(out map[string]any, collectionID int, folderIDs []in
 		return
 	}
 	out["files_planned"], out["files_total"], out["files_outside_scope"] = planned, total, outside
-	out["files_text"] = fmt.Sprintf("%d of %d files in this run.", planned, total)
+	out["files_text"] = fmt.Sprintf("%d of %d files on record in this run.", planned, total)
 }
 
 // notePlan adds file counts and warnings to a saved plan's response. A saved plan
@@ -477,7 +630,7 @@ func (a *App) notePlan(planID int, out map[string]any, files []PlanFile) map[str
 		total, outside = total+t, outside+o
 	}
 	out["files_planned"], out["files_total"], out["files_outside_scope"] = planned, total, outside
-	text := fmt.Sprintf("%d of %d files in this plan.", planned, total)
+	text := fmt.Sprintf("%d of %d files on record in this plan.", planned, total)
 	if outside > 0 {
 		text += fmt.Sprintf(" %d outside the chosen folder.", outside)
 	}

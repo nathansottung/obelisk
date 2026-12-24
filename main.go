@@ -1299,11 +1299,12 @@ func api(mux routeRegistrar, app *App) {
 			return
 		}
 		defer hold.done()
-		startedOn(w).write(hold.runScan("reconcile", label, "", func(p func(float64, string)) (map[string]any, error) {
-			d, err := app.ReconcileCollection(id, scope, p)
+		startedOn(w).write(hold.runRescan(label, scope, func(p func(float64, string)) (map[string]any, error) {
+			d, unread, err := app.reconcileNoting(id, scope, p)
 			var res map[string]any
 			if d != nil {
 				res = map[string]any{"collection_id": id, "changes": d.Changes(), "unknown": d.Unknown(), "scoped": scope != ""}
+				noteRescanRead(res, scope, unread)
 				if scope == "" {
 					// Whole-archive run persists the badge-linked report — deep-link to it.
 					res["artifacts"] = []Artifact{{
@@ -2152,6 +2153,7 @@ func api(mux routeRegistrar, app *App) {
 		}
 		defer hold.done()
 		exp, err := app.StructureExport(pathID(r))
+		hold.done() // built: sending it needs no hold
 		if err != nil {
 			jsonErr(w, 404, err)
 			return
