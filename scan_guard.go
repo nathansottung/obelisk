@@ -138,12 +138,19 @@ func holdPacking(w http.ResponseWriter, app *App, made string, collectionID int)
 	return holdFor(w, app, archivePacking, made, collectionID)
 }
 
+// savedPlanBeforeHold is a test seam: it runs after a saved plan's archives are
+// read and before they are held.
+var savedPlanBeforeHold func()
+
 // holdSavedPlan holds the archives a saved plan names. A plan that names none takes
 // its files from scanned drives only, and holds nothing.
 func holdSavedPlan(w http.ResponseWriter, app *App, planID int) (*archiveHold, bool) {
 	var ids []int
 	if p := app.Store.Plan(planID); p != nil {
 		ids = p.ArchiveIDs
+	}
+	if savedPlanBeforeHold != nil {
+		savedPlanBeforeHold()
 	}
 	return holdFor(w, app, archivePacking, "A plan", ids...)
 }

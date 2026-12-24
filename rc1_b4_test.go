@@ -519,7 +519,7 @@ func TestB4_AnInterruptedScanOrRescanIsWarnedAbout(t *testing.T) {
 	}
 }
 
-// A scan the app closed on is still known after a restart.
+// A running scan's job says what it scans.
 func TestB4_ARunningScanRecordsItsArchiveAndFolder(t *testing.T) {
 	g := b4NewRig(t, nil)
 	cid, src := g.archive("Photos", 3)
@@ -617,4 +617,346 @@ func TestB4_TheHoldEndsOnPanicAndWhenNoJobStarts(t *testing.T) {
 	if g.app.Store.archiveHeld(archiveScanning, cid) {
 		t.Fatal("still held after a job that never started")
 	}
+}
+
+// b4FailReading makes reading the named files under dir fail, for scans and rescans
+// started while it is set.
+func b4FailReading(t *testing.T, dir, kind string, names ...string) (restore func()) {
+	t.Helper()
+	fail := map[string]bool{}
+	for _, n := range names {
+		fail[filepath.Join(dir, filepath.FromSlash(n))] = true
+	}
+	scanFaultHook = func(p string) string {
+		if fail[p] {
+			return kind
+		}
+		return ""
+	}
+	t.Cleanup(func() { scanFaultHook = nil })
+	return func() { scanFaultHook = nil }
+}
+
+// scanned runs a scan of src to its end.
+func (g *b4Rig) scanned(cid int, src string) {
+	g.t.Helper()
+	if j := g.finish(g.ok("POST", fmt.Sprintf("/api/collections/%d/scan", cid), map[string]any{"path": src})); j.Status != "COMPLETED" {
+		g.t.Fatalf("scan: %s %s", j.Status, j.Label)
+	}
+}
+
+// rescanned runs a rescan to its end, of the whole archive when scope is "".
+func (g *b4Rig) rescanned(cid int, scope string) {
+	g.t.Helper()
+	body := map[string]any{}
+	if scope != "" {
+		body["scope_prefix"] = filepath.ToSlash(scope)
+	}
+	if j := g.finish(g.ok("POST", fmt.Sprintf("/api/collections/%d/reconcile", cid), body)); j.Status != "COMPLETED" {
+		g.t.Fatalf("rescan: %s %s", j.Status, j.Label)
+	}
+}
+
+func (g *b4Rig) warnings(cid int) string {
+	g.t.Helper()
+	return b4Warnings(g.ok("POST", "/api/plan", b4PlanBody(cid)))
+}
+
+func TestB4_ARescanThatCouldNotReadTheFolderClearsNothing(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, src := g.archive("Photos", 3)
+	b4AddFiles(t, src, "new-", 10)
+	j, err := g.app.Store.NewJob("scan", "Scan "+src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := g.app.Store.SetJob(j.ID, -1, "", "INTERRUPTED"); err != nil {
+		t.Fatal(err)
+	}
+	away := src + "-away"
+	if err := os.Rename(src, away); err != nil {
+		t.Fatal(err)
+	}
+	g.rescanned(cid, "")
+	if w := g.warnings(cid); !strings.Contains(w, "did not finish") || !strings.Contains(w, src) {
+		t.Fatalf("after a rescan with the folder away: %q", w)
+	}
+	if err := os.Rename(away, src); err != nil {
+		t.Fatal(err)
+	}
+	g.rescanned(cid, "")
+	if w := g.warnings(cid); w != "" {
+		t.Fatalf("still warned after a clean rescan: %s", w)
+	}
+}
+
+func TestB4_FilesThatCouldNotBeReadAreWarnedAbout(t *testing.T) {
+	for _, by := range []string{"scan", "rescan"} {
+		t.Run(by, func(t *testing.T) {
+			g := b4NewRig(t, nil)
+			cid, src := g.archive("Photos", 1)
+			b4AddFiles(t, src, "new-", 3)
+			read := func() {
+				if by == "scan" {
+					g.scanned(cid, src)
+				} else {
+					g.rescanned(cid, "")
+				}
+			}
+			warned := func(want string) {
+				t.Helper()
+				w := g.warnings(cid)
+				if want == "" && w != "" {
+					t.Fatalf("warned: %s", w)
+				}
+				if !strings.Contains(w, want) || (want != "" && !strings.Contains(w, src)) {
+					t.Fatalf("warnings = %q, want %q", w, want)
+				}
+			}
+			restore := b4FailReading(t, src, "hash", "new-f00.txt", "new-f01.txt", "new-f02.txt")
+			read()
+			warned("3 files could not be read")
+			restore()
+
+			restore = b4FailReading(t, src, "stat", "new-f00.txt")
+			read() // itself incomplete: it does not clear
+			warned("1 file could not be read")
+			restore()
+
+			read()
+			warned("")
+
+			// The other kind of read clears it too.
+			restore = b4FailReading(t, src, "hash", "new-f00.txt")
+			read()
+			restore()
+			if by == "scan" {
+				g.rescanned(cid, "")
+			} else {
+				g.scanned(cid, src)
+			}
+			warned("")
+		})
+	}
+}
+
+// A link the scan cannot catalog would be there at every scan: no warning.
+func TestB4_AnUnsupportedEntryIsNotWarnedAbout(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, src := g.archive("Photos", 2)
+	mustDirLink(t, filepath.Join(src, "link"), b4Source(t, 1))
+	j := g.finish(g.ok("POST", fmt.Sprintf("/api/collections/%d/scan", cid), map[string]any{"path": src}))
+	problems, _ := j.Result["problems"].([]ScanProblem)
+	if len(problems) != 1 || problems[0].Kind != "unsupported" {
+		t.Skipf("this system does not report a folder link as unsupported: %v", problems)
+	}
+	if w := g.warnings(cid); w != "" {
+		t.Fatalf("after a scan: %s", w)
+	}
+	g.rescanned(cid, "")
+	if w := g.warnings(cid); w != "" {
+		t.Fatalf("after a rescan: %s", w)
+	}
+}
+
+func TestB4_CountsSayTheyAreOfFilesOnRecord(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, _ := g.archive("Photos", 3)
+	saved, err := g.app.Store.AddPlanErr(&Plan{Name: "move", ArchiveIDs: []int{cid}, TemplateID: g.app.Store.Templates()[0].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := func(m map[string]any) string { s, _ := m["files_text"].(string); return s }
+	preview := g.ok("POST", fmt.Sprintf("/api/collections/%d/backup-delta", cid), map[string]any{})
+	plan := g.ok("POST", "/api/plan", b4PlanBody(cid))
+	again := g.ok("POST", "/api/plan", b4PlanBody(cid))
+	view := g.ok("GET", fmt.Sprintf("/api/plans/%d", saved.ID), nil)
+	run := g.finish(g.ok("POST", fmt.Sprintf("/api/collections/%d/backup-changes", cid), map[string]any{
+		"new_volume": map[string]any{"label": "Spare", "kind": "HDD"}, "dest_dir": t.TempDir()}))
+	for name, s := range map[string]string{"plan": text(plan), "preview": text(preview), "saved plan": text(view),
+		"run": fmt.Sprint(run.Result["files_text"])} {
+		if !strings.Contains(s, "files on record") {
+			t.Errorf("%s: %q does not say the total is files on record", name, s)
+		}
+	}
+	// A package that was only planned is not one that exists.
+	if s := text(again); !strings.Contains(s, "3 already in a planned or built package") {
+		t.Errorf("second plan: %q", s)
+	}
+}
+
+// b4Restart closes the catalog with a job paused, as when the app closes, opens it
+// again, and lets the old job end against the closed catalog.
+func (g *b4Rig) b4Restart(open func(), running map[string]any) *b4Rig {
+	g.t.Helper()
+	dir := g.app.DataDir
+	if err := g.app.Store.Close(); err != nil {
+		g.t.Fatal(err)
+	}
+	store, err := openTestStore(g.t, dir)
+	if err != nil {
+		g.t.Fatalf("reopen: %v", err)
+	}
+	open()
+	g.finish(running)
+	scanFaultHook = nil
+	app := initializedTestApp(g.t, &App{DataDir: dir, Store: store})
+	mux := http.NewServeMux()
+	api(mux, app)
+	ts := httptest.NewServer(mux)
+	g.t.Cleanup(ts.Close)
+	return &b4Rig{t: g.t, app: app, url: ts.URL}
+}
+
+func TestB4_AScanTheAppClosedOnIsWarnedAboutAfterARestart(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, src := g.archive("Photos", 3)
+	pause := b4PauseHashing(t, src)[0]
+	running := g.ok("POST", fmt.Sprintf("/api/collections/%d/scan", cid), map[string]any{"path": src})
+	b4Wait(t, pause.entered)
+	g = g.b4Restart(pause.open, running)
+
+	j := g.app.Store.Job(int(running["job_id"].(float64)))
+	if j.Status != "INTERRUPTED" || fmt.Sprint(j.Result["scanned_archive_id"]) != fmt.Sprint(cid) {
+		t.Fatalf("job after restart: %s %v", j.Status, j.Result)
+	}
+	if w := g.warnings(cid); !strings.Contains(w, "did not finish") || !strings.Contains(w, src) {
+		t.Fatalf("after a restart: %q", w)
+	}
+}
+
+func TestB4_AnInterruptedRescanOfASubfolderKeepsToIt(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, src := g.archive("Photos", 1)
+	b4AddFiles(t, src, "sub/", 2)
+	b4AddFiles(t, src, "other/", 2)
+	g.scanned(cid, src)
+	second := b4Source(t, 2)
+	g.scanned(cid, second)
+	sub := filepath.Join(src, "sub")
+
+	pause := b4PauseHashing(t, sub)[0]
+	running := g.ok("POST", fmt.Sprintf("/api/collections/%d/reconcile", cid), map[string]any{"scope_prefix": filepath.ToSlash(sub)})
+	b4Wait(t, pause.entered)
+	g = g.b4Restart(pause.open, running)
+
+	warned := func() {
+		t.Helper()
+		w := g.warnings(cid)
+		if !strings.Contains(w, "did not finish") || !strings.Contains(filepath.ToSlash(w), filepath.ToSlash(sub)) {
+			t.Fatalf("want a warning about %s: %q", sub, w)
+		}
+		if strings.Contains(w, "more folder") || strings.Contains(w, second) {
+			t.Fatalf("an unrelated folder is flagged: %q", w)
+		}
+	}
+	warned()
+	g.rescanned(cid, filepath.Join(src, "other")) // elsewhere: it clears nothing
+	warned()
+	g.rescanned(cid, sub) // the same scope
+	if w := g.warnings(cid); w != "" {
+		t.Fatalf("still warned after the same rescan finished: %s", w)
+	}
+}
+
+func TestB4_ARescanOfPartClearsOnlyThatPart(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, src := g.archive("Photos", 1)
+	b4AddFiles(t, src, "a/b/", 2)
+	g.scanned(cid, src)
+	a, b := filepath.Join(src, "a"), filepath.Join(src, "a", "b")
+
+	restore := b4FailReading(t, src, "hash", "a/b/f00.txt")
+	g.rescanned(cid, a)
+	restore()
+	if w := g.warnings(cid); !strings.Contains(w, "1 file could not be read") {
+		t.Fatalf("after an incomplete rescan of a part: %q", w)
+	}
+	g.rescanned(cid, b) // narrower than what was incomplete
+	if w := g.warnings(cid); !strings.Contains(w, "could not be read") {
+		t.Fatalf("a narrower rescan cleared it: %q", w)
+	}
+	g.rescanned(cid, src) // wider
+	if w := g.warnings(cid); w != "" {
+		t.Fatalf("still warned after a wider rescan: %s", w)
+	}
+}
+
+// b4Watch runs seen when the response body is sent.
+type b4Watch struct {
+	*httptest.ResponseRecorder
+	seen func()
+}
+
+func (w b4Watch) Write(b []byte) (int, error) {
+	w.seen()
+	return w.ResponseRecorder.Write(b)
+}
+
+func TestB4_TheExportLetsGoBeforeItIsSent(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, _ := g.archive("Photos", 3)
+	mux := http.NewServeMux()
+	api(mux, g.app)
+	held, sent := false, false
+	w := b4Watch{httptest.NewRecorder(), func() {
+		sent = true
+		held = held || g.app.Store.archiveHeld(archivePacking, cid)
+	}}
+	mux.ServeHTTP(w, httptest.NewRequest("GET", fmt.Sprintf("/api/collections/%d/structure-export", cid), nil))
+	if w.Code != http.StatusOK || !sent {
+		t.Fatalf("export: %d", w.Code)
+	}
+	if held {
+		t.Error("the archive is still held while the export is sent")
+	}
+}
+
+// The refusal of a scan does not say a job holds the archive when a preview or an
+// export may.
+func TestB4_TheScanRefusalCoversRequestsThatAreNotJobs(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, src := g.archive("Photos", 1)
+	release, ok := g.app.Store.holdArchives(archivePacking, []int{cid})
+	if !ok {
+		t.Fatal("could not hold")
+	}
+	defer release()
+	code, m := g.obj("POST", fmt.Sprintf("/api/collections/%d/scan", cid), map[string]any{"path": src})
+	b4Refused(t, code, m, "planned or copied")
+	if s := fmt.Sprint(m["what"]); !strings.Contains(s, "export") {
+		t.Errorf("what = %q", s)
+	}
+	if s := fmt.Sprint(m["todo"]); strings.Contains(s, "job") {
+		t.Errorf("todo = %q", s)
+	}
+}
+
+func TestB4_ASavedPlanHoldsTheArchivesItCompiles(t *testing.T) {
+	g := b4NewRig(t, nil)
+	a, _ := g.archive("A", 1)
+	b, srcB := g.archive("B", 1)
+	saved, err := g.app.Store.AddPlanErr(&Plan{Name: "move", ArchiveIDs: []int{a}, TemplateID: g.app.Store.Templates()[0].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pause := b4PauseHashing(t, srcB)[0]
+	running := g.ok("POST", fmt.Sprintf("/api/collections/%d/scan", b), map[string]any{"path": srcB})
+	b4Wait(t, pause.entered)
+
+	// The plan's archives change between the read and the hold.
+	var once sync.Once
+	savedPlanBeforeHold = func() {
+		once.Do(func() {
+			g.ok("POST", fmt.Sprintf("/api/plans/%d/update", saved.ID), map[string]any{"archive_ids": []int{b}})
+		})
+	}
+	t.Cleanup(func() { savedPlanBeforeHold = nil })
+	code, m := g.obj("POST", fmt.Sprintf("/api/plans/%d/compile", saved.ID), map[string]any{})
+	b4Refused(t, code, m, "being scanned")
+	if p := g.app.Store.Plan(saved.ID); p.Status == PlanCompiled {
+		t.Error("the plan was compiled while its archive was scanned")
+	}
+	pause.open()
+	g.finish(running)
 }
