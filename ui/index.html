@@ -868,7 +868,9 @@ function repairAdvice(c){if(!c||c.spanned)return '';
   if(!c.adopted)return ' This package was made without repair files (par2 is 0%), so a new copy would not have them either.';
   return ' Obelisk does not know whether this package has repair files. Restore it to a folder and back those files up as a new package.'}
 // A copy written to a drive Obelisk could not tell apart from other drives says so, wherever it is shown.
-function driveMark(cp){return cp&&cp.drive_unconfirmed?` <span style="color:var(--warn)" title="The drive does not report a serial number, or the volume has none on record, so Obelisk could not check that this copy is on the volume's drive. It counts as a copy, but not as offsite or a second kind of media. To confirm the drive, open the volume, choose Detect drive identity…, then verify the copy. A check that reads this copy's ID on the volume's drive removes this label.">· drive not confirmed</span>`:''}
+function driveMark(cp){
+  if(cp&&cp.drive_unconfirmed&&(cp.segments||[]).length)return ` <span style="color:var(--warn)" title="Obelisk could not check that the drives of this set are the volumes it is recorded on. It counts as a copy, but not as offsite or a second kind of media. A check does not remove this label: a spanned set keeps this label until the whole set is written again.">· drive not confirmed</span>`;
+  return cp&&cp.drive_unconfirmed?` <span style="color:var(--warn)" title="The drive does not report a serial number, or the volume has none on record, so Obelisk could not check that this copy is on the volume's drive. It counts as a copy, but not as offsite or a second kind of media. To confirm the drive, open the volume, choose Detect drive identity…, then verify the copy. A check that reads this copy's ID on the volume's drive removes this label.">· drive not confirmed</span>`:''}
 function copyVerifyLabel(cp,c){return copyVerifyLabelBase(cp,c)+driveMark(cp)}
 function copyVerifyLabelBase(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEVELS[lvl]||{}).name||lvl;
   // A copy earns credit only once the medium is known to hold its copy ID.
@@ -2574,14 +2576,14 @@ async function adoptFolderDlg(id,name){
     if(volId==='new'||!V.length){
       // The new drive is made once; a retry after a later failure reuses it.
       if(!madeVol){const label=(($('#afvlabel')||{}).value||'').trim()||'Adopted drive';
-        const nv=(await api('POST','/api/volumes',{label,kind:needKind($('#afkind').value)})).volume;madeVol=nv.id;
+        const nv=(await api('POST','/api/volumes',{label,kind:needKind($('#afkind').value),mount_path:path})).volume;madeVol=nv.id;
         // From here the volume exists with this label and kind: they cannot be changed in this window.
         for(const i of ['afvlabel','afkind','afvol']){const e=$('#'+i);if(e)e.disabled=true}}
       // Its place is a separate step, so a failure there is tried again, not skipped.
       const lid=$('#afvloc')?parseInt($('#afvloc').value):0;
       if(lid&&lid!==locSet){await api('POST','/api/volumes/'+madeVol+'/location',{location_id:lid});locSet=lid;const e=$('#afvloc');if(e)e.disabled=true}
       volId=madeVol;}
-    await api('POST','/api/collections/'+id+'/adopt-folder',{path,volume_id:parseInt(volId)});
+    if(!(await driveRetry({path,volume_id:parseInt(volId)},b=>api('POST','/api/collections/'+id+'/adopt-folder',b))))return false;
     toast('Adopting drive — see Jobs');loc('jobs')});}
 function searchCopies(r){const cps=r.copies||[];
   if(!cps.length&&(r.retired_copies||[]).length)return `<span style="font-size:11.5px">no current copy · older copies, restore by hand: ${r.retired_copies.map(cp=>`${esc(cp.volume_label||cp.path||'unregistered')}${cp.location?' ('+esc(cp.location)+')':''}`).join(' · ')}</span>`;
@@ -2983,6 +2985,7 @@ let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
 // repair files, because then the data itself matched.
 function verifyToast(r){
   if(r&&(r.damage||r.read_error))verifyDamageDlg(r);
+  if(r.drive_note)toast(r.drive_note,'long');
   if(r.message)toast([r.message,r.reason].filter(Boolean).join(' '),!r.verify_ok);
   else if(r.verify_ok&&r.credited===0)toast({what:'The medium read without errors.',why:'It was not counted as verified.',todo:'Open Details to see the reason.',detail:r.not_credited||''},1);
   else if(r.verify_ok)toast('Medium verified ✓');
@@ -3126,7 +3129,9 @@ function currentCopies(c){return (c.copies||[]).filter(x=>!x.superseded)}
 function copyPlace(x){const segs=(x.segments||[]).length;
   const ids=[...new Set(segs?x.segments.map(g=>g.volume_id||0):[x.volume_id])].sort((a,b)=>a-b);
   return {key:(segs?'span:':'v')+ids.join('-'),vols:ids}}
-function verifiedCopies(c){const sets=currentCopies(c).filter(x=>x.verify_ok===true).map(copyPlace)
+// The server's own count is used when it sends one: it also counts two volumes of one drive once.
+function verifiedCopies(c){if(c.verified_places!=null)return c.verified_places;
+  const sets=currentCopies(c).filter(x=>x.verify_ok===true).map(copyPlace)
     .sort((p,q)=>p.vols.length-q.vols.length||(p.key<q.key?-1:p.key>q.key?1:0));
   const used=new Set();let n=0;
   for(const p of sets){if(p.vols.some(v=>used.has(v)))continue;p.vols.forEach(v=>used.add(v));n++}
@@ -3617,8 +3622,12 @@ function identifyDlg(id){dlg(`<h1>Detect drive identity</h1>
   <label>Mounted path (drive letter or folder on the drive)</label><input id="d1" class="full" placeholder="E:\\  or  /mnt/disk">${browseBtn('d1')}
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Detect</button></div>`,
   async()=>{const mp=need('d1',{what:'The mounted drive is not named.',why:'Obelisk reads the drive from where it is mounted.',todo:'Type its drive letter or folder.'});
-    const r=await api('POST',`/api/volumes/${id}/identify`,{mount_path:mp});
-    toast(r.detected&&r.detected.model?('Detected '+r.detected.model):'Detected device identity');volDetail(id)})}
+    const send=b=>api('POST',`/api/volumes/${id}/identify`,b);let r;
+    try{r=await send({mount_path:mp})}
+    catch(e){if(!(e.body&&e.body.code==='drive_replace'))throw e;
+      if(!ask3({what:e.body.what,why:e.body.why,todo:e.body.todo}))return false;
+      r=await send({mount_path:mp,replace_drive:true})}
+    if(r.recorded===false)toast(r.message,1);else toast(r.message||'Detected device identity','long');volDetail(id)})}
 function readMediumDlg(id,name){dlg(`<h1>Read manifest from medium — ${esc(name)}</h1>
   <div class="dim" style="margin-bottom:8px">For a found tape/disc when the catalog is gone. Points at the mount, finds <span class="mono">${esc(name)}.manifest.json(.gpg)</span>, and (if private) decrypts it with the keystore passphrase.</div>
   <label>Mounted medium path</label><input id="d1" class="full" placeholder="T:\\ or E:\\ or /mnt/tape">${browseBtn('d1')}
@@ -3653,7 +3662,7 @@ async function adoptDlg(preId){
   async()=>{const mount=need('d1',{what:'No drive or folder is chosen to scan.',why:'There is nothing to scan without one.',todo:'Choose one, then scan.'});
     const body={mount_path:mount,collection_id:parseInt($('#d0').value)||0,deep:$('#ddeep').checked};
     Object.assign(body,volChoice());
-    await api('POST','/api/adopt',body);
+    if(!(await driveRetry(body,b=>api('POST','/api/adopt',b))))return false;
     toast('Adoption started — see Jobs; adopted packages appear here and in Packages when it finishes','long');loc('jobs')})}
 function newVolumeDlg(){dlg(`<h1>Register volume</h1>
 
@@ -3897,7 +3906,7 @@ function jobMessages(r){
 function jobLabel(j){const m=j.kind==='incremental'&&j.status==='COMPLETED'&&j.result&&j.result.message;
   return m?(j.label||'').replace(' — '+m,()=>''):(j.label||'')}
 function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j.result;
-  if(j.kind==='verify')return jobSkippedNote(j)+jobMessages(r)+lostCredit(r)+damageRows(r)+(r.left_out_note?`<div class="dim" style="font-size:11px;margin-top:3px">${esc(r.left_out_note)}</div>`:'');
+  if(j.kind==='verify')return (r.drive_note?`<div style="font-size:11px;margin-top:3px">${esc(r.drive_note)}</div>`:'')+jobSkippedNote(j)+jobMessages(r)+lostCredit(r)+damageRows(r)+(r.left_out_note?`<div class="dim" style="font-size:11px;margin-top:3px">${esc(r.left_out_note)}</div>`:'');
   if(j.kind==='repair-files')return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.message||'')}</div>`;
   if(jobSkippedNote(j))return jobSkippedNote(j)+lostCredit(r);
   if(j.kind==='recoverykit'&&r.output_dir)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick='showKitResult(${JSON.stringify(r)})'>Show kit</button>`;
