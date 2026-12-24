@@ -112,7 +112,7 @@ Writing copies the built package onto your physical drive. A "Copy" is one packa
 
 5. Start the write.
    The package streams to the drive, then the app re-reads and verifies it.
-   Before it writes anything, Obelisk checks that the folder is on the drive of the volume you picked. If it is on another drive, or the volume's drive is not plugged in, it stops and says which. If the drive does not report a serial number, Obelisk cannot check, and asks once; if you go on, the copy shows **drive not confirmed** until a later Verify reads it on a drive that matches. Until then it counts as a copy, but not as offsite or a second kind of media. **Overwrite** and **Re-write this copy** check the drive and ask the same way, before you type the word.
+   Before it writes anything, Obelisk checks that the folder is on the drive of the volume you picked. If it is on another drive, or the volume's drive is not plugged in, it stops and says which. If the drive does not report a serial number, Obelisk cannot check, and asks once; if you go on, the copy shows **drive not confirmed** until you confirm the drive (see [troubleshooting](troubleshooting.md)). Until then it counts as a copy, but not as offsite or a second kind of media. **Overwrite** and **Re-write this copy** check the drive and ask the same way, before you type the word.
 
 6. Click the **Jobs** tab to watch.
    You should see live **MB/s** (megabytes per second — how fast it is writing) and an **ETA** (estimated time left).

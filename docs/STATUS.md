@@ -28,9 +28,19 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
   - A copy adopted from a folder or a medium can now credit a file of the same archive that holds its bytes, even if the adoption did not name that file.
   - The first "Back up changes" run copies files that were wrongly skipped: a changed file whose bytes matched another file's, and a new file with the same bytes as one on the drive. "Everything not yet on this volume" now goes by path, so each such file is copied to its own path; a renamed file counts as protected but is copied again to its new path.
   - Older versions stay listed, with where they are.
-- **A copy is checked against its volume's drive.** Writing to a folder on another drive is refused. A drive that cannot be identified is asked about once, and its copy shows "drive not confirmed".
-  - Such a copy counts as a copy, but not as offsite or a second kind of media, until a check reads its copy ID on the volume's drive. A file that relies on it may show PARTIAL.
-  - A volume registered without a drive identity is asked about on its next write. Copies already on record are not marked.
+- **A copy is checked against its volume's drive.** Writing to a folder on another drive is refused. A drive that cannot be identified is asked about, and its copy shows "drive not confirmed". The same rules apply to a package write, Mirror, Back up changes, Adopt, docking a drive, running a plan and a burn.
+  - Such a copy counts as a copy, but not as offsite or a second kind of media, until the drive is confirmed. A file that relies on it may show PARTIAL.
+  - **Copies you already have.** Older versions did not record a drive for many volumes. On the first start, every copy on such a volume (except discs and tapes) is marked "drive not confirmed". Nothing is deleted or moved.
+  - **To confirm a drive holding packages only:**
+    1. Plug in the drive.
+    2. Choose **Verify a medium…** and pick the folder on that drive that holds the packages.
+    3. If every copy recorded on the volume is on that drive and reads correctly, Obelisk records the drive on the volume and the label goes away. If some copies are somewhere else, use the steps below.
+  - **To confirm a drive holding a mirror, or when the label stays:**
+    1. Plug in the drive.
+    2. Open **Volumes**, choose the volume, then **Detect drive identity…** and pick a folder on the drive. Obelisk refuses the system disk and a drive already recorded on another volume.
+    3. Verify the copies on that drive: **Re-verify mirror…** at level B on the volume page for a mirror, **Verify a medium…** for packages. The label goes away for each copy that reads correctly.
+  - A drive that reports no serial number or partition ID cannot be confirmed: the label stays.
+  - A volume without a drive identity is asked about on its next write.
   - The catalog format changes (`catalog.json` schema 10, database schema 3). Older builds will not write it.
 
 | Item | Phase | Status | PR or issue | Updated |
@@ -85,7 +95,7 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
 | Known issues from the beta build test, the release candidate handoff, stale lines fixed; status for #127 and #128 | Safety | Merged | [#129](https://github.com/nathansottung/obelisk/pull/129), [#130](https://github.com/nathansottung/obelisk/pull/130) | 2026-12-23 |
 | Handoff note: the release workflow is on, and a pushed tag publishes | Platform | Merged | [#126](https://github.com/nathansottung/obelisk/pull/126) | 2026-12-23 |
 | Owner rulings D124 (release candidate before tape and encryption) and D125 (a drive that cannot be identified) | Safety | In review | [#131](https://github.com/nathansottung/obelisk/pull/131) | 2026-12-23 |
-| A copy is recorded on a volume only when the folder is on its drive; a drive that cannot be identified is asked about, and its copy does not count as offsite or a second kind of media until confirmed | Safety | In review | [#132](https://github.com/nathansottung/obelisk/pull/132) | 2026-12-24 |
+| A copy is recorded on a volume only when the folder is on its drive; a drive that cannot be identified is asked about, and its copy (and each older copy no drive can confirm) does not count as offsite or a second kind of media until confirmed | Safety | In review | [#132](https://github.com/nathansottung/obelisk/pull/132) | 2026-12-24 |
 
 ## Branches kept, not merged
 

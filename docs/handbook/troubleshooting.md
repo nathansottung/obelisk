@@ -41,9 +41,13 @@ A couple of words used below:
 **Why:** Before writing, Obelisk compares the drive behind the folder with the drive recorded for the volume. They differ, so a copy written there would be recorded on the wrong drive. Nothing was written.
 **Fix:** Plug in the volume's drive and choose a folder on it, or choose the volume that belongs to the folder.
 
-**Symptom:** A write, Overwrite or Re-write asks about a drive Obelisk **"can't tell"**, or a copy shows **drive not confirmed**.
-**Why:** The drive does not report a serial number, or the volume was registered without one, so Obelisk cannot check that the folder is on the volume's drive. If you go on, the copy is kept and counts as a copy, but not as offsite or a second kind of media until the drive is confirmed.
-**Fix:** Go on only if you are sure it is the right drive. Run **Verify a medium** on it later: when the copy's own ID is read on a drive that matches, the label goes away.
+**Symptom:** Obelisk asks about a drive it **"can't tell"**, or a copy shows **drive not confirmed**.
+**Why:** Obelisk cannot show that the copy is on the volume's drive: the drive reports no serial number, the volume has none on record (copies made by older versions), or two drives report the same identity. The copy is kept and counts as a copy, but not as offsite or a second kind of media until the drive is confirmed.
+**Fix:** Plug in the drive. Open the volume, choose **Detect drive identity…** and pick a folder on the drive. Then verify the copy on it: **Verify a medium…** for a package, **Re-verify mirror…** (level B) for a mirror. If you are asked while writing, go on only if you are sure it is the right drive.
+
+**Symptom:** Adopting, running a plan or burning stops because the folder is on the **system disk** or a **source disk**.
+**Why:** A copy there is lost together with the originals, so Obelisk does not record it.
+**Fix:** Choose a folder on the backup drive or disc.
 
 **Symptom:** An error like **"refusing: <path> is inside a source root."**
 **Why:** You pointed a **write** destination — staging, a backup target, or the recovery kit — at a folder that sits inside one of the folders you are backing up. The app never writes into your originals.
