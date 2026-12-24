@@ -820,6 +820,7 @@ func (a *App) creditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (int,
 	if c.Spanned && at.RepairLost {
 		return 0, "the repair files of this spanned set are not whole in this folder"
 	}
+	defer a.Store.resolveUnreadDiscs(c) // a burned disc waiting to be read may be the one read
 	return a.Store.CreditPackageCheck(c, at, ok, repairable)
 }
 

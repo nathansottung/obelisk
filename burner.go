@@ -14,13 +14,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
 
 type BurnDisc struct {
 	ChunkID  int        `json:"chunk_id"`
-	Status   string     `json:"status"` // PENDING BURNING VERIFYING DONE FAILED
+	Status   string     `json:"status"` // PENDING BURNING VERIFYING UNREAD DONE FAILED (burn_disc.go)
 	Detail   string     `json:"detail"`
 	BurnedAt *time.Time `json:"burned_at,omitempty"`
 }
@@ -132,14 +133,41 @@ var moveManifestAside = renameNew
 var moveManifestBack = renameNew
 
 // BurnNext burns the first PENDING disc: shell out to the configured burn
-// command (with {SRC}/{LABEL} substituted), then optionally hash-verify the
-// burned payload against the chunk's enc_hash before marking DONE.
+// command (with {SRC}/{LABEL} substituted), then, with a verify folder, wait for
+// the disc to be readable and hash the burned payload against the chunk's
+// enc_hash before marking it DONE.
 func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, error) {
 	return a.BurnNextOn(id, BurnVolume{}, progress)
 }
 
+// checkBurnVolume refuses a volume a disc cannot be recorded on.
+func (a *App) checkBurnVolume(bv BurnVolume) error {
+	if bv.ID > 0 {
+		if v := a.Store.Volume(bv.ID); v == nil || v.Label == "(unregistered)" {
+			return fmt.Errorf("volume %d not found", bv.ID)
+		}
+		if v := a.Store.Volume(bv.ID); v.Sealed {
+			return fmt.Errorf("volume %q is SEALED (ready to store away) — unseal it first to write; unseal is audit-logged", v.Label)
+		}
+	}
+	if bv.New != nil {
+		if strings.TrimSpace(bv.New.Label) == "" {
+			return fmt.Errorf("a new volume needs a label")
+		}
+		if a.Store.VolumeLabelTaken(bv.New.Label) {
+			return fmt.Errorf("a volume named %q already exists: choose it from the list, or use another name", strings.TrimSpace(bv.New.Label))
+		}
+		if k, ok := validVolumeKind(nonEmpty(bv.New.Kind, "OPTICAL")); ok {
+			bv.New.Kind = k
+		} else {
+			return fmt.Errorf("%q is not a kind of volume", bv.New.Kind)
+		}
+	}
+	return nil
+}
+
 // BurnVolume is the volume the person gave the disc being burned: an existing one
-// (ID), or a new one to make only once the burn is done (New). With neither, the
+// (ID), or a new one to make only once the disc is done (New). With neither, the
 // disc is recorded on "(unregistered)" with every other such disc, and they count
 // as one copy, because Obelisk cannot tell them apart.
 type BurnVolume struct {
@@ -156,26 +184,8 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	if strings.TrimSpace(cfg.BurnCommand) == "" {
 		return nil, fmt.Errorf("burn_command is not configured (Settings)")
 	}
-	if bv.ID > 0 {
-		if v := a.Store.Volume(bv.ID); v == nil || v.Label == "(unregistered)" {
-			return nil, fmt.Errorf("volume %d not found", bv.ID)
-		}
-		if v := a.Store.Volume(bv.ID); v.Sealed {
-			return nil, fmt.Errorf("volume %q is SEALED (ready to store away) — unseal it first to write; unseal is audit-logged", v.Label)
-		}
-	}
-	if bv.New != nil {
-		if strings.TrimSpace(bv.New.Label) == "" {
-			return nil, fmt.Errorf("a new volume needs a label")
-		}
-		if a.Store.VolumeLabelTaken(bv.New.Label) {
-			return nil, fmt.Errorf("a volume named %q already exists: choose it from the list, or use another name", strings.TrimSpace(bv.New.Label))
-		}
-		if k, ok := validVolumeKind(nonEmpty(bv.New.Kind, "OPTICAL")); ok {
-			bv.New.Kind = k
-		} else {
-			return nil, fmt.Errorf("%q is not a kind of volume", bv.New.Kind)
-		}
+	if err := a.checkBurnVolume(bv); err != nil {
+		return nil, err
 	}
 	q := a.Store.BurnQueue(id)
 	if q == nil {
@@ -195,12 +205,17 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		}
 	}
 	if disc == nil {
-		return nil, fmt.Errorf("no PENDING discs left in %q", q.Name)
+		waiting := ""
+		if slices.ContainsFunc(q.Discs, func(d *BurnDisc) bool { return d.Status == discUnread }) {
+			waiting = ". A burned disc is still waiting to be read: check that disc; it needs no new blank"
+		}
+		return nil, fmt.Errorf("no PENDING discs left in %q%s", q.Name, waiting)
 	}
-	set := func(st, detail string) {
-		disc.Status, disc.Detail = st, storedErrorText(detail)
-		a.Store.UpdateBurnQueue(q)
-	}
+	set := func(st, detail string) { a.Store.setBurnDisc(disc, st, detail) }
+	// A burn time from an earlier try at this disc says nothing about this one.
+	a.Store.mu.Lock()
+	disc.BurnedAt = nil
+	a.Store.mu.Unlock()
 
 	c := a.Store.Chunk(disc.ChunkID)
 	if c == nil {
@@ -257,10 +272,25 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		set("FAILED", "nothing was burned: "+err.Error())
 		return nil, errors.New(disc.Detail)
 	}
-	defer func() {
+	// Once the burner is done the staged folder goes back to how it was, before any
+	// wait for the disc.
+	ownID := func() {}
+	restored, restoreNote := false, ""
+	restore := func() {
+		if restored {
+			return
+		}
+		restored = true
+		ownID()
 		if err := putBack(); err != nil {
-			note := fmt.Sprintf("staged files of %s could not be put back in its folder: %v", c.Name, err)
-			a.Store.Log("burn", note)
+			restoreNote = fmt.Sprintf("staged files of %s could not be put back in its folder: %v", c.Name, err)
+			a.Store.Log("burn", restoreNote)
+		}
+	}
+	defer func() {
+		restore()
+		if restoreNote != "" {
+			note := restoreNote
 			if disc.Detail != "" { // keep why the burn itself failed
 				note = disc.Detail + "; " + note
 			}
@@ -292,7 +322,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		return nil, err
 	}
 	if id, err := ownFileIdentity(idPath); err == nil {
-		defer func() { _ = removeMadePath(idPath, id) }()
+		ownID = func() { _ = removeMadePath(idPath, id) }
 	}
 	copyPath := strings.TrimSpace(cfg.BurnVerifyMount)
 	if copyPath == "" {
@@ -318,84 +348,88 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		return nil, err
 	}
 
-	// A disc is recorded on "(unregistered)" with every other such disc, and they
-	// count as one copy, unless the person gave it a volume. That volume is used (or
-	// made) only when the burn is done, so a failed burn leaves nothing behind.
-	// recordBurnCopy records the burn result on the disc's copy and re-derives the
-	// package status. A bad burn fails the DISC (a coaster — re-burn), and marks
-	// only THIS copy failed; it never marks the package FAILED while staging or
-	// another verified copy survives.
-	repairLost := false // the disc's data read back right and its repair files did not
-	madeVolume, volumeNote := 0, ""
-	recordBurnCopy := func(ok, done bool) {
-		volID := a.Store.EnsureUnregistered().ID
-		switch {
-		case done && bv.ID > 0:
-			volID = bv.ID
-		case done && bv.New != nil:
-			if madeVolume == 0 {
-				nv := *bv.New
-				nv.Notes = nonEmpty(nv.Notes, "a disc burned by Obelisk")
-				if v, err := a.Store.AddVolumeNamed(nv); err == nil {
-					madeVolume = v.ID
-				} else { // the name was taken meanwhile: the good burn is still recorded
-					volumeNote = fmt.Sprintf("The disc is recorded on (unregistered), because %v.", err)
-				}
-			}
-			if madeVolume != 0 {
-				volID = madeVolume
-			}
-		}
-		a.Store.recordWrittenCopy(c, volID, copyPath, ok, repairLost, copyID, prior)
+	restore()
+
+	// The disc is burned. It is recorded at once, unverified, on the volume the person
+	// chose, so nothing is lost if it cannot be read yet or Obelisk is closed. A new
+	// volume is made only for a disc that is done, so until then the disc is listed
+	// under "(unregistered)", as a disc with no volume is.
+	unreg := a.Store.EnsureUnregistered().ID
+	volID := unreg
+	if bv.ID > 0 {
+		volID = bv.ID
+	}
+	if err := a.Store.recordUnreadBurn(c, disc, volID, copyPath, copyID); err != nil {
+		set("FAILED", "the disc was burned, but the catalog could not record it: "+err.Error())
+		return nil, errors.New(disc.Detail)
+	}
+	recorded := func() {
 		a.refreshChunkStatus(c)
 		a.Store.UpdateChunk(c)
+	}
+	recorded()
+
+	volumeNote := ""
+	newVolume := func() int { // the volume named for this disc, made now; 0 for none
+		if bv.New == nil {
+			return 0
+		}
+		nv := *bv.New
+		nv.Notes = nonEmpty(nv.Notes, "a disc burned by Obelisk")
+		v, err := a.Store.AddVolumeNamed(nv)
+		if err != nil { // the name was taken meanwhile: the good burn is still recorded
+			volumeNote = fmt.Sprintf("The disc is recorded on (unregistered), because %v.", err)
+			return 0
+		}
+		return v.ID
 	}
 
 	verified := false
 	if mount != "" {
+		unreadText := func(why string) string {
+			msg := fmt.Sprintf("The disc was burned but has not been read back: %s. It does not count as a copy until it is. Keep this disc: close the tray, then use Verify a medium on %s.", why, mount)
+			if bv.New != nil {
+				msg += fmt.Sprintf(" The new volume %q has not been made; the disc is listed under (unregistered) for now.", strings.TrimSpace(bv.New.Label))
+			}
+			for _, h := range holds {
+				msg += " " + h.note(c)
+			}
+			return msg
+		}
+		// Said if Obelisk is closed while it waits.
 		set("VERIFYING", "")
-		progress(0.7, "verify "+c.Name)
-		payload := findPayload(mount, c)
-		if payload == "" {
-			set("FAILED", fmt.Sprintf("burned disc unreadable: no payload (%s, flat or in a %s/ folder) found (is the disc mounted at %s?)",
-				strings.Join(payloadNameCandidates(c), " or "), c.Name, mount)+a.afterFailure(holds, c, mount))
-			a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: mount, Note: "burn verify: unreadable"})
-			recordBurnCopy(false, false)
+		stop, end := a.beginBurnWait(q.ID)
+		defer end()
+		l, stopped := waitForDisc(c, c.valuesOf(&Copy{}), mount, func(id string) bool { return id == copyID }, burnDiscWaitFor, stop, progress)
+		switch l.found {
+		case discNotRead:
+			why := l.why
+			if stopped {
+				why = "waiting for the disc was stopped"
+			}
+			set(discUnread, unreadText(why))
+			a.Store.Log("burn", fmt.Sprintf("%s burned in %q, not read back yet", c.Name, q.Name))
 			return nil, errors.New(disc.Detail)
-		}
-		h, err := hashFileHex(payload)
-		if err != nil {
-			set("FAILED", "cannot hash burned payload: "+err.Error()+a.afterFailure(holds, c, mount))
-			a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: payload, Note: "burn verify: " + err.Error()})
-			recordBurnCopy(false, false)
-			return nil, err
-		}
-		if h != c.EncHash {
-			set("FAILED", fmt.Sprintf("verify mismatch — disc=%s expected=%s (bad burn; re-burn on a fresh blank)", h, c.EncHash)+a.afterFailure(holds, c, mount))
-			a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: payload, Note: "burn verify: hash mismatch"})
-			recordBurnCopy(false, false)
-			return nil, errors.New(disc.Detail)
-		}
-		if id, _ := copyIDAt(c, filepath.Dir(payload)); id != copyID {
-			set("FAILED", "the disc read back is not the one just burned: its copy ID differs"+a.afterFailure(holds, c, mount))
-			a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: payload, Note: "burn verify: another disc's copy ID"})
-			recordBurnCopy(false, false)
+		case discWrong:
+			a.Store.settleBurnCopy(c, disc.BurnedAt, discWrong, 0, unreg, prior)
+			recorded()
+			set("FAILED", fmt.Sprintf("verify mismatch — disc=%s expected=%s (bad burn; re-burn on a fresh blank)", nonEmpty(l.hash, "no package file"), c.EncHash)+a.afterFailure(holds, c, mount))
+			a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: l.payload, Note: "burn verify: hash mismatch"})
 			return nil, errors.New(disc.Detail)
 		}
 		note := "burn verify"
-		repair := checkRepairFiles(c, c.Sidecars, payload)
-		if n := repair.note(); n != "" {
+		if n := l.repair.note(); n != "" {
 			note += ": " + n
 		}
-		a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: !repair.lost(), Path: payload, Note: note})
-		if repair.lost() {
-			repairLost = true
+		a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: l.found == discGood, Path: l.payload, Note: note})
+		if l.found == discRepairLost {
 			gone := holds.retire(c) // the disc was burned and reads back: what it held is gone
-			set("FAILED", strings.TrimSpace(fmt.Sprintf("the data on the disc matches and can be restored, but its repair files (par2) are %s. Damage to the disc could not be repaired later, so it does not count as a verified copy. Re-burn on a fresh blank. ", repair.problem())+gone))
+			a.Store.settleBurnCopy(c, disc.BurnedAt, discRepairLost, 0, unreg, prior)
+			recorded()
+			set("FAILED", strings.TrimSpace(burnRepairLostText(l.repair)+" "+gone))
 			if gone != "" {
 				a.Store.Log("burn", gone)
 			}
-			recordBurnCopy(true, false)
 			return nil, errors.New(disc.Detail)
 		}
 		verified = true
@@ -411,20 +445,22 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		}
 	}
 
-	now := time.Now().UTC()
-	disc.BurnedAt = &now
-	// verify_ok reflects whether a mount read-back actually happened.
-	recordBurnCopy(verified, true)
+	made := newVolume()
 	gone := ""
 	if verified {
+		a.Store.settleBurnCopy(c, disc.BurnedAt, discGood, made, unreg, prior)
 		gone = holds.retire(c) // the disc was read back as the new burn: what it held is gone
 		volumeNote = strings.TrimSpace(volumeNote + " " + gone)
 	} else {
+		if made > 0 {
+			a.Store.moveBurnCopy(c, disc.BurnedAt, made)
+		}
 		volumeNote = strings.TrimSpace(volumeNote + " This burn was not read back, so it is not counted. Set the verify folder in Settings and burn it again.")
 		if len(holds) > 0 {
 			volumeNote += " " + holds.heldNotes(c)
 		}
 	}
+	recorded()
 	set("DONE", volumeNote)
 	a.Store.Log("burn", fmt.Sprintf("%s burned in %q", c.Name, q.Name))
 	if gone != "" {

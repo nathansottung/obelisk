@@ -16,8 +16,10 @@ import (
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // The two listings of a package.
@@ -958,4 +960,82 @@ func (s *Store) packagesCovered(ids []int) map[int]bool {
 		out[id] = covered
 	}
 	return out
+}
+
+// ---- the copy of a burned disc (burn_disc.go) --------------------------
+
+// recordUnreadBurn records a disc that was burned and not yet read: a current copy
+// with its ID and no verify result, and the burn's time on the queued disc. Both are
+// written now, so they outlast a closed app.
+func (s *Store) recordUnreadBurn(c *Chunk, d *BurnDisc, volumeID int, path, copyID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	cp := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, CopyID: copyID}
+	c.stampCopy(&cp)
+	c.Copies = append(c.Copies, cp)
+	burned := now
+	d.BurnedAt = &burned
+	return s.saveNowLocked()
+}
+
+// settleBurnCopy records on a burn's copy what reading its disc found. A good disc
+// is verified, on volumeID when one is given, and replaces the copy whose ID the
+// drive showed before the burn. A bad one is kept once for a place, on
+// unregistered, as each try would otherwise leave another.
+func (s *Store) settleBurnCopy(c *Chunk, burnedAt *time.Time, found, volumeID, unregistered int, prior priorBuild) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := burnCopyIndexLocked(c, burnedAt)
+	if i < 0 {
+		return
+	}
+	now := time.Now().UTC()
+	cp := &c.Copies[i]
+	ok := found == discGood
+	cp.LastVerifiedAt, cp.VerifyOK, cp.Unidentified, cp.Repairable = &now, &ok, "", false
+	switch found {
+	case discGood:
+		if volumeID > 0 {
+			cp.VolumeID = volumeID
+		}
+	case discRepairLost:
+		matched := true
+		cp.VolumeID = unregistered
+		cp.LastCheckAt, cp.LastCheckLevel, cp.LastCheckOK = &now, VerifyB, &matched // repairFilesLost
+	default:
+		cp.VolumeID, cp.CopyID = unregistered, ""
+	}
+	if !ok {
+		for j := range c.Copies {
+			o := &c.Copies[j]
+			if j != i && !o.Superseded && o.VolumeID == unregistered && normPath(o.Path) == normPath(cp.Path) &&
+				o.VerifyOK != nil && !*o.VerifyOK && (found == discWrong || o.repairFilesLost()) {
+				c.Copies = slices.Delete(c.Copies, i, i+1)
+				_ = s.save()
+				return
+			}
+		}
+	}
+	if found != discWrong {
+		sure, unsure := s.replacedByWriteLocked(c, cp.VolumeID, cp.Path, prior)
+		for _, j := range sure {
+			if j != i {
+				c.stampIfBare(&c.Copies[j])
+				c.Copies[j].Superseded = true
+			}
+		}
+		clearCopyCredit(c, unsure)
+	}
+	_ = s.save()
+}
+
+// moveBurnCopy records a burn's copy on the volume made for it.
+func (s *Store) moveBurnCopy(c *Chunk, burnedAt *time.Time, volumeID int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := burnCopyIndexLocked(c, burnedAt); i >= 0 {
+		c.Copies[i].VolumeID = volumeID
+		_ = s.save()
+	}
 }

@@ -218,17 +218,34 @@ func TestB3_DiscNeverBackWaitsOnItsVolume(t *testing.T) {
 
 func TestB3_OldContentsThenTheNewDisc(t *testing.T) {
 	r := b3new(t)
-	// The disc burned before this one is still what the drive shows.
 	r.burn = func() error { r.load(t, r.drive); return nil }
 	if _, err := r.next(); err != nil {
 		t.Fatal(err)
 	}
+	old := filepath.Join(t.TempDir(), "old")
+	copyFolderFiles(t, r.drive, old, all)
+	b3empty(t, r.drive)
 	r.qid = r.app.Store.AddBurnQueue(BurnQueue{Name: "Q2", MediaKind: "CUSTOM", Discs: []*BurnDisc{{ChunkID: r.c.ID, Status: "PENDING"}}}).ID
 	r.vol = r.app.Store.AddVolume(Volume{Label: "B3-DISC-2", Kind: "OPTICAL"}).ID
-	shelf := r.keep(t)
-	b3wait(t, func(int) { r.insert(t, shelf) })
+	// After the burn the drive still shows the earlier disc until it is loaded again.
+	shelf := filepath.Join(t.TempDir(), "shelf")
+	r.burn = func() error {
+		r.load(t, shelf)
+		r.insert(t, old)
+		return nil
+	}
+	looks := 0
+	b3wait(t, func(n int) {
+		looks = n
+		if n == 2 {
+			r.insert(t, shelf)
+		}
+	})
 	if _, err := r.next(); err != nil {
 		t.Fatal(err)
+	}
+	if looks != 2 {
+		t.Errorf("looked %d times", looks)
 	}
 	r.b3want(t, "DONE", 2)
 }
@@ -424,6 +441,41 @@ func TestB3_VerifyAMediumResolvesTheWaitingDisc(t *testing.T) {
 	r.b3want(t, "DONE", 1)
 }
 
+// "Verify a medium…" reads a whole drive, and settles the waiting disc the same way.
+func TestB3_VerifyCampaignResolvesTheWaitingDisc(t *testing.T) {
+	r := b3new(t)
+	shelf := r.keep(t)
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	r.insert(t, shelf)
+	if _, err := r.app.VerifyCampaign(r.drive, VerifyB, noProg); err != nil {
+		t.Fatal(err)
+	}
+	r.b3want(t, "DONE", 1)
+}
+
+// A failed try's burn time does not make the next try's burner error look like a bad read.
+func TestB3_BurnerErrorAfterAWrongDisc(t *testing.T) {
+	r := b3new(t)
+	r.burn = func() error {
+		r.load(t, r.drive)
+		flipByte(t, filepath.Join(r.drive, payloadName(r.c)))
+		return nil
+	}
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	if _, err := r.app.ResetBurnQueue(r.qid); err != nil {
+		t.Fatal(err)
+	}
+	r.burn = func() error { return errors.New("exit status 5") }
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	r.b3result(t, "burn_failed", false, false)
+}
+
 // A new volume is made only for a disc that was read, so it can be named at the check.
 func TestB3_NewVolumeIsNamedAtTheCheck(t *testing.T) {
 	r := b3new(t)
@@ -494,4 +546,22 @@ func TestB3_DefaultCommandDoesNotEject(t *testing.T) {
 	if strings.Contains(defaultBurnCommand, "eject") {
 		t.Errorf("the default burn command ejects the disc before it is read back: %s", defaultBurnCommand)
 	}
+}
+
+// A disc with no verify folder is done, and is not called verified.
+func TestB3_NoVerifyFolderIsNotCalledVerified(t *testing.T) {
+	r := b3new(t)
+	cfg := mustConfig(t, r.app)
+	cfg.BurnVerifyMount = ""
+	if err := writeConfigForTest(r.app, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	r.b3want(t, "DONE", 0)
+	if cp := r.b3onVolume(t, r.vol); cp.VerifyOK != nil {
+		t.Errorf("an unread copy is neither good nor bad: %+v", cp)
+	}
+	r.b3result(t, "burned_unchecked", true, false)
 }

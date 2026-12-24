@@ -1674,7 +1674,9 @@ func (s *Store) finishOpen(readFile func(string) ([]byte, error)) (*Store, error
 	recovered := false
 	for _, q := range s.c.BurnQueues {
 		for _, d := range q.Discs {
-			if d.Status == "BURNING" || d.Status == "VERIFYING" {
+			if unreadAfterRestart(d) { // burned; only the read-back was cut short
+				recovered = true
+			} else if d.Status == "BURNING" || d.Status == "VERIFYING" {
 				d.Detail = "reset to PENDING after restart (was " + d.Status + ") — the disc may be a coaster; re-burn on a fresh blank"
 				d.Status = "PENDING"
 				recovered = true
