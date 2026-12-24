@@ -1,3 +1,5 @@
+//go:build !guionly
+
 package main
 
 // rc1_b4_test.go: a scan or rescan of an archive and the work that plans or copies
@@ -7,6 +9,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -579,5 +582,39 @@ func TestB4_EveryPlanSaysHowManyFilesItHolds(t *testing.T) {
 		if m["files_planned"] != float64(0) || m["files_total"] != float64(9) {
 			t.Errorf("%s: %v of %v", name, m["files_planned"], m["files_total"])
 		}
+	}
+}
+
+// The hold a job runs under ends when its work panics, and when no job could be
+// recorded to run it.
+func TestB4_TheHoldEndsOnPanicAndWhenNoJobStarts(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, src := g.archive("Photos", 3)
+
+	release, ok := g.app.Store.holdArchives(archiveScanning, []int{cid})
+	if !ok {
+		t.Fatal("could not hold")
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("no panic")
+			}
+		}()
+		_, _ = working(release, func(func(float64, string)) (map[string]any, error) { panic("scan") })(nil)
+	}()
+	if g.app.Store.archiveHeld(archiveScanning, cid) {
+		t.Fatal("still held after a panic")
+	}
+	g.ok("POST", "/api/plan", b4PlanBody(cid))
+
+	g.app.Store.failSaveJobs = func() error { return errors.New("the board cannot be written (injected)") }
+	code, m := g.obj("POST", fmt.Sprintf("/api/collections/%d/scan", cid), map[string]any{"path": src})
+	g.app.Store.failSaveJobs = nil
+	if code != http.StatusServiceUnavailable {
+		t.Fatalf("scan with no job board: %d %v", code, m)
+	}
+	if g.app.Store.archiveHeld(archiveScanning, cid) {
+		t.Fatal("still held after a job that never started")
 	}
 }
