@@ -32,7 +32,7 @@ Both are fixed on main by [#128](https://github.com/nathansottung/obelisk/pull/1
 
 **4. Planning during a scan packs only part of the archive.**
 The plan takes the files scanned so far and says nothing. In the test it packed 75 of 388. Home does list the rest as having no backup.
-Fixed on main by [#B4PR](https://github.com/nathansottung/obelisk/pull/B4PR), after this build.
+Fixed on main by [#136](https://github.com/nathansottung/obelisk/pull/136), after this build.
 *In v0.9.2-beta.1:* wait until the scan says COMPLETED on Jobs, then plan.
 
 ### Discs (Blu-ray and DVD)
@@ -111,7 +111,7 @@ Say what you did, what you expected and what you saw, with your system and the v
 - Every restore checks the data against its recorded hash ([#83](https://github.com/nathansottung/obelisk/pull/83)). One exception: a package adopted by an older version and never verified can still be restored when the hash differs. Unless its own records confirm the data, the job warns.
 - An adopted package whose data is an empty build no longer passes Verify, and cannot be refilled or written ([#96](https://github.com/nathansottung/obelisk/pull/96)). An empty copy that nothing has read yet still counts until it is read.
 - A copy counts for a file only when it holds the file's current bytes, whatever name it lists them under ([#128](https://github.com/nathansottung/obelisk/pull/128)). An edited file no longer keeps credit from the copy of its older version, and a renamed file keeps the copies that hold its bytes. **Back up changes** with **Everything not yet on this volume** now picks files by path: a file whose bytes are already on the drive under another name is copied to its own path. With **Everything not fully protected**, a renamed file, or a file whose bytes another copy already holds, counts as protected and is not copied to its own path. A file that is clearly gone from its source is skipped once the drive holds its bytes. The first run after the upgrade copies files that were wrongly skipped before. See [Upgrade notes](STATUS.md#upgrade-notes).
-- An archive is no longer planned or copied while it is scanned ([#B4PR](https://github.com/nathansottung/obelisk/pull/B4PR)). Plan, build, mirror, **Back up changes**, compiling a saved plan and the structure export are refused until a scan or **Rescan & compare** of that archive ends, and a scan or rescan is refused until they end. A plan's answer now carries how many of the archive's files it holds, and a warning when the last scan of a folder did not finish or could not read some files. The pages do not show the count or the warning yet. Writing a package already built is not held.
+- An archive is no longer planned or copied while it is scanned ([#136](https://github.com/nathansottung/obelisk/pull/136)). Plan, build, mirror, **Back up changes**, compiling a saved plan and the structure export are refused until a scan or **Rescan & compare** of that archive ends, and a scan or rescan is refused until they end. A plan's answer now carries how many of the archive's files it holds, and a warning when the last scan of a folder did not finish or could not read some files. The pages do not show the count or the warning yet. Writing a package already built is not held.
 
 ## Keys since PR #42
 
