@@ -100,10 +100,30 @@ type driveRefusal struct {
 func (e *driveRefusal) Error() string { return e.err.Error() }
 func (e *driveRefusal) Unwrap() error { return e.err }
 
+// usableSerial is the serial when it can tell one drive from another, else "". Some
+// drives and docks report nothing, all zeros or one character repeated.
+func usableSerial(serial string) string {
+	serial = strings.TrimSpace(serial)
+	bare := []rune(strings.Map(func(r rune) rune {
+		if strings.ContainsRune(" -_.:", r) {
+			return -1
+		}
+		return r
+	}, serial))
+	if len(bare) == 0 || strings.Trim(string(bare), "0") == "" || (len(bare) > 1 && strings.Trim(string(bare), string(bare[0])) == "") {
+		return ""
+	}
+	return serial
+}
+
 // volumeKnown reports whether the volume has a drive identity on record.
 func volumeKnown(v *Volume) bool {
-	return strings.TrimSpace(v.Serial) != "" || strings.TrimSpace(v.PartitionID) != ""
+	return usableSerial(v.Serial) != "" || strings.TrimSpace(v.PartitionID) != ""
 }
+
+// cannotConfirm reports whether nothing can show that a copy recorded on v is on v's
+// drive: a drive volume with no identity on record. Discs and tape are not compared.
+func cannotConfirm(v *Volume) bool { return v != nil && drivesApart(v) && !volumeKnown(v) }
 
 // compareDrive compares a volume's recorded drive with the drive read behind a folder.
 // The partition decides when both are known, because the serial is spelled differently by

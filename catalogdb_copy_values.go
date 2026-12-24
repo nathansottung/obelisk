@@ -77,7 +77,13 @@ func applyCatalogDBUpgrades(tx *sql.Tx, from int) error {
 			return err
 		}
 	}
-	return applyCatalogDBV3(tx)
+	if err := applyCatalogDBV3(tx); err != nil {
+		return err
+	}
+	if catalogDBMigrateHook != nil {
+		return catalogDBMigrateHook()
+	}
+	return nil
 }
 
 // applyCatalogDBV3 is the v2 to v3 upgrade: the drive-not-confirmed mark on a copy.
@@ -85,8 +91,62 @@ func applyCatalogDBV3(tx *sql.Tx) error {
 	if _, err := tx.Exec(catalogDBSchemaV3); err != nil {
 		return err
 	}
+	if err := markUnconfirmableCopies(tx); err != nil {
+		return err
+	}
 	_, err := tx.Exec(`UPDATE meta SET value = ? WHERE key = 'schema_version'`, strconv.Itoa(3))
 	return err
+}
+
+// markUnconfirmableCopies is migrateDriveMarkV10 on the database's rows.
+func markUnconfirmableCopies(tx *sql.Tx) error {
+	unsure := map[int]bool{}
+	rows, err := tx.Query(`SELECT id, label, kind, serial, partition_id FROM volume`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v Volume
+		if err := rows.Scan(&v.ID, &v.Label, &v.Kind, &v.Serial, &v.PartitionID); err != nil {
+			return err
+		}
+		unsure[v.ID] = cannotConfirm(&v)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	copies, err := tx.Query(`SELECT chunk_id, ord, volume_id, segments FROM copy WHERE superseded = 0`)
+	if err != nil {
+		return err
+	}
+	defer copies.Close()
+	var mark [][2]int
+	for copies.Next() {
+		var chunkID, ord, volumeID int
+		var raw sql.NullString
+		if err := copies.Scan(&chunkID, &ord, &volumeID, &raw); err != nil {
+			return err
+		}
+		var segs []Segment
+		if raw.Valid && raw.String != "" {
+			if err := json.Unmarshal([]byte(raw.String), &segs); err != nil {
+				return fmt.Errorf("the tapes of a copy of package %d: %w", chunkID, err)
+			}
+		}
+		if copyOnAny(volumeID, segs, unsure) {
+			mark = append(mark, [2]int{chunkID, ord})
+		}
+	}
+	if err := copies.Err(); err != nil {
+		return err
+	}
+	for _, m := range mark {
+		if _, err := tx.Exec(`UPDATE copy SET drive_unconfirmed = 1 WHERE chunk_id = ? AND ord = ?`, m[0], m[1]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // applyCatalogDBV2 is the v1 to v2 upgrade, inside the caller's transaction.
@@ -118,11 +178,6 @@ func applyCatalogDBV2(tx *sql.Tx) error {
 			AND EXISTS (SELECT 1 FROM copy WHERE copy.chunk_id = chunk.id AND copy.superseded = 0)
 			AND NOT EXISTS (SELECT 1 FROM copy WHERE copy.chunk_id = chunk.id AND copy.superseded = 0 AND copy.verify_ok = 1)`); err != nil {
 			return err
-		}
-		if catalogDBMigrateHook != nil {
-			if err := catalogDBMigrateHook(); err != nil {
-				return err
-			}
 		}
 		_, err := tx.Exec(`UPDATE meta SET value = ? WHERE key = 'schema_version'`, strconv.Itoa(2))
 		return err

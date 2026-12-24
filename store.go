@@ -1036,8 +1036,39 @@ var schemaMigrations = []schemaMigration{
 	// 9 → 10: a copy may carry the mark "drive not confirmed" (Copy.drive_unconfirmed): it
 	// was written to a drive that could not be told apart from other drives. Additive and
 	// absent-tolerant; the bump makes an older build refuse to write (it would drop the
-	// mark). Empty body.
-	{To: 10, Fn: func(c *catalog) {}},
+	// mark). A current copy already on record on a drive volume with no identity cannot
+	// be confirmed, so it takes the mark (catalog database: applyCatalogDBV3).
+	{To: 10, Fn: migrateDriveMarkV10},
+}
+
+// migrateDriveMarkV10 marks each current copy recorded on a drive volume with no drive
+// identity: nothing shows it is on that drive.
+func migrateDriveMarkV10(c *catalog) {
+	unsure := map[int]bool{}
+	for _, v := range c.Volumes {
+		unsure[v.ID] = cannotConfirm(v)
+	}
+	for _, ch := range c.Chunks {
+		for i := range ch.Copies {
+			if cp := &ch.Copies[i]; !cp.Superseded && copyOnAny(cp.VolumeID, cp.Segments, unsure) {
+				cp.DriveUnconfirmed = true
+			}
+		}
+	}
+}
+
+// copyOnAny reports whether a copy sits on one of the volumes in set: a spanned set on
+// its tapes' volumes, any other copy on its own.
+func copyOnAny(volumeID int, segs []Segment, set map[int]bool) bool {
+	if len(segs) == 0 {
+		return set[volumeID]
+	}
+	for _, sg := range segs {
+		if set[sg.VolumeID] {
+			return true
+		}
+	}
+	return false
 }
 
 // migrateCopyValuesV9 gives each copy that has none its package's current key,

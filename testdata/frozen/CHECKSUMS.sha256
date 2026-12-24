@@ -110,3 +110,5 @@ d335ba15ca46005d4b4c5754b4ecd25eee322758e4d027196b7056257485af60  frozen/package
 e3a5b303f1c11986c50d2c08462d0f721fe4d0b92c34f65f23337f8c47debb43  frozen/package-plain-tar-gpg/OLDPLAIN-C0001/RESTORE.txt
 b23d969a5f4f87b0d68b30cb2c2b2d18e47372ca9646acbacd9d0dd3daa6aa0f  frozen/catalog-v9-before-drive-mark/catalog.json
 245b09f64a7c02b752cee06b38e03c0a54b99d7be6bb1be55a1df6ad3bb78974  frozen/catalog-v2-db-before-drive-mark/catalog.db
+2e0e9e2a5cf404109c135284ebcf59844ff545bef7d78689bc12b8b821288b8a  frozen/catalog-v9-no-drive-identity/catalog.json
+94538c3ac80066cae35405ec1fcf6783a25e3994ba905ab8b51eb225efc0af0b  frozen/catalog-v2-db-no-drive-identity/catalog.db
