@@ -12,7 +12,8 @@ package main
 //   - the same: go on;
 //   - cannot be told (the drive hides its serial, or the volume has none on record): the
 //     page asks once and sends the request again with confirm_drive; the copy is then
-//     stored as "drive not confirmed". Credit counts as for any other copy.
+//     stored as "drive not confirmed". It counts as a copy, but not toward offsite or a
+//     second kind of media until its drive is confirmed (dimsFromCopies).
 //
 // Discs and tape have no serial and keep their own rules. A spanned set has no place to
 // keep the mark, so it refuses a drive that cannot be told instead of asking.
@@ -226,7 +227,7 @@ func unconfirmedRefusal(label string) error {
 	return &driveRefusal{code: driveCodeUnconfirmed, err: refusal(
 		fmt.Sprintf("Obelisk can't tell if this folder is on %s.", label),
 		"The drive does not report a serial number, or the volume has none on record, so Obelisk can't check that this folder is on that drive.",
-		"Go on only if you are sure it is the right drive. The copy is kept, and shows as \"drive not confirmed\".",
+		"Go on only if you are sure it is the right drive. The copy shows as \"drive not confirmed\", and does not count as offsite or a second kind of media until confirmed.",
 		fmt.Errorf("the drive for %q can't be identified: no serial number is available to compare with the volume", label))}
 }
 
