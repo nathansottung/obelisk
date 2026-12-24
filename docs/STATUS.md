@@ -98,7 +98,8 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
 | Copy credit by content: a copy counts for a file only when it holds the file's current bytes; restore and search find a renamed file's copies in a package; Back up changes, with Everything not yet on this volume, picks files by path | Safety | Merged | [#128](https://github.com/nathansottung/obelisk/pull/128) | 2026-12-23 |
 | Known issues from the beta build test, the release candidate handoff, stale lines fixed; status for #127 and #128 | Safety | Merged | [#129](https://github.com/nathansottung/obelisk/pull/129), [#130](https://github.com/nathansottung/obelisk/pull/130) | 2026-12-23 |
 | Handoff note: the release workflow is on, and a pushed tag publishes | Platform | Merged | [#126](https://github.com/nathansottung/obelisk/pull/126) | 2026-12-23 |
-| Owner rulings D124 (release candidate before tape and encryption) and D125 (a drive that cannot be identified) | Safety | In review | [#131](https://github.com/nathansottung/obelisk/pull/131) | 2026-12-23 |
+| Owner rulings D124 (release candidate before tape and encryption) and D125 (a drive that cannot be identified) | Safety | Merged | [#131](https://github.com/nathansottung/obelisk/pull/131) | 2026-12-23 |
+| CI: the Linux race job gets 75 minutes for `go test` and 95 for the job, after runs reached the old 50-minute limit | Platform | In review | [#135](https://github.com/nathansottung/obelisk/pull/135) | 2026-12-24 |
 
 ## Branches kept, not merged
 
