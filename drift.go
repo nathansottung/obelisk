@@ -39,6 +39,9 @@ func chunkVolumes(c *Chunk, volm map[int]*Volume) []string {
 		if cp.VerifyOK != nil && *cp.VerifyOK {
 			s += " ✓"
 		}
+		if cp.DriveUnconfirmed {
+			s += " · drive not confirmed"
+		}
 		out = append(out, s)
 	}
 	seen := map[int]bool{}

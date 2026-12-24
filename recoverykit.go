@@ -418,6 +418,9 @@ func copyResult(cp Copy) string {
 			res += " (last verified " + cp.LastVerifiedAt.UTC().Format("2006-01-02") + ")"
 		}
 	}
+	if cp.DriveUnconfirmed {
+		res += " (drive not confirmed)"
+	}
 	if cp.Superseded {
 		res += " (superseded — re-written)"
 	}
