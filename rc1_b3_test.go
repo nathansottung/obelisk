@@ -1405,3 +1405,182 @@ func TestB3_AGoodReplacementRetiresTheGivenUpDisc(t *testing.T) {
 		})
 	}
 }
+
+// ---- repair files that could not be read just now --------------------------
+
+// b3unreadPar2 puts a folder where a repair file of the disc in dir is, so it is
+// listed and cannot be read, and returns what puts the file back.
+func b3unreadPar2(t *testing.T, dir string) (restore func()) {
+	t.Helper()
+	sets, _ := filepath.Glob(filepath.Join(dir, "*.par2"))
+	if len(sets) == 0 {
+		t.Fatal("no repair files on the disc")
+	}
+	p := sets[0]
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+		mustWrite(t, p, string(b))
+	}
+}
+
+func TestB3_UnreadRepairFilesAreNotABadDisc(t *testing.T) {
+	for name, verify := range map[string]func(r *b3rig, dir string){
+		"package": func(r *b3rig, dir string) { _, _ = r.app.VerifyChunk(r.c.ID, dir) },
+		"medium":  func(r *b3rig, dir string) { _, _ = r.app.VerifyCampaign(dir, VerifyB, noProg) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := b3new(t)
+			shelf := r.keep(t)
+			if _, err := r.next(); err == nil {
+				t.Fatal("want an error")
+			}
+			r.insert(t, shelf)
+			restore := b3unreadPar2(t, r.drive)
+			verify(r, r.drive)
+			r.b3want(t, "FAILED", 0)
+			r.b3result(t, "read_error", false, true)
+			if d := r.disc().Detail; !strings.HasPrefix(d, burnReadErrorText) {
+				t.Errorf("detail %q", d)
+			}
+			restore()
+			verify(r, r.drive)
+			r.b3want(t, "DONE", 1)
+		})
+	}
+}
+
+// A disc found wrong by one check and read whole by a later one is done.
+func TestB3_AFailedDiscThatLaterVerifiesIsDone(t *testing.T) {
+	r := b3new(t)
+	shelf := r.keep(t)
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	r.insert(t, shelf)
+	flipByte(t, filepath.Join(r.drive, payloadName(r.c)))
+	if _, err := r.app.VerifyChunk(r.c.ID, r.drive); err != nil {
+		t.Fatal(err)
+	}
+	r.b3result(t, "wrong", false, false)
+	r.insert(t, shelf)
+	wantVerifies(t, r.app, r.c.ID, r.drive)
+	r.b3want(t, "DONE", 1)
+}
+
+func TestB3_ADoneDiscThatMeetsAReadErrorCanBeChecked(t *testing.T) {
+	r := b3new(t)
+	r.burn = func() error { r.load(t, r.drive); return nil }
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	on := b3fault(t, r.drive)
+	if _, err := r.app.VerifyChunk(r.c.ID, r.drive); err != nil {
+		t.Fatal(err)
+	}
+	r.b3result(t, "read_error", false, true)
+	if d := r.view(t).Discs[0].Detail; !strings.HasPrefix(d, burnReadErrorText) || strings.Contains(d, "new blank") {
+		t.Errorf("detail %q", d)
+	}
+	*on = false
+	if err := r.check(BurnVolume{}); err != nil {
+		t.Fatal(err)
+	}
+	r.b3want(t, "DONE", 1)
+}
+
+// The stored detail is what says a disc had a read error: queues already saved are
+// read back by these words.
+func TestB3_ReadErrorTextIsPinned(t *testing.T) {
+	const stored = "The drive could not read all of this disc. Clean it or try another drive, then check again."
+	if burnReadErrorText != stored {
+		t.Errorf("burnReadErrorText is %q", burnReadErrorText)
+	}
+	at := time.Now()
+	if !readFailed(&BurnDisc{Status: "FAILED", BurnedAt: &at, Detail: stored + " (The drive reported: x)"}) {
+		t.Error("a saved read error is not read as one")
+	}
+}
+
+// ---- a disc checked during the burn is not the one written over ------------
+
+// b3shown writes a copy of another package and puts its disc in the drive.
+func b3shown(t *testing.T, r *b3rig) (other *Chunk, medium string) {
+	t.Helper()
+	other, medium, _ = copiedPackage(t, r.app, "B3-OTHER")
+	copyFolderFiles(t, filepath.Join(medium, other.Name), r.drive, all)
+	return other, medium
+}
+
+func b3burnWithCheck(t *testing.T, r *b3rig, look func()) {
+	t.Helper()
+	shelf := filepath.Join(t.TempDir(), "shelf")
+	r.burn = func() error { b3empty(t, r.drive); r.load(t, shelf); return nil }
+	b3wait(t, func(n int) {
+		if n == 1 {
+			look()
+			r.insert(t, shelf)
+		}
+	})
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestB3_AnotherPackagesDiscVerifiedDuringTheWaitStillCounts(t *testing.T) {
+	r := b3new(t)
+	other, medium := b3shown(t, r)
+	b3burnWithCheck(t, r, func() { wantVerifies(t, r.app, other.ID, medium) })
+	if n := r.app.Store.Chunk(other.ID).VerifiedCopyCount(); n != 1 {
+		t.Errorf("%d verified copies of the other package: %+v", n, r.app.Store.Chunk(other.ID).Copies)
+	}
+	if d := r.disc().Detail; strings.Contains(d, "no longer counts") {
+		t.Errorf("detail %q", d)
+	}
+}
+
+func TestB3_AnotherPackagesDiscNotCheckedIsStillRetired(t *testing.T) {
+	r := b3new(t)
+	other, _ := b3shown(t, r)
+	b3burnWithCheck(t, r, func() {})
+	if ids := b3current(r.app.Store.Chunk(other.ID)); len(ids) != 0 {
+		t.Errorf("the copy written over is still current: %v", ids)
+	}
+	if d := r.disc().Detail; !strings.Contains(d, "no longer counts") {
+		t.Errorf("detail %q", d)
+	}
+}
+
+// ---- a copy in a folder the staging setting now names ----------------------
+
+func TestB3_ACopyWhereStagingNowPointsIsCreditedAfterARepair(t *testing.T) {
+	r := b3new(t)
+	dest := t.TempDir()
+	dir := b3copyUnder(t, r, dest)
+	cfg := mustConfig(t, r.app)
+	cfg.StagingDir = dest
+	if err := writeConfigForTest(r.app, cfg); err != nil {
+		t.Fatal(err)
+	}
+	payload := filepath.Join(dir, payloadName(r.c))
+	flipByte(t, payload)
+	if _, err := r.app.VerifyChunk(r.c.ID, dest); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.chunk().VerifiedCopyCount(); n != 0 {
+		t.Fatalf("%d verified copies after damage", n)
+	}
+	flipByte(t, payload)
+	wantVerifies(t, r.app, r.c.ID, dest)
+}
