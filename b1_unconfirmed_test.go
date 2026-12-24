@@ -169,11 +169,11 @@ func TestDriveConfirm_AppRecordsUnconfirmedCopy(t *testing.T) {
 	})
 }
 
-// An older volume (no drive identity) with a copy that is not marked takes the drive read
-// the next time a full check finds the copy's own ID file on it. A copy that IS marked
-// "drive not confirmed" never teaches the volume a drive: it was never shown to be on that
-// volume. Nothing is filled in by a check that cannot read the drive.
-func TestDriveConfirm_CopyIDReadFillsIdentityOnlyFromAnUnmarkedCopy(t *testing.T) {
+// An older volume (no drive identity) takes the drive read the next time a full check
+// finds every current copy on it there by copy ID, whether or not a copy is marked
+// "drive not confirmed" (markedCopiesTeach). Nothing is filled in by a check that cannot
+// read the drive.
+func TestDriveConfirm_CopyIDReadFillsIdentityFromAMarkedCopyToo(t *testing.T) {
 	for _, marked := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unmarked copy of an older volume", true: "marked copy of an older volume"}[marked], func(t *testing.T) {
 			onEachEngine(t, func(t *testing.T) {
