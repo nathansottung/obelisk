@@ -25,7 +25,7 @@ Obelisk uses a separate burning program on your computer to actually write discs
 2. Find the burn command setting and point it at your burning program. The recommended default is **xorriso** — one free, actively-maintained, cross-platform program. On the Settings page, click **Use xorriso default** to fill it in:
 
    ```
-   xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit -eject
+   xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit
    ```
 
    `{SRC}` is the package's staged folder and `{LABEL}` is the package name — Obelisk fills those in for each disc. Install xorriso with `apt install xorriso` (Linux) or `brew install xorriso` (macOS).
@@ -58,14 +58,20 @@ The squares change colour so you always know where you are:
 
 - **Green** = done and good.
 - **Amber** = burning right now.
-- **Red** = failed.
-- **Grey** = still waiting (pending).
+- **Red** = failed: the burn did not work, or the disc was read back and was wrong.
+- **Grey** = still waiting: not burned yet, or burned and not read back yet.
 
 You should now see squares turn green one by one as you burn and label each disc.
 
+### If a disc is burned but not read back
+
+With a verify folder set, Obelisk waits a few minutes after the burn for the drive to show the disc again. If it asks you to close the tray, close it. If the disc still can't be read, the job says it **has not been read back**. It does not count as a copy yet, and it is not marked bad. Keep that disc.
+
+To get it counted, put it in the drive and use **Verify a medium…** on the verify folder. When all of it matches, it counts and its square turns green. (A **Check this disc** button for this is not on the Burn tab yet.) If you gave the disc a new volume, that volume is not made until the disc is read in the job that burned it, so it is listed under **(unregistered)**.
+
 ### About reboots and coasters
 
-A burn queue is tough. If the app or your PC restarts in the middle of a burn, the queue is still there when you come back. The disc that was burning resets to **pending** (grey). That half-burned disc may be a **coaster** (a ruined disc), so throw it away and burn that one onto a fresh blank.
+A burn queue is tough. If the app or your PC restarts in the middle of a burn, the queue is still there when you come back. The disc that was burning resets to **pending** (grey). That half-burned disc may be a **coaster** (a ruined disc), so throw it away and burn that one onto a fresh blank. If the burner had already finished and Obelisk was only waiting to read the disc, keep it: it is listed as not read back.
 
 ### Optional: an extra armour layer for discs (dvdisaster ECC)
 
@@ -151,6 +157,6 @@ You should now see rising coverage as you work through the box, and a saved repo
 
 - **The Burn tab won't burn.** Check that a burn command is set in Settings (Part A, Step 1). Without it, there's nothing to run.
 - **A disc turned red (failed).** Throw that disc away — it may be a coaster — and burn that package again on a fresh blank.
-- **The app restarted mid-burn.** That's fine. The queue survived. The disc that was burning is now grey (pending); discard it and re-burn on a new blank.
+- **The app restarted mid-burn.** That's fine. The queue survived. The disc that was burning is now grey (pending); discard it and re-burn on a new blank. A disc that was already burned and was being read back is kept: see **If a disc is burned but not read back**.
 - **Dock finds no matches on an old drive.** Almost always this means the original source was never scanned into an Archive, so there's nothing to compare against. Scan the source first (see the prerequisite), then run the Dock session again. Your files are safe either way — Dock only reads.
 - **A drive doesn't appear in Dock.** Give it a few more seconds. Confirm it mounts (shows a drive letter) in your normal file manager first.
