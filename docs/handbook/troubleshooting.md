@@ -43,7 +43,15 @@ A couple of words used below:
 
 **Symptom:** Obelisk asks about a drive it **"can't tell"**, or a copy shows **drive not confirmed**.
 **Why:** Obelisk cannot show that the copy is on the volume's drive: the drive reports no serial number, the volume has none on record (copies made by older versions), or two drives report the same identity. The copy is kept and counts as a copy, but not as offsite or a second kind of media until the drive is confirmed.
-**Fix:** Plug in the drive. Open the volume, choose **Detect drive identity…** and pick a folder on the drive. Then verify the copy on it: **Verify a medium…** for a package, **Re-verify mirror…** (level B) for a mirror. If you are asked while writing, go on only if you are sure it is the right drive.
+**Fix:** For packages: plug in the drive, open **Packages**, choose **Verify a medium…** and pick the folder that holds the package folders. For a mirror, or if the label stays: open the volume, choose **Detect drive identity…** and pick a folder on the drive, then check the copy: **Re-verify mirror…** (level B) for a mirror, **Verify a medium…** for a package. If you are asked while writing, go on only if you are sure it is the right drive.
+
+- A drive with a partition ID and no serial number is recorded only when every copy on the volume is found on it at its recorded place: give it the drive letter or mount path it had.
+- A spanned set keeps the label. A check does not remove it; writing the whole set again does, and Obelisk does that only after **Refill staging**, offered when staging is missing or damaged.
+- A drive with neither a serial number nor a partition ID keeps the label.
+
+**Symptom:** The volume is recorded as the **wrong drive**, so the right one is refused.
+**Why:** A check can record the drive it read the copies on. If another drive was plugged in when you went on, that one is on record.
+**Fix:** Plug in the right drive, open the volume, choose **Detect drive identity…** and pick a folder on it. Obelisk names both drives and asks before replacing. Copies not found on the new drive show **drive not confirmed** until you check them on it.
 
 **Symptom:** Adopting, running a plan or burning stops because the folder is on the **system disk** or a **source disk**.
 **Why:** A copy there is lost together with the originals, so Obelisk does not record it.
