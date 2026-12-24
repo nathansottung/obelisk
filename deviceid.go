@@ -10,7 +10,9 @@ package main
 // deviceid_windows.go / deviceid_unix.go behind the shared resolveDeviceIdentity.
 
 import (
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -97,6 +99,64 @@ func (a *App) volumeCopiesAt(v *Volume, mount string) bool {
 		}
 	}
 	return true
+}
+
+// driveTop is the topmost folder above path still on the partition of path, so that a
+// folder picked anywhere on a drive stands for the whole drive. path itself when its
+// partition cannot be read.
+func driveTop(path string) string {
+	part := strings.TrimSpace(partitionIDAt(path))
+	if part == "" {
+		return path
+	}
+	for {
+		up := filepath.Dir(path)
+		if up == path || !strings.EqualFold(strings.TrimSpace(partitionIDAt(up)), part) {
+			return path
+		}
+		path = up
+	}
+}
+
+// replaceQuestion asks before a drive on record is replaced, naming both.
+func replaceQuestion(v *Volume, id DeviceIdentity) error {
+	return refusal(
+		fmt.Sprintf("%s is recorded as another drive.", v.Label),
+		fmt.Sprintf("Recorded: %s. This folder is on: %s.", driveWords(v.Serial, v.PartitionID), driveWords(id.Serial, id.Partition)),
+		fmt.Sprintf("Replace it only if the drive you picked is %s. Copies not found on it will show \"drive not confirmed\".", v.Label),
+		fmt.Errorf("%q is recorded as %s, and this folder is on %s", v.Label, driveWords(v.Serial, v.PartitionID), driveWords(id.Serial, id.Partition)))
+}
+
+// markNotFoundOn marks every current copy on v that is not found at its recorded place
+// on the drive just recorded for v. A later check of such a copy on that drive clears it.
+func (a *App) markNotFoundOn(v *Volume) {
+	run := &driveRun{}
+	there := func(dir string) bool {
+		if _, err := os.Stat(dir); err != nil {
+			return false
+		}
+		return compareDrive(v, run.read(dir)) == driveSame
+	}
+	for _, c := range a.Store.Chunks(0) {
+		for _, cp := range a.Store.copiesOn(c, v.ID) {
+			found := true
+			for _, sg := range cp.Segments {
+				if sg.VolumeID == v.ID {
+					found = found && there(filepath.Join(sg.Dest, c.Name))
+				}
+			}
+			if len(cp.Segments) == 0 {
+				found = there(cp.Path)
+				if found && cp.CopyID != "" && !c.Mirror {
+					id, state := run.copyID(c, cp.Path)
+					found = state == "ok" && id == cp.CopyID
+				}
+			}
+			if !found {
+				a.Store.SetCopyDriveMark(c, v.ID, cp.Path, true)
+			}
+		}
+	}
 }
 
 // busCaveat returns the storage-industry caveat for a bus type: USB/1394 bridges

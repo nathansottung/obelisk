@@ -137,6 +137,20 @@ type chunkView struct {
 	// VerifiedBeforeFailureAt is the date a package last passed when no copy passes
 	// now; VerifiedAt is left out then, so the old date is not read as current.
 	VerifiedBeforeFailureAt *time.Time `json:"verified_before_failure_at,omitempty"`
+	// VerifiedPlaces is how many verified copies protect the package, two volumes of
+	// one drive counted once; nil when the volumes were not looked at.
+	VerifiedPlaces *int `json:"verified_places,omitempty"`
+}
+
+// placedChunk is viewOfChunk with the verified copies counted.
+func placedChunk(c *Chunk, vols map[int]*Volume) *chunkView {
+	return viewOfChunk(c).place(vols)
+}
+
+func (v *chunkView) place(vols map[int]*Volume) *chunkView {
+	n := v.verifiedPlaces(vols)
+	v.VerifiedPlaces = &n
+	return v
 }
 
 func viewOfChunk(c *Chunk) *chunkView {

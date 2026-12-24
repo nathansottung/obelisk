@@ -273,7 +273,9 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 	if err != nil {
 		return nil, err
 	}
-	driveUnconfirmed := unsure && driveRead.known() || len(answered) > 0 && answered[0]
+	// A volume with a drive on record is marked when this read says nothing, too: a
+	// question asked before the job may have been answered by a read that worked.
+	driveUnconfirmed := unsure && (driveRead.known() || vol != nil && volumeKnown(vol)) || len(answered) > 0 && answered[0]
 
 	cands := scanAdoptCandidates(mountPath)
 	if len(cands) == 0 {
@@ -522,7 +524,9 @@ func (a *App) AdoptFolder(mountPath string, collectionID, volumeID int, progress
 	if err != nil {
 		return nil, err
 	}
-	driveUnconfirmed := unsure && driveRead.known() || len(answered) > 0 && answered[0]
+	// A volume with a drive on record is marked when this read says nothing, too: a
+	// question asked before the job may have been answered by a read that worked.
+	driveUnconfirmed := unsure && (driveRead.known() || vol != nil && volumeKnown(vol)) || len(answered) > 0 && answered[0]
 
 	// Walk and hash the folder read-only, recording what it cannot read (the same
 	// walk as the dock).

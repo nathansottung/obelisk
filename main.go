@@ -2435,7 +2435,11 @@ func api(mux routeRegistrar, app *App) {
 	})
 	register(mux, "GET /api/chunks", func(w http.ResponseWriter, r *http.Request) {
 		cid, _ := strconv.Atoi(r.URL.Query().Get("collection_id"))
-		jsonOut(w, viewsOfChunks(app.Store.PackageHeaders(cid)))
+		out, vols := viewsOfChunks(app.Store.PackageHeaders(cid)), app.volumesByID()
+		for _, v := range out {
+			v.place(vols)
+		}
+		jsonOut(w, out)
 	})
 	register(mux, "GET /api/chunks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		c, err := app.Store.PackageRecord(pathID(r))
@@ -2447,7 +2451,7 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 404, fmt.Errorf("package not found"))
 			return
 		}
-		jsonOut(w, viewOfChunk(c))
+		jsonOut(w, placedChunk(c, app.volumesByID()))
 	})
 	// Refill damaged or missing staging from a verified copy, checked against that
 	// copy's own hash before it is used.
@@ -3080,29 +3084,52 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 404, fmt.Errorf("volume not found"))
 			return
 		}
-		mp := s(body(r), "mount_path")
+		asked := body(r)
+		mp := s(asked, "mount_path")
 		if strings.TrimSpace(mp) == "" {
 			jsonErr(w, 400, fmt.Errorf("mount_path required (where the drive is mounted, e.g. E:\\ or /mnt/disk)"))
 			return
 		}
 		probe := *v
-		id, changed := app.resolveVolumeIdentity(&probe, mp)
-		if changed {
-			if probe.Serial != v.Serial || probe.PartitionID != v.PartitionID {
-				if err := app.identityRefusal(&probe); err != nil {
-					driveErr(w, err, nil)
-					return
-				}
-			}
-			*v = probe
-			app.Store.UpdateVolume(v)
-			app.Store.Log("volume", fmt.Sprintf("%s: device identity resolved (serial=%q model=%q)", v.Label, v.Serial, v.Model))
-		}
+		// The folder picked stands for its whole drive.
+		id, changed := app.resolveVolumeIdentity(&probe, driveTop(mp))
 		if !id.resolved() {
 			jsonErr(w, 422, refusalNoDevice(mp))
 			return
 		}
-		jsonOut(w, map[string]any{"volume": v, "detected": id, "changed": changed})
+		// Another drive than the one on record replaces it only after a question.
+		replacing := false
+		if d, _ := compareIdentity(v.Serial, v.PartitionID, id.Serial, id.Partition); drivesApart(v) && volumeKnown(v) && d == driveDiffers {
+			if !bl(asked, "replace_drive") {
+				jsonErrCode(w, 409, replaceQuestion(v, id), "drive_replace", nil)
+				return
+			}
+			replacing, changed = true, true
+			probe.Serial, probe.PartitionID = usableSerial(id.Serial), id.Partition
+			probe.Model, probe.DeviceSize, probe.DeviceNote = id.Model, id.SizeBytes, id.Note
+			now := time.Now().UTC()
+			probe.DeviceAt = &now
+		}
+		identity := probe.Serial != v.Serial || probe.PartitionID != v.PartitionID
+		if identity {
+			if err := app.identityRefusal(&probe); err != nil {
+				driveErr(w, err, nil)
+				return
+			}
+		}
+		if changed {
+			app.Store.SetVolumeIdentity(v, probe)
+			app.Store.Log("volume", fmt.Sprintf("%s: device identity resolved (serial=%q model=%q)", v.Label, v.Serial, v.Model))
+		}
+		if replacing {
+			app.markNotFoundOn(v)
+		}
+		recorded := !drivesApart(v) || volumeKnown(v)
+		message := fmt.Sprintf("Recorded for %s: %s.", v.Label, driveWords(v.Serial, v.PartitionID))
+		if !recorded {
+			message = fmt.Sprintf("No drive identity was recorded for %s. This drive gives no usable serial number, and its partition ID is recorded only when every copy on %s is found on this drive.", v.Label, v.Label)
+		}
+		jsonOut(w, map[string]any{"volume": v, "detected": id, "changed": identity, "recorded": recorded, "message": message})
 	})
 	// Mark (or clear) a volume as drive-encrypted (stenc/LTO hardware AES). This is
 	// AWARENESS only — Obelisk never sets drive encryption; it records that the

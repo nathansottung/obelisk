@@ -239,17 +239,27 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 	if vol == nil {
 		return nil, fmt.Errorf("volume %d not found", volumeID)
 	}
-	// The check is credited to this volume's copies only; a drive read at an
-	// overriding mount must not be known to be another drive, or another
-	// partition of the volume's disk.
-	liveSerial, livePart := "", ""
-	if m := strings.TrimSpace(mount); m != "" {
-		liveSerial, livePart = driveSerialAt(m), partitionIDAt(m)
-		if liveSerial != "" && vol.Serial != "" && !strings.EqualFold(liveSerial, vol.Serial) {
-			return nil, fmt.Errorf("the drive at %s is not %s (serial %s, recorded %s)", m, vol.Label, liveSerial, vol.Serial)
+	// The check is credited to this volume's copies only, so the drive the files are
+	// read from, at the mount given or at the recorded folder, must not be another one
+	// (the rules of drive_match.go).
+	run := &driveRun{}
+	otherDrive := func(folder string) (DriveRead, error) {
+		r := run.read(driveFolder(folder))
+		if !drivesApart(vol) || !r.known() {
+			return r, nil
 		}
-		if same, known := partitionCompare(livePart, vol.PartitionID); known && !same {
-			return nil, fmt.Errorf("the partition at %s is not %s (partition %s, recorded %s)", m, vol.Label, livePart, vol.PartitionID)
+		verdict, other := judgeDrive(a.Store.Volumes(), vol, r)
+		if other != nil && verdict != driveSame {
+			return r, fmt.Errorf("the drive at %s is %s, not %s", folder, other.Label, vol.Label)
+		}
+		if verdict == driveDiffers {
+			return r, fmt.Errorf("the drive at %s is not %s (%s, recorded %s)", folder, vol.Label, driveWords(r.Serial, r.Part), driveWords(vol.Serial, vol.PartitionID))
+		}
+		return r, nil
+	}
+	if m := strings.TrimSpace(mount); m != "" {
+		if _, err := otherDrive(m); err != nil {
+			return nil, err
 		}
 	}
 	type target struct {
@@ -302,6 +312,13 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 		if err != nil {
 			return nil, err
 		}
+		live, werr := otherDrive(t.base)
+		if werr != nil {
+			unreadable++
+			results = append(results, map[string]any{"chunk": t.c.Name, "ok": false, "unreadable": true,
+				"skipped": "Not checked: " + werr.Error(), "level": level, "path": t.base, "volume_id": volumeID})
+			continue
+		}
 		m := checkMirror(listed, t.base, level)
 		if m.NotChecked() {
 			// Nothing was read that says anything about the copy: nothing is recorded.
@@ -322,7 +339,7 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 		if m.ReadErrors > 0 {
 			note += fmt.Sprintf(" · the drive reported an error reading %d file(s): %s", m.ReadErrors, m.SysErr)
 		}
-		a.creditCopyCheck(t.c, CopyAt{VolumeID: volumeID, Serial: liveSerial, Partition: livePart}, ok, level)
+		a.creditCopyCheck(t.c, CopyAt{VolumeID: volumeID, Serial: live.Serial, Partition: live.Part}, ok, level, run)
 		if ok && level == VerifyB {
 			t.c.VerifiedAt = &now
 		}

@@ -786,6 +786,17 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 	}
 	sort.Slice(work, func(i, j int) bool { return work[i].RelPath < work[j].RelPath })
 	total := len(work)
+	// unplace takes back what this run marked as placed, when its copies are not recorded.
+	unplace := func(stop error) error {
+		undo := map[string]bool{}
+		for _, r := range refs {
+			undo[r.Hash] = false
+		}
+		if _, err := a.Store.EditPlan(plan.ID, PlanChange{Satisfied: undo}, nil); err != nil {
+			return errors.Join(stop, err)
+		}
+		return stop
+	}
 	for i, sf := range work {
 		if sf.Hash == "" {
 			continue
@@ -846,14 +857,7 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 			if stop := a.stopOnDestinationChange("plan", err, res.Copied); stop != nil {
 				// This run's copies are not recorded: they are no longer known to
 				// be in the folder that was checked.
-				undo := map[string]bool{}
-				for _, r := range refs {
-					undo[r.Hash] = false
-				}
-				if _, err := a.Store.EditPlan(plan.ID, PlanChange{Satisfied: undo}, nil); err != nil {
-					return nil, errors.Join(stop, err)
-				}
-				return nil, stop
+				return nil, unplace(stop)
 			}
 			if errors.Is(err, errCopySource) {
 				res.Unreadable++
@@ -876,7 +880,7 @@ func (a *App) ExecutePlanFromDrive(planID int, mountPath, serial string, progres
 
 	if len(refs) > 0 {
 		if err := a.recheckDrive(plan.DestVolumeID, plan.DestinationRoot, sources, driveRead); err != nil {
-			return nil, err
+			return nil, unplace(err)
 		}
 	}
 	a.recordPlanDestCopies(plan, refs, driveUnconfirmed)

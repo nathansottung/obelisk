@@ -210,11 +210,6 @@ func (a *App) IngestDrive(sessionID int, mountPath, serial, label, mode, level s
 	if vol == nil && part == "" && a.Store.VolumesWithSerial(serial) > 1 {
 		return nil, fmt.Errorf("drive %s holds more than one recorded partition and the partition at %s could not be read, so it cannot be told which one this is", serial, mountPath)
 	}
-	// A folder on the system disk or a source disk is not a docked drive (drive_match.go).
-	var sources []string
-	for _, aid := range ds.ArchiveIDs {
-		sources = append(sources, a.sourceFolders(aid)...)
-	}
 	reinserted := vol != nil
 	if vol == nil {
 		vol = a.Store.AddVolume(Volume{Label: nonEmpty(label, mountLabel(mountPath)), Kind: kindOrUnknown(mountPath),

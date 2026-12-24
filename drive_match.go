@@ -189,11 +189,16 @@ func systemRoot() string {
 // onSystemOrSource reports whether the drive read is the system disk or the disk of one
 // of the source folders.
 func onSystemOrSource(r DriveRead, sources []string) bool {
+	return onDiskOf(r, append([]string{systemRoot()}, sources...), readDrive)
+}
+
+// onDiskOf reports whether the drive read is the disk of one of the folders.
+func onDiskOf(r DriveRead, folders []string, read func(string) DriveRead) bool {
 	if !r.known() {
 		return false
 	}
-	for _, p := range append([]string{systemRoot()}, sources...) {
-		if p != "" && sameDisk(r, readDrive(driveFolder(p))) {
+	for _, p := range folders {
+		if p != "" && sameDisk(r, read(driveFolder(p))) {
 			return true
 		}
 	}
@@ -299,24 +304,42 @@ func (a *App) checkDriveMatch(volumeID int, folder string, sources []string, ado
 
 // recheckDrive reads the folder's drive again, once the job has the destination open and
 // again just before it records, so a drive swapped during the job earns no credit. start
-// is what the job read first.
+// is what the job read first. A read that lost a value is tried once more, and the two
+// reads are compared as any two drives are, so one failed read throws nothing away.
 func (a *App) recheckDrive(volumeID int, folder string, sources []string, start DriveRead, adopting ...bool) error {
 	v := a.Store.Volume(volumeID)
 	if v == nil || v.Label == "(unregistered)" {
 		return nil
 	}
-	now := readDrive(driveFolder(folder))
-	if _, err := a.assessDrive(v, now, sources, adopting...); err != nil {
-		return err
+	at := driveFolder(folder)
+	now := readDrive(at)
+	if start.Serial != "" && now.Serial == "" || start.Part != "" && now.Part == "" {
+		again := readDrive(at)
+		if now.Serial == "" {
+			now.Serial = again.Serial
+		}
+		if now.Part == "" {
+			now.Part = again.Part
+		}
 	}
-	if sameRead(start, now) {
+	same := sameRead(start, now)
+	if !same {
+		d, _ := compareIdentity(start.Serial, start.Part, now.Serial, now.Part)
+		same = d == driveSame
+	}
+	_, err := a.assessDrive(v, now, sources, adopting...)
+	if same && err == nil {
 		return nil
 	}
+	on := ""
+	if _, other := judgeDrive(a.Store.Volumes(), v, now); other != nil {
+		on = fmt.Sprintf(" This folder is now on %s.", other.Label)
+	}
 	return &driveRefusal{code: "wrong_drive", err: refusal(
-		fmt.Sprintf("The drive changed while Obelisk was copying to %s.", v.Label),
+		fmt.Sprintf("The drive changed while Obelisk was copying to %s.%s", v.Label, on),
 		"The folder is no longer on the drive the job started on, so no copy was recorded.",
 		fmt.Sprintf("Plug in %s, then run the job again.", v.Label),
-		fmt.Errorf("the drive changed while copying to %q: no copy was recorded. Plug in %q and run the job again", v.Label, v.Label))}
+		fmt.Errorf("the drive changed while copying to %q: no copy was recorded.%s Plug in %q and run the job again", v.Label, on, v.Label))}
 }
 
 // checkSpanDrive is checkDriveMatch for one tape or drive of a spanned set. A segment has
@@ -410,24 +433,93 @@ func (a *App) allSources() []string {
 	return out
 }
 
+// markedCopiesTeach says whether a check may learn a volume's drive from copies marked
+// "drive not confirmed". Set it to false to stop that.
+const markedCopiesTeach = true
+
+// driveRun is what one job's checks share, so that each folder, the system disk and
+// each source folder is read once, and what the job has to say about drives.
+type driveRun struct {
+	reads map[string]DriveRead
+	ids   map[string][2]string // a package folder's copy ID and its state
+	note  []string             // drives recorded for volumes
+}
+
+func (d *driveRun) read(path string) DriveRead {
+	r, ok := d.reads[path]
+	if !ok {
+		if d.reads == nil {
+			d.reads = map[string]DriveRead{}
+		}
+		r = readDrive(path)
+		d.reads[path] = r
+	}
+	return r
+}
+
+func (d *driveRun) copyID(c *Chunk, dir string) (string, string) {
+	v, ok := d.ids[dir]
+	if !ok {
+		if d.ids == nil {
+			d.ids = map[string][2]string{}
+		}
+		v[0], v[1] = copyIDAt(c, dir)
+		d.ids[dir] = v
+	}
+	return v[0], v[1]
+}
+
+// addTo puts what the job recorded about drives into its result.
+func (d *driveRun) addTo(res map[string]any) {
+	if len(d.note) > 0 && res != nil {
+		res["drive_note"] = strings.Join(d.note, " ")
+	}
+}
+
+// driveWords names a drive in a sentence.
+func driveWords(serial, part string) string {
+	var out []string
+	if serial != "" {
+		out = append(out, "serial "+serial)
+	}
+	if part != "" {
+		out = append(out, "partition "+part)
+	}
+	if len(out) == 0 {
+		return "no serial number or partition ID"
+	}
+	return strings.Join(out, ", ")
+}
+
 // checkFacts reads what a check's judgement needs of the drives (judgeCheckedCopyLocked),
-// outside the catalog lock.
-func (a *App) checkFacts(c *Chunk, at *CopyAt) {
+// outside the catalog lock. Only a volume with no identity needs any of it: whether the
+// drive read is the system or a source disk, and whether the volume may learn it. This
+// is the one place a check decides that a volume learns its drive.
+func (a *App) checkFacts(c *Chunk, at *CopyAt, run *driveRun) {
 	r := DriveRead{Serial: at.Serial, Part: at.Partition}
 	if !r.known() {
 		return
 	}
-	at.SystemDisk = onSystemOrSource(r, a.allSources())
+	unknown := map[int]*Volume{}
+	for _, cp := range a.Store.currentCopiesOf(c) {
+		if v := a.Store.Volume(cp.VolumeID); v != nil && cannotConfirm(v) {
+			unknown[v.ID] = v
+		}
+	}
+	if len(unknown) == 0 {
+		return
+	}
+	at.SystemDisk = onDiskOf(r, append([]string{systemRoot()}, a.allSources()...), run.read)
 	if at.SystemDisk || at.IDState != "ok" {
 		return
 	}
 	var vol *Volume
 	for _, cp := range a.Store.copiesOfID(c, at.CopyID) {
-		if v := a.Store.Volume(cp.VolumeID); v != nil && cannotConfirm(v) {
+		if v := unknown[cp.VolumeID]; v != nil {
 			vol = v
 		}
 	}
-	if vol == nil || !a.recordableDrive(vol, r, nil) {
+	if vol == nil || a.anotherVolumeIs(vol, r) {
 		return
 	}
 	for _, ch := range a.Store.Chunks(0) {
@@ -439,10 +531,10 @@ func (a *App) checkFacts(c *Chunk, at *CopyAt) {
 			if ch.ID == c.ID && held.CopyID == at.CopyID {
 				dir = at.Path
 			}
-			if held.CopyID == "" || len(held.Segments) > 0 || ch.Mirror {
+			if held.CopyID == "" || len(held.Segments) > 0 || ch.Mirror || held.DriveUnconfirmed && !markedCopiesTeach {
 				return
 			}
-			if id, state := copyIDAt(ch, dir); state != "ok" || id != held.CopyID || !sameRead(r, readDrive(dir)) {
+			if id, state := run.copyID(ch, dir); state != "ok" || id != held.CopyID || !sameRead(r, run.read(dir)) {
 				return
 			}
 		}
@@ -450,10 +542,23 @@ func (a *App) checkFacts(c *Chunk, at *CopyAt) {
 	at.LearnVolume = vol.ID
 }
 
+// noteLearned says which drive a check just recorded for a volume.
+func (a *App) noteLearned(at CopyAt, run *driveRun) {
+	v := a.Store.Volume(at.LearnVolume)
+	if at.LearnVolume == 0 || v == nil || !volumeKnown(v) {
+		return
+	}
+	note := fmt.Sprintf("Recorded the drive for %s: %s. If that is not %s, use \"Detect drive identity…\" on its volume page.", v.Label, driveWords(v.Serial, v.PartitionID), v.Label)
+	run.note = append(run.note, note)
+	a.Store.Log("volume", note)
+}
+
 // creditCopyCheck is the store's CreditCopyCheck with the drive facts read.
-func (a *App) creditCopyCheck(c *Chunk, at CopyAt, ok bool, level string) int {
-	a.checkFacts(c, &at)
-	return a.Store.CreditCopyCheck(c, at, ok, level)
+func (a *App) creditCopyCheck(c *Chunk, at CopyAt, ok bool, level string, run *driveRun) int {
+	a.checkFacts(c, &at, run)
+	n := a.Store.CreditCopyCheck(c, at, ok, level)
+	a.noteLearned(at, run)
+	return n
 }
 
 // jsonErrCode is jsonErr with a code the page reads.
@@ -533,19 +638,21 @@ func (a *App) identityRefusal(v *Volume) error {
 	return nil
 }
 
+// anotherVolumeIs reports whether a volume other than v is the drive read.
+func (a *App) anotherVolumeIs(v *Volume, r DriveRead) bool {
+	for _, w := range a.Store.Volumes() {
+		if w.ID != v.ID && drivesApart(w) {
+			if fit, _ := compareIdentity(w.Serial, w.PartitionID, r.Serial, r.Part); fit == driveSame {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // recordableDrive reports whether the drive read may be recorded as the volume's: it can
 // be told from others, it is no other volume's, and it is not the system disk or a source
 // disk.
 func (a *App) recordableDrive(v *Volume, r DriveRead, sources []string) bool {
-	if !drivesApart(v) || !r.known() || onSystemOrSource(r, sources) {
-		return false
-	}
-	for _, w := range a.Store.Volumes() {
-		if w.ID != v.ID && drivesApart(w) {
-			if fit, _ := compareIdentity(w.Serial, w.PartitionID, r.Serial, r.Part); fit == driveSame {
-				return false
-			}
-		}
-	}
-	return true
+	return drivesApart(v) && r.known() && !onSystemOrSource(r, sources) && !a.anotherVolumeIs(v, r)
 }

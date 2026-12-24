@@ -788,7 +788,8 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	// credits nothing.
 	var credited int
 	var why string
-	who := a.creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, ok, repairable) })
+	run := &driveRun{}
+	who := a.creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, ok, repairable, run) })
 	if ok && credited > 0 {
 		c.VerifiedAt = &now
 	}
@@ -819,6 +820,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	}
 	a.addRepairResult(res, repair, c, payloadOK, credited, sideErr)
 	addCopyRef(res, who)
+	run.addTo(res)
 	a.addDamageResult(res, c, enc, !payloadOK && !emptyCopy, rv, adoptedAs)
 	noteNotSaved(res, saveErr)
 	return res, nil
@@ -834,12 +836,14 @@ type restoreFinding struct {
 // creditPackageCheck is the store's CreditPackageCheck, except that a spanned set
 // rejoined in a folder without its whole par2 set changes no copy: the folder lacks
 // those files, which says nothing of the tape they are on.
-func (a *App) creditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (int, string) {
+func (a *App) creditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool, run *driveRun) (int, string) {
 	if c.Spanned && at.RepairLost {
 		return 0, "the repair files of this spanned set are not whole in this folder"
 	}
-	a.checkFacts(c, &at)
-	return a.Store.CreditPackageCheck(c, at, ok, repairable)
+	a.checkFacts(c, &at, run)
+	n, why := a.Store.CreditPackageCheck(c, at, ok, repairable)
+	a.noteLearned(at, run)
+	return n, why
 }
 
 // VerifyCampaign scans dest_dir for chunk folders/payloads whose names match
@@ -905,6 +909,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		}
 	}
 	serial, part := driveSerialAt(destDir), partitionIDAt(destDir) // which drive and partition are being read, when they can be found
+	run := &driveRun{}
 	if len(cands) == 0 && len(mirrorTargets) == 0 && len(noData) == 0 {
 		return nil, fmt.Errorf("no cataloged packages or mirrors found on %s (looked for NAME/<payload>, NAME.tar[.gpg], or a mirror rooted here)", destDir)
 	}
@@ -1030,7 +1035,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		// campaign does not fail a package with other verified copies).
 		var credited int
 		var why string
-		who := a.creditedBy(cd.c, func() { credited, why = a.creditPackageCheck(cd.c, at, ok, repairable) })
+		who := a.creditedBy(cd.c, func() { credited, why = a.creditPackageCheck(cd.c, at, ok, repairable, run) })
 		if ok {
 			passed++
 		}
@@ -1090,7 +1095,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		}
 		var credited int
 		who := a.creditedBy(c, func() {
-			credited = a.creditCopyCheck(c, CopyAt{Path: destDir, Serial: serial, Partition: part}, ok, level)
+			credited = a.creditCopyCheck(c, CopyAt{Path: destDir, Serial: serial, Partition: part}, ok, level, run)
 		})
 		if credited == 0 {
 			note += " · the drive could not be told apart from another with a copy here, so no copy was credited"
@@ -1135,9 +1140,11 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			}
 		}
 	}
-	return map[string]any{"dest_dir": destDir, "checked": total, "ok": okCount, "passed": passed, "skipped": skipped, "unreadable": unreadable, "level": level,
+	out := map[string]any{"dest_dir": destDir, "checked": total, "ok": okCount, "passed": passed, "skipped": skipped, "unreadable": unreadable, "level": level,
 		"damaged": damagedCount, "repairable": repairableCount,
-		"results": results, "mirror_results": mirrorResults}, nil
+		"results": results, "mirror_results": mirrorResults}
+	run.addTo(out)
+	return out, nil
 }
 
 // countingReader counts the bytes read through it.

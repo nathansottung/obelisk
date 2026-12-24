@@ -945,6 +945,19 @@ func (s *Store) copiesOn(c *Chunk, volumeID int) []Copy {
 	return out
 }
 
+// currentCopiesOf is c's current copies, read under the lock.
+func (s *Store) currentCopiesOf(c *Chunk) []Copy {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Copy
+	for _, cp := range c.Copies {
+		if !cp.Superseded {
+			out = append(out, cp)
+		}
+	}
+	return out
+}
+
 // copiesOfID is the current copies of c with that copy ID, read under the lock.
 func (s *Store) copiesOfID(c *Chunk, id string) []Copy {
 	s.mu.Lock()
@@ -1013,7 +1026,9 @@ func (s *Store) judgeCheckedCopyLocked(cp *Copy, at CopyAt, whole bool) {
 	}
 	switch {
 	case verdict == driveSame:
-		if whole {
+		// A spanned set is read as reassembled files, which shows nothing of the drives
+		// its segments are on, so a check never clears its mark.
+		if whole && len(cp.Segments) == 0 {
 			cp.DriveUnconfirmed = false
 		}
 	case compareDrive(vol, r) == driveSame: // a serial more than one volume holds

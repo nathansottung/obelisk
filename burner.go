@@ -314,10 +314,6 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		}
 		return a.assessDrive(discVol, readDrive(driveFolder(mount)), sources)
 	}
-	if _, err := discDrive(strings.TrimSpace(cfg.BurnVerifyMount)); err != nil {
-		set("FAILED", "nothing was burned: "+err.Error())
-		return nil, errors.New(disc.Detail)
-	}
 	// The disc in the drive is about to be written over: the credit of the copies it
 	// may hold is held back first (burn_hold.go).
 	mount := strings.TrimSpace(cfg.BurnVerifyMount)

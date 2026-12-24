@@ -484,6 +484,9 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 	for _, vr := range byVol {
 		sort.Slice(vr.refs, func(i, j int) bool { return vr.refs[i].RelPath < vr.refs[j].RelPath })
 		var mark *bool // an import keeps the mark
+		// An export from an older version carries no mark, so a volume whose drive
+		// nothing can show gets it here.
+		vr.unconfirmed = vr.unconfirmed || cannotConfirm(vr.vol)
 		if vr.unconfirmed {
 			mark = &vr.unconfirmed
 		}
@@ -497,7 +500,7 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 		if err != nil {
 			return nil, err
 		}
-		if vr.unconfirmed {
+		if vr.unconfirmed || cannotConfirm(vr.vol) {
 			a.Store.SetCopyDriveMark(c, vr.vol.ID, "(imported)", true)
 		}
 		a.Store.ClearCopyCredits(c)

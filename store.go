@@ -3164,6 +3164,15 @@ func (s *Store) VolumeByIdentity(serial, partition string) *Volume {
 
 func (s *Store) UpdateVolume(v *Volume) { s.mu.Lock(); defer s.mu.Unlock(); _ = s.save() }
 
+// SetVolumeIdentity writes the drive identity fields of from into v and nothing else,
+// so a change made to v while the drive was read stays.
+func (s *Store) SetVolumeIdentity(v *Volume, from Volume) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v.Serial, v.PartitionID, v.Model, v.DeviceSize, v.DeviceNote, v.DeviceAt = from.Serial, from.PartitionID, from.Model, from.DeviceSize, from.DeviceNote, from.DeviceAt
+	_ = s.save()
+}
+
 // ---- locations ---------------------------------------------------------
 
 // volumeOffsite is the single source of truth for whether a volume counts as the

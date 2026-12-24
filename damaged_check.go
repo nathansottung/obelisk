@@ -196,7 +196,7 @@ func noteNotSaved(res map[string]any, err error) {
 // driveReadFailure records a check that failed because the drive reported a read error:
 // the copy cannot be relied on. par2 is not asked.
 func (a *App) driveReadFailure(c *Chunk, at CopyAt, file, label string, out checkOutcome) (credited int, why string, who []copyRef, saveErr error) {
-	who = a.creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, false, false) })
+	who = a.creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, false, false, &driveRun{}) })
 	saveErr = a.recordCheck(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: file, Level: VerifyB, Advisory: credited == 0,
 		Note: label + ": the drive reported an error reading this copy: " + out.SysErr})
 	return
@@ -234,7 +234,7 @@ func (a *App) recordRestoreDamage(c *Chunk, at CopyAt, enc string, repairable bo
 	} else {
 		defer release()
 	}
-	credited, _ := a.creditPackageCheck(c, at, false, repairable)
+	credited, _ := a.creditPackageCheck(c, at, false, repairable, &driveRun{})
 	note := "restore: the data read for this restore was damaged; no copy on record was credited"
 	if credited > 0 {
 		note = "restore: the data on this copy was damaged"
