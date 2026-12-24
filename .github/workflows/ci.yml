@@ -132,16 +132,16 @@ jobs:
   # The race detector in its own job, beside the Linux job rather than after it. It
   # needs cgo (a C toolchain), which the Ubuntu runner has but the CGO_ENABLED=0
   # release build deliberately does not, so every push/PR is checked for data races
-  # even though release binaries stay pure-Go. The suite takes about 30 minutes under
-  # the race detector, which is what Go's old 30-minute limit cut off; the limit is
-  # now 50 minutes (the job 70), and each run lists its slowest tests so the next limit is chosen
+  # even though release binaries stay pure-Go. The suite takes 41 to 51 minutes under
+  # the race detector, which Go's old 50-minute limit sometimes cut off; the limit is
+  # now 75 minutes (the job 95), and each run lists its slowest tests so the next limit is chosen
   # from numbers.
   linux-race:
     name: Linux (race detector)
     runs-on: ubuntu-latest
-    # Room above the 50-minute Go limit for setup and the race build, so a hang is
+    # Room above the 75-minute Go limit for setup and the race build, so a hang is
     # stopped by Go, which prints what was running, and not by the job limit.
-    timeout-minutes: 70
+    timeout-minutes: 95
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -165,7 +165,7 @@ jobs:
       - name: go test -race
         run: |
           status=0
-          CGO_ENABLED=1 go test -race -json -timeout 50m ./... > go-test-race.json || status=$?
+          CGO_ENABLED=1 go test -race -json -timeout 75m ./... > go-test-race.json || status=$?
           node scripts/ci/slowest-tests.mjs go-test-race.json 30
           exit $status
 
