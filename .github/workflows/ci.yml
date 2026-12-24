@@ -132,7 +132,7 @@ jobs:
   # The race detector in its own job, beside the Linux job rather than after it. It
   # needs cgo (a C toolchain), which the Ubuntu runner has but the CGO_ENABLED=0
   # release build deliberately does not, so every push/PR is checked for data races
-  # even though release binaries stay pure-Go. The suite takes 41 to 51 minutes under
+  # even though release binaries stay pure-Go. The suite takes about 32 to 51 minutes under
   # the race detector, which Go's old 50-minute limit sometimes cut off; the limit is
   # now 75 minutes (the job 95), and each run lists its slowest tests so the next limit is chosen
   # from numbers.
