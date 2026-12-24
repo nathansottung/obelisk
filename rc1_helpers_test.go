@@ -7,6 +7,7 @@ package main
 import (
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -127,4 +128,47 @@ func confirmedParams(params map[string]any) map[string]any {
 	}
 	out["confirm_drive"] = true
 	return out
+}
+
+// stubOneDrive makes every folder read as the one made-up drive named.
+func stubOneDrive(t *testing.T, name string) {
+	t.Helper()
+	rc1Identity(t, func(string) (string, string) { return "SER-" + name, "PART-" + name })
+}
+
+// giveOneDrive records the made-up drive on the volume and makes every folder read as
+// it, for a test that is not about drive identity but writes where the app checks it.
+func giveOneDrive(t *testing.T, store *Store, vol int, name string) {
+	t.Helper()
+	stubOneDrive(t, name)
+	v := store.Volume(vol)
+	v.Serial, v.PartitionID = "SER-"+name, "PART-"+name
+	store.UpdateVolume(v)
+}
+
+// stubDrivePerFolder makes each folder given to the returned function a made-up drive of
+// its own, recorded on the volume. Every other folder reads as the system disk.
+func stubDrivePerFolder(t *testing.T) func(store *Store, vol int, folder string) {
+	t.Helper()
+	var mu sync.Mutex
+	onto := map[string]string{}
+	rc1Identity(t, func(p string) (string, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		for root, name := range onto {
+			if rc1Under(p, root) {
+				return "SER-" + name, "PART-" + name
+			}
+		}
+		return "SER-SYSTEM", "PART-SYSTEM"
+	})
+	return func(store *Store, vol int, folder string) {
+		mu.Lock()
+		name := itoa(vol)
+		onto[folder] = name
+		mu.Unlock()
+		v := store.Volume(vol)
+		v.Serial, v.PartitionID = "SER-"+name, "PART-"+name
+		store.UpdateVolume(v)
+	}
 }

@@ -89,7 +89,7 @@ func TestUnchecked_WritesKeepTheRepairFilesItCameWith(t *testing.T) {
 				t.Run(fmt.Sprintf("%s damaged=%v %s", filepath.Base(from), damaged, how), func(t *testing.T) {
 					f, c, made := uncheckedStaged(t, from, damaged)
 					medium := t.TempDir()
-					vol := f.app.Store.AddVolume(Volume{Label: "NEW", Kind: "TAPE"}).ID
+					vol := f.app.Store.AddVolume(Volume{Label: "NEW", Kind: "HDD"}).ID
 					var err error
 					switch how {
 					case "write":
@@ -98,6 +98,7 @@ func TestUnchecked_WritesKeepTheRepairFilesItCameWith(t *testing.T) {
 						medium, vol = f.mount, f.vol.ID
 						_, err = writeOver(t, f.app, c.ID, medium, vol)
 					case "span":
+						giveOneDrive(t, f.app.Store, vol, "NEW-DRIVE")
 						first := c.EncBytes / 2
 						c.Spanned, c.Copies = true, nil
 						c.Segments = []Segment{{Index: 1, Bytes: first, Status: "PENDING"}, {Index: 2, Bytes: c.EncBytes - first, Status: "PENDING"}, {Index: 3, Par2: true, Status: "PENDING"}}

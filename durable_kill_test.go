@@ -29,6 +29,9 @@ func TestDurableKillHelperProcess(t *testing.T) {
 	point, dest, final := os.Getenv("OBELISK_KILL_POINT"), os.Getenv("OBELISK_KILL_DEST"), os.Getenv("OBELISK_KILL_FILE")
 	id, _ := strconv.Atoi(os.Getenv("OBELISK_KILL_ID"))
 	vol, _ := strconv.Atoi(os.Getenv("OBELISK_KILL_VOL"))
+	if d := os.Getenv("OBELISK_KILL_DRIVE"); d != "" { // the parent's made-up drive
+		stubOneDrive(t, d)
+	}
 	store, err := OpenStore(os.Getenv("OBELISK_KILL_DATA"))
 	if err != nil {
 		fmt.Println("ERR open:", err)
@@ -229,9 +232,12 @@ func overwriteSetup(t *testing.T, tools map[string]string, spanned bool) (app *A
 	t.Helper()
 	app, _ = newTestApp(t, tools)
 	c, _ = privateChunk(t, app, "DUR-KILL-OVER", spanned)
-	vol = app.Store.AddVolume(Volume{Label: "DUR-KILL-02", Kind: map[bool]string{false: "HDD", true: "TAPE"}[spanned]})
+	vol = app.Store.AddVolume(Volume{Label: "DUR-KILL-02", Kind: "HDD"})
 	medium, job = t.TempDir(), "package over"
 	if spanned {
+		// A spanned set is written only to a drive that can be checked.
+		t.Setenv("OBELISK_KILL_DRIVE", "DUR-KILL")
+		giveOneDrive(t, app.Store, vol.ID, "DUR-KILL")
 		medium, job = writeSpanSet(t, app, c.ID, t.TempDir(), "tape", vol.ID)[0], "span over"
 	} else if _, err := app.WriteChunk(c.ID, medium, 0, 0, 0, vol.ID, noProg); err != nil {
 		t.Fatal(err)

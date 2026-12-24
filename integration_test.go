@@ -210,11 +210,7 @@ func (s *itServer) scanPlanBuild(src string, targetGB float64, encrypted bool, p
 }
 
 func (s *itServer) addVolume(label, loc string) int {
-	kind := "HDD"
-	if strings.HasPrefix(label, "TAPE") || strings.HasPrefix(label, "LTO") {
-		kind = "TAPE"
-	}
-	m := s.obj("POST", "/api/volumes", map[string]any{"label": label, "kind": kind, "location": loc})
+	m := s.obj("POST", "/api/volumes", map[string]any{"label": label, "kind": "HDD", "location": loc})
 	// POST /api/volumes returns {volume, detected} (consistent with the GET views).
 	v, ok := m["volume"].(map[string]any)
 	if !ok {
@@ -418,7 +414,9 @@ func TestIntegration_Spanning(t *testing.T) {
 		t.Fatalf("expected a spanned package, got: %v", c["spanned"])
 	}
 
-	// Write each pending segment to its OWN destination dir + volume.
+	// Write each pending segment to its OWN destination dir + volume. Each pair is a
+	// made-up drive of its own, so the drive check sees the volume's drive.
+	drives := stubDrivePerFolder(t)
 	var destDirs []string
 	for i := 0; i < 30; i++ {
 		cur := s.obj("GET", fmt.Sprintf("/api/chunks/%d", pid), nil)
@@ -437,6 +435,7 @@ func TestIntegration_Spanning(t *testing.T) {
 		d := t.TempDir()
 		destDirs = append(destDirs, d)
 		vid := s.addVolume(fmt.Sprintf("TAPE-%d", len(destDirs)), fmt.Sprintf("shelf %d", len(destDirs)))
+		drives(s.app.Store, vid, d)
 		s.job(s.obj("POST", fmt.Sprintf("/api/chunks/%d/span-write", pid), map[string]any{"dest_dir": d, "volume_id": vid}))
 	}
 
