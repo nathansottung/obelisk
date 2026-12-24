@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -670,7 +672,7 @@ func TestB3_UnreadableSectorsMakeAWrongDisc(t *testing.T) {
 		t.Fatal("want an error")
 	}
 	r.b3want(t, "FAILED", 0)
-	r.b3result(t, "wrong", false, false)
+	r.b3result(t, "read_error", false, true)
 }
 
 func TestB3_UnreadableRepairFilesMakeAWrongDisc(t *testing.T) {
@@ -926,19 +928,6 @@ func b3current(c *Chunk) (ids []string) {
 	return ids
 }
 
-func TestB3_BurnAgainRetiresTheUnreadCopy(t *testing.T) {
-	r := b3new(t)
-	if _, err := r.next(); err == nil {
-		t.Fatal("want an error")
-	}
-	if err := r.app.BurnDiscAgain(r.qid, r.c.ID); err != nil {
-		t.Fatal(err)
-	}
-	if ids := b3current(r.chunk()); len(ids) != 0 || len(r.chunk().Copies) != 1 {
-		t.Errorf("want the copy kept as history: current %v of %+v", ids, r.chunk().Copies)
-	}
-}
-
 // A disc that is written over and then checked good takes the place of the unread
 // copy it held.
 func TestB3_ARewrittenDiscRetiresTheUnreadCopyItHeld(t *testing.T) {
@@ -1028,5 +1017,382 @@ func TestB3_Routes(t *testing.T) {
 	r.b3want(t, "DONE", 1)
 	if code, out := post(at(r.qid, r.c.ID, "again")); code != 409 {
 		t.Errorf("again on a done disc: %d %v", code, out)
+	}
+}
+
+// ---- which folder is staging ----------------------------------------------
+
+// b3staging is the configured staging folder.
+func b3staging(t *testing.T, r *b3rig) string {
+	t.Helper()
+	return mustConfig(t, r.app).StagingDir
+}
+
+// b3link makes link stand for the folder target.
+func b3link(t *testing.T, link, target string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+			t.Skipf("SKIP (NOT TESTED): no directory junctions here: %v: %s", err, out)
+		}
+		return
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("SKIP (NOT TESTED): no symbolic links here: %v", err)
+	}
+}
+
+// b3copyUnder writes a real copy of the package to dest and returns its folder.
+func b3copyUnder(t *testing.T, r *b3rig, dest string) string {
+	t.Helper()
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.app.WriteChunk(r.c.ID, dest, 0, 0, 0, r.vol, noProg); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.chunk().VerifiedCopyCount(); n != 1 {
+		t.Fatalf("%d verified copies after the write", n)
+	}
+	return filepath.Join(dest, r.c.Name)
+}
+
+// b3checks are the ways a copy at dir (under dest) is found damaged or unreadable.
+func b3checks(t *testing.T) map[string]func(r *b3rig, dest, dir string) {
+	damage := func(dir string, r *b3rig) { flipByte(t, filepath.Join(dir, payloadName(r.c))) }
+	readError := func(dir string) {
+		prev := readFault
+		t.Cleanup(func() { readFault = prev })
+		readFault = func(p string) error {
+			if filepath.Dir(p) == dir {
+				return sampleDriveErr
+			}
+			return nil
+		}
+	}
+	return map[string]func(r *b3rig, dest, dir string){
+		"verify package": func(r *b3rig, dest, dir string) {
+			damage(dir, r)
+			_, _ = r.app.VerifyChunk(r.c.ID, dest)
+		},
+		"verify a medium": func(r *b3rig, dest, dir string) {
+			damage(dir, r)
+			_, _ = r.app.VerifyCampaign(dest, VerifyB, noProg)
+		},
+		"read error": func(r *b3rig, dest, dir string) {
+			readError(dir)
+			_, _ = r.app.VerifyChunk(r.c.ID, dest)
+		},
+		"restore": func(r *b3rig, dest, dir string) {
+			damage(dir, r)
+			enc := findPayload(dest, r.chunk())
+			r.app.recordRestoreDamage(r.chunk(), r.app.restoreReadOf(r.chunk(), dest, enc), enc, false)
+		},
+	}
+}
+
+func TestB3_DamageUnderTheStagingFolderIsRecorded(t *testing.T) {
+	for name, check := range b3checks(t) {
+		t.Run(name, func(t *testing.T) {
+			r := b3new(t)
+			dest := filepath.Join(b3staging(t, r), "Copies")
+			dir := b3copyUnder(t, r, dest)
+			check(r, dest, dir)
+			if n := r.chunk().VerifiedCopyCount(); n != 0 {
+				t.Errorf("%d verified copies after damage was found: %+v", n, r.chunk().Copies)
+			}
+		})
+	}
+}
+
+func TestB3_AGoodCopyUnderTheStagingFolderIsCredited(t *testing.T) {
+	r := b3new(t)
+	dest := filepath.Join(b3staging(t, r), "Copies")
+	b3copyUnder(t, r, dest)
+	wantVerifies(t, r.app, r.c.ID, dest)
+}
+
+func TestB3_AFlatPackageAboveStagingIsAChecked(t *testing.T) {
+	r := b3new(t)
+	written := b3copyUnder(t, r, t.TempDir())
+	flat := t.TempDir()
+	copyFolderFiles(t, written, flat, all)
+	b3empty(t, written)
+	cfg := mustConfig(t, r.app)
+	cfg.StagingDir = filepath.Join(flat, "staging")
+	if err := os.MkdirAll(cfg.StagingDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeConfigForTest(r.app, cfg); err != nil {
+		t.Fatal(err)
+	}
+	wantVerifies(t, r.app, r.c.ID, flat)
+	flipByte(t, filepath.Join(flat, payloadName(r.c)))
+	if _, err := r.app.VerifyChunk(r.c.ID, flat); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.chunk().VerifiedCopyCount(); n != 0 {
+		t.Errorf("%d verified copies after damage was found", n)
+	}
+}
+
+// Staging reached by another name is still staging.
+func TestB3_StagingByAnotherNameNeverCounts(t *testing.T) {
+	for name, alias := range map[string]func(t *testing.T, r *b3rig) string{
+		"junction to the package": func(t *testing.T, r *b3rig) string {
+			link := filepath.Join(t.TempDir(), "j")
+			b3link(t, link, r.chunk().StagedDir)
+			return link
+		},
+		"junction to staging": func(t *testing.T, r *b3rig) string {
+			link := filepath.Join(t.TempDir(), "j")
+			b3link(t, link, b3staging(t, r))
+			return link
+		},
+		"long path form": func(t *testing.T, r *b3rig) string {
+			if runtime.GOOS != "windows" {
+				t.Skip("a Windows path form")
+			}
+			return `\\?\` + strings.ToUpper(r.chunk().StagedDir)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := b3new(t)
+			b3stuckID(t, r)
+			at := alias(t, r)
+			_, _ = r.app.VerifyChunk(r.c.ID, at)
+			_, _ = r.app.VerifyCampaign(at, VerifyB, noProg)
+			r.b3want(t, "UNREAD", 0)
+			cfg := mustConfig(t, r.app)
+			cfg.BurnVerifyMount = at
+			if err := writeConfigForTest(r.app, cfg); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.check(BurnVolume{}); err == nil {
+				t.Errorf("%s was read as a disc", at)
+			}
+			r.b3want(t, "UNREAD", 0)
+		})
+	}
+}
+
+// What is wrong with the staged folder says nothing about the disc whose ID it holds.
+func TestB3_DamageInStagingSaysNothingAboutTheDisc(t *testing.T) {
+	for name, check := range b3checks(t) {
+		t.Run(name, func(t *testing.T) {
+			r := b3new(t)
+			b3stuckID(t, r)
+			staged := r.chunk().StagedDir
+			check(r, staged, staged)
+			r.b3want(t, "UNREAD", 0)
+			if cp := r.b3onVolume(t, r.vol); cp.VerifyOK != nil {
+				t.Errorf("the disc's copy was marked: %+v", cp)
+			}
+		})
+	}
+}
+
+// ---- a read error is not the last word -------------------------------------
+
+// b3fault reports a drive read error for the payload in dir while *on is true.
+func b3fault(t *testing.T, dir string) (on *bool) {
+	t.Helper()
+	prev := readFault
+	t.Cleanup(func() { readFault = prev })
+	yes := true
+	readFault = func(p string) error {
+		if yes && filepath.Dir(p) == dir {
+			return sampleDriveErr
+		}
+		return nil
+	}
+	return &yes
+}
+
+// b3readError burns a disc whose first read meets a read error.
+func b3readError(t *testing.T, r *b3rig) (on *bool) {
+	t.Helper()
+	on = b3fault(t, r.drive)
+	r.burn = func() error { r.load(t, r.drive); return nil }
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	return on
+}
+
+func TestB3_AReadErrorKeepsTheDiscCheckable(t *testing.T) {
+	r := b3new(t)
+	on := b3readError(t, r)
+	r.b3want(t, "FAILED", 0)
+	r.b3result(t, "read_error", false, true)
+	cp := r.b3onVolume(t, r.vol)
+	if cp.CopyID == "" || cp.VerifyOK == nil || *cp.VerifyOK {
+		t.Errorf("the copy keeps its ID and records the failed check: %+v", cp)
+	}
+	const say = "The drive could not read all of this disc. Clean it or try another drive, then check again."
+	if d := r.disc().Detail; !strings.HasPrefix(d, say) {
+		t.Errorf("detail %q", d)
+	}
+	if n, err := r.app.ResetBurnQueue(r.qid); err != nil || n != 0 {
+		t.Errorf("retry set %d disc(s) to burn again (%v)", n, err)
+	}
+	if err := r.check(BurnVolume{}); err == nil { // still unreadable
+		t.Error("want an error")
+	}
+	r.b3result(t, "read_error", false, true)
+	*on = false
+	if err := r.check(BurnVolume{}); err != nil {
+		t.Fatal(err)
+	}
+	r.b3want(t, "DONE", 1)
+	r.b3onVolume(t, r.vol)
+}
+
+func TestB3_AReadErrorThenAMismatchIsFinal(t *testing.T) {
+	for name, look := range map[string]func(r *b3rig){
+		"check":  func(r *b3rig) { _ = r.check(BurnVolume{}) },
+		"verify": func(r *b3rig) { _, _ = r.app.VerifyChunk(r.c.ID, r.drive) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := b3new(t)
+			on := b3readError(t, r)
+			*on = false
+			flipByte(t, filepath.Join(r.drive, payloadName(r.c)))
+			look(r)
+			r.b3want(t, "FAILED", 0)
+			r.b3result(t, "wrong", false, false)
+		})
+	}
+}
+
+func TestB3_VerifyAMediumMeetsAReadErrorAndThenReads(t *testing.T) {
+	for name, verify := range map[string]func(r *b3rig, dir string){
+		"package": func(r *b3rig, dir string) { _, _ = r.app.VerifyChunk(r.c.ID, dir) },
+		"medium":  func(r *b3rig, dir string) { _, _ = r.app.VerifyCampaign(dir, VerifyB, noProg) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := b3new(t)
+			shelf := r.keep(t)
+			if _, err := r.next(); err == nil {
+				t.Fatal("want an error")
+			}
+			r.insert(t, shelf)
+			on := b3fault(t, r.drive)
+			verify(r, r.drive)
+			r.b3want(t, "FAILED", 0)
+			r.b3result(t, "read_error", false, true)
+			*on = false
+			verify(r, r.drive)
+			r.b3want(t, "DONE", 1)
+		})
+	}
+}
+
+func TestB3_AReadErrorDiscCanBeBurnedAgainWhenAsked(t *testing.T) {
+	r := b3new(t)
+	b3readError(t, r)
+	if err := r.app.BurnDiscAgain(r.qid, r.c.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.b3want(t, "PENDING", 0)
+}
+
+// ---- which older copy a later check may retire -----------------------------
+
+// b3twoBurns leaves a first disc unread, and a second one unread that was burned with
+// the first still in the drive. It returns where each disc is.
+func b3twoBurns(t *testing.T, r *b3rig) (first, second string) {
+	t.Helper()
+	first = r.keep(t)
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	r.insert(t, first)
+	r.qid = r.app.Store.AddBurnQueue(BurnQueue{Name: "Q2", MediaKind: "CUSTOM", Discs: []*BurnDisc{{ChunkID: r.c.ID, Status: "PENDING"}}}).ID
+	second = filepath.Join(t.TempDir(), "second")
+	r.burn = func() error { b3empty(t, r.drive); r.load(t, second); return nil }
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	return first, second
+}
+
+func TestB3_ACheckKeepsAnOlderCopyVerifiedSinceTheBurn(t *testing.T) {
+	r := b3new(t)
+	first, second := b3twoBurns(t, r)
+	wantVerifies(t, r.app, r.c.ID, first)
+	r.insert(t, second)
+	if err := r.check(BurnVolume{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.chunk().VerifiedCopyCount(); n != 2 {
+		t.Errorf("%d verified copies, want 2: %+v", n, r.chunk().Copies)
+	}
+}
+
+// ---- burn again gives up a disc only once there is a better one -------------
+
+// b3givenUp leaves a disc unread and asks for it to be burned again.
+func b3givenUp(t *testing.T, r *b3rig) (first string) {
+	t.Helper()
+	first = r.keep(t)
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	if err := r.app.BurnDiscAgain(r.qid, r.c.ID); err != nil {
+		t.Fatal(err)
+	}
+	return first
+}
+
+func TestB3_AGivenUpDiscThatReadsGoodStillCounts(t *testing.T) {
+	r := b3new(t)
+	first := b3givenUp(t, r)
+	if n := len(b3current(r.chunk())); n != 1 {
+		t.Fatalf("%d current copies before the replacement is burned", n)
+	}
+	wantVerifies(t, r.app, r.c.ID, first)
+	r.burn = func() error { r.load(t, r.drive); return nil }
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.chunk().VerifiedCopyCount(); n != 2 {
+		t.Errorf("%d verified copies, want both discs: %+v", n, r.chunk().Copies)
+	}
+}
+
+func TestB3_AGoodReplacementRetiresTheGivenUpDisc(t *testing.T) {
+	for _, later := range []bool{false, true} {
+		t.Run(strconv.FormatBool(later), func(t *testing.T) {
+			r := b3new(t)
+			b3givenUp(t, r)
+			old := b3current(r.chunk())
+			second := filepath.Join(t.TempDir(), "second")
+			r.burn = func() error {
+				if later {
+					r.load(t, second)
+				} else {
+					r.load(t, r.drive)
+				}
+				return nil
+			}
+			_, err := r.next()
+			if later {
+				if err == nil {
+					t.Fatal("want an error")
+				}
+				if n := len(b3current(r.chunk())); n != 2 {
+					t.Fatalf("%d current copies before the replacement is read", n)
+				}
+				r.insert(t, second)
+				err = r.check(BurnVolume{})
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ids := b3current(r.chunk()); len(ids) != 1 || slices.Contains(ids, old[0]) || len(r.chunk().Copies) != 2 {
+				t.Errorf("current %v, the given-up disc was %v, %d on record", ids, old, len(r.chunk().Copies))
+			}
+		})
 	}
 }
