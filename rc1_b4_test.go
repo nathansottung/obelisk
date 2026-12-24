@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -945,10 +946,16 @@ func TestB4_ASavedPlanHoldsTheArchivesItCompiles(t *testing.T) {
 	b4Wait(t, pause.entered)
 
 	// The plan's archives change between the read and the hold.
+	// Changed in the store, not over HTTP: the seam runs on the server's goroutine,
+	// where a test cannot be stopped.
 	var once sync.Once
 	savedPlanBeforeHold = func() {
 		once.Do(func() {
-			g.ok("POST", fmt.Sprintf("/api/plans/%d/update", saved.ID), map[string]any{"archive_ids": []int{b}})
+			p := g.app.Store.Plan(saved.ID)
+			p.ArchiveIDs = []int{b}
+			if err := g.app.Store.ChangePlan(p, PlanChange{ClearMapping: true}); err != nil {
+				t.Error(err)
+			}
 		})
 	}
 	t.Cleanup(func() { savedPlanBeforeHold = nil })
@@ -959,4 +966,166 @@ func TestB4_ASavedPlanHoldsTheArchivesItCompiles(t *testing.T) {
 	}
 	pause.open()
 	g.finish(running)
+}
+
+// b4VolumeRoot is the root of the volume the test runs on.
+func b4VolumeRoot(t *testing.T) string {
+	return filepath.VolumeName(t.TempDir()) + string(filepath.Separator)
+}
+
+func TestB4_SystemFoldersAtAVolumeRootAreNotCounted(t *testing.T) {
+	var names []string
+	switch runtime.GOOS {
+	case "windows":
+		names = []string{"System Volume Information", "system volume information", "$RECYCLE.BIN", "$Recycle.Bin"}
+	case "linux":
+		names = []string{"lost+found"}
+	default:
+		t.Skip("no system folder is left out on this system")
+	}
+	root, plain := b4VolumeRoot(t), t.TempDir()
+	count := func(folder, path, kind string) int {
+		u := unreadFolders{}
+		u.add(1, folder, path, kind)
+		return u["1"].N
+	}
+	for _, name := range names {
+		for _, kind := range []string{"walk", "stat", "hash"} {
+			if n := count(root, filepath.Join(root, name), kind); n != 0 {
+				t.Errorf("%s at the volume root (%s) is counted", name, kind)
+			}
+			if n := count(root, filepath.Join(root, name, "S-1", "x"), kind); n != 0 {
+				t.Errorf("a file under %s at the volume root (%s) is counted", name, kind)
+			}
+			// A folder of the person's own by that name counts.
+			if n := count(plain, filepath.Join(plain, name), kind); n != 1 {
+				t.Errorf("a folder named %s below the root (%s) is not counted", name, kind)
+			}
+		}
+	}
+	if n := count(root, filepath.Join(root, "Photos"), "walk"); n != 1 {
+		t.Error("an ordinary folder at the volume root is not counted")
+	}
+}
+
+func TestB4_AFolderNamedLikeASystemFolderStillWarns(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, src := g.archive("Photos", 1)
+	b4AddFiles(t, src, "System Volume Information/", 1)
+	restore := b4FailReading(t, src, "hash", "System Volume Information/f00.txt")
+	g.scanned(cid, src)
+	restore()
+	if w := g.warnings(cid); !strings.Contains(w, "1 file could not be read") {
+		t.Fatalf("warnings = %q", w)
+	}
+}
+
+func TestB4_ADeadLinkIsNotWarnedAbout(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, src := g.archive("Photos", 2)
+	target := filepath.Join(t.TempDir(), "target")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mustDirLink(t, filepath.Join(src, "link"), target)
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	g.scanned(cid, src)
+	if w := g.warnings(cid); w != "" {
+		t.Fatalf("after a scan: %s", w)
+	}
+	g.rescanned(cid, "")
+	if w := g.warnings(cid); w != "" {
+		t.Fatalf("after a rescan: %s", w)
+	}
+}
+
+// A file that goes away between being listed and being read is not a dead link.
+func TestB4_AFileThatGoesAwayDuringAScanIsWarnedAbout(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, src := g.archive("Photos", 2)
+	gone := filepath.Join(src, "f01.txt")
+	scanFaultHook = func(p string) string {
+		if p == gone {
+			_ = os.Remove(p)
+		}
+		return ""
+	}
+	t.Cleanup(func() { scanFaultHook = nil })
+	g.scanned(cid, src)
+	scanFaultHook = nil
+	if w := g.warnings(cid); !strings.Contains(w, "1 file could not be read") {
+		t.Fatalf("warnings = %q", w)
+	}
+}
+
+func TestB4_TheUnreadWarningNamesAnExample(t *testing.T) {
+	for _, by := range []string{"scan", "rescan"} {
+		t.Run(by, func(t *testing.T) {
+			g := b4NewRig(t, nil)
+			cid, src := g.archive("Photos", 2)
+			restore := b4FailReading(t, src, "hash", "f01.txt")
+			if by == "scan" {
+				g.scanned(cid, src)
+			} else {
+				g.rescanned(cid, "")
+			}
+			restore()
+			if w := g.warnings(cid); !strings.Contains(w, filepath.Join(src, "f01.txt")) {
+				t.Fatalf("warnings = %q", w)
+			}
+		})
+	}
+}
+
+func TestB4_AnEmptyFolderInTheSourcesPlaceClearsNothing(t *testing.T) {
+	for _, by := range []string{"scan", "rescan"} {
+		t.Run(by, func(t *testing.T) {
+			g := b4NewRig(t, nil)
+			cid, src := g.archive("Photos", 3)
+			read := func() {
+				if by == "scan" {
+					g.scanned(cid, src)
+				} else {
+					g.rescanned(cid, "")
+				}
+			}
+			away := src + "-away"
+			if err := os.Rename(src, away); err != nil {
+				t.Fatal(err)
+			}
+			g.rescanned(cid, "") // the folder is not there: a warning
+			if err := os.Mkdir(src, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			read()
+			w := g.warnings(cid)
+			if !strings.Contains(w, "No files were found in "+src) || !strings.Contains(w, "on purpose") {
+				t.Fatalf("after reading an empty folder: %q", w)
+			}
+			// What the warning says clears it: a later read that finds a file.
+			b4AddFiles(t, src, "later-", 1)
+			read()
+			if w := g.warnings(cid); w != "" {
+				t.Fatalf("still warned after a file was found: %s", w)
+			}
+		})
+	}
+}
+
+// An empty folder with no earlier warning gets none: Rescan & compare already
+// lists its files as missing.
+func TestB4_AnEmptiedFolderWithNoEarlierWarningIsNotWarnedAbout(t *testing.T) {
+	g := b4NewRig(t, nil)
+	cid, src := g.archive("Photos", 2)
+	for _, name := range []string{"f00.txt", "f01.txt"} {
+		if err := os.Remove(filepath.Join(src, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g.rescanned(cid, "")
+	if w := g.warnings(cid); w != "" {
+		t.Fatalf("warnings = %q", w)
+	}
 }
