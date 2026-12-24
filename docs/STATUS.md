@@ -81,7 +81,8 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
 | Discs: a burn waits for the disc before reading it; a disc not read back is kept unverified, not failed, and can be checked later; only a disc that was read can be wrong; the default burn command no longer ejects. The Burn tab is not changed yet | Safety | In review | #B3PR | 2026-12-24 |
 | Known issues from the beta build test, the release candidate handoff, stale lines fixed; status for #127 and #128 | Safety | Merged | [#129](https://github.com/nathansottung/obelisk/pull/129), [#130](https://github.com/nathansottung/obelisk/pull/130) | 2026-12-23 |
 | Handoff note: the release workflow is on, and a pushed tag publishes | Platform | Merged | [#126](https://github.com/nathansottung/obelisk/pull/126) | 2026-12-23 |
-| Owner rulings D124 (release candidate before tape and encryption) and D125 (a drive that cannot be identified) | Safety | In review | [#131](https://github.com/nathansottung/obelisk/pull/131) | 2026-12-23 |
+| Owner rulings D124 (release candidate before tape and encryption) and D125 (a drive that cannot be identified) | Safety | Merged | [#131](https://github.com/nathansottung/obelisk/pull/131) | 2026-12-23 |
+| CI: the Linux race job gets 75 minutes for `go test` and 95 for the job, after runs reached the old 50-minute limit | Platform | In review | [#135](https://github.com/nathansottung/obelisk/pull/135) | 2026-12-24 |
 
 ## Branches kept, not merged
 
