@@ -28,6 +28,10 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
   - A copy adopted from a folder or a medium can now credit a file of the same archive that holds its bytes, even if the adoption did not name that file.
   - The first "Back up changes" run copies files that were wrongly skipped: a changed file whose bytes matched another file's, and a new file with the same bytes as one on the drive. "Everything not yet on this volume" now goes by path, so each such file is copied to its own path; a renamed file counts as protected but is copied again to its new path.
   - Older versions stay listed, with where they are.
+- **A copy is checked against its volume's drive.** Writing to a folder on another drive is refused. A drive that cannot be identified is asked about once, and its copy shows "drive not confirmed".
+  - Such a copy counts as a copy, but not as offsite or a second kind of media, until a check reads its copy ID on the volume's drive. A file that relies on it may show PARTIAL.
+  - A volume registered without a drive identity is asked about on its next write. Copies already on record are not marked.
+  - The catalog format changes (`catalog.json` schema 10, database schema 3). Older builds will not write it.
 
 | Item | Phase | Status | PR or issue | Updated |
 |---|---|---|---|---|
@@ -81,6 +85,7 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
 | Known issues from the beta build test, the release candidate handoff, stale lines fixed; status for #127 and #128 | Safety | Merged | [#129](https://github.com/nathansottung/obelisk/pull/129), [#130](https://github.com/nathansottung/obelisk/pull/130) | 2026-12-23 |
 | Handoff note: the release workflow is on, and a pushed tag publishes | Platform | Merged | [#126](https://github.com/nathansottung/obelisk/pull/126) | 2026-12-23 |
 | Owner rulings D124 (release candidate before tape and encryption) and D125 (a drive that cannot be identified) | Safety | In review | [#131](https://github.com/nathansottung/obelisk/pull/131) | 2026-12-23 |
+| A copy is recorded on a volume only when the folder is on its drive; a drive that cannot be identified is asked about, and its copy does not count as offsite or a second kind of media until confirmed | Safety | In review | [#132](https://github.com/nathansottung/obelisk/pull/132) | 2026-12-24 |
 
 ## Branches kept, not merged
 

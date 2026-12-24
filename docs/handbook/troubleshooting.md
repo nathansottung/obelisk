@@ -37,12 +37,12 @@ A couple of words used below:
 **Why:** Your staging folder's drive is too small or too full. Staging only needs room for **one** package at a time, but it does need that much.
 **Fix:** In **Settings**, point the staging folder at a bigger, faster drive with plenty of free space.
 
-**Symptom:** A write, Mirror or Back up changes stops with **"<volume> isn't plugged in"**, or says the folder is on a different drive than the volume you chose.
+**Symptom:** A write, Mirror, Back up changes, Overwrite or Re-write stops with **"<volume> isn't plugged in"**, or says the folder is on a different drive than the volume you chose.
 **Why:** Before writing, Obelisk compares the drive behind the folder with the drive recorded for the volume. They differ, so a copy written there would be recorded on the wrong drive. Nothing was written.
 **Fix:** Plug in the volume's drive and choose a folder on it, or choose the volume that belongs to the folder.
 
-**Symptom:** A write asks about a drive Obelisk **"can't tell"**, or a copy shows **drive not confirmed**.
-**Why:** The drive does not report a serial number, or the volume was registered without one, so Obelisk cannot check that the folder is on the volume's drive. If you go on, the copy is kept and counts as usual.
+**Symptom:** A write, Overwrite or Re-write asks about a drive Obelisk **"can't tell"**, or a copy shows **drive not confirmed**.
+**Why:** The drive does not report a serial number, or the volume was registered without one, so Obelisk cannot check that the folder is on the volume's drive. If you go on, the copy is kept and counts as a copy, but not as offsite or a second kind of media until the drive is confirmed.
 **Fix:** Go on only if you are sure it is the right drive. Run **Verify a medium** on it later: when the copy's own ID is read on a drive that matches, the label goes away.
 
 **Symptom:** An error like **"refusing: <path> is inside a source root."**
