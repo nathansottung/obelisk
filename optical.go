@@ -26,7 +26,7 @@ func isOpticalKind(kind string) bool { return opticalKinds[strings.ToUpper(strin
 // the staged package folder and burn it to the disc, ejecting on success. The
 // operator sets their real device in Settings; {SRC}/{LABEL} are substituted at
 // burn time (see BurnNext).
-const defaultBurnCommand = `xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit -eject`
+const defaultBurnCommand = `xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit`
 
 // dvdisasterAugmentHint documents the ALTERNATIVE manual flow: augment an ISO with
 // an embedded ECC layer BEFORE burning, so the ECC rides inside the disc itself.
