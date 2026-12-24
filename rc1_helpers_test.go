@@ -172,3 +172,16 @@ func stubDrivePerFolder(t *testing.T) func(store *Store, vol int, folder string)
 		store.UpdateVolume(v)
 	}
 }
+
+// checkNoDriveMark fails if a current copy is marked "drive not confirmed". A test whose
+// drives can all be checked expects none.
+func checkNoDriveMark(t *testing.T, store *Store) {
+	t.Helper()
+	for _, c := range store.Chunks(0) {
+		for _, cp := range c.Copies {
+			if cp.DriveUnconfirmed && !cp.Superseded {
+				t.Errorf("%s: the copy on volume %d is marked drive not confirmed, on a drive that can be checked", c.Name, cp.VolumeID)
+			}
+		}
+	}
+}

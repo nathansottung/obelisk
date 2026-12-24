@@ -118,6 +118,7 @@ func TestRC1_B1_SwappedDrive_Control(t *testing.T) {
 	if n := rc1CopiesOn(got, a.ID); n != 1 || got.VerifiedCopyCount() != 1 {
 		t.Errorf("a write to the right drive must count: %d on A, %d verified: %+v", n, got.VerifiedCopyCount(), got.Copies)
 	}
+	checkNoDriveMark(t, app.Store)
 }
 
 // B1 test 2: volume A is not plugged in, and its old path is now a plain folder on the
@@ -160,6 +161,7 @@ func TestRC1_B1_AbsentRemovableDrive_Control(t *testing.T) {
 	if n := rc1CopiesOn(app.Store.Chunk(c.ID), a.ID); n != 1 {
 		t.Errorf("a write to the plugged-in drive records %d copies on it, want 1", n)
 	}
+	checkNoDriveMark(t, app.Store)
 }
 
 // B1 test 3: a volume made from the Write window (an inline new_volume on
@@ -254,6 +256,7 @@ func TestRC1_B1_MirrorToTheWrongDrive_Control(t *testing.T) {
 	if got := mirrorChunksFor(app, coll.ID, a.ID); len(got) == 0 {
 		t.Error("a mirror to the right drive must be recorded on it")
 	}
+	checkNoDriveMark(t, app.Store)
 }
 
 // rc1BackUpFixture is a scanned archive of three files, volumes "Elements A" and
@@ -332,4 +335,5 @@ func TestRC1_B1_BackUpChangesToTheWrongDrive_Control(t *testing.T) {
 	if n != 3 {
 		t.Errorf("Back up changes to the right drive copied %d of 3 files: %v", n, rc1Files(t, onA))
 	}
+	checkNoDriveMark(t, f.s.app.Store)
 }
