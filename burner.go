@@ -20,9 +20,12 @@ import (
 )
 
 type BurnDisc struct {
-	ChunkID  int        `json:"chunk_id"`
-	Status   string     `json:"status"` // PENDING BURNING VERIFYING UNREAD DONE FAILED (burn_disc.go)
-	Detail   string     `json:"detail"`
+	ChunkID int    `json:"chunk_id"`
+	Status  string `json:"status"` // PENDING BURNING VERIFYING UNREAD DONE FAILED (burn_disc.go)
+	Detail  string `json:"detail"`
+	// BurnedAt is when the burner finished writing this disc. It is set before the
+	// disc is read back and kept when it reads wrong, so it does not say the disc is
+	// good. An earlier version set it only on a disc that was done.
 	BurnedAt *time.Time `json:"burned_at,omitempty"`
 }
 
@@ -274,16 +277,21 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	}
 	// Once the burner is done the staged folder goes back to how it was, before any
 	// wait for the disc.
-	ownID := func() {}
+	ownID := func() string { return "" }
 	restored, restoreNote := false, ""
 	restore := func() {
 		if restored {
 			return
 		}
 		restored = true
-		ownID()
+		var notes []string
+		if note := ownID(); note != "" {
+			notes = append(notes, note)
+		}
 		if err := putBack(); err != nil {
-			restoreNote = fmt.Sprintf("staged files of %s could not be put back in its folder: %v", c.Name, err)
+			notes = append(notes, fmt.Sprintf("staged files of %s could not be put back in its folder: %v", c.Name, err))
+		}
+		if restoreNote = strings.Join(notes, "; "); restoreNote != "" {
 			a.Store.Log("burn", restoreNote)
 		}
 	}
@@ -322,7 +330,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		return nil, err
 	}
 	if id, err := ownFileIdentity(idPath); err == nil {
-		ownID = func() { _ = removeMadePath(idPath, id) }
+		ownID = func() string { return removeBurnID(idPath, id) }
 	}
 	copyPath := strings.TrimSpace(cfg.BurnVerifyMount)
 	if copyPath == "" {
@@ -349,6 +357,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	}
 
 	restore()
+	a.burnWaits.noteOverwrite(copyID, onDisc)
 
 	// The disc is burned. It is recorded at once, unverified, on the volume the person
 	// chose, so nothing is lost if it cannot be read yet or Obelisk is closed. A new
@@ -360,7 +369,8 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		volID = bv.ID
 	}
 	if err := a.Store.recordUnreadBurn(c, disc, volID, copyPath, copyID); err != nil {
-		set("FAILED", "the disc was burned, but the catalog could not record it: "+err.Error())
+		// Not a bad disc: it has not been read.
+		set(discUnread, "The disc was burned, but the catalog could not record it, so it does not count as a copy: "+err.Error()+". Keep this disc, and check it once the catalog saves again.")
 		return nil, errors.New(disc.Detail)
 	}
 	recorded := func() {
@@ -398,9 +408,10 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		}
 		// Said if Obelisk is closed while it waits.
 		set("VERIFYING", "")
-		stop, end := a.beginBurnWait(q.ID)
+		w, end := a.beginBurnWait(q.ID)
 		defer end()
-		l, stopped := waitForDisc(c, c.valuesOf(&Copy{}), mount, func(id string) bool { return id == copyID }, burnDiscWaitFor, stop, progress)
+		l, stopped := a.waitForDisc(c, c.valuesOf(&Copy{}), mount, func(id string) bool { return id == copyID }, burnDiscWaitFor, w, progress)
+		end() // what follows cannot be stopped, so Stop says so
 		switch l.found {
 		case discNotRead:
 			why := l.why
@@ -411,10 +422,14 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 			a.Store.Log("burn", fmt.Sprintf("%s burned in %q, not read back yet", c.Name, q.Name))
 			return nil, errors.New(disc.Detail)
 		case discWrong:
-			a.Store.settleBurnCopy(c, disc.BurnedAt, discWrong, 0, unreg, prior)
+			a.Store.settleBurnCopy(c, disc.BurnedAt, discWrong, 0, unreg, copyPath, prior)
 			recorded()
-			set("FAILED", fmt.Sprintf("verify mismatch — disc=%s expected=%s (bad burn; re-burn on a fresh blank)", nonEmpty(l.hash, "no package file"), c.EncHash)+a.afterFailure(holds, c, mount))
-			a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: l.payload, Note: "burn verify: hash mismatch"})
+			set("FAILED", burnWrongText(l, c.EncHash)+a.afterFailure(holds, c, mount))
+			why := "burn verify: hash mismatch"
+			if l.readErr != "" {
+				why = "burn verify: " + l.readErr
+			}
+			a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: l.payload, Note: why})
 			return nil, errors.New(disc.Detail)
 		}
 		note := "burn verify"
@@ -424,7 +439,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: l.found == discGood, Path: l.payload, Note: note})
 		if l.found == discRepairLost {
 			gone := holds.retire(c) // the disc was burned and reads back: what it held is gone
-			a.Store.settleBurnCopy(c, disc.BurnedAt, discRepairLost, 0, unreg, prior)
+			a.Store.settleBurnCopy(c, disc.BurnedAt, discRepairLost, 0, unreg, copyPath, prior)
 			recorded()
 			set("FAILED", strings.TrimSpace(burnRepairLostText(l.repair)+" "+gone))
 			if gone != "" {
@@ -448,14 +463,14 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	made := newVolume()
 	gone := ""
 	if verified {
-		a.Store.settleBurnCopy(c, disc.BurnedAt, discGood, made, unreg, prior)
+		a.Store.settleBurnCopy(c, disc.BurnedAt, discGood, made, unreg, copyPath, prior)
 		gone = holds.retire(c) // the disc was read back as the new burn: what it held is gone
 		volumeNote = strings.TrimSpace(volumeNote + " " + gone)
 	} else {
 		if made > 0 {
 			a.Store.moveBurnCopy(c, disc.BurnedAt, made)
 		}
-		volumeNote = strings.TrimSpace(volumeNote + " This burn was not read back, so it is not counted. Set the verify folder in Settings and burn it again.")
+		volumeNote = strings.TrimSpace(volumeNote + " " + burnUncheckedNote)
 		if len(holds) > 0 {
 			volumeNote += " " + holds.heldNotes(c)
 		}
@@ -468,6 +483,22 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	}
 	progress(1.0, "done")
 	return map[string]any{"queue": q.Name, "chunk": c.Name, "status": "DONE", "repair_set": repairSet, "volume_note": volumeNote}, nil
+}
+
+// removeBurnID takes the copy ID file out of staging again, trying for a moment if
+// something holds it. A file that stays is said: the folder then carries the ID of
+// the disc.
+func removeBurnID(idPath string, id fileIdent) string {
+	err := removeMadePath(idPath, id)
+	for i := 0; err != nil && i < 4; i++ {
+		sleepFn(500 * time.Millisecond)
+		err = removeMadePath(idPath, id)
+	}
+	if err == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s could not be removed from %s: %v. That folder now carries this disc's ID, so close what holds the file and delete that one file",
+		copyIDFile, filepath.Dir(idPath), err)
 }
 
 // ResetBurnQueue returns every FAILED disc to PENDING for a retry.

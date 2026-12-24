@@ -5,6 +5,7 @@ package main
 // burn_routes.go — what can be done with one disc of a burn queue.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -15,9 +16,9 @@ func burnRoutes(mux routeRegistrar, app *App) {
 	// new_volume is where it is recorded once it reads good.
 	mux.HandleFunc("POST /api/burnqueues/{id}/discs/{chunk}/check", func(w http.ResponseWriter, r *http.Request) {
 		id, chunk := pathID(r), discChunkID(r)
-		q := app.Store.BurnQueue(id)
-		if q == nil {
-			jsonErr(w, 404, fmt.Errorf("burn queue not found"))
+		q, _, err := app.queuedDisc(id, chunk)
+		if err != nil {
+			jsonErr(w, 404, err)
 			return
 		}
 		b := body(r)
@@ -35,12 +36,20 @@ func burnRoutes(mux routeRegistrar, app *App) {
 	})
 	mux.HandleFunc("POST /api/burnqueues/{id}/discs/{chunk}/again", func(w http.ResponseWriter, r *http.Request) {
 		if err := app.BurnDiscAgain(pathID(r), discChunkID(r)); err != nil {
-			jsonErr(w, 409, err)
+			code := 409
+			if errors.Is(err, errNoBurnDisc) {
+				code = 404
+			}
+			jsonErr(w, code, err)
 			return
 		}
 		jsonOut(w, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/burnqueues/{id}/stop-waiting", func(w http.ResponseWriter, r *http.Request) {
+		if app.Store.BurnQueue(pathID(r)) == nil {
+			jsonErr(w, 404, fmt.Errorf("burn queue not found"))
+			return
+		}
 		jsonOut(w, map[string]any{"stopped": app.StopBurnWait(pathID(r))})
 	})
 }

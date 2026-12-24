@@ -57,17 +57,36 @@ const (
 type discLook struct {
 	found   int
 	why     string // discNotRead: what was seen instead
+	other   bool   // discNotRead: the drive is readable and shows something else
+	tried   bool   // the disc was known by its copy ID and its data was read
+	readErr string // discWrong: what the drive reported, when it could not read all of it
 	payload string
 	id      string
 	hash    string
 	repair  repairCheck
 }
 
+// isStaging is whether dir is, is inside, or holds Obelisk's staging folder or the
+// package's folder in it. What is there is what was to be burned, not a disc.
+func (a *App) isStaging(c *Chunk, dir string) bool {
+	cfg, err := a.LoadConfig()
+	return pathRelated(dir, c.StagedDir) || err == nil && pathRelated(dir, cfg.StagingDir)
+}
+
 // lookAtDisc reads the disc in the drive once. mine says whether a copy ID is the
-// one the disc being looked for carries.
-func lookAtDisc(c *Chunk, vals CopyValues, mount string, mine func(string) bool) discLook {
+// one the disc being looked for carries. reading is called before the data of that
+// disc is read; false stops short of it.
+func (a *App) lookAtDisc(c *Chunk, vals CopyValues, mount string, mine func(string) bool, reading func() bool) discLook {
 	not := func(format string, args ...any) discLook {
 		return discLook{found: discNotRead, why: fmt.Sprintf(format, args...)}
+	}
+	other := func(format string, args ...any) discLook {
+		l := not(format, args...)
+		l.other = true
+		return l
+	}
+	if a.isStaging(c, mount) {
+		return not("%s is where Obelisk stages packages, not a disc; set the verify folder to the disc drive", mount)
 	}
 	entries, err := os.ReadDir(mount)
 	if err != nil {
@@ -84,37 +103,82 @@ func lookAtDisc(c *Chunk, vals CopyValues, mount string, mine func(string) bool)
 		if len(entries) == 0 {
 			return not("%s is empty", mount)
 		}
-		return not("%s does not show this package (another disc, or what the drive held before)", mount)
+		return other("%s does not show this package (another disc, or what the drive held before)", mount)
 	}
 	id, state, err := readCopyIDErr(filepath.Dir(payload))
 	switch {
 	case err != nil:
 		return not("the drive could not read %s: %v", copyIDFile, err)
 	case state != "ok":
-		return not("the disc at %s has no copy ID that can be read", mount)
+		return other("the disc at %s has no copy ID that can be read", mount)
 	case !mine(id):
-		return not("the disc at %s is another disc: its copy ID differs", mount)
+		return other("the disc at %s is another disc: its copy ID differs", mount)
 	}
-	if err = faultFor(payload); err == nil {
-		var h string
-		if h, err = hashFileHex(payload); err == nil {
-			l := discLook{found: discGood, payload: payload, id: id, hash: h}
-			if h != vals.PayloadHash {
-				l.found = discWrong
-			} else if l.repair = checkRepairFiles(c, vals.Sidecars, payload); l.repair.lost() {
-				// A file that only could not be read just now says nothing yet.
-				if len(l.repair.Missing) == 0 && len(l.repair.Damaged) == 0 {
-					return not("the drive could not read the repair files: %s", l.repair.problem())
-				}
-				l.found = discRepairLost
+	if !reading() {
+		return not("waiting for the disc was stopped")
+	}
+	// The disc is the one looked for, so what reading it meets is about that disc.
+	var h string
+	read := decideCheck(checkMeet{File: payload, Root: mount, Read: func() (bool, error) {
+		if e := faultFor(payload); e != nil {
+			return false, e
+		}
+		var e error
+		h, e = hashFileHex(payload)
+		return e == nil && h == vals.PayloadHash, e
+	}})
+	unread := func(format string, args ...any) discLook {
+		l := not(format, args...)
+		l.tried = true
+		return l
+	}
+	l := discLook{found: discGood, tried: true, payload: payload, id: id, hash: h}
+	switch {
+	case read.NotChecked():
+		return unread("the drive could not read the disc: %s", read.SysErr)
+	case read.Failed():
+		l.found, l.readErr = discWrong, read.SysErr
+	default:
+		if l.repair = checkRepairFiles(c, vals.Sidecars, payload); l.repair.lost() {
+			// A file that only could not be read just now says nothing yet.
+			if len(l.repair.Missing) == 0 && len(l.repair.Damaged) == 0 &&
+				!driveCannotRead(vals, filepath.Dir(payload), mount, l.repair.Unread) {
+				return unread("the drive could not read the repair files: %s", l.repair.problem())
 			}
-			if l.found != discGood && !rootAnswers(mount) {
-				return not("the drive stopped answering while the disc was read")
-			}
-			return l
+			l.found = discRepairLost
 		}
 	}
-	return not("the drive could not read the disc: %v", err)
+	if l.found != discGood && !rootAnswers(mount) {
+		return unread("the drive stopped answering while the disc was read")
+	}
+	return l
+}
+
+// driveCannotRead is whether the drive reports an error reading one of these repair
+// files, judged as Verify judges the payload.
+func driveCannotRead(vals CopyValues, dir, mount string, names []string) bool {
+	recorded := repairRecord(vals.Sidecars)
+	for _, name := range names {
+		p := filepath.Join(dir, name)
+		if decideCheck(checkMeet{File: p, Root: mount, Read: func() (bool, error) {
+			if e := faultFor(p); e != nil {
+				return false, e
+			}
+			h, e := hashFileHex(p)
+			return e == nil && strings.EqualFold(h, recorded[name]), e
+		}}).Failed() {
+			return true
+		}
+	}
+	return false
+}
+
+// burnWrongText says a disc was read back and is not what was burned.
+func burnWrongText(l discLook, expected string) string {
+	if l.readErr != "" {
+		return fmt.Sprintf("the drive could not read all of this disc: %s (bad burn; re-burn on a fresh blank)", l.readErr)
+	}
+	return fmt.Sprintf("verify mismatch — disc=%s expected=%s (bad burn; re-burn on a fresh blank)", nonEmpty(l.hash, "no package file"), expected)
 }
 
 // payloadGone is whether the folder is listed and holds none of the package's
@@ -128,59 +192,115 @@ func payloadGone(c *Chunk, dir string) bool {
 	return true
 }
 
-// waitForDisc looks until the disc has been read, the time is up, or stop closes.
-func waitForDisc(c *Chunk, vals CopyValues, mount string, mine func(string) bool, waitFor time.Duration,
-	stop <-chan struct{}, progress func(float64, string)) (l discLook, stopped bool) {
+// waitForDisc looks until the disc has been read, the time is up, or the wait is
+// stopped. A disc is read through once: a read that fails is not tried again here.
+func (a *App) waitForDisc(c *Chunk, vals CopyValues, mount string, mine func(string) bool, waitFor time.Duration,
+	w *burnWait, progress func(float64, string)) (l discLook, stopped bool) {
+	const closeTray = "Close the tray to check this disc"
 	start := time.Now()
+	progress(0.7, closeTray)
 	for {
-		progress(0.7, "Close the tray to check this disc")
-		l = lookAtDisc(c, vals, mount, mine)
-		if l.found != discNotRead || time.Since(start) >= waitFor {
-			return l, false
+		l = a.lookAtDisc(c, vals, mount, mine, func() bool {
+			if !a.burnWaits.startRead(w) {
+				stopped = true
+				return false
+			}
+			progress(0.7, "Reading "+c.Name+" back")
+			return true
+		})
+		if stopped || l.found != discNotRead || l.tried || time.Since(start) >= waitFor {
+			return l, stopped
 		}
-		burnDiscPause(stop)
+		if l.other {
+			progress(0.7, "Take the disc out and put it back in to check it")
+		} else {
+			progress(0.7, closeTray)
+		}
+		burnDiscPause(w.stop)
 		select {
-		case <-stop:
+		case <-w.stop:
 			return l, true
 		default:
 		}
 	}
 }
 
-// burnWaits are the waits for a disc in progress, by queue.
-type burnWaits struct {
-	mu   sync.Mutex
-	stop map[int]chan struct{}
+// burnWait is one wait for a disc. Once the disc is being read it cannot be stopped.
+type burnWait struct {
+	stop    chan struct{}
+	reading bool
 }
 
-func (a *App) beginBurnWait(queueID int) (stop <-chan struct{}, end func()) {
+// burnWaits are the waits for a disc in progress, by queue, and which copy ID each
+// burn of this run wrote over.
+type burnWaits struct {
+	mu        sync.Mutex
+	queue     map[int]*burnWait
+	overwrote map[string]string // new copy ID -> the ID the drive showed before the burn
+}
+
+// startRead marks a wait as reading its disc, unless it was stopped.
+func (b *burnWaits) startRead(w *burnWait) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	select {
+	case <-w.stop:
+		return false
+	default:
+		w.reading = true
+		return true
+	}
+}
+
+// noteOverwrite keeps which disc a burn wrote over, for a later check of the new one.
+func (b *burnWaits) noteOverwrite(copyID, onDisc string) {
+	if onDisc == "" {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.overwrote == nil {
+		b.overwrote = map[string]string{}
+	}
+	b.overwrote[copyID] = onDisc
+}
+
+func (b *burnWaits) over(copyID string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.overwrote[copyID]
+}
+
+func (a *App) beginBurnWait(queueID int) (w *burnWait, end func()) {
 	a.burnWaits.mu.Lock()
 	defer a.burnWaits.mu.Unlock()
-	if a.burnWaits.stop == nil {
-		a.burnWaits.stop = map[int]chan struct{}{}
+	if a.burnWaits.queue == nil {
+		a.burnWaits.queue = map[int]*burnWait{}
 	}
-	ch := make(chan struct{})
-	a.burnWaits.stop[queueID] = ch
-	return ch, func() {
+	w = &burnWait{stop: make(chan struct{})}
+	a.burnWaits.queue[queueID] = w
+	return w, func() {
 		a.burnWaits.mu.Lock()
 		defer a.burnWaits.mu.Unlock()
-		if a.burnWaits.stop[queueID] == ch {
-			delete(a.burnWaits.stop, queueID)
+		if a.burnWaits.queue[queueID] == w {
+			delete(a.burnWaits.queue, queueID)
 		}
 	}
 }
 
-// StopBurnWait stops waiting for a queue's disc, and says whether one was waited
-// for. The disc stays burned and not read back.
+// StopBurnWait stops waiting for a queue's disc, and says whether it did: not when
+// nothing waits, nor once the disc is being read. The disc stays burned and not
+// read back.
 func (a *App) StopBurnWait(queueID int) bool {
 	a.burnWaits.mu.Lock()
 	defer a.burnWaits.mu.Unlock()
-	ch, ok := a.burnWaits.stop[queueID]
-	if ok {
-		close(ch)
-		delete(a.burnWaits.stop, queueID)
+	w, ok := a.burnWaits.queue[queueID]
+	if !ok || w.reading {
+		return false
 	}
-	return ok
+	close(w.stop)
+	delete(a.burnWaits.queue, queueID)
+	return true
 }
 
 // setBurnDisc changes a queued disc and saves it.
@@ -227,19 +347,37 @@ func (s *Store) copyIDKnown(id string) bool {
 	return false
 }
 
-// resolveUnreadDiscs marks done each disc of this package waiting to be read whose
-// copy another check has since verified (Verify a medium).
+// burnUncheckedNote is what a disc burned with no verify folder says.
+const burnUncheckedNote = "This burn was not read back, so it is not counted. Set the verify folder in Settings and burn it again. " +
+	"Or, to keep this disc: set the verify folder, then check this disc."
+
+// resolveUnreadDiscs settles each queued disc of this package that another check has
+// since read (Verify a medium): one waiting to be read is done, or wrong.
 func (s *Store) resolveUnreadDiscs(c *Chunk) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	changed := false
 	for _, q := range s.c.BurnQueues {
 		for _, d := range q.Discs {
-			if d.ChunkID != c.ID || d.Status != discUnread {
+			if d.ChunkID != c.ID || (d.Status != discUnread && d.Status != "DONE") {
 				continue
 			}
-			if i := burnCopyIndexLocked(c, d.BurnedAt); i >= 0 && c.Copies[i].VerifyOK != nil && *c.Copies[i].VerifyOK {
+			i := burnCopyIndexLocked(c, d.BurnedAt)
+			if i < 0 || c.Copies[i].VerifyOK == nil {
+				continue
+			}
+			cp := c.Copies[i]
+			switch {
+			case d.Status == discUnread && *cp.VerifyOK:
 				d.Status, d.Detail, changed = "DONE", "", true
+			case d.Status == discUnread:
+				d.Status, changed = "FAILED", true
+				d.Detail = "this disc was read back and does not match what was burned (bad burn; re-burn on a fresh blank)"
+				if cp.repairFilesLost() {
+					d.Detail = "this disc was read back and its repair files (par2) are not whole, so it does not count. Re-burn on a fresh blank."
+				}
+			case *cp.VerifyOK && strings.Contains(d.Detail, burnUncheckedNote):
+				d.Detail, changed = strings.TrimSpace(strings.Replace(d.Detail, burnUncheckedNote, "", 1)), true
 			}
 		}
 	}
@@ -263,15 +401,17 @@ func unreadAfterRestart(d *BurnDisc) bool {
 // checkableFailure is whether a failed disc may be one an earlier version marked
 // failed only because it read the drive before the disc was back.
 func checkableFailure(d *BurnDisc) bool {
-	return d.Status == "FAILED" && d.BurnedAt == nil &&
-		(strings.HasPrefix(d.Detail, "burned disc unreadable") || strings.HasPrefix(d.Detail, "the disc read back is not the one"))
+	return d.Status == "FAILED" && d.BurnedAt == nil && slices.ContainsFunc(
+		[]string{"burned disc unreadable", "cannot hash burned payload", "the disc read back is not the one"},
+		func(p string) bool { return strings.HasPrefix(d.Detail, p) })
 }
 
 // BurnDiscView is a queued disc with what it came to.
 type BurnDiscView struct {
 	BurnDisc
 	// Result is pending, burning, verified, burned_unchecked (no verify folder),
-	// done (no record to tell which), not_read, wrong or burn_failed.
+	// check_failed (a later check of the disc failed), done (no record to tell which),
+	// not_read, wrong or burn_failed.
 	Result   string `json:"result"`
 	CanCheck bool   `json:"can_check"`
 }
@@ -325,9 +465,12 @@ func (a *App) BurnQueueViews() []BurnQueueView {
 					if i := burnCopyIndexLocked(c, d.BurnedAt); i >= 0 {
 						switch ok := c.Copies[i].VerifyOK; {
 						case ok == nil:
-							dv.Result = "burned_unchecked"
+							dv.Result, dv.CanCheck = "burned_unchecked", true
 						case *ok:
 							dv.Result = "verified"
+						default:
+							dv.Result = "check_failed"
+							dv.Detail = "A later check of this disc failed, so it no longer counts as a copy. Burn the package again on a new blank."
 						}
 					}
 				}
@@ -339,18 +482,21 @@ func (a *App) BurnQueueViews() []BurnQueueView {
 	return out
 }
 
+// errNoBurnDisc is a queue, or a package in it, that does not exist.
+var errNoBurnDisc = errors.New("no such queued disc")
+
 // queuedDisc finds a queue's disc of one package.
 func (a *App) queuedDisc(queueID, chunkID int) (*BurnQueue, *BurnDisc, error) {
 	q := a.Store.BurnQueue(queueID)
 	if q == nil {
-		return nil, nil, fmt.Errorf("burn queue %d not found", queueID)
+		return nil, nil, fmt.Errorf("burn queue %d not found: %w", queueID, errNoBurnDisc)
 	}
 	for _, d := range q.Discs {
 		if d.ChunkID == chunkID {
 			return q, d, nil
 		}
 	}
-	return nil, nil, fmt.Errorf("no disc of package %d in %q", chunkID, q.Name)
+	return nil, nil, fmt.Errorf("no disc of package %d in %q: %w", chunkID, q.Name, errNoBurnDisc)
 }
 
 func (a *App) claimQueue(q *BurnQueue) (func(), error) {
@@ -358,7 +504,7 @@ func (a *App) claimQueue(q *BurnQueue) (func(), error) {
 }
 
 // BurnDiscAgain puts a disc that was not read back in line for a new blank, for one
-// that never reads. Its copy stays on record, unverified.
+// that never reads. That disc is given up, so its copy becomes history.
 func (a *App) BurnDiscAgain(queueID, chunkID int) error {
 	q, d, err := a.queuedDisc(queueID, chunkID)
 	if err != nil {
@@ -369,15 +515,16 @@ func (a *App) BurnDiscAgain(queueID, chunkID int) error {
 		return err
 	}
 	defer release()
-	if d.Status != discUnread {
-		return fmt.Errorf("only a disc that has not been read back can be set to burn again")
+	c := a.Store.Chunk(chunkID)
+	if err := a.Store.setUnreadToBurnAgain(c, d); err != nil {
+		return err
 	}
-	a.Store.mu.Lock()
-	d.Status, d.Detail, d.BurnedAt = "PENDING", "set to burn again", nil
-	err = a.Store.save()
-	a.Store.mu.Unlock()
+	if c != nil {
+		a.refreshChunkStatus(c)
+		a.Store.UpdateChunk(c)
+	}
 	a.Store.Log("burnqueue", fmt.Sprintf("%s: a disc not read back was set to burn again", q.Name))
-	return err
+	return nil
 }
 
 // CheckBurnDisc reads a disc that was burned and not read back, and counts it when
@@ -405,12 +552,18 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 	}
 	defer release()
 	legacy := checkableFailure(d)
-	if d.Status != discUnread && !legacy {
-		return nil, fmt.Errorf("this disc is not waiting to be read")
-	}
 	c := a.Store.Chunk(chunkID)
 	if c == nil {
 		return nil, fmt.Errorf("package %d not found", chunkID)
+	}
+	// A disc burned with no verify folder is done, and its copy was never read.
+	unchecked := false
+	if d.Status == "DONE" {
+		cp, ok := a.Store.burnCopy(c, d.BurnedAt)
+		unchecked = ok && cp.VerifyOK == nil
+	}
+	if d.Status != discUnread && !legacy && !unchecked {
+		return nil, fmt.Errorf("this disc is not waiting to be read")
 	}
 	releasePackage, err := a.Store.claimWork(packageWorkKey(c.ID), fmt.Sprintf("package %s is being built, written or burned; wait for that job to finish", c.Name))
 	if err != nil {
@@ -420,6 +573,7 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 
 	var vals CopyValues
 	var mine func(string) bool
+	prior := priorBuild{NotAPlace: true}
 	if legacy { // an earlier version kept no ID: any this catalog does not know
 		vals = unidentifiedValues(c)
 		mine = func(id string) bool { return !a.Store.copyIDKnown(id) }
@@ -428,16 +582,22 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 		if !ok {
 			return nil, fmt.Errorf("the record of this burn is no longer current, so the disc cannot be matched to it. Verify it from the package, or burn it again")
 		}
+		at := CopyAt{Path: mount, Serial: driveSerialAt(mount), Partition: partitionIDAt(mount)}
+		if err := a.Store.burnCheckRefusal(c, d.BurnedAt, at); err != nil {
+			return nil, err
+		}
 		vals = c.valuesOf(&cp)
 		mine = func(id string) bool { return id == cp.CopyID }
+		prior.CopyID = a.burnWaits.over(cp.CopyID)
 	}
-	stop, end := a.beginBurnWait(q.ID)
+	w, end := a.beginBurnWait(q.ID)
 	defer end()
-	l, _ := waitForDisc(c, vals, mount, mine, burnCheckWaitFor, stop, progress)
+	l, _ := a.waitForDisc(c, vals, mount, mine, burnCheckWaitFor, w, progress)
+	end()
 
 	if l.found == discNotRead {
 		msg := fmt.Sprintf("This disc has not been read back: %s. It does not count as a copy until it is. Put the disc of %s in the drive, close the tray and check again.", l.why, c.Name)
-		if !legacy { // an earlier failure keeps the reason that lets it be checked
+		if d.Status == discUnread { // any other keeps what it says, which lets it be checked
 			a.Store.setBurnDisc(d, discUnread, msg)
 		}
 		return nil, errors.New(msg)
@@ -475,7 +635,8 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 		if on == 0 {
 			on = unreg
 		}
-		a.Store.recordWrittenCopy(c, on, mount, true, false, l.id, priorBuild{NotAPlace: true})
+		a.Store.recordWrittenCopy(c, on, mount, true, false, l.id, prior)
+		a.Store.retireFailedBurnCopy(c, unreg, mount)
 		a.Store.mu.Lock()
 		for i := range c.Copies {
 			if c.Copies[i].CopyID == l.id && c.Copies[i].WrittenAt != nil {
@@ -485,14 +646,14 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 		}
 		a.Store.mu.Unlock()
 	} else {
-		a.Store.settleBurnCopy(c, d.BurnedAt, l.found, volID, unreg, priorBuild{NotAPlace: true})
+		a.Store.settleBurnCopy(c, d.BurnedAt, l.found, volID, unreg, mount, prior)
 	}
 	a.refreshChunkStatus(c)
 	a.Store.UpdateChunk(c)
 
 	switch l.found {
 	case discWrong:
-		msg := fmt.Sprintf("verify mismatch — disc=%s expected=%s (bad burn; re-burn on a fresh blank)", nonEmpty(l.hash, "no package file"), vals.PayloadHash)
+		msg := burnWrongText(l, vals.PayloadHash)
 		a.Store.setBurnDisc(d, "FAILED", msg)
 		return nil, errors.New(msg)
 	case discRepairLost:
