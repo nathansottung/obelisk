@@ -28,6 +28,27 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
   - A copy adopted from a folder or a medium can now credit a file of the same archive that holds its bytes, even if the adoption did not name that file.
   - The first "Back up changes" run copies files that were wrongly skipped: a changed file whose bytes matched another file's, and a new file with the same bytes as one on the drive. "Everything not yet on this volume" now goes by path, so each such file is copied to its own path; a renamed file counts as protected but is copied again to its new path.
   - Older versions stay listed, with where they are.
+- **A copy is checked against its volume's drive.** Writing to a folder on another drive is refused. A drive that cannot be identified is asked about, and its copy shows "drive not confirmed". The same rules apply to a package write, Mirror, Back up changes, Adopt, docking a drive, running a plan and a burn.
+  - Such a copy counts as a copy, but not as offsite or a second kind of media, until the drive is confirmed. A file that relies on it may show PARTIAL.
+  - **Copies you already have.** Older versions did not record a drive for many volumes. On the first start, every copy on such a volume (except discs and tapes) is marked "drive not confirmed". Nothing is deleted or moved.
+  - **To confirm a drive holding packages only:**
+    1. Plug in the drive, with the drive letter or mount path it had when the copies were written if you can.
+    2. Open **Packages**, choose **Verify a medium…** and pick the folder on that drive that holds the package folders. Run it again for each other folder that holds some.
+    3. When every copy on the volume is found on that drive at its recorded place, Obelisk records the drive on the volume, says which drive it recorded, and removes the label from each copy that reads correctly. If the label stays, use the steps below.
+  - **To confirm a drive holding a mirror, or when the label stays:**
+    1. Plug in the drive.
+    2. Open **Volumes**, choose the volume, then **Detect drive identity…** and pick a folder on the drive. Obelisk refuses the system disk and a drive already recorded on another volume, and says when it recorded nothing.
+    3. Check the copies on that drive: for a mirror, **Re-verify mirror…** on the volume page at level B (leave the path blank if the drive is where it was when the mirror was written, else type the mirror's folder); for packages, **Verify a medium…**. The label goes away for each copy that reads correctly.
+  - **A drive that gives a partition ID but no serial number** is recorded by **Detect drive identity…** only when every copy on the volume is found on it at its recorded place, so plug it in with the drive letter or mount path it had.
+  - **A spanned set on hard drives** keeps the label: a check does not remove it. It goes when the whole set is written again, which Obelisk does only after **Refill staging**, offered when the package's staging is missing or damaged. If the package's staging is intact, there is currently no way to remove the label. A mirror of the same source folders on another drive is a copy that can be confirmed.
+  - A drive that reports neither a serial number nor a partition ID cannot be confirmed: the label stays.
+  - **The wrong drive on record?** If you went on with another drive plugged in, a check can record that drive for the volume, and the right drive is then refused.
+    1. Plug in the right drive.
+    2. Open **Volumes**, choose the volume, then **Detect drive identity…** and pick a folder on the drive.
+    3. Obelisk names the recorded drive and this one, and asks. Choose **OK** to replace it. It asks the same way when it can't tell whether the two are one drive.
+    4. Every mirror on the volume is now labelled "drive not confirmed", and so is any copy not found on the drive by its copy ID. Check them on the drive as in the steps above; a full (level B) check removes the label. A spanned set that was labelled here follows the spanned rule above.
+  - A volume without a drive identity is asked about on its next write.
+  - The catalog format changes (`catalog.json` schema 10, database schema 3). Older builds will not write it.
 
 | Item | Phase | Status | PR or issue | Updated |
 |---|---|---|---|---|
@@ -76,6 +97,7 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
 | Dogfood guide, and the first laptop results | Coverage | Merged | [#79](https://github.com/nathansottung/obelisk/pull/79), [#87](https://github.com/nathansottung/obelisk/pull/87) | 2026-12-20 |
 | Pages after the first dogfood run: Setup leads to the next step, Plan offers plugged-in drives, Write knows flash drives and SSDs, par2 progress in Jobs, search first in Archives, the system folder picker, one set of words, dialogs that fit a small window | Coverage | Merged | [#88](https://github.com/nathansottung/obelisk/pull/88), [#92](https://github.com/nathansottung/obelisk/pull/92), [#93](https://github.com/nathansottung/obelisk/pull/93), [#91](https://github.com/nathansottung/obelisk/pull/91), [#89](https://github.com/nathansottung/obelisk/pull/89), [#90](https://github.com/nathansottung/obelisk/pull/90), [#94](https://github.com/nathansottung/obelisk/pull/94), [#95](https://github.com/nathansottung/obelisk/pull/95) | 2026-12-21 |
 | Do not require a last percentage from par2 in the progress test | Platform | In review | [#97](https://github.com/nathansottung/obelisk/pull/97) | 2026-12-21 |
+| A copy is recorded on a volume only when the folder is on its drive; a drive that cannot be identified is asked about, and its copy (and each older copy no drive can confirm) does not count as offsite or a second kind of media until confirmed | Safety | In review | [#132](https://github.com/nathansottung/obelisk/pull/132) | 2026-12-24 |
 | Wording: the README, handbook and a few screen texts say only what the program does today; the missing screenshot embeds are removed; the known issues list is extended | Safety | Merged | [#127](https://github.com/nathansottung/obelisk/pull/127) | 2026-12-23 |
 | Copy credit by content: a copy counts for a file only when it holds the file's current bytes; restore and search find a renamed file's copies in a package; Back up changes, with Everything not yet on this volume, picks files by path | Safety | Merged | [#128](https://github.com/nathansottung/obelisk/pull/128) | 2026-12-23 |
 | Discs: a burn waits for the disc before reading it; a disc not read back is kept unverified, not failed, and can be checked later; only a disc that was read can be wrong; the default burn command no longer ejects. The Burn tab is not changed yet | Safety | In review | #137 | 2026-12-24 |

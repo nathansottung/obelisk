@@ -43,6 +43,8 @@ type ExportLocation struct {
 	// check is not a date it was verified.
 	CheckFailed   bool       `json:"check_failed,omitempty"`
 	CheckFailedAt *time.Time `json:"check_failed_at,omitempty"`
+	// DriveUnconfirmed says Obelisk could not check which drive the copy is on.
+	DriveUnconfirmed bool `json:"drive_unconfirmed,omitempty"`
 }
 
 type ExportFile struct {
@@ -202,7 +204,7 @@ func (a *App) fileExportLocations() (map[int][]ExportLocation, error) {
 				continue
 			}
 			v := vols[cp.VolumeID]
-			base := ExportLocation{LastVerified: copyPassedAt(&cp)}
+			base := ExportLocation{LastVerified: copyPassedAt(&cp), DriveUnconfirmed: cp.DriveUnconfirmed}
 			if at, failed := copyFailedAt(&cp); failed {
 				base.CheckFailed = true
 				if !at.IsZero() {
@@ -444,8 +446,9 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 	// Content-addressed copies: one mirror chunk per volume, listing the files that
 	// volume holds — so search/locations show the same homes.
 	type volRefs struct {
-		vol  *Volume
-		refs []ChunkFileRef
+		vol         *Volume
+		refs        []ChunkFileRef
+		unconfirmed bool // a location here was "drive not confirmed"
 	}
 	byVol, listedOnly := map[string]*volRefs{}, map[string]*volRefs{}
 	credited, uncredited := 0, 0
@@ -474,12 +477,20 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 				vr = &volRefs{vol: v}
 				into[key] = vr
 			}
+			vr.unconfirmed = vr.unconfirmed || l.DriveUnconfirmed
 			vr.refs = append(vr.refs, ChunkFileRef{FileID: ids[i], RelPath: nonEmpty(l.Path, f.RelPath), SizeBytes: f.Size, Hash: f.Hash})
 		}
 	}
 	for _, vr := range byVol {
 		sort.Slice(vr.refs, func(i, j int) bool { return vr.refs[i].RelPath < vr.refs[j].RelPath })
-		if _, err := a.upsertMirrorChunk(coll.ID, vr.vol, "(imported)", vr.refs, "mirror"); err != nil {
+		var mark *bool // an import keeps the mark
+		// An export from an older version carries no mark, so a volume whose drive
+		// nothing can show gets it here.
+		vr.unconfirmed = vr.unconfirmed || cannotConfirm(vr.vol)
+		if vr.unconfirmed {
+			mark = &vr.unconfirmed
+		}
+		if _, err := a.upsertMirrorChunkMark(coll.ID, vr.vol, "", "(imported)", vr.refs, "mirror", nil, mark); err != nil {
 			return nil, err
 		}
 	}
@@ -488,6 +499,9 @@ func (a *App) ImportStructure(exp StructureExport) (res map[string]any, err erro
 		c, err := a.upsertMirrorChunkAt(coll.ID, vr.vol, importedUnverifiedRoot, "(imported)", vr.refs, "mirror", nil)
 		if err != nil {
 			return nil, err
+		}
+		if vr.unconfirmed || cannotConfirm(vr.vol) {
+			a.Store.SetCopyDriveMark(c, vr.vol.ID, "(imported)", true)
 		}
 		a.Store.ClearCopyCredits(c)
 		a.refreshChunkStatus(c)

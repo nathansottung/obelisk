@@ -687,7 +687,7 @@ func addCopies[K comparable](m map[K]map[string]physCopy, k K, pcs map[string]ph
 		m[k] = dst
 	}
 	for sig, pc := range pcs {
-		dst[sig] = pc
+		putCopy(dst, sig, pc)
 	}
 }
 
@@ -729,7 +729,7 @@ func (fc *fileCredits) of(f *File) map[string]physCopy {
 	m := map[string]physCopy{}
 	for _, p := range parts {
 		for sig, pc := range p {
-			m[sig] = pc
+			putCopy(m, sig, pc)
 		}
 	}
 	return m
@@ -875,7 +875,7 @@ func (s *Store) packageProtection(collectionID int) packageJudgement {
 		if ch.Mirror {
 			mirrors = true
 			for k, v := range pcs {
-				union[k] = v
+				putCopy(union, k, v)
 			}
 			continue
 		}
@@ -899,21 +899,31 @@ func profileMissing(prof *Profile, d fileDims) (why string, addsCopy, overdueOnl
 		return "", false, false
 	}
 	var m []string
+	hiddenKinds, hiddenOffsite := d.driveHides(prof)
+	// gap names a shortfall. It takes another copy unless confirming a drive fills it.
+	gap := false
+	short := func(what string, hidden bool, confirmed, required int) {
+		if hidden {
+			what += " (drive not confirmed)"
+		}
+		m = append(m, what)
+		gap = true
+		if !hidden || confirmed < required {
+			addsCopy = true
+		}
+	}
 	if d.copies < prof.RequiredCopies {
-		m = append(m, "more checked copies")
-		addsCopy = true
+		short("more checked copies", false, 0, 0)
 	}
 	if d.kinds < prof.RequiredDistinctMediaKinds {
+		what := "another kind of media"
 		if d.kinds+1 == 2 {
-			m = append(m, "a second kind of media")
-		} else {
-			m = append(m, "another kind of media")
+			what = "a second kind of media"
 		}
-		addsCopy = true
+		short(what, hiddenKinds, d.kindsConfirmed, prof.RequiredDistinctMediaKinds)
 	}
 	if d.offsite < prof.RequiredOffsiteCopies {
-		m = append(m, "an offsite copy")
-		addsCopy = true
+		short("an offsite copy", hiddenOffsite, d.offsiteConfirmed, prof.RequiredOffsiteCopies)
 	}
 	if d.disallowed {
 		m = append(m, "one copy is on media the profile does not allow")
@@ -921,7 +931,7 @@ func profileMissing(prof *Profile, d fileDims) (why string, addsCopy, overdueOnl
 	if d.stale {
 		m = append(m, "a re-check, because a check is overdue")
 	}
-	overdueOnly = d.stale && !d.disallowed && !addsCopy
+	overdueOnly = d.stale && !d.disallowed && !gap
 	return strings.Join(m, ", "), addsCopy, overdueOnly
 }
 
@@ -980,6 +990,18 @@ func (s *Store) recordUnreadBurn(c *Chunk, d *BurnDisc, volumeID int, path, copy
 	return s.saveNowLocked()
 }
 
+// dropBurnCopy takes back the record of a burn whose disc turned out not to be in the
+// folder it was read in. The disc is a new blank's job, so it loses its burn time.
+func (s *Store) dropBurnCopy(c *Chunk, d *BurnDisc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := burnCopyIndexLocked(c, d.BurnedAt); i >= 0 {
+		c.Copies = slices.Delete(c.Copies, i, i+1)
+	}
+	d.BurnedAt = nil
+	_ = s.save()
+}
+
 // settleBurnCopy records on a burn's copy what reading its disc found. A good disc
 // is verified, on volumeID when one is given, and replaces the copy whose ID the
 // drive showed before the burn. A good one is not recorded, and false returned, when
@@ -1002,6 +1024,7 @@ func (s *Store) settleBurnCopy(c *Chunk, burnedAt *time.Time, found, volumeID, u
 	switch found {
 	case discGood:
 		cp.Path = path // where it was read, if the verify folder has been set since
+		cp.DriveUnconfirmed = prior.DriveUnconfirmed
 		if volumeID > 0 {
 			cp.VolumeID = volumeID
 		}

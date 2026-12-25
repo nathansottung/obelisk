@@ -440,6 +440,11 @@ type Copy struct {
 	// medium from the one set aside wherever each is mounted later.
 	ConflictRecorded *CopyLocation `json:"conflict_recorded,omitempty"`
 	Kept             *CopyLocation `json:"kept,omitempty"`
+	// DriveUnconfirmed: the copy was written to a drive that could not be told apart
+	// from other drives (it reports no serial, or the volume had none on record), and
+	// the person confirmed it. Credit counts as for any copy; screens add "drive not
+	// confirmed". Cleared when a check reads the copy's ID on a drive that matches.
+	DriveUnconfirmed bool `json:"drive_unconfirmed,omitempty"`
 }
 
 // BuildVerified is the build-time attestation that the package faithfully
@@ -968,7 +973,7 @@ func (r *DriftReport) Changes() int {
 // Evolving the schema is governed by hard rules in docs/CONTRIBUTING.md
 // ("Schema versioning"): persisted fields are append-only, removal needs a
 // migration + a major bump, and every field must tolerate being absent.
-const currentSchemaVersion = 9
+const currentSchemaVersion = 10
 
 // schemaMigration transforms the in-memory catalog UP TO the version named by To.
 // Each MUST be idempotent (safe to run twice) and is applied in ascending To order.
@@ -1028,6 +1033,42 @@ var schemaMigrations = []schemaMigration{
 	// its own values is left alone. A copy written before copy IDs keeps its
 	// last-verified date but loses its credit until a full check identifies it.
 	{To: 9, Fn: migrateCopyValuesV9},
+	// 9 → 10: a copy may carry the mark "drive not confirmed" (Copy.drive_unconfirmed): it
+	// was written to a drive that could not be told apart from other drives. Additive and
+	// absent-tolerant; the bump makes an older build refuse to write (it would drop the
+	// mark). A current copy already on record on a drive volume with no identity cannot
+	// be confirmed, so it takes the mark (catalog database: applyCatalogDBV3).
+	{To: 10, Fn: migrateDriveMarkV10},
+}
+
+// migrateDriveMarkV10 marks each current copy recorded on a drive volume with no drive
+// identity: nothing shows it is on that drive.
+func migrateDriveMarkV10(c *catalog) {
+	unsure := map[int]bool{}
+	for _, v := range c.Volumes {
+		unsure[v.ID] = cannotConfirm(v)
+	}
+	for _, ch := range c.Chunks {
+		for i := range ch.Copies {
+			if cp := &ch.Copies[i]; !cp.Superseded && copyOnAny(cp.VolumeID, cp.Segments, unsure) {
+				cp.DriveUnconfirmed = true
+			}
+		}
+	}
+}
+
+// copyOnAny reports whether a copy sits on one of the volumes in set: a spanned set on
+// its tapes' volumes, any other copy on its own.
+func copyOnAny(volumeID int, segs []Segment, set map[int]bool) bool {
+	if len(segs) == 0 {
+		return set[volumeID]
+	}
+	for _, sg := range segs {
+		if set[sg.VolumeID] {
+			return true
+		}
+	}
+	return false
 }
 
 // migrateCopyValuesV9 gives each copy that has none its package's current key,
@@ -2811,6 +2852,9 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 				if at, failed := copyFailedAt(&cp); failed {
 					e["check_failed"], e["check_failed_at"] = true, timePtr(at)
 				}
+				if cp.DriveUnconfirmed {
+					e["drive_unconfirmed"] = true
+				}
 				if v := vol[cp.VolumeID]; v != nil {
 					e["volume_label"], e["location"], e["kind"], e["barcode"] = v.Label, v.Location, v.Kind, v.Barcode
 				}
@@ -2824,7 +2868,7 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 			if len(copies) == 0 && len(retired) > 0 {
 				row["retired_copies"] = retired
 			}
-			row["verified_copies"] = ch.VerifiedCopyCount()
+			row["verified_copies"] = ch.verifiedPlaces(vol)
 		}
 		out = append(out, row)
 		if len(out) >= limit {
@@ -3080,7 +3124,7 @@ func (s *Store) VolumesWithSerial(serial string) int {
 //
 // Anything else, including two volumes that could fit, matches none.
 func (s *Store) VolumeByIdentity(serial, partition string) *Volume {
-	serial, partition = strings.TrimSpace(serial), strings.TrimSpace(partition)
+	serial, partition = usableSerial(serial), strings.TrimSpace(partition)
 	if serial == "" && partition == "" {
 		return nil
 	}
@@ -3088,7 +3132,7 @@ func (s *Store) VolumeByIdentity(serial, partition string) *Volume {
 	defer s.mu.Unlock()
 	var sameSerial, samePart, unpartitioned []*Volume
 	for _, v := range s.c.Volumes {
-		vs := strings.TrimSpace(v.Serial)
+		vs := usableSerial(v.Serial)
 		same, known := partitionCompare(v.PartitionID, partition)
 		if known && same {
 			if serial == "" || vs == "" || strings.EqualFold(vs, serial) {
@@ -3121,6 +3165,18 @@ func (s *Store) VolumeByIdentity(serial, partition string) *Volume {
 }
 
 func (s *Store) UpdateVolume(v *Volume) { s.mu.Lock(); defer s.mu.Unlock(); _ = s.save() }
+
+// SetVolumeIdentity writes the drive identity fields of from into v and nothing else,
+// so a change made to v while the drive was read stays. It is on disk when it returns.
+func (s *Store) SetVolumeIdentity(v *Volume, from Volume) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.heldLocked(); err != nil {
+		return err
+	}
+	v.Serial, v.PartitionID, v.Model, v.DeviceSize, v.DeviceNote, v.DeviceAt = from.Serial, from.PartitionID, from.Model, from.DeviceSize, from.DeviceNote, from.DeviceAt
+	return s.saveNowLocked()
+}
 
 // ---- locations ---------------------------------------------------------
 
@@ -3774,6 +3830,12 @@ func (s *Store) NextBarcode(prefix string) string {
 //
 // A superseded copy is always left untouched as history.
 func (s *Store) RecordCopy(c *Chunk, volumeID int, path string, verifiedOK bool) {
+	s.RecordCopyMark(c, volumeID, path, verifiedOK, nil)
+}
+
+// RecordCopyMark is RecordCopy that also sets "drive not confirmed" on the copy it records,
+// in the same save; nil leaves the mark as it is.
+func (s *Store) RecordCopyMark(c *Chunk, volumeID int, path string, verifiedOK bool, unconfirmed *bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
@@ -3804,11 +3866,17 @@ func (s *Store) RecordCopy(c *Chunk, volumeID int, path string, verifiedOK bool)
 	if same >= 0 {
 		cp := &c.Copies[same]
 		cp.Path, cp.LastVerifiedAt, cp.VerifyOK, cp.Repairable = path, &now, &ok, false
+		if unconfirmed != nil {
+			cp.DriveUnconfirmed = *unconfirmed
+		}
 		c.stampCopy(cp)
 		_ = s.save()
 		return
 	}
 	fresh := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, LastVerifiedAt: &now, VerifyOK: &ok}
+	if unconfirmed != nil {
+		fresh.DriveUnconfirmed = *unconfirmed
+	}
 	c.stampCopy(&fresh)
 	c.Copies = append(c.Copies, fresh)
 	_ = s.save()
@@ -3847,6 +3915,11 @@ type CopyAt struct {
 	// Unproven is why a payload that matches the catalog still earns no credit: an
 	// adopted one that nothing recorded when it was made can prove.
 	Unproven string
+	// SystemDisk says the drive read is the system disk or a source disk. LearnVolume is
+	// the volume with no drive identity whose every current copy was found, by copy ID,
+	// on the drive read: the check may record that drive on it (checkFacts).
+	SystemDisk  bool
+	LearnVolume int
 }
 
 // CreditCopyCheck records a check's result on the copy it read, and only that
@@ -3875,6 +3948,7 @@ func (s *Store) CreditCopyCheck(c *Chunk, at CopyAt, ok bool, level string) int 
 	now := time.Now().UTC()
 	for _, i := range fit {
 		v, lvl := ok, level
+		s.judgeCheckedCopyLocked(&c.Copies[i], at, ok && level == "B")
 		c.Copies[i].LastCheckAt, c.Copies[i].LastCheckLevel, c.Copies[i].LastCheckOK = &now, lvl, &v
 		switch {
 		case level == "B":
@@ -3901,12 +3975,8 @@ func (s *Store) copiesReadLocked(c *Chunk, at CopyAt) (fit []int, moved bool, un
 	for _, v := range s.c.Volumes {
 		serialOf[v.ID], partOf[v.ID] = v.Serial, v.PartitionID
 	}
-	// Credits never cross partitions: a copy on a volume whose recorded
-	// partition is known to differ from the one read is never credited.
-	otherPartition := func(volID int) bool {
-		same, known := partitionCompare(partOf[volID], at.Partition)
-		return known && !same
-	}
+	// Credits never cross drives: a copy on a volume whose drive differs from the one
+	// read (compareIdentity) is never credited.
 	vols := map[int]bool{}
 	for i := range c.Copies {
 		cp := c.Copies[i]
@@ -3919,10 +3989,7 @@ func (s *Store) copiesReadLocked(c *Chunk, at CopyAt) (fit []int, moved bool, un
 		if at.VolumeID > 0 && cp.VolumeID != at.VolumeID {
 			continue
 		}
-		if vs := serialOf[cp.VolumeID]; at.Serial != "" && vs != "" && !strings.EqualFold(vs, at.Serial) {
-			continue
-		}
-		if otherPartition(cp.VolumeID) {
+		if d, _ := compareIdentity(serialOf[cp.VolumeID], partOf[cp.VolumeID], at.Serial, at.Partition); d == driveDiffers {
 			continue
 		}
 		fit = append(fit, i)

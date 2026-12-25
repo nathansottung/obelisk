@@ -335,6 +335,12 @@ func (a *App) mirrorAdopt(ds *DockSession, mountPath string, vol *Volume, mode s
 		return nil, err
 	}
 
+	// The drive must stay the one the volume is, from before the read to the record.
+	driveRead := readDrive(mountPath)
+	if driveRead.known() && volumeKnown(vol) && compareDrive(vol, driveRead) == driveDiffers {
+		return nil, wrongDrive(vol, nil, false)
+	}
+
 	// Content index from the selected archives, by SHA-256: the hash every drive
 	// file is read for in full, and the one that counts a copy.
 	currentByHash := map[string][]*File{} // current source file(s) by SHA-256
@@ -531,7 +537,17 @@ func (a *App) mirrorAdopt(ds *DockSession, mountPath string, vol *Volume, mode s
 		}
 		sort.Slice(refs, func(i, j int) bool { return refs[i].RelPath < refs[j].RelPath })
 		sort.Slice(unknown, func(i, j int) bool { return unknown[i].RelPath < unknown[j].RelPath })
-		c, err := a.upsertMirrorChunkAt(aid, vol, "", mountPath, refs, mode, &unknown)
+		// A drive that cannot be told from others leaves the copy "drive not
+		// confirmed". A drive read in full that matches clears it.
+		unsure := a.dockDriveUnsure(vol, driveRead) || onSystemOrSource(driveRead, a.allSources())
+		mark := &unsure
+		if !unsure && snap.Scan == ScanPartial {
+			mark = nil
+		}
+		if !sameRead(driveRead, readDrive(mountPath)) {
+			return nil, fmt.Errorf("the drive at %s changed while it was being read, so no copy was recorded. Plug in %s and ingest it again", mountPath, vol.Label)
+		}
+		c, err := a.upsertMirrorChunkMark(aid, vol, "", mountPath, refs, mode, &unknown, mark)
 		if err != nil {
 			return nil, err
 		}
@@ -788,6 +804,12 @@ func (a *App) upsertMirrorChunk(archiveID int, vol *Volume, mountPath string, re
 //
 // unknown, unless nil, replaces the record's unknown files in the same save.
 func (a *App) upsertMirrorChunkAt(archiveID int, vol *Volume, root, mountPath string, refs []ChunkFileRef, mode string, unknown *[]ChunkFileRef) (*Chunk, error) {
+	return a.upsertMirrorChunkMark(archiveID, vol, root, mountPath, refs, mode, unknown, nil)
+}
+
+// upsertMirrorChunkMark is upsertMirrorChunkAt that sets "drive not confirmed" on the copy in
+// the same save that records it; nil leaves the mark as it is.
+func (a *App) upsertMirrorChunkMark(archiveID int, vol *Volume, root, mountPath string, refs []ChunkFileRef, mode string, unknown *[]ChunkFileRef, unconfirmed *bool) (*Chunk, error) {
 	var sum int64
 	for _, r := range refs {
 		sum += r.SizeBytes
@@ -807,7 +829,7 @@ func (a *App) upsertMirrorChunkAt(archiveID int, vol *Volume, root, mountPath st
 		if err := a.Store.SetChunkLists(c, refs, unknown); err != nil {
 			return nil, err
 		}
-		a.Store.RecordCopy(c, vol.ID, mountPath, true)
+		a.Store.RecordCopyMark(c, vol.ID, mountPath, true, unconfirmed)
 		a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: true, Path: mountPath, Note: note})
 		a.Store.UpdateChunk(c)
 		return c, nil
@@ -821,7 +843,7 @@ func (a *App) upsertMirrorChunkAt(archiveID int, vol *Volume, root, mountPath st
 	if err != nil {
 		return nil, err
 	}
-	a.Store.RecordCopy(c, vol.ID, mountPath, true)
+	a.Store.RecordCopyMark(c, vol.ID, mountPath, true, unconfirmed)
 	a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: true, Path: mountPath, Note: note})
 	return c, nil
 }

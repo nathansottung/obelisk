@@ -622,7 +622,8 @@ func (a *App) BurnDiscAgain(queueID, chunkID int) error {
 // CheckBurnDisc reads a disc that was burned and not read back, and counts it when
 // all of it matches. A volume given here is the one the disc is recorded on, a new
 // one made only if the disc reads good.
-func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(float64, string)) (map[string]any, error) {
+// confirmed is set when the person said to go on with a drive that cannot be told.
+func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(float64, string), confirmed ...bool) (map[string]any, error) {
 	cfg, err := a.LoadConfig()
 	if err != nil {
 		return nil, err
@@ -667,6 +668,7 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 	var mine func(string) bool
 	prior := priorBuild{NotAPlace: true}
 	var givenUp []time.Time
+	on := 0     // the volume the burn's copy is on
 	if legacy { // an earlier version kept no ID: any this catalog does not know
 		vals = unidentifiedValues(c)
 		mine = func(id string) bool { return !a.Store.copyIDKnown(id) }
@@ -679,6 +681,7 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 		if err := a.Store.burnCheckRefusal(c, d.BurnedAt, at); err != nil {
 			return nil, err
 		}
+		on = cp.VolumeID
 		vals = c.valuesOf(&cp)
 		mine = func(id string) bool { return id == cp.CopyID }
 		link := a.burnWaits.link(cp.CopyID)
@@ -701,6 +704,21 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 		}
 		return nil, errors.New(msg)
 	}
+	// The drive rules of a burn hold here too (drive_match.go).
+	discVol := a.burnDiscVolume(bv, on)
+	unconfirmed, derr := a.assessDrive(discVol, readDrive(driveFolder(mount)), append(a.sourceFolders(c.CollectionID), c.SrcRoot))
+	if derr != nil {
+		derr = a.discNotCounted(discVol, mount)
+	} else if unconfirmed && l.found == discGood && !(len(confirmed) > 0 && confirmed[0]) {
+		derr = unconfirmedRefusal(discVol.Label)
+	}
+	if derr != nil {
+		if d.Status == discUnread {
+			a.Store.setBurnDisc(d, discUnread, derr.Error())
+		}
+		return nil, derr
+	}
+	prior.DriveUnconfirmed = unconfirmed
 	note := "burn verify: check this disc"
 	if n := l.repair.note(); n != "" {
 		note += " · " + n
@@ -781,6 +799,51 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 	a.Store.Log("burn", fmt.Sprintf("%s: disc read back in %q", c.Name, q.Name))
 	progress(1.0, "done")
 	return map[string]any{"queue": q.Name, "chunk": c.Name, "status": "DONE", "volume_note": volumeNote}, nil
+}
+
+// discNotCounted says why a disc read in the verify folder does not count: the folder
+// is not the disc's.
+func (a *App) discNotCounted(v *Volume, mount string) error {
+	r := readDrive(driveFolder(mount))
+	where := "on the system disk or a source disk"
+	if _, other := judgeDrive(a.Store.Volumes(), v, r); other != nil {
+		where = "on the drive of " + other.Label
+	} else if drivesApart(v) && compareDrive(v, r) == driveDiffers {
+		where = "not on the drive of " + v.Label
+	}
+	return &driveRefusal{code: "wrong_drive", err: fmt.Errorf("this disc does not count yet: the burn verify folder %s is %s. Set the burn verify folder to your disc drive in Settings, then check this disc again", mount, where)}
+}
+
+// checkDiscDrive is asked before Check this disc starts: a folder that holds files on
+// another drive is refused, and a drive that cannot be told is asked about once. An
+// empty folder, or one on the system disk, may be where the disc mounts: the check
+// judges it once the disc is read.
+func (a *App) checkDiscDrive(queueID, chunkID int, bv BurnVolume, confirmed bool) error {
+	cfg, err := a.LoadConfig()
+	if err != nil {
+		return err
+	}
+	mount := strings.TrimSpace(cfg.BurnVerifyMount)
+	_, d, err := a.queuedDisc(queueID, chunkID)
+	c := a.Store.Chunk(chunkID)
+	if mount == "" || err != nil || c == nil {
+		return nil // the check says what is wrong
+	}
+	on := 0
+	if cp, ok := a.Store.burnCopy(c, d.BurnedAt); ok {
+		on = cp.VolumeID
+	}
+	v := a.burnDiscVolume(bv, on)
+	sources := append(a.sourceFolders(c.CollectionID), c.SrcRoot)
+	r := readDrive(driveFolder(mount))
+	unconfirmed, err := a.assessDrive(v, r, sources)
+	switch {
+	case err != nil && hasFiles(mount) && !onSystemOrSource(r, sources):
+		return a.discNotCounted(v, mount)
+	case err == nil && unconfirmed && !confirmed:
+		return unconfirmedRefusal(v.Label)
+	}
+	return nil
 }
 
 // burnRepairLostText says a disc's data is right and its repair files are not.

@@ -372,7 +372,13 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	if err != nil {
 		return nil, err
 	}
+	// The folder must be on the volume chosen (drive_match.go), checked before anything is written.
+	driveUnconfirmed, driveRead, err := a.checkDriveMatch(volumeID, driveFolder(filepath.Join(destDir, c.Name)), append(a.sourceFolders(c.CollectionID), c.SrcRoot))
+	if err != nil {
+		return nil, err
+	}
 	enc := payloadPathIn(c.StagedDir, c)
+	sources := append(a.sourceFolders(c.CollectionID), c.SrcRoot)
 	// The destination is decided by where it really is, and every file is written
 	// beneath the folder that was decided about (see outfolder.go).
 	if out == nil {
@@ -398,9 +404,17 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		return nil, err
 	}
 	dest := out.Join(c.Name)
+	if err := a.recheckDrive(volumeID, dest, sources, driveRead); err != nil {
+		return nil, err
+	}
 	prior := priorBuildAt(c, dest) // which build this folder holds, before anything is written
 	prior.Gone = a.goneCopyFolders(c)
-	prior.Serial, prior.Partition = driveSerialAt(dest), partitionIDAt(dest)
+	if driveRead.known() { // read once, before anything was written
+		prior.Serial, prior.Partition = driveRead.Serial, driveRead.Part
+	} else {
+		prior.Serial, prior.Partition = driveSerialAt(dest), partitionIDAt(dest)
+	}
+	prior.DriveUnconfirmed = driveUnconfirmed
 	var need int64
 	entries, _ := os.ReadDir(c.StagedDir)
 	for _, e := range entries {
@@ -581,6 +595,10 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 	// Record the result on THIS copy; derive package status from all copies. A
 	// bad read-back marks only this copy failed — the package stays healthy if
 	// the staged payload or another verified copy is intact.
+	if err := a.recheckDrive(volumeID, dest, sources, driveRead); err != nil {
+		replacedFile() // what was there is gone, and what took its place earns nothing
+		return mediumFail(err)
+	}
 	a.Store.RecordWrittenCopy(c, volumeID, dest, ok, copyID, prior)
 	// Awareness: if this landed on a tape whose drive is actively encrypting (stenc),
 	// record it on the volume so kits/inventories shout about the drive-key risk.
@@ -609,7 +627,7 @@ func (a *App) writeChunk(out *outFolder, id int, destDir string, bufferGB float6
 		progress(1.0, "read-back MISMATCH — copy marked failed")
 	}
 	res := map[string]any{"chunk": c.Name, "dest": dest, "verify_ok": ok,
-		"status": c.Status, "verified_copies": c.VerifiedCopyCount(), "ring_buffer": stats, "volume_id": volumeID}
+		"status": c.Status, "verified_copies": c.verifiedPlaces(a.volumesByID()), "ring_buffer": stats, "volume_id": volumeID}
 	if readWords != "" {
 		res["read_back"] = readWords
 	}
@@ -722,7 +740,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	case read.Failed(): // the drive reported an error reading the data
 		credited, why, who, saveErr := a.driveReadFailure(c, at, enc, "media verify", read, started)
 		res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": false, "repairable": false, "credited": credited, "not_credited": why,
-			"reason": read.Text, "read_error": read.SysErr, "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
+			"reason": read.Text, "read_error": read.SysErr, "status": c.Status, "verified_copies": c.verifiedPlaces(a.volumesByID())}
 		addCopyRef(res, who)
 		noteNotSaved(res, saveErr)
 		return res, nil
@@ -772,7 +790,8 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	var credited int
 	var why string
 	unread := sideErr == nil && repair.unreadOnly()
-	who := a.creditedBy(c, func() { credited, why = a.creditCheck(c, at, ok, repairable, unread, started) })
+	run := &driveRun{}
+	who := a.creditedBy(c, func() { credited, why = a.creditCheck(c, at, ok, repairable, unread, started, run) })
 	if ok && credited > 0 {
 		c.VerifiedAt = &now
 	}
@@ -797,12 +816,13 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	}
 	saveErr := a.recordCheck(c, VerifyEvent{At: now, OK: ok, Path: enc, Note: note, Advisory: credited == 0})
 	res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": ok, "expected": vals.PayloadHash, "actual": rb,
-		"repairable": repairable, "credited": credited, "not_credited": why, "reason": adoptedAs.lostCredit(payloadOK, credited, why), "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
+		"repairable": repairable, "credited": credited, "not_credited": why, "reason": adoptedAs.lostCredit(payloadOK, credited, why), "status": c.Status, "verified_copies": c.verifiedPlaces(a.volumesByID())}
 	if emptyCopy {
 		res["reason"] = "The package on this copy holds no files: an earlier version replaced its data. The copy was not credited."
 	}
 	a.addRepairResult(res, repair, c, payloadOK, credited, sideErr)
 	addCopyRef(res, who)
+	run.addTo(res)
 	a.addDamageResult(res, c, enc, !payloadOK && !emptyCopy, rv, adoptedAs)
 	noteNotSaved(res, saveErr)
 	return res, nil
@@ -818,13 +838,13 @@ type restoreFinding struct {
 // creditPackageCheck is the store's CreditPackageCheck, except that a spanned set
 // rejoined in a folder without its whole par2 set changes no copy: the folder lacks
 // those files, which says nothing of the tape they are on.
-func (a *App) creditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (int, string) {
-	return a.creditCheck(c, at, ok, repairable, false, a.checkSeq.Add(1))
+func (a *App) creditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool, run *driveRun) (int, string) {
+	return a.creditCheck(c, at, ok, repairable, false, a.checkSeq.Add(1), run)
 }
 
 // creditCheck is creditPackageCheck for a check that may not have read all it needed.
 // started numbers the check from when it began reading.
-func (a *App) creditCheck(c *Chunk, at CopyAt, ok, repairable, readErr bool, started int64) (int, string) {
+func (a *App) creditCheck(c *Chunk, at CopyAt, ok, repairable, readErr bool, started int64, run *driveRun) (int, string) {
 	if c.Spanned && at.RepairLost {
 		return 0, "the repair files of this spanned set are not whole in this folder"
 	}
@@ -832,7 +852,9 @@ func (a *App) creditCheck(c *Chunk, at CopyAt, ok, repairable, readErr bool, sta
 		return 0, "this folder is where Obelisk stages this package, not a copy of it"
 	}
 	at.overlapped = func(cp *Copy, ok bool) bool { return a.burnWaits.overlaps(c.ID, cp, ok, started) }
+	a.checkFacts(c, &at, run)
 	n, why := a.Store.CreditPackageCheck(c, at, ok, repairable)
+	a.noteLearned(at, run)
 	checked := ""
 	if n > 0 {
 		checked = at.CopyID
@@ -904,6 +926,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		}
 	}
 	serial, part := driveSerialAt(destDir), partitionIDAt(destDir) // which drive and partition are being read, when they can be found
+	run := &driveRun{}
 	if len(cands) == 0 && len(mirrorTargets) == 0 && len(noData) == 0 {
 		return nil, fmt.Errorf("no cataloged packages or mirrors found on %s (looked for NAME/<payload>, NAME.tar[.gpg], or a mirror rooted here)", destDir)
 	}
@@ -916,7 +939,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		skipped++
 		results = append(results, map[string]any{"chunk": nd.c.Name, "ok": false, "no_data_file": true,
 			"skipped": "Its data file is not on this drive, so it was not checked", "path": nd.path, "level": VerifyB,
-			"status": nd.c.Status, "verified_copies": nd.c.VerifiedCopyCount()})
+			"status": nd.c.Status, "verified_copies": nd.c.verifiedPlaces(a.volumesByID())})
 	}
 	for i, cd := range cands {
 		progress(float64(i)/float64(len(cands)+len(mirrorTargets)), "verify "+cd.c.Name)
@@ -924,7 +947,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		if busy != nil { // neither a pass nor a failure: it was not read
 			skipped++
 			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "skipped": busy.Error(), "path": cd.path, "level": VerifyB,
-				"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+				"status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())})
 			continue
 		}
 		// Package payloads are ALWAYS level B — full content hash, no option.
@@ -945,7 +968,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			release()
 			skipped++
 			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
-				"error": read.SysErr, "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+				"error": read.SysErr, "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())})
 			continue
 		}
 		var herr error // the drive reported an error reading the data
@@ -959,7 +982,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			release()
 			skipped++
 			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
-				"error": at.IDErr.Error(), "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+				"error": at.IDErr.Error(), "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())})
 			continue
 		}
 		vals, found := a.Store.copyValuesAt(cd.c, at)
@@ -1017,7 +1040,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 				why = sideNot.Error()
 			}
 			results = append(results, map[string]any{"chunk": cd.c.Name, "ok": false, "unreadable": true, "skipped": couldNotRead,
-				"error": why, "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()})
+				"error": why, "path": cd.path, "level": VerifyB, "status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())})
 			continue
 		}
 		if n := repair.note(); n != "" {
@@ -1031,7 +1054,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		var credited int
 		var why string
 		unread := herr != nil || sideErr == nil && repair.unreadOnly()
-		who := a.creditedBy(cd.c, func() { credited, why = a.creditCheck(cd.c, at, ok, repairable, unread, started) })
+		who := a.creditedBy(cd.c, func() { credited, why = a.creditCheck(cd.c, at, ok, repairable, unread, started, run) })
 		if ok {
 			passed++
 		}
@@ -1046,7 +1069,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		release()
 		row := map[string]any{"chunk": cd.c.Name, "ok": ok, "repairable": repairable, "path": cd.path, "level": VerifyB,
 			"credited": credited, "reason": adoptedAs.lostCredit(payloadOK, credited, why),
-			"status": cd.c.Status, "verified_copies": cd.c.VerifiedCopyCount()}
+			"status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())}
 		a.addRepairResult(row, repair, cd.c, payloadOK, credited, sideErr)
 		if herr != nil {
 			row["reason"], row["read_error"] = read.Text, read.SysErr
@@ -1072,6 +1095,13 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			return nil, err
 		}
 		m := checkMirror(listed, destDir, level)
+		// Read outside what the job keeps: the drive may have been swapped since.
+		if _, same := readAgain(destDir, DriveRead{Serial: strings.TrimSpace(serial), Part: strings.TrimSpace(part)}); !same {
+			skipped++
+			mirrorResults = append(mirrorResults, map[string]any{"chunk": c.Name, "ok": false, "unreadable": true, "skipped": driveChangedSkip,
+				"level": level, "path": destDir})
+			continue
+		}
 		if m.NotChecked() {
 			// The folder or a file could not be read: not a failed check. Nothing is
 			// recorded and the package's status does not change.
@@ -1091,7 +1121,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		}
 		var credited int
 		who := a.creditedBy(c, func() {
-			credited = a.Store.CreditCopyCheck(c, CopyAt{Path: destDir, Serial: serial, Partition: part}, ok, level)
+			credited = a.creditCopyCheck(c, CopyAt{Path: destDir, Serial: serial, Partition: part}, ok, level, run)
 		})
 		if credited == 0 {
 			note += " · the drive could not be told apart from another with a copy here, so no copy was credited"
@@ -1136,9 +1166,11 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			}
 		}
 	}
-	return map[string]any{"dest_dir": destDir, "checked": total, "ok": okCount, "passed": passed, "skipped": skipped, "unreadable": unreadable, "level": level,
+	out := map[string]any{"dest_dir": destDir, "checked": total, "ok": okCount, "passed": passed, "skipped": skipped, "unreadable": unreadable, "level": level,
 		"damaged": damagedCount, "repairable": repairableCount,
-		"results": results, "mirror_results": mirrorResults}, nil
+		"results": results, "mirror_results": mirrorResults}
+	run.addTo(out)
+	return out, nil
 }
 
 // countingReader counts the bytes read through it.

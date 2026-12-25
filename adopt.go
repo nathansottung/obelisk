@@ -247,7 +247,8 @@ func (a *App) onRecordAt(cand adoptCand, volumeID int) *Chunk {
 // its true hash, and not at all when that is not known, so the catalog never holds a
 // hash known to be bad. A payload already on record is skipped, its record untouched.
 // deep=true enumerates manifest-less payloads via `tar -tvf` where possible.
-func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool, progress func(float64, string)) (res map[string]any, err error) {
+// answered is set by the route when the person confirmed a drive that cannot be told.
+func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool, progress func(float64, string), answered ...bool) (res map[string]any, err error) {
 	started := a.checkSeq.Add(1) // before anything is read (burn_disc.go)
 	if strings.TrimSpace(mountPath) == "" {
 		return nil, fmt.Errorf("mount_path required")
@@ -266,14 +267,16 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 		volumeID = a.Store.EnsureUnregistered().ID
 	}
 	vol := a.Store.Volume(volumeID)
-	// Capture the physical device identity of the medium we're adopting from, so
-	// the volume carries the drive's real serial/model/capacity. Best-effort: a
-	// masked serial or an unmapped mount (network path, optical) changes nothing.
-	if vol != nil {
-		if _, changed := a.resolveVolumeIdentity(vol, mountPath); changed {
-			a.Store.UpdateVolume(vol)
-		}
+	// The medium must be on the volume chosen (drive_match.go). A drive that cannot be
+	// told leaves each copy "drive not confirmed"; only a check records its identity.
+	sources := a.sourceFolders(collectionID)
+	unsure, driveRead, err := a.checkDriveMatch(volumeID, driveFolder(mountPath), sources, true)
+	if err != nil {
+		return nil, err
 	}
+	// A volume with a drive on record is marked when this read says nothing, too: a
+	// question asked before the job may have been answered by a read that worked.
+	driveUnconfirmed := unsure && (driveRead.known() || vol != nil && volumeKnown(vol)) || len(answered) > 0 && answered[0]
 
 	cands := scanAdoptCandidates(mountPath)
 	if len(cands) == 0 {
@@ -436,6 +439,9 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 			}
 		}
 
+		if err := a.recheckDrive(volumeID, mountPath, sources, driveRead, true); err != nil {
+			return nil, err
+		}
 		nc, err := a.Store.AddChunkErr(c)
 		if err != nil {
 			return nil, err
@@ -445,8 +451,12 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 			id = ""
 		}
 		where, _ := locateForGate(cand.dir)
-		if a.Store.RecordAdoptedCopy(nc, volumeID, cand.dir, id, nc.VerifyOK, proof.Repairable,
-			func() bool { return a.burnWaits.overlapsFolder(where, started) }) {
+		spoiled := a.Store.RecordAdoptedCopy(nc, volumeID, cand.dir, id, nc.VerifyOK, proof.Repairable,
+			func() bool { return a.burnWaits.overlapsFolder(where, started) })
+		if driveUnconfirmed {
+			a.Store.SetCopyDriveMark(nc, volumeID, cand.dir, true)
+		}
+		if spoiled {
 			a.Store.UpdateChunk(nc)
 			counts[proof.State]--
 			proof = adoptProof{State: adoptUnverified, Reason: "a disc was being burned while this was read", Next: "Verify it again"}
@@ -489,7 +499,7 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 // adopted this way IS the archive's file list — the union is the truth. A file
 // present on N drives shows N copies across their locations; identical content is
 // one union entry. READ-ONLY toward the folder (only hashes; the catalog changes).
-func (a *App) AdoptFolder(mountPath string, collectionID, volumeID int, progress func(float64, string)) (res map[string]any, err error) {
+func (a *App) AdoptFolder(mountPath string, collectionID, volumeID int, progress func(float64, string), answered ...bool) (res map[string]any, err error) {
 	cfg, cfgErr := a.LoadConfig()
 	if cfgErr != nil {
 		return nil, cfgErr
@@ -519,9 +529,13 @@ func (a *App) AdoptFolder(mountPath string, collectionID, volumeID int, progress
 	}
 	a.Store.BeginBatch()
 	defer endBatchInto(a.Store, &err)
-	if _, changed := a.resolveVolumeIdentity(vol, mountPath); changed {
-		a.Store.UpdateVolume(vol)
+	unsure, driveRead, err := a.checkDriveMatch(volumeID, driveFolder(mountPath), nil, true)
+	if err != nil {
+		return nil, err
 	}
+	// A volume with a drive on record is marked when this read says nothing, too: a
+	// question asked before the job may have been answered by a read that worked.
+	driveUnconfirmed := unsure && (driveRead.known() || vol != nil && volumeKnown(vol)) || len(answered) > 0 && answered[0]
 
 	// Walk and hash the folder read-only, recording what it cannot read (the same
 	// walk as the dock).
@@ -560,6 +574,9 @@ func (a *App) AdoptFolder(mountPath string, collectionID, volumeID int, progress
 
 	// Fold into the archive's union (dedup by hash); new = files not seen on any
 	// prior drive, duplicate = already in the union (the same content on another drive).
+	if err := a.recheckDrive(volumeID, mountPath, nil, driveRead, true); err != nil {
+		return nil, err
+	}
 	progress(0.85, "folding into union")
 	ids, added, err := a.Store.UpsertUnionFiles(collectionID, items)
 	if err != nil {
@@ -595,7 +612,12 @@ func (a *App) AdoptFolder(mountPath string, collectionID, volumeID int, progress
 			}
 		}
 	}
-	_, err = a.upsertMirrorChunkAt(collectionID, vol, mountPath, mountPath, refs, "mirror-adopt", &unknown)
+	// A folder read in part may set the mark and never clear it.
+	mark := &driveUnconfirmed
+	if !driveUnconfirmed && (unsure || snap.Scan == ScanPartial) {
+		mark = nil
+	}
+	_, err = a.upsertMirrorChunkMark(collectionID, vol, mountPath, mountPath, refs, "mirror-adopt", &unknown, mark)
 	if err != nil {
 		return nil, err
 	}

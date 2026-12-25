@@ -349,7 +349,8 @@ func (a *App) writeFinalizeSidecar(mountPath string, v *Volume, as finalizeAsses
 		LastVerifiedAt *time.Time     `json:"last_verified_at,omitempty"`
 		CheckFailed    bool           `json:"check_failed,omitempty"`    // the last check of this copy failed
 		CheckFailedAt  *time.Time     `json:"check_failed_at,omitempty"` // when, if the record holds it
-		Integrity      *BuildVerified `json:"integrity,omitempty"`       // effective integrity this package was built with
+		Unconfirmed    bool           `json:"drive_unconfirmed,omitempty"`
+		Integrity      *BuildVerified `json:"integrity,omitempty"` // effective integrity this package was built with
 		Files          []string       `json:"files"`
 		EncryptedList  string         `json:"encrypted_file_list,omitempty"` // private: the names are only here
 	}
@@ -357,9 +358,10 @@ func (a *App) writeFinalizeSidecar(mountPath string, v *Volume, as finalizeAsses
 	tally := newExtTally() // format census of what this sealed volume holds
 	for _, c := range chunks {
 		var lv, cf *time.Time
-		failed := false
+		failed, unconfirmed := false, false
 		for _, cp := range c.Copies {
 			if !cp.Superseded && cp.VolumeID == v.ID {
+				unconfirmed = cp.DriveUnconfirmed
 				lv = copyPassedAt(&cp)
 				if at, f := copyFailedAt(&cp); f {
 					failed, cf = true, timePtr(at)
@@ -367,7 +369,7 @@ func (a *App) writeFinalizeSidecar(mountPath string, v *Volume, as finalizeAsses
 			}
 		}
 		if c.PrivateManifest { // neither its names nor its file types go on the medium
-			pkgs = append(pkgs, invPkg{Name: c.Name, Bytes: c.EncBytes, Encrypted: c.Encrypted, Spanned: c.Spanned,
+			pkgs = append(pkgs, invPkg{Name: c.Name, Bytes: c.EncBytes, Encrypted: c.Encrypted, Spanned: c.Spanned, Unconfirmed: unconfirmed,
 				LastVerifiedAt: lv, CheckFailed: failed, CheckFailedAt: cf, Integrity: c.BuildVerified, Files: []string{}, EncryptedList: mediumManifestName(c)})
 			continue
 		}
@@ -381,7 +383,7 @@ func (a *App) writeFinalizeSidecar(mountPath string, v *Volume, as finalizeAsses
 			tally.add(cf.RelPath, cf.SizeBytes)
 		}
 		pkgs = append(pkgs, invPkg{Name: c.Name, Bytes: c.EncBytes, Encrypted: c.Encrypted,
-			Spanned: c.Spanned, LastVerifiedAt: lv, CheckFailed: failed, CheckFailedAt: cf, Integrity: c.BuildVerified, Files: files})
+			Spanned: c.Spanned, Unconfirmed: unconfirmed, LastVerifiedAt: lv, CheckFailed: failed, CheckFailedAt: cf, Integrity: c.BuildVerified, Files: files})
 	}
 	census := a.censusFromTally(tally)
 
@@ -430,6 +432,9 @@ func (a *App) writeFinalizeSidecar(mountPath string, v *Volume, as finalizeAsses
 	b.WriteString("\nThis medium is SEALED: the catalog refuses further writes to it until an explicit, audit-logged unseal.\n\n")
 	for _, p := range pkgs {
 		b.WriteString(fmt.Sprintf("## %s — %s%s\n\n", p.Name, humanBytes(p.Bytes), map[bool]string{true: " · encrypted", false: ""}[p.Encrypted]))
+		if p.Unconfirmed {
+			b.WriteString("Drive not confirmed: Obelisk could not check which drive this copy is on.\n")
+		}
 		if p.EncryptedList != "" {
 			b.WriteString(fmt.Sprintf("File names are encrypted in `%s`.\n", p.EncryptedList))
 		}

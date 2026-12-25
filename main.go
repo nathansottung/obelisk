@@ -565,16 +565,46 @@ func sealGuard(app *App, volumeID int) error {
 	return nil
 }
 
+// adoptFolderAsked is the archive and folder checks of adopt-folder; it answers the
+// request when one fails.
+func adoptFolderAsked(w http.ResponseWriter, app *App, id int, path string) (*Collection, bool) {
+	c := app.Store.Collection(id)
+	switch {
+	case c == nil:
+		jsonErr(w, 404, fmt.Errorf("archive not found"))
+	case path == "":
+		jsonErr(w, 400, fmt.Errorf("path (the drive/folder) required"))
+	case !c.IsSourceless():
+		jsonErr(w, 400, fmt.Errorf("archive %q is a sourced archive — adopt a loose folder only into a SOURCELESS archive (for sourced archives use scan / mirror / dock)", c.Name))
+	default:
+		if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+			jsonErr(w, 400, fmt.Errorf("cannot read folder %s", path))
+			break
+		}
+		return c, true
+	}
+	return nil, false
+}
+
 // resolveVolume returns the volume id for a write/burn/span request: an
 // existing volume_id, or a freshly registered volume from an inline new_volume
 // object, or 0 (which the write path maps to "(unregistered)").
-func resolveVolume(app *App, b map[string]any) int {
+func resolveVolume(app *App, b map[string]any, dr DriveRead, sources ...string) int {
 	if id := int(f(b, "volume_id")); id > 0 {
 		return id
 	}
 	if nv, ok := b["new_volume"].(map[string]any); ok && s(nv, "label") != "" {
-		v := app.Store.AddVolume(Volume{Label: s(nv, "label"), Barcode: s(nv, "barcode"),
-			Kind: normalizeKind(s(nv, "kind")), Location: s(nv, "location"), Offsite: bl(nv, "offsite"), Notes: s(nv, "notes")})
+		nv2 := Volume{Label: s(nv, "label"), Barcode: s(nv, "barcode"),
+			Kind: normalizeKind(s(nv, "kind")), Location: s(nv, "location"), Offsite: bl(nv, "offsite"), Notes: s(nv, "notes")}
+		// A volume made while writing is the drive the folder is on: its identity is
+		// recorded now, as POST /api/volumes does for a mount_path. A drive that does not
+		// report one is left without, and the write asks first (drive_match.go).
+		// Never the identity of a volume already registered, the system disk or a
+		// source disk.
+		if app.recordableDrive(&nv2, dr, sources) {
+			nv2.Serial, nv2.PartitionID = dr.Serial, dr.Part
+		}
+		v := app.Store.AddVolume(nv2)
 		return v.ID
 	}
 	return 0
@@ -1252,21 +1282,40 @@ func api(mux routeRegistrar, app *App) {
 	// Adopt a folder-"drive" of loose files into a SOURCELESS archive (union by hash).
 	register(mux, "POST /api/collections/{id}/adopt-folder", func(w http.ResponseWriter, r *http.Request) {
 		id := pathID(r)
-		c := app.Store.Collection(id)
-		if c == nil {
-			jsonErr(w, 404, fmt.Errorf("archive not found"))
-			return
-		}
 		b := body(r)
 		path := s(b, "path")
-		if path == "" {
-			jsonErr(w, 400, fmt.Errorf("path (the drive/folder) required"))
+		// The drive is asked about before a volume is made, so a refusal leaves none.
+		c, ok := adoptFolderAsked(w, app, id, path)
+		if !ok {
 			return
 		}
-		vol := resolveVolume(app, b)
+		vid, nl, nk := volumeAsked(b)
+		dr, unsure, label, err := app.driveDecide(vid, nl, nk, driveFolder(path), app.allSources())
+		if err == nil && unsure && !bl(b, "confirm_drive") {
+			err = unconfirmedRefusal(label)
+		}
+		if err != nil {
+			driveErr(w, err, nil)
+			return
+		}
+		vol := resolveVolume(app, b, dr)
 		startedOn(w).write(runJob(app, "adopt-folder", "Adopt drive → "+c.Name, func(p func(float64, string)) (map[string]any, error) {
-			return app.AdoptFolder(path, id, vol, p)
+			return app.AdoptFolder(path, id, vol, p, unsure)
 		}))
+	})
+	// The drive question of adopt-folder for a volume about to be made, asked before it
+	// is made, so that a no leaves nothing behind. It makes and records nothing.
+	register(mux, "POST /api/collections/{id}/adopt-folder/check", func(w http.ResponseWriter, r *http.Request) {
+		b := body(r)
+		path := s(b, "path")
+		if _, ok := adoptFolderAsked(w, app, pathID(r), path); !ok {
+			return
+		}
+		vid, nl, nk := volumeAsked(b)
+		if _, ok := driveGate(w, app, vid, nl, nk, driveFolder(path), app.allSources(), bl(b, "confirm_drive")); !ok {
+			return
+		}
+		jsonOut(w, map[string]any{"ok": true})
 	})
 	register(mux, "POST /api/collections/{id}/reconcile", func(w http.ResponseWriter, r *http.Request) {
 		id := pathID(r)
@@ -1360,11 +1409,33 @@ func api(mux routeRegistrar, app *App) {
 		}
 		// Every destination must be acceptable, or chosen by the user, before any job
 		// starts: one refused or undecided target stops the whole request.
+		targetReads := map[string]DriveRead{}
+		// Each target is asked about by name, and confirmed on its own: one yes never
+		// covers a drive the question didn't name. A request with one target may
+		// confirm it at the top.
+		var asked, askedDests []string
 		for _, t := range targets {
 			tm, _ := t.(map[string]any)
 			if dest := s(tm, "dest_dir"); strings.TrimSpace(dest) != "" && !destinationGate(w, app, dest) {
 				return
 			}
+			if dest := s(tm, "dest_dir"); strings.TrimSpace(dest) != "" {
+				vid, nl, nk := volumeAsked(tm)
+				r, unconfirmed, label, err := app.driveDecide(vid, nl, nk, driveFolder(dest), app.sourceFolders(cid))
+				if err != nil {
+					driveErr(w, err, nil)
+					return
+				}
+				if unconfirmed && !bl(tm, "confirm_drive") && !(len(targets) == 1 && bl(b, "confirm_drive")) {
+					asked = append(asked, fmt.Sprintf("%s is on %s", dest, label))
+					askedDests = append(askedDests, dest)
+				}
+				targetReads[dest] = r
+			}
+		}
+		if len(asked) > 0 {
+			driveErr(w, unconfirmedTargets(asked), map[string]any{"targets": askedDests})
+			return
 		}
 		jobs := []map[string]any{}
 		for _, t := range targets {
@@ -1374,7 +1445,7 @@ func api(mux routeRegistrar, app *App) {
 				jsonErr(w, 400, fmt.Errorf("each target needs a dest_dir"))
 				return
 			}
-			vol := resolveVolume(app, tm) // volume_id or inline new_volume
+			vol := resolveVolume(app, tm, targetReads[dest], app.sourceFolders(cid)...) // volume_id or inline new_volume
 			if vol <= 0 {
 				jsonErr(w, 400, fmt.Errorf("each target needs a volume_id or new_volume"))
 				return
@@ -1502,7 +1573,25 @@ func api(mux routeRegistrar, app *App) {
 				return
 			}
 		}
-		vol := resolveVolume(app, b)
+		// Only mirror mode writes into dest_dir (package mode plans packages): that is the
+		// drive the volume is checked against.
+		vid, nl, nk := volumeAsked(b)
+		modeVol := app.Store.Volume(vid)
+		if modeVol == nil {
+			modeVol = &Volume{Kind: nk}
+		}
+		driveDest := ""
+		if normMode(s(b, "mode"), modeVol) == ModeMirror {
+			driveDest = strings.TrimSpace(s(b, "dest_dir"))
+		}
+		var dr DriveRead
+		if driveDest != "" {
+			var ok bool
+			if dr, ok = driveGate(w, app, vid, nl, nk, driveFolder(driveDest), app.sourceFolders(id), bl(b, "confirm_drive")); !ok {
+				return
+			}
+		}
+		vol := resolveVolume(app, b, dr, app.sourceFolders(id)...)
 		if vol <= 0 {
 			jsonErr(w, 400, fmt.Errorf("volume_id or new_volume required"))
 			return
@@ -2090,6 +2179,17 @@ func api(mux routeRegistrar, app *App) {
 		if p := app.Store.Plan(id); p != nil && strings.TrimSpace(p.DestinationRoot) != "" && !destinationGate(w, app, p.DestinationRoot) {
 			return
 		}
+		// The destination's drive is asked about before the job, as for a write.
+		if p := app.Store.Plan(id); p != nil && strings.TrimSpace(p.DestinationRoot) != "" {
+			_, unconfirmed, _, err := app.planDrive(p, mount)
+			if err == nil && unconfirmed && !bl(b, "confirm_drive") {
+				err = unconfirmedRefusal(app.planDestVolume(p).Label)
+			}
+			if err != nil {
+				driveErr(w, err, nil)
+				return
+			}
+		}
 		startedOn(w).write(runJob(app, "plan", "Execute plan from "+mount, func(p func(float64, string)) (map[string]any, error) {
 			res, err := app.ExecutePlanFromDrive(id, mount, serial, p)
 			if err != nil {
@@ -2357,7 +2457,11 @@ func api(mux routeRegistrar, app *App) {
 	})
 	register(mux, "GET /api/chunks", func(w http.ResponseWriter, r *http.Request) {
 		cid, _ := strconv.Atoi(r.URL.Query().Get("collection_id"))
-		jsonOut(w, viewsOfChunks(app.Store.PackageHeaders(cid)))
+		out, vols := viewsOfChunks(app.Store.PackageHeaders(cid)), app.volumesByID()
+		for _, v := range out {
+			v.place(vols)
+		}
+		jsonOut(w, out)
 	})
 	register(mux, "GET /api/chunks/{id}", func(w http.ResponseWriter, r *http.Request) {
 		c, err := app.Store.PackageRecord(pathID(r))
@@ -2369,7 +2473,7 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 404, fmt.Errorf("package not found"))
 			return
 		}
-		jsonOut(w, viewOfChunk(c))
+		jsonOut(w, placedChunk(c, app.volumesByID()))
 	})
 	// Refill damaged or missing staging from a verified copy, checked against that
 	// copy's own hash before it is used.
@@ -2479,13 +2583,21 @@ func api(mux routeRegistrar, app *App) {
 		if !keyDriveGate(w, app, c, dest, keyOpt) {
 			return
 		}
+		// Which drive the folder is on is decided first, so that a write over what is
+		// there (the offer below) has asked about the drive too.
+		vid, nl, nk := volumeAsked(b)
+		sources := append(app.sourceFolders(c.CollectionID), c.SrcRoot)
+		dr, ok := driveGate(w, app, vid, nl, nk, driveFolder(filepath.Join(dest, c.Name)), sources, bl(b, "confirm_drive"))
+		if !ok {
+			return
+		}
 		// What is already at the target is said next, once the folder is decided,
 		// before any job starts. A volume asked for is made only after.
 		if wo := inspectWriteTarget(c, filepath.Join(dest, c.Name)); wo != nil {
 			writeOverResponse(w, wo)
 			return
 		}
-		vol := resolveVolume(app, b)
+		vol := resolveVolume(app, b, dr, sources...)
 		if err := sealGuard(app, vol); err != nil {
 			jsonErr(w, 409, err)
 			return
@@ -2523,7 +2635,18 @@ func api(mux routeRegistrar, app *App) {
 			writeOverResponse(w, wo)
 			return
 		}
-		vol := resolveVolume(app, b)
+		// A spanned set can't ask, so the drive is checked before a volume is made.
+		sources := append(app.sourceFolders(c.CollectionID), c.SrcRoot)
+		vid, nl, nk := volumeAsked(b)
+		dr, unconfirmed, label, err := app.driveDecide(vid, nl, nk, driveFolder(filepath.Join(dest, c.Name)), sources)
+		if err == nil && unconfirmed {
+			err = spanCannotTell(label)
+		}
+		if err != nil {
+			driveErr(w, err, nil)
+			return
+		}
+		vol := resolveVolume(app, b, dr, sources...)
 		if err := sealGuard(app, vol); err != nil {
 			jsonErr(w, 409, err)
 			return
@@ -2575,7 +2698,22 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, fmt.Errorf("collection_id required (the archive to adopt into)"))
 			return
 		}
-		vol := resolveVolume(app, b)
+		// The drive is asked about before a volume is made, so a refusal leaves none.
+		if _, err := os.Stat(mount); err != nil {
+			jsonErr(w, 400, fmt.Errorf("cannot read %s: %w", mount, err))
+			return
+		}
+		sources := app.sourceFolders(cid)
+		vid, nl, nk := volumeAsked(b)
+		dr, unsure, label, err := app.driveDecide(vid, nl, nk, driveFolder(mount), app.allSources())
+		if err == nil && unsure && !bl(b, "confirm_drive") {
+			err = unconfirmedRefusal(label)
+		}
+		if err != nil {
+			driveErr(w, err, nil)
+			return
+		}
+		vol := resolveVolume(app, b, dr, sources...)
 		if err := sealGuard(app, vol); err != nil {
 			jsonErr(w, 409, err)
 			return
@@ -2584,7 +2722,7 @@ func api(mux routeRegistrar, app *App) {
 		// Adoption result (adopted / skipped-duplicate / unreadable) is surfaced via
 		// the job's final label and the refreshed Packages/Volumes views.
 		startedOn(w).write(runJob(app, "adopt", "Adopt media — "+mount, func(p func(float64, string)) (map[string]any, error) {
-			return app.AdoptMedia(mount, cid, vol, deep, p)
+			return app.AdoptMedia(mount, cid, vol, deep, p, unsure)
 		}))
 	})
 	register(mux, "POST /api/chunks/{id}/restore", func(w http.ResponseWriter, r *http.Request) {
@@ -2943,17 +3081,22 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, fmt.Errorf("label required"))
 			return
 		}
-		v := app.Store.AddVolume(Volume{Label: s(b, "label"), Barcode: s(b, "barcode"),
-			Kind: normalizeKind(s(b, "kind")), Location: s(b, "location"), Offsite: bl(b, "offsite"), Notes: s(b, "notes")})
+		nv := Volume{Label: s(b, "label"), Barcode: s(b, "barcode"),
+			Kind: normalizeKind(s(b, "kind")), Location: s(b, "location"), Offsite: bl(b, "offsite"), Notes: s(b, "notes")}
 		// If the operator pointed us at where the drive is mounted, capture the
 		// physical device identity now (best-effort; a masked serial is non-fatal).
 		var detected *DeviceIdentity
 		if mp := s(b, "mount_path"); strings.TrimSpace(mp) != "" {
-			if id, changed := app.resolveVolumeIdentity(v, mp); changed {
-				app.Store.UpdateVolume(v)
-				detected = &id
+			probe := nv
+			if id, changed := app.resolveVolumeIdentity(&probe, mp); changed {
+				if err := app.identityRefusal(&probe); err != nil {
+					driveErr(w, err, nil)
+					return
+				}
+				nv, detected = probe, &id
 			}
 		}
+		v := app.Store.AddVolume(nv)
 		jsonOut(w, map[string]any{"volume": v, "detected": detected})
 	})
 	// Resolve (or refresh) a volume's physical device identity from a mounted path
@@ -2964,21 +3107,68 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 404, fmt.Errorf("volume not found"))
 			return
 		}
-		mp := s(body(r), "mount_path")
+		asked := body(r)
+		mp := s(asked, "mount_path")
 		if strings.TrimSpace(mp) == "" {
 			jsonErr(w, 400, fmt.Errorf("mount_path required (where the drive is mounted, e.g. E:\\ or /mnt/disk)"))
 			return
 		}
-		id, changed := app.resolveVolumeIdentity(v, mp)
-		if changed {
-			app.Store.UpdateVolume(v)
-			app.Store.Log("volume", fmt.Sprintf("%s: device identity resolved (serial=%q model=%q)", v.Label, v.Serial, v.Model))
-		}
+		probe := *v
+		// The folder picked stands for its whole drive.
+		id, changed := app.resolveVolumeIdentity(&probe, driveTop(mp))
 		if !id.resolved() {
 			jsonErr(w, 422, refusalNoDevice(mp))
 			return
 		}
-		jsonOut(w, map[string]any{"volume": v, "detected": id, "changed": changed})
+		// A drive that is not shown to be the one on record replaces it only after a
+		// question, and the record then holds what was read and nothing of the old one.
+		replacing := false
+		read := DriveRead{Serial: id.Serial, Part: id.Partition}
+		if d, _ := compareIdentity(v.Serial, v.PartitionID, id.Serial, id.Partition); drivesApart(v) && volumeKnown(v) && read.known() && d != driveSame {
+			if !bl(asked, "replace_drive") {
+				jsonErrCode(w, 409, replaceQuestion(v, id, d), "drive_replace", nil)
+				return
+			}
+			replacing, changed = true, true
+			probe.Serial, probe.PartitionID = usableSerial(id.Serial), id.Partition
+			probe.Model, probe.DeviceSize, probe.DeviceNote = id.Model, id.SizeBytes, id.Note
+			now := time.Now().UTC()
+			probe.DeviceAt = &now
+		}
+		identity := probe.Serial != v.Serial || probe.PartitionID != v.PartitionID
+		if identity {
+			if err := app.identityRefusal(&probe); err != nil {
+				driveErr(w, err, nil)
+				return
+			}
+		}
+		if changed {
+			var err error
+			if replacing {
+				err = app.replaceDrive(v, probe)
+			} else {
+				err = app.Store.SetVolumeIdentity(v, probe)
+			}
+			if err != nil {
+				jsonErr(w, 503, err)
+				return
+			}
+			app.Store.Log("volume", fmt.Sprintf("%s: device identity resolved (serial=%q model=%q)", v.Label, v.Serial, v.Model))
+		}
+		if replacing {
+			if _, err := app.Store.RecomputeProtection(nil); err != nil {
+				log.Printf("refreshing the protection summary: %v", err) // a cached tally; the next refresh retries
+			}
+		}
+		recorded := !drivesApart(v) || volumeKnown(v)
+		message := fmt.Sprintf("Recorded for %s: %s.", v.Label, driveWords(v.Serial, v.PartitionID))
+		if recorded && !identity && !replacing {
+			message = fmt.Sprintf("Nothing was changed for %s. It is recorded as %s; this folder reads as %s.", v.Label, driveWords(v.Serial, v.PartitionID), driveWords(id.Serial, id.Partition))
+		}
+		if !recorded {
+			message = fmt.Sprintf("No drive identity was recorded for %s. This drive gives no usable serial number, and its partition ID is recorded only when every copy on %s is found on this drive.", v.Label, v.Label)
+		}
+		jsonOut(w, map[string]any{"volume": v, "detected": id, "changed": identity, "recorded": recorded, "message": message})
 	})
 	// Mark (or clear) a volume as drive-encrypted (stenc/LTO hardware AES). This is
 	// AWARENESS only — Obelisk never sets drive encryption; it records that the
@@ -3088,6 +3278,9 @@ func api(mux routeRegistrar, app *App) {
 					on = true
 					row["path"], row["last_verified_at"], row["verify_ok"] = cp.Path, copyPassedAt(&cp), cp.VerifyOK
 					row["repairable"] = cp.Repairable
+					if cp.DriveUnconfirmed {
+						row["drive_unconfirmed"] = true
+					}
 					if at, failed := copyFailedAt(&cp); failed {
 						row["check_failed"], row["check_failed_at"] = true, timePtr(at)
 					}
@@ -3448,6 +3641,10 @@ func api(mux routeRegistrar, app *App) {
 		mount := s(b, "mount_path")
 		if strings.TrimSpace(mount) == "" {
 			jsonErr(w, 400, fmt.Errorf("mount_path (the docked drive) required"))
+			return
+		}
+		if err := app.dockFolderRefusal(mount); err != nil {
+			driveErr(w, err, nil)
 			return
 		}
 		serial, label, mode, level := s(b, "serial"), s(b, "label"), s(b, "mode"), s(b, "level")

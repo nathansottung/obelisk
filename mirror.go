@@ -186,6 +186,10 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	if vol == nil {
 		return nil, fmt.Errorf("volume %d not found", volumeID)
 	}
+	driveUnconfirmed, driveRead, err := a.checkDriveMatch(volumeID, driveFolder(destDir), a.sourceFolders(collectionID))
+	if err != nil {
+		return nil, err
+	}
 	if throttleMbps <= 0 {
 		throttleMbps = cfg.ThrottleMbps
 	}
@@ -384,6 +388,9 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	if stop := a.stopOnDestinationChange("mirror", dest.checkRoot(), res.Mirrored); stop != nil {
 		return nil, stop
 	}
+	if err := a.recheckDrive(volumeID, destDir, a.sourceFolders(collectionID), driveRead); err != nil {
+		return nil, err
+	}
 	// Before anything else is written to the drive, which may fail there too.
 	if err := a.settleRecord(collectionID, vol, plan, unstored, refs); err != nil {
 		return nil, err
@@ -401,7 +408,7 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		if err != nil {
 			return nil, err
 		}
-		if _, err := a.upsertMirrorChunkAt(collectionID, vol, "", destDir, refs, "mirror", unknown); err != nil {
+		if _, err := a.upsertMirrorChunkMark(collectionID, vol, "", destDir, refs, "mirror", unknown, &driveUnconfirmed); err != nil {
 			return nil, err
 		}
 	}

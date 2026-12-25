@@ -15,6 +15,7 @@ import (
 
 func postJSON(t *testing.T, mux *http.ServeMux, path string, body any) (int, map[string]any) {
 	t.Helper()
+	body = confirmDriveForTests("POST", path, body)
 	b, _ := json.Marshal(body)
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest("POST", path, strings.NewReader(string(b))))

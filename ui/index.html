@@ -867,7 +867,12 @@ function repairAdvice(c){if(!c||c.spanned)return '';
   if(c.par2_redundancy>0)return step;
   if(!c.adopted)return ' This package was made without repair files (par2 is 0%), so a new copy would not have them either.';
   return ' Obelisk does not know whether this package has repair files. Restore it to a folder and back those files up as a new package.'}
-function copyVerifyLabel(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEVELS[lvl]||{}).name||lvl;
+// A copy written to a drive Obelisk could not tell apart from other drives says so, wherever it is shown.
+function driveMark(cp){
+  if(cp&&cp.drive_unconfirmed&&(cp.segments||[]).length)return ` <span style="color:var(--warn)" title="Obelisk could not check that the drives of this set are the volumes it is recorded on. It counts as a copy, but not as offsite or a second kind of media. A check does not remove this label: a spanned set keeps this label until the whole set is written again.">· drive not confirmed</span>`;
+  return cp&&cp.drive_unconfirmed?` <span style="color:var(--warn)" title="The drive does not report a serial number, or the volume has none on record, so Obelisk could not check that this copy is on the volume's drive. It counts as a copy, but not as offsite or a second kind of media. To confirm the drive, open the volume, choose Detect drive identity…, then verify the copy. A check that reads this copy's ID on the volume's drive removes this label.">· drive not confirmed</span>`:''}
+function copyVerifyLabel(cp,c){return copyVerifyLabelBase(cp,c)+driveMark(cp)}
+function copyVerifyLabelBase(cp,c){const lvl=cp.last_check_level||'B';const ln=(VLEVELS[lvl]||{}).name||lvl;
   // A copy earns credit only once the medium is known to hold its copy ID.
   if(cp.unidentified==='conflict')return `<span style="color:var(--bad)">two media hold this copy's ID: choose which one is the copy</span>`;
   if(cp.unidentified)return `<span style="color:var(--warn)" title="${esc(copyIDReason(cp.unidentified))}">not identified, ${(cp.segments||[]).length?'write the set again to confirm':'verify to confirm'}${cp.last_verified_at?' · last verified '+cp.last_verified_at.slice(0,10):''}</span>`;
@@ -2231,8 +2236,10 @@ async function mirrorDlg(id,name,scope){
       if(!vid)fail(row.querySelector('.mvol').id||box.id,'Choose a volume for '+dest+'.');
       return {dest_dir:dest,volume_id:vid}});
     for(const t of targets){if(!(await destGate(t.dest_dir,true)))throw destNo('No mirror started',t.dest_dir);}
-    const r=await api('POST','/api/mirror',{collection_id:id,folder_ids:folder_ids,
-      throttle_mbps:parseFloat($('#mthrottle').value)||0,targets:targets,scope_prefix:window._mscope||''});
+    const mbody={collection_id:id,folder_ids:folder_ids,
+      throttle_mbps:parseFloat($('#mthrottle').value)||0,targets:targets,scope_prefix:window._mscope||''};
+    const r=await driveRetry(mbody,()=>api('POST','/api/mirror',mbody));
+    if(!r)return;
     toast(`${(r.jobs||[]).length} mirror job(s) started — see Jobs`);loc('jobs');
   });
   addMirrorTarget();
@@ -2392,7 +2399,7 @@ async function backupChangesDlg(id,name,scope){
       payload.new_volume={label:lbl,kind:needKind($('#bcnewkind').value)};}
     else{const vid=parseInt(vsel)||0;if(!vid)fail('bcvol',{what:'No destination volume is chosen.',why:'Each copy is recorded against a volume.',todo:'Choose one, or make a new one.'});payload.volume_id=vid;}
     if(payload.dest_dir&&!(await destGate(payload.dest_dir,true)))throw destNo('Nothing backed up',payload.dest_dir);
-    await api('POST','/api/collections/'+id+'/backup-changes',payload);
+    if(!(await driveRetry(payload,()=>api('POST','/api/collections/'+id+'/backup-changes',payload))))return;
     toast('Back up changes started — see Jobs');loc('jobs');
   });
   bcDiscSync();bcPreview();
@@ -2546,7 +2553,7 @@ function locationDlg(l){const e=l||{};dlg(`<h1>${e.id?'Edit location':'Add locat
 async function adoptFolderDlg(id,name){
   const [volsRaw,locs]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/locations')]);
   const V=(volsRaw||[]).map(r=>r.volume||r).filter(v=>v.label!=='(unregistered)');
-  let madeVol=0,locSet=0;
+  let madeVol=0,locSet=0,agreed=''; // the folder and volume a yes was given for
   dlg(`<h1>Adopt a drive into “${esc(name)}”</h1>
     <div class="dim" style="font-size:11.5px;margin-bottom:8px">Point Obelisk at a folder of loose files (a drive). It hashes every file, folds them into this archive’s <b>union</b> (identical content across drives counts once), and records a verified copy on the drive you choose — so a file on two drives shows two copies across two locations. <b>Read-only:</b> your files are only hashed, never changed.</div>
     <label>Folder to adopt (the drive)</label>
@@ -2569,20 +2576,28 @@ async function adoptFolderDlg(id,name){
     if(volId==='new'||!V.length){
       // The new drive is made once; a retry after a later failure reuses it.
       if(!madeVol){const label=(($('#afvlabel')||{}).value||'').trim()||'Adopted drive';
-        const nv=(await api('POST','/api/volumes',{label,kind:needKind($('#afkind').value)})).volume;madeVol=nv.id;
+        const kind=needKind($('#afkind').value),chk={path,new_volume:{label,kind}};
+        // The drive is asked about before the volume is made, so a no leaves none.
+        if(!(await driveRetry(chk,b=>api('POST','/api/collections/'+id+'/adopt-folder/check',b))))return false;
+        const nv=(await api('POST','/api/volumes',{label,kind,mount_path:path})).volume;madeVol=nv.id;
+        agreed=chk.confirm_drive?path+'|'+madeVol:'';
         // From here the volume exists with this label and kind: they cannot be changed in this window.
         for(const i of ['afvlabel','afkind','afvol']){const e=$('#'+i);if(e)e.disabled=true}}
       // Its place is a separate step, so a failure there is tried again, not skipped.
       const lid=$('#afvloc')?parseInt($('#afvloc').value):0;
       if(lid&&lid!==locSet){await api('POST','/api/volumes/'+madeVol+'/location',{location_id:lid});locSet=lid;const e=$('#afvloc');if(e)e.disabled=true}
       volId=madeVol;}
-    await api('POST','/api/collections/'+id+'/adopt-folder',{path,volume_id:parseInt(volId)});
+    const req={path,volume_id:parseInt(volId)};if(agreed===path+'|'+volId)req.confirm_drive=true;
+    if(!(await driveRetry(req,b=>api('POST','/api/collections/'+id+'/adopt-folder',b))))return false;
     toast('Adopting drive — see Jobs');loc('jobs')});}
 function searchCopies(r){const cps=r.copies||[];
   if(!cps.length&&(r.retired_copies||[]).length)return `<span style="font-size:11.5px">no current copy · older copies, restore by hand: ${r.retired_copies.map(cp=>`${esc(cp.volume_label||cp.path||'unregistered')}${cp.location?' ('+esc(cp.location)+')':''}`).join(' · ')}</span>`;
   if(!cps.length)return r.chunk?'<span class="dim">no copies recorded</span>':'<span class="dim">—</span>';
   const parts=cps.map(cp=>`${esc(cp.volume_label||'vol#'+cp.volume_id)}${cp.location?' ('+esc(cp.location)+')':''} — ${copyVerifyLabel(cp)}`);
-  return `<span style="font-size:11.5px">verified on ${r.verified_copies} volume${r.verified_copies===1?'':'s'}, ${cps.length} cop${cps.length===1?'y':'ies'} listed · ${parts.join(' · ')}</span>`}
+  // A copy whose drive is not confirmed may not be on a drive of its own: count copies, not volumes.
+  const marked=cps.some(cp=>cp.verify_ok===true&&cp.drive_unconfirmed),vn=r.verified_copies;
+  const held=marked?`${vn} verified cop${vn===1?'y':'ies'}`:`verified on ${vn} volume${vn===1?'':'s'}`;
+  return `<span style="font-size:11.5px">${held}, ${cps.length} cop${cps.length===1?'y':'ies'} listed · ${parts.join(' · ')}</span>`}
 let _evFilterFilled=false;
 async function fillEventFilter(){if(_evFilterFilled)return;_evFilterFilled=true;
   const sel=$('#qevent');if(!sel)return;
@@ -2902,9 +2917,31 @@ async function writeDlg(id,name,payload){
     const body={dest_dir:d,buffer_gb:parseFloat($('#d2').value)||0,block_mb:parseInt($('#d4').value)||0,throttle_mbps:parseFloat($('#d5').value)||0};
     Object.assign(body,volChoice());
     if(!(await destGate(d,true)))throw destNo('Nothing written',d);
-    try{if(!(await keyDriveRetry(body,()=>api('POST',`/api/chunks/${id}/write`,body))))return}
+    try{let sent=false;if(!(await keyDriveRetry(body,async()=>{sent=!!(await driveRetry(body,()=>api('POST',`/api/chunks/${id}/write`,body)))})))return;if(!sent)return}
     catch(e){if(e.body&&e.body.write_over){writeOverOffer(e.body.write_over,id,'write-over',body);return}throw e}
     toast('Write started — see Jobs');loc('jobs')});}
+/* driveRetry: the drive written to cannot be told apart from other drives (it reports no
+   serial, or the volume has none on record). The server refuses once with the code
+   drive_unconfirmed; the person is asked, and the request is sent again with confirm_drive.
+   The answer stays on body, so a later resend in the same run does not ask again.
+   Resolves the response, or false when the person cancels. */
+async function driveRetry(body,send){
+  try{return (await send(body))||true}
+  catch(e){if(!(e.body&&e.body.code==='drive_unconfirmed'))throw e;
+    if(!(await driveOffer(e.body)))return false;
+    // A question about several mirror targets names them; the yes is for those only.
+    body.confirm_drive=true;
+    (body.targets||[]).forEach(t=>{if((e.body.targets||[]).includes(t.dest_dir))t.confirm_drive=true});
+    return (await send(body))||true}}
+function driveOffer(b){return new Promise(res=>{
+  let d=$('#ddrive');if(!d){d=document.createElement('dialog');d.id='ddrive';document.body.append(d)}
+  dlgShell(d,`<h1>Obelisk can't tell which drive this is</h1><div style="margin:6px 0">${esc(b.what||'')} ${esc(b.why||'')}</div>
+    <div class="dim" style="margin:6px 0">${esc(b.todo||'')}</div>`,`<button class="btn" id="dddno">Cancel</button> <button class="btn ghost" id="dddgo">Go on anyway</button>`);
+  let settled=false;const done=v=>{if(settled)return;settled=true;res(v);d.close()};
+  d.onclose=()=>done(false);
+  d.querySelector('#dddno').onclick=()=>done(false);
+  d.querySelector('#dddgo').onclick=()=>done(true);
+  d.showModal()})}
 /* keyDriveRetry: an encrypted package would land on a drive that holds one of
    its keystores, or one Obelisk cannot tell apart from them. Say so; only if
    the user chooses to go ahead is the request sent again with the override.
@@ -2937,7 +2974,7 @@ function writeOverOffer(wo,id,op,body){
   const v=d.querySelector('#dwoverify');
   if(v)v.onclick=async()=>{d.close();try{const r=await api('POST',`/api/chunks/${id}/verify`,{dest_dir:body.dest_dir});verifyToast(r);route()}catch(e){toast(e,1)}};
   d.querySelector('#dwoover').onclick=async()=>{d.close();
-    try{let r;if(!(await keyDriveRetry(Object.assign({id},body),async b=>{r=await confirmDestructive(op,b)})))return;if(r){toast('Write started — see Jobs');loc('jobs')}}catch(e){toast(e,1)}};
+    try{let r;if(!(await keyDriveRetry(Object.assign({id},body),async b=>{await driveRetry(b,async()=>{r=await confirmDestructive(op,b)})})))return;if(r){toast('Write started — see Jobs');loc('jobs')}}catch(e){toast(e,1)}};
   d.showModal();
 }
 let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
@@ -2953,6 +2990,7 @@ let destT;function checkDest(id){clearTimeout(destT);destT=setTimeout(async()=>{
 // repair files, because then the data itself matched.
 function verifyToast(r){
   if(r&&(r.damage||r.read_error))verifyDamageDlg(r);
+  if(r.drive_note)toast(r.drive_note,'long');
   if(r.message)toast([r.message,r.reason].filter(Boolean).join(' '),!r.verify_ok);
   else if(r.verify_ok&&r.credited===0)toast({what:'The medium read without errors.',why:'It was not counted as verified.',todo:'Open Details to see the reason.',detail:r.not_credited||''},1);
   else if(r.verify_ok)toast('Medium verified ✓');
@@ -3096,7 +3134,9 @@ function currentCopies(c){return (c.copies||[]).filter(x=>!x.superseded)}
 function copyPlace(x){const segs=(x.segments||[]).length;
   const ids=[...new Set(segs?x.segments.map(g=>g.volume_id||0):[x.volume_id])].sort((a,b)=>a-b);
   return {key:(segs?'span:':'v')+ids.join('-'),vols:ids}}
-function verifiedCopies(c){const sets=currentCopies(c).filter(x=>x.verify_ok===true).map(copyPlace)
+// The server's own count is used when it sends one: it also counts two volumes of one drive once.
+function verifiedCopies(c){if(c.verified_places!=null)return c.verified_places;
+  const sets=currentCopies(c).filter(x=>x.verify_ok===true).map(copyPlace)
     .sort((p,q)=>p.vols.length-q.vols.length||(p.key<q.key?-1:p.key>q.key?1:0));
   const used=new Set();let n=0;
   for(const p of sets){if(p.vols.some(v=>used.has(v)))continue;p.vols.forEach(v=>used.add(v));n++}
@@ -3144,7 +3184,7 @@ async function doRewriteCopy(id,vol,label){
     const cp=(c.copies||[]).find(x=>x.volume_id===Number(vol)&&!x.superseded);
     const dir=cp&&cp.path?cp.path.replace(/[\\/][^\\/]*[\\/]?$/,''):'';
     if(dir&&!(await destGate(dir)))return;
-    let r;if(!(await keyDriveRetry({id:Number(id),volume_id:Number(vol)},async b=>{r=await confirmDestructive('rewrite-copy',b)}))||!r)return;
+    let r;if(!(await keyDriveRetry({id:Number(id),volume_id:Number(vol)},async b=>{await driveRetry(b,async()=>{r=await confirmDestructive('rewrite-copy',b)})}))||!r)return;
     toast('Re-write started — see Jobs. When it verifies, the copy is protected again.');loc('jobs')}catch(e){toast(e,1)}}
 
 // Volume kinds: the stored value, and the plain name shown. Stored values never change.
@@ -3587,8 +3627,12 @@ function identifyDlg(id){dlg(`<h1>Detect drive identity</h1>
   <label>Mounted path (drive letter or folder on the drive)</label><input id="d1" class="full" placeholder="E:\\  or  /mnt/disk">${browseBtn('d1')}
   <div class="row" style="margin-top:16px"><button class="btn" onclick="go()">Detect</button></div>`,
   async()=>{const mp=need('d1',{what:'The mounted drive is not named.',why:'Obelisk reads the drive from where it is mounted.',todo:'Type its drive letter or folder.'});
-    const r=await api('POST',`/api/volumes/${id}/identify`,{mount_path:mp});
-    toast(r.detected&&r.detected.model?('Detected '+r.detected.model):'Detected device identity');volDetail(id)})}
+    const send=b=>api('POST',`/api/volumes/${id}/identify`,b);let r;
+    try{r=await send({mount_path:mp})}
+    catch(e){if(!(e.body&&e.body.code==='drive_replace'))throw e;
+      if(!ask3({what:e.body.what,why:e.body.why,todo:e.body.todo}))return false;
+      r=await send({mount_path:mp,replace_drive:true})}
+    if(r.recorded===false)toast(r.message,1);else toast(r.message||'Detected device identity','long');volDetail(id)})}
 function readMediumDlg(id,name){dlg(`<h1>Read manifest from medium — ${esc(name)}</h1>
   <div class="dim" style="margin-bottom:8px">For a found tape/disc when the catalog is gone. Points at the mount, finds <span class="mono">${esc(name)}.manifest.json(.gpg)</span>, and (if private) decrypts it with the keystore passphrase.</div>
   <label>Mounted medium path</label><input id="d1" class="full" placeholder="T:\\ or E:\\ or /mnt/tape">${browseBtn('d1')}
@@ -3623,7 +3667,7 @@ async function adoptDlg(preId){
   async()=>{const mount=need('d1',{what:'No drive or folder is chosen to scan.',why:'There is nothing to scan without one.',todo:'Choose one, then scan.'});
     const body={mount_path:mount,collection_id:parseInt($('#d0').value)||0,deep:$('#ddeep').checked};
     Object.assign(body,volChoice());
-    await api('POST','/api/adopt',body);
+    if(!(await driveRetry(body,b=>api('POST','/api/adopt',b))))return false;
     toast('Adoption started — see Jobs; adopted packages appear here and in Packages when it finishes','long');loc('jobs')})}
 function newVolumeDlg(){dlg(`<h1>Register volume</h1>
 
@@ -3867,7 +3911,7 @@ function jobMessages(r){
 function jobLabel(j){const m=j.kind==='incremental'&&j.status==='COMPLETED'&&j.result&&j.result.message;
   return m?(j.label||'').replace(' — '+m,()=>''):(j.label||'')}
 function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j.result;
-  if(j.kind==='verify')return jobSkippedNote(j)+jobMessages(r)+lostCredit(r)+damageRows(r)+(r.left_out_note?`<div class="dim" style="font-size:11px;margin-top:3px">${esc(r.left_out_note)}</div>`:'');
+  if(j.kind==='verify')return (r.drive_note?`<div style="font-size:11px;margin-top:3px">${esc(r.drive_note)}</div>`:'')+jobSkippedNote(j)+jobMessages(r)+lostCredit(r)+damageRows(r)+(r.left_out_note?`<div class="dim" style="font-size:11px;margin-top:3px">${esc(r.left_out_note)}</div>`:'');
   if(j.kind==='repair-files')return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.message||'')}</div>`;
   if(jobSkippedNote(j))return jobSkippedNote(j)+lostCredit(r);
   if(j.kind==='recoverykit'&&r.output_dir)return ` <button class="btn ghost" style="font-size:11px;padding:1px 8px" onclick='showKitResult(${JSON.stringify(r)})'>Show kit</button>`;
@@ -4268,7 +4312,8 @@ async function planDestGate(planId){
   if(root&&!(await destGate(root,true)))throw destNo('Nothing executed',root);
 }
 async function planExecFromDock(planId,path,serial){
-  try{await planDestGate(planId);const r=await api('POST','/api/plans/'+planId+'/execute',{mount_path:path,serial});
+  try{await planDestGate(planId);const b={mount_path:path,serial};
+    if(!(await driveRetry(b,()=>api('POST','/api/plans/'+planId+'/execute',b))))return;
     toast('Executing plan work from this drive — see Jobs');loc('jobs')}catch(e){toast(e,1)}}
 function dockReverifyDlg(sid,path){dlg(`<h1>Re-verify drive</h1>
   <div class="dim mono" style="font-size:11.5px;margin-bottom:8px">${esc(path)}</div>
@@ -4428,7 +4473,7 @@ function ccSummary(res){
 }
 // ccCopyLine is one counted copy: where it lives and when it was last verified.
 function ccCopyLine(c){
-  return `${esc(c.where||'')} <span class="dim">· verified ${esc(ccWhen(c.last_verified_at))}${c.offline?' · offline, not rechecked':''}</span>`;
+  return `${esc(c.where||'')} <span class="dim">· verified ${esc(ccWhen(c.last_verified_at))}${c.offline?' · offline, not rechecked':''}${c.drive_unconfirmed?' · drive not confirmed':''}</span>`;
 }
 // ccNoCopyLine says what is known of a file with no backup copy.
 function ccNoCopyLine(f){
@@ -5614,7 +5659,8 @@ function execPlanDlg(id){dlg(`<h1>Execute plan work from a drive</h1>
   <label>Mounted path of the source drive</label><input id="ex_mount" class="full" placeholder="E:\\ or /mnt/drive">${browseBtn('ex_mount')}
   <label>Serial (blank = detect)</label><input id="ex_serial" class="full" placeholder="optional">
   <div class="row" style="margin-top:14px"><button class="btn" onclick="go()">Execute from this drive</button></div>`,
-  async()=>{const mp=need('ex_mount',{what:'No folder or drive is chosen to copy from.',why:'The plan needs the files it will copy.',todo:'Choose one, then run it.'});await planDestGate(id);const r=await api('POST','/api/plans/'+id+'/execute',{mount_path:mp,serial:$('#ex_serial').value.trim()});
+  async()=>{const mp=need('ex_mount',{what:'No folder or drive is chosen to copy from.',why:'The plan needs the files it will copy.',todo:'Choose one, then run it.'});await planDestGate(id);const b={mount_path:mp,serial:$('#ex_serial').value.trim()};
+    if(!(await driveRetry(b,()=>api('POST','/api/plans/'+id+'/execute',b))))return;
     toast('Execution started — see Jobs');loc('jobs')})}
 
 /* ---- portable export / import ---- */

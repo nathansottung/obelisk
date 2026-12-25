@@ -1,0 +1,352 @@
+{
+ "schema_version": 9,
+ "next_id": {
+  "chunk": 1,
+  "template": 4,
+  "volume": 3
+ },
+ "collections": null,
+ "folders": null,
+ "files": null,
+ "chunks": [
+  {
+   "id": 1,
+   "collection_id": 0,
+   "name": "FROZEN-PKG",
+   "status": "VERIFIED",
+   "media_kind": "CUSTOM",
+   "target_bytes": 1073741824,
+   "data_bytes": 3600,
+   "enc_bytes": 6144,
+   "file_count": 1,
+   "src_root": "C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\005",
+   "hash_alg": "SHA256",
+   "tar_hash": "f6bcd245682b13a25dab35bc57c7472f1afe14d0c965fa879efb19d6d3a02781",
+   "enc_hash": "f6bcd245682b13a25dab35bc57c7472f1afe14d0c965fa879efb19d6d3a02781",
+   "encrypted": false,
+   "key_ref": "",
+   "par2_redundancy": 10,
+   "staged_dir": "C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\002\\FROZEN-PKG",
+   "written_dest": "C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\008\\FROZEN-PKG",
+   "verify_ok": true,
+   "error": "",
+   "files": [
+    {
+     "file_id": 0,
+     "rel_path": "note.txt",
+     "size_bytes": 3600
+    }
+   ],
+   "sidecars": {
+    "FROZEN-PKG.manifest.json": "fe0aea72b94e4d72bf868bd156d2fe5e00c8a6d9dbd9a321e91a0f4148855e30",
+    "FROZEN-PKG.tar.par2": "3c45856bcc8787d4ae16042d717773ffd6aa22d27234a01926941f568efea1c3",
+    "FROZEN-PKG.tar.vol000+154.par2": "d5173e96b3acb82a6cf9177c64dba6e680117f47236f8b7ecf34ad0a22c1bd2f",
+    "RESTORE.txt": "4fabd94f4dd82f836af2c83398d0e7b05ef052fac2b135fd6311b1c9b877e5d2"
+   },
+   "build_timings": {
+    "hash": 0.01,
+    "par2": 0.09,
+    "stage": 0,
+    "stage_verify": 0,
+    "tar": 0
+   },
+   "build_verified": {
+    "mode": "full",
+    "contents": true,
+    "decrypt_roundtrip": true,
+    "preset": "Custom",
+    "par2_percent": 10,
+    "routine_verify_level": "B",
+    "verify_due_months": 12,
+    "readback_after_write": true
+   },
+   "verify_events": [
+    {
+     "at": "2026-12-24T20:19:59.6395594Z",
+     "ok": true,
+     "path": "C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\002\\FROZEN-PKG\\FROZEN-PKG.tar",
+     "note": "stage_verify: 1 member(s) byte-exact vs catalog source hashes",
+     "level": "B"
+    },
+    {
+     "at": "2026-12-24T20:19:59.9587373Z",
+     "ok": true,
+     "path": "C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\006\\FROZEN-PKG\\FROZEN-PKG.tar",
+     "note": "write read-back (read from the drive, past the system's cache)",
+     "level": "B"
+    },
+    {
+     "at": "2026-12-24T20:20:00.1283563Z",
+     "ok": true,
+     "path": "C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\007\\FROZEN-PKG\\FROZEN-PKG.tar",
+     "note": "write read-back (read from the drive, past the system's cache)",
+     "level": "B"
+    },
+    {
+     "at": "2026-12-24T20:20:00.2967692Z",
+     "ok": true,
+     "path": "C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\008\\FROZEN-PKG\\FROZEN-PKG.tar",
+     "note": "write read-back (read from the drive, past the system's cache)",
+     "level": "B"
+    }
+   ],
+   "ring_stats": {
+    "buffer_blocks": 128,
+    "block_bytes": 67108864,
+    "min_fill": 128,
+    "starved_events": 0,
+    "bytes": 6144,
+    "seconds": 0.02,
+    "read_mbps": 0.4,
+    "write_mbps": 0.4
+   },
+   "build_warnings": [
+    "BagIt tag files incomplete: writing BagIt tag manifest-sha256.txt: open C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\002\\.FROZEN-PKG.build-1429891669\\manifest-sha256.txt: The file exists."
+   ],
+   "spanned": false,
+   "copies": [
+    {
+     "volume_id": 1,
+     "path": "C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\006\\FROZEN-PKG",
+     "written_at": "2026-12-24T20:19:59.9587373Z",
+     "last_verified_at": "2026-12-24T20:19:59.9587373Z",
+     "verify_ok": true,
+     "payload_hash": "f6bcd245682b13a25dab35bc57c7472f1afe14d0c965fa879efb19d6d3a02781",
+     "tar_hash": "f6bcd245682b13a25dab35bc57c7472f1afe14d0c965fa879efb19d6d3a02781",
+     "sidecars": {
+      "FROZEN-PKG.manifest.json": "fe0aea72b94e4d72bf868bd156d2fe5e00c8a6d9dbd9a321e91a0f4148855e30",
+      "FROZEN-PKG.tar.par2": "3c45856bcc8787d4ae16042d717773ffd6aa22d27234a01926941f568efea1c3",
+      "FROZEN-PKG.tar.vol000+154.par2": "d5173e96b3acb82a6cf9177c64dba6e680117f47236f8b7ecf34ad0a22c1bd2f",
+      "RESTORE.txt": "4fabd94f4dd82f836af2c83398d0e7b05ef052fac2b135fd6311b1c9b877e5d2"
+     },
+     "copy_id": "1ba95ac9f7a557ff5fdefb56e714f807"
+    },
+    {
+     "volume_id": 2,
+     "path": "C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\007\\FROZEN-PKG",
+     "written_at": "2026-12-24T20:20:00.1283563Z",
+     "last_verified_at": "2026-12-24T20:20:00.1283563Z",
+     "verify_ok": true,
+     "payload_hash": "f6bcd245682b13a25dab35bc57c7472f1afe14d0c965fa879efb19d6d3a02781",
+     "tar_hash": "f6bcd245682b13a25dab35bc57c7472f1afe14d0c965fa879efb19d6d3a02781",
+     "sidecars": {
+      "FROZEN-PKG.manifest.json": "fe0aea72b94e4d72bf868bd156d2fe5e00c8a6d9dbd9a321e91a0f4148855e30",
+      "FROZEN-PKG.tar.par2": "3c45856bcc8787d4ae16042d717773ffd6aa22d27234a01926941f568efea1c3",
+      "FROZEN-PKG.tar.vol000+154.par2": "d5173e96b3acb82a6cf9177c64dba6e680117f47236f8b7ecf34ad0a22c1bd2f",
+      "RESTORE.txt": "4fabd94f4dd82f836af2c83398d0e7b05ef052fac2b135fd6311b1c9b877e5d2"
+     },
+     "copy_id": "ea234e4afe1c59e54b505bb620d2e0a5"
+    },
+    {
+     "volume_id": 3,
+     "path": "C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\008\\FROZEN-PKG",
+     "written_at": "2026-12-24T20:20:00.2967692Z",
+     "last_verified_at": "2026-12-24T20:20:00.2967692Z",
+     "verify_ok": true,
+     "payload_hash": "f6bcd245682b13a25dab35bc57c7472f1afe14d0c965fa879efb19d6d3a02781",
+     "tar_hash": "f6bcd245682b13a25dab35bc57c7472f1afe14d0c965fa879efb19d6d3a02781",
+     "sidecars": {
+      "FROZEN-PKG.manifest.json": "fe0aea72b94e4d72bf868bd156d2fe5e00c8a6d9dbd9a321e91a0f4148855e30",
+      "FROZEN-PKG.tar.par2": "3c45856bcc8787d4ae16042d717773ffd6aa22d27234a01926941f568efea1c3",
+      "FROZEN-PKG.tar.vol000+154.par2": "d5173e96b3acb82a6cf9177c64dba6e680117f47236f8b7ecf34ad0a22c1bd2f",
+      "RESTORE.txt": "4fabd94f4dd82f836af2c83398d0e7b05ef052fac2b135fd6311b1c9b877e5d2"
+     },
+     "copy_id": "07c5cb37b4129f3467f631dd833406d1"
+    }
+   ],
+   "created_at": "2026-12-24T20:19:59.6094209Z",
+   "written_at": "2026-12-24T20:20:00.2967692Z",
+   "verified_at": "2026-12-24T20:20:00.2967692Z"
+  }
+ ],
+ "keys": null,
+ "burn_queues": null,
+ "volumes": [
+  {
+   "id": 1,
+   "label": "FROZEN-NO-ID",
+   "barcode": "",
+   "kind": "HDD",
+   "location": "",
+   "notes": "",
+   "created_at": "2026-12-24T20:19:59.7510652Z"
+  },
+  {
+   "id": 2,
+   "label": "FROZEN-ZERO-SERIAL",
+   "barcode": "",
+   "kind": "HDD",
+   "location": "",
+   "notes": "",
+   "created_at": "2026-12-24T20:19:59.9671272Z",
+   "serial": "000000000000"
+  },
+  {
+   "id": 3,
+   "label": "FROZEN-DISC",
+   "barcode": "",
+   "kind": "OPTICAL",
+   "location": "",
+   "notes": "",
+   "created_at": "2026-12-24T20:20:00.1360623Z"
+  }
+ ],
+ "locations": null,
+ "drift": null,
+ "dock_sessions": null,
+ "templates": [
+  {
+   "id": 1,
+   "name": "Photographer",
+   "event_types": [
+    "wedding",
+    "engagement",
+    "baptism",
+    "boudoir",
+    "religious event",
+    "family",
+    "portrait",
+    "other"
+   ],
+   "routes": {
+    "DELIVERABLES": "Finalized Images/{year}/{event_type}/{event}/",
+    "ORIGINALS": "photos/{year}/{event_type}/{event}/",
+    "PROJECT-FILES": "photos/{year}/{event_type}/{event}/",
+    "SIDECARS": "photos/{year}/{event_type}/{event}/"
+   },
+   "group_noun": "Event",
+   "built_in": true,
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": 2,
+   "name": "Musician",
+   "event_types": [
+    "album",
+    "single",
+    "ep",
+    "live",
+    "demo",
+    "remix",
+    "other"
+   ],
+   "routes": {
+    "DELIVERABLES": "music/{year}/{project}/masters/",
+    "ORIGINALS": "music/{year}/{project}/stems/",
+    "PROJECT-FILES": "music/{year}/{project}/project/",
+    "SIDECARS": "music/{year}/{project}/"
+   },
+   "group_noun": "Project",
+   "built_in": true,
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": 3,
+   "name": "Filmmaker",
+   "event_types": [
+    "short",
+    "feature",
+    "documentary",
+    "commercial",
+    "music video",
+    "event",
+    "other"
+   ],
+   "routes": {
+    "DELIVERABLES": "deliverables/{year}/{project}/",
+    "ORIGINALS": "footage/{year}/{project}/",
+    "PROJECT-FILES": "projects/{year}/{project}/",
+    "SIDECARS": "footage/{year}/{project}/"
+   },
+   "group_noun": "Project",
+   "built_in": true,
+   "created_at": "0001-01-01T00:00:00Z"
+  },
+  {
+   "id": 4,
+   "name": "General",
+   "event_types": [
+    "personal",
+    "family",
+    "work",
+    "travel",
+    "project",
+    "other"
+   ],
+   "routes": {
+    "DELIVERABLES": "{year}/{category}/{collection}/",
+    "ORIGINALS": "{year}/{category}/{collection}/",
+    "PROJECT-FILES": "{year}/{category}/{collection}/",
+    "SIDECARS": "{year}/{category}/{collection}/"
+   },
+   "group_noun": "Collection",
+   "built_in": true,
+   "created_at": "0001-01-01T00:00:00Z"
+  }
+ ],
+ "tape_checks": null,
+ "profiles": [
+  {
+   "id": "single-copy",
+   "name": "Single Copy",
+   "description": "low-value / re-creatable data",
+   "required_copies": 1,
+   "required_distinct_media_kinds": 1,
+   "required_offsite_copies": 0,
+   "media_kinds_allowed": null,
+   "verify_due_months": 12,
+   "builtin": true
+  },
+  {
+   "id": "3-2-1-standard",
+   "name": "3-2-1 Standard",
+   "description": "the canonical rule; default for new Archives",
+   "required_copies": 3,
+   "required_distinct_media_kinds": 2,
+   "required_offsite_copies": 1,
+   "media_kinds_allowed": null,
+   "verify_due_months": 12,
+   "builtin": true
+  },
+  {
+   "id": "pre-deletion-hold",
+   "name": "Pre-Deletion Hold",
+   "description": "over-protect data whose SOURCE is about to be deleted",
+   "required_copies": 4,
+   "required_distinct_media_kinds": 2,
+   "required_offsite_copies": 1,
+   "media_kinds_allowed": null,
+   "verify_due_months": 6,
+   "builtin": true
+  }
+ ],
+ "assignments": null,
+ "protection": null,
+ "audit": [
+  {
+   "at": "2026-12-24T20:19:59.7442231Z",
+   "action": "build",
+   "detail": "FROZEN-PKG: writing BagIt tag manifest-sha256.txt: open C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\002\\.FROZEN-PKG.build-1429891669\\manifest-sha256.txt: The file exists."
+  },
+  {
+   "at": "2026-12-24T20:19:59.7494992Z",
+   "action": "build",
+   "detail": "FROZEN-PKG staged"
+  },
+  {
+   "at": "2026-12-24T20:19:59.9650308Z",
+   "action": "write",
+   "detail": "FROZEN-PKG -\u003e C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\006\\FROZEN-PKG verify_ok=true"
+  },
+  {
+   "at": "2026-12-24T20:20:00.1339402Z",
+   "action": "write",
+   "detail": "FROZEN-PKG -\u003e C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\007\\FROZEN-PKG verify_ok=true"
+  },
+  {
+   "at": "2026-12-24T20:20:00.3031228Z",
+   "action": "write",
+   "detail": "FROZEN-PKG -\u003e C:\\obelisk-fixture-drive-mark\\TestMakeFrozenNoDrive2207351174\\008\\FROZEN-PKG verify_ok=true"
+  }
+ ]
+}

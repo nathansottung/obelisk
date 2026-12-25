@@ -8,6 +8,10 @@ package main
 //   media kinds  — across how many DISTINCT kinds of medium (the "2")
 //   offsite      — how many of those copies live somewhere else (the "1")
 //
+// A copy marked "drive not confirmed" (Copy.DriveUnconfirmed) counts as a copy, but not
+// toward offsite, a second kind of media or separate locations until a check confirms
+// its drive: it may not be where its volume says.
+//
 // Only Level-B-verified copies count toward requirements. With tiered
 // verification (see verify_levels.go), a copy's VerifyOK/LastVerifiedAt are set
 // only by a full-content (level-B) pass — advisory A/C checks never touch them —
@@ -173,6 +177,16 @@ type physCopy struct {
 	locations  map[int]bool // distinct Location IDs this copy touches (0 = unassigned)
 	vols       []int        // the volumes this copy sits on, sorted, for the shares-no-volume rule across packages
 	verifiedAt *time.Time
+	// unconfirmed: the copy is marked "drive not confirmed".
+	unconfirmed bool
+}
+
+// putCopy adds pc under its place. A marked copy never replaces a confirmed one there.
+func putCopy(m map[string]physCopy, sig string, pc physCopy) {
+	if have, ok := m[sig]; ok && pc.unconfirmed && !have.unconfirmed {
+		return
+	}
+	m[sig] = pc
 }
 
 // chunkPhysCopies returns the verified physical copies of a chunk, keyed by a
@@ -216,7 +230,7 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 		// A set counts only if it shares no tape's volume with one already counted.
 		for _, ps := range disjointPlaces(found) {
 			pc := byKey[ps.Key]
-			pc.vols = ps.Vols
+			pc.vols = sharedPlaces(ps.Vols, vols)
 			out[ps.Key] = pc
 		}
 		return out
@@ -229,15 +243,64 @@ func chunkPhysCopies(ch *Chunk, vols map[int]*Volume, locs map[int]*Location) ma
 		if v == nil {
 			continue
 		}
-		out[strconv.Itoa(cp.VolumeID)] = physCopy{
-			kinds:      map[string]bool{normalizeKind(v.Kind): true},
-			offsite:    volumeOffsite(v, locs),
-			locations:  map[int]bool{v.LocationID: true},
-			vols:       []int{cp.VolumeID},
-			verifiedAt: cp.LastVerifiedAt,
+		putCopy(out, strconv.Itoa(cp.VolumeID), physCopy{
+			kinds:       map[string]bool{normalizeKind(v.Kind): true},
+			offsite:     volumeOffsite(v, locs),
+			locations:   map[int]bool{v.LocationID: true},
+			vols:        sharedPlaces([]int{cp.VolumeID}, vols),
+			verifiedAt:  cp.LastVerifiedAt,
+			unconfirmed: cp.DriveUnconfirmed,
+		})
+	}
+	return out
+}
+
+// sharedPlaces adds to a copy's volumes a place of its own for each other volume recorded
+// for the same drive, so that copies on two such volumes count once (disjointPlaces).
+func sharedPlaces(on []int, vols map[int]*Volume) []int {
+	out := append([]int(nil), on...)
+	for _, id := range on {
+		v := vols[id]
+		if v == nil || !drivesApart(v) || !volumeKnown(v) {
+			continue
+		}
+		for _, w := range vols {
+			if w.ID != id && drivesApart(w) && oneDrive(v, w) {
+				lo, hi := min(id, w.ID), max(id, w.ID)
+				out = append(out, -(lo*1_000_000 + hi)) // negative: no volume's ID
+			}
 		}
 	}
 	return out
+}
+
+// verifiedPlaces is VerifiedCopyCount with copies on volumes recorded for one drive
+// counted once. It is the count shown to the user.
+func (c *Chunk) verifiedPlaces(vols map[int]*Volume) int {
+	var in []placeSet
+	for _, cp := range c.Copies {
+		if !cp.Superseded && cp.VerifyOK != nil && *cp.VerifyOK && cp.Unidentified == "" {
+			p := copyPlace(cp)
+			p.Vols = sharedPlaces(p.Vols, vols)
+			in = append(in, p)
+		}
+	}
+	return len(disjointPlaces(in))
+}
+
+// volumesByID is the registered volumes by ID.
+func (a *App) volumesByID() map[int]*Volume {
+	out := map[int]*Volume{}
+	for _, v := range a.Store.Volumes() {
+		out[v.ID] = v
+	}
+	return out
+}
+
+// oneDrive reports whether two volumes are recorded for one drive.
+func oneDrive(v, w *Volume) bool {
+	d, _ := compareIdentity(v.Serial, v.PartitionID, w.Serial, w.PartitionID)
+	return d == driveSame
 }
 
 // fileDims are a file's protection numbers, evaluated across the three 3-2-1
@@ -249,6 +312,15 @@ type fileDims struct {
 	locations  int  // distinct physical locations holding a qualifying copy
 	disallowed bool // a qualifying copy sits on a disallowed media kind
 	stale      bool // a qualifying copy's verify is older than verify_due_months
+	// What kinds and offsite would be with every marked copy's drive confirmed, to
+	// say why a number is short.
+	kindsConfirmed, offsiteConfirmed int
+}
+
+// driveHides reports whether confirming a drive would raise a number that is short.
+func (d fileDims) driveHides(prof *Profile) (kinds, offsite bool) {
+	return d.kinds < prof.RequiredDistinctMediaKinds && d.kindsConfirmed > d.kinds,
+		d.offsite < prof.RequiredOffsiteCopies && d.offsiteConfirmed > d.offsite
 }
 
 func dimsFromCopies(cps map[string]physCopy, prof *Profile) fileDims {
@@ -258,24 +330,32 @@ func dimsFromCopies(cps map[string]physCopy, prof *Profile) fileDims {
 	// statusFor(nil, …) short-circuits to UNASSIGNED. Guarding here keeps every
 	// caller (Search, Protection) crash-safe for archives with no assignment.
 	cps = disjointCopies(cps)
-	kindSet := map[string]bool{}
+	kindSet, markedKinds := map[string]bool{}, map[string]bool{}
 	unknownKind := false
 	locSet := map[int]bool{}
 	for _, pc := range cps {
 		d.copies++
 		if pc.offsite {
-			d.offsite++
+			d.offsiteConfirmed++
+			if !pc.unconfirmed {
+				d.offsite++
+			}
 		}
-		for lid := range pc.locations {
-			locSet[lid] = true
+		if !pc.unconfirmed {
+			for lid := range pc.locations {
+				locSet[lid] = true
+			}
 		}
 		if prof != nil && isVerifyStale(pc.verifiedAt, prof.VerifyDueMonths) {
 			d.stale = true
 		}
 		for k := range pc.kinds {
-			if isUnknownKind(k) {
+			switch {
+			case isUnknownKind(k):
 				unknownKind = true
-			} else {
+			case pc.unconfirmed: // counts like an unknown kind: never a second one
+				markedKinds[k], unknownKind = true, true
+			default:
 				kindSet[k] = true
 			}
 			if prof != nil && len(prof.MediaKindsAllowed) > 0 && !containsFold(normalizeKinds(prof.MediaKindsAllowed), k) {
@@ -284,10 +364,17 @@ func dimsFromCopies(cps map[string]physCopy, prof *Profile) fileDims {
 		}
 	}
 	d.kinds = len(kindSet)
+	for k := range kindSet {
+		markedKinds[k] = true
+	}
+	d.kindsConfirmed = len(markedKinds)
 	// Drives of unknown kind (OTHER) are not a kind of their own: they never make a
 	// second kind. With no known kind they count as one, so a goal of one kind is met.
 	if d.kinds == 0 && unknownKind {
 		d.kinds = 1
+	}
+	if d.kindsConfirmed == 0 && unknownKind {
+		d.kindsConfirmed = 1
 	}
 	d.locations = len(locSet)
 	return d
@@ -366,6 +453,9 @@ func statusDetail(prof *Profile, d fileDims, status string) string {
 		dim(d.copies, prof.RequiredCopies, "copies"),
 		dim(d.kinds, prof.RequiredDistinctMediaKinds, "kinds"),
 		dim(d.offsite, prof.RequiredOffsiteCopies, "offsite"),
+	}
+	if k, o := d.driveHides(prof); k || o {
+		parts = append(parts, "drive not confirmed")
 	}
 	if d.locations > 1 { // informational: copies span multiple physical places
 		parts = append(parts, strconv.Itoa(d.locations)+" locations")
