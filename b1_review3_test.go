@@ -251,6 +251,9 @@ func TestDriveCases_BurnOnAnotherDrive(t *testing.T) {
 		t.Run(when, func(t *testing.T) {
 			r := newRewritable(t, true)
 			r.app.Store.AddVolume(Volume{Label: "Passport B", Kind: "HDD", Serial: "SER-B", PartitionID: "PART-B"})
+			if when == "before" { // the folder holds that drive's files
+				writeTree(t, r.disc, map[string]string{"notes.txt": "n"})
+			}
 			burned := 0
 			rc1Identity(t, func(p string) (string, string) {
 				if rc1Under(p, r.disc) && (when == "before" || burned > 0) {
@@ -268,7 +271,8 @@ func TestDriveCases_BurnOnAnotherDrive(t *testing.T) {
 				t.Fatalf("burn: %v, %d copies", err, r.count())
 			}
 			text := err.Error()
-			if when == "before" && (burned != 0 || !strings.Contains(text, "nothing was burned")) {
+			if when == "before" && (burned != 0 || !strings.Contains(text, "nothing was burned") || !strings.Contains(text, "Passport B") ||
+				!strings.Contains(text, "burn verify folder in Settings") || strings.Contains(text, "plug in")) {
 				t.Errorf("burned %d: %s", burned, text)
 			}
 			if when == "after" && (burned != 1 || strings.Contains(text, "Nothing was written") ||
