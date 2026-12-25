@@ -934,7 +934,8 @@ var locateBurnFolder = locateForGate
 // burnBar is what one burn's burner may have written over.
 type burnBar struct {
 	ended  int64             // the check number when the burner ended; the highest while it runs
-	mount  gateFolder        // the verify folder, where the disc shows
+	shows  bool              // a verify folder is set
+	mount  gateFolder        // where it is; empty when it could not be located
 	copies map[int]barTarget // by package
 	failed map[string]bool   // copy IDs that an overlapping check found bad
 }
@@ -948,14 +949,12 @@ type barTarget struct {
 
 // bar puts up the bar of a burner that is about to run.
 func (b *burnWaits) bar(holds burnHolds, mount string) *burnBar {
-	x := &burnBar{ended: math.MaxInt64, copies: map[int]barTarget{}, failed: map[string]bool{}}
-	if mount != "" {
-		var err error
-		if x.mount, err = locateBurnFolder(mount); err != nil { // not ready: go by its name
-			x.mount = gateFolder{canonical: mount}
-			if abs, aerr := filepath.Abs(mount); aerr == nil {
-				x.mount.canonical = abs
-			}
+	x := &burnBar{ended: math.MaxInt64, copies: map[int]barTarget{}, failed: map[string]bool{}, shows: mount != ""}
+	if x.shows {
+		// A folder that cannot be located (an empty drive) is not guessed from its name:
+		// a short name or a junction would not match it.
+		if where, err := locateBurnFolder(mount); err == nil {
+			x.mount = where
 		}
 	}
 	for _, h := range holds {
@@ -1016,12 +1015,12 @@ func (b *burnWaits) overlaps(chunkID int, cp *Copy, ok bool, started int64) (ove
 }
 
 // overlapsFolder is whether the check numbered started read a folder a burner may
-// have been writing over.
+// have been writing over. A verify folder that could not be located may be any folder.
 func (b *burnWaits) overlapsFolder(where gateFolder, started int64) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return slices.ContainsFunc(b.bars, func(x *burnBar) bool {
-		return started < x.ended && x.mount.canonical != "" && where.overlaps(x.mount)
+		return started < x.ended && x.shows && (x.mount.canonical == "" || where.overlaps(x.mount))
 	})
 }
 
@@ -1033,7 +1032,7 @@ func (b *burnWaits) overlapsRead(where gateFolder, lookup error, started int64) 
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return slices.ContainsFunc(b.bars, func(x *burnBar) bool { return started < x.ended && x.mount.canonical != "" })
+	return slices.ContainsFunc(b.bars, func(x *burnBar) bool { return started < x.ended && x.shows })
 }
 
 // spoiled is whether an overlapping check found this copy bad.
