@@ -3084,7 +3084,7 @@ function burnLeft(discs){
 // The warning a failed disc needs: what happened, why it matters, one thing to do.
 function burnWarning(name,d){
   // A package split into parts is never burned (again), so nothing here says to.
-  if(d.split&&d.result!=='read_error')return wbox({what:name+' can\'t be burned to a disc yet.',why:'It is one file split into parts, and a burn would not count as a copy.',todo:'Write it to drives or tapes with Write next segment on Packages.',detail:'For a disc, a file this size has to be planned for a larger disc from the start. '+(d.detail||'')},'small');
+  if(d.split&&d.result!=='read_error')return wbox({what:name+' can\'t be burned to a disc yet.',why:'It is split into parts, so a burn would not count as a copy.',todo:'Write it to drives or tapes with Write next segment on Packages.',detail:'For a disc, a file this size has to be planned for a larger disc from the start. '+(d.detail||'')},'small');
   const m={
     wrong:{what:name+' was read back and is not what was burned.',why:'It does not count as a copy.',todo:'Set that disc aside, then use Retry failed discs to burn a new blank.'},
     read_error:{what:name+': the disc could not be read whole.',why:'It does not count as a copy.',todo:'Clean the disc or try another drive, then use Check this disc.'},
