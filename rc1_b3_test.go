@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -2177,4 +2178,156 @@ func TestB3_CheckThisDiscFollowsTheDriveRules(t *testing.T) {
 			t.Errorf("want it on the volume, marked: %+v", cp)
 		}
 	})
+}
+
+// b3named burns onto a new volume named B3-NEW.
+func b3named(r *b3rig) error {
+	_, err := r.app.BurnNextOn(r.qid, BurnVolume{New: &Volume{Label: "B3-NEW", Kind: "OPTICAL"}}, noProg)
+	return err
+}
+
+func b3newVolume(s *Store) int {
+	for _, v := range s.Volumes() {
+		if v.Label == "B3-NEW" {
+			return v.ID
+		}
+	}
+	return 0
+}
+
+// Closing Obelisk while it waits for the disc keeps the volume named for it.
+func TestB3_ACrashDuringTheWaitKeepsTheNamedVolume(t *testing.T) {
+	r := b3new(t)
+	shelf := r.keep(t)
+	looked := false
+	b3wait(t, func(n int) {
+		if n == 1 {
+			looked = true
+			s := b3reopened(t, r)
+			vol := b3newVolume(s)
+			var on []Copy
+			for _, cp := range s.Chunk(r.c.ID).Copies {
+				if vol > 0 && cp.VolumeID == vol && cp.VerifyOK == nil {
+					on = append(on, cp)
+				}
+			}
+			if d := s.BurnQueue(r.qid).Discs[0]; d.Status != discUnread || len(on) != 1 {
+				t.Errorf("after a restart: disc %s, volume %d, copies on it %+v", d.Status, vol, on)
+			}
+			r.insert(t, shelf)
+		}
+	})
+	if err := b3named(r); err != nil {
+		t.Fatal(err)
+	}
+	if !looked {
+		t.Fatal("the burn did not wait")
+	}
+	if cp := currentCopyAt(t, r.chunk(), r.drive); cp.VolumeID != b3newVolume(r.app.Store) {
+		t.Errorf("recorded on volume %d", cp.VolumeID)
+	}
+}
+
+// A disc read back wrong, or a verify folder refused once the disc shows, leaves no
+// new volume.
+func TestB3_ABadOrRefusedReadBackLeavesNoNewVolume(t *testing.T) {
+	for _, what := range []string{"wrong", "another drive"} {
+		t.Run(what, func(t *testing.T) {
+			r := b3new(t)
+			shelf := r.keep(t)
+			b3wait(t, func(n int) {
+				if n != 1 {
+					return
+				}
+				r.insert(t, shelf)
+				if what == "wrong" {
+					flipByte(t, filepath.Join(r.drive, payloadName(r.c)))
+					return
+				}
+				r.app.Store.AddVolume(Volume{Label: "Passport B", Kind: "HDD", Serial: "SER-B", PartitionID: "PART-B"})
+				rc1Identity(t, func(p string) (string, string) {
+					if rc1Under(p, r.drive) {
+						return "SER-B", "PART-B"
+					}
+					return "SER-SYSTEM", "PART-SYSTEM"
+				})
+			})
+			if err := b3named(r); err == nil {
+				t.Fatal("want an error")
+			}
+			if id := b3newVolume(r.app.Store); id != 0 {
+				t.Errorf("volume %d was left: %+v", id, r.chunk().Copies)
+			}
+			if id := b3newVolume(b3reopened(t, r)); id != 0 {
+				t.Errorf("volume %d was left on disk", id)
+			}
+		})
+	}
+}
+
+func TestB3_ADiscNotReadWholeStaysOnTheNamedVolume(t *testing.T) {
+	r := b3new(t)
+	b3fault(t, r.drive)
+	r.burn = func() error { r.load(t, r.drive); return nil }
+	if err := b3named(r); err == nil {
+		t.Fatal("want an error")
+	}
+	vol := b3newVolume(r.app.Store)
+	if cp := currentCopyAt(t, r.chunk(), r.drive); vol == 0 || cp.VolumeID != vol {
+		t.Errorf("volume %d, copy %+v", vol, cp)
+	}
+}
+
+// Retry does not burn again over a disc that can still be checked. Burn it again does,
+// when asked.
+func TestB3_RetryLeavesADiscThatCanBeChecked(t *testing.T) {
+	r := b3new(t)
+	b3oldFailure(r, "burned disc unreadable: stand-in")
+	if n, err := r.app.ResetBurnQueue(r.qid); err != nil || n != 0 {
+		t.Fatalf("retry took %d disc(s): %v", n, err)
+	}
+	if err := r.app.BurnDiscAgain(r.qid, r.c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if d := r.disc(); d.Status != "PENDING" {
+		t.Errorf("disc is %s", d.Status)
+	}
+}
+
+// Two queues of one name: only the one that started the job carries it.
+func TestB3_OnlyTheQueueThatStartedAJobCarriesIt(t *testing.T) {
+	r := b3new(t)
+	shelf := r.keep(t)
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	other := r.app.Store.AddBurnQueue(BurnQueue{Name: "Q", MediaKind: "CUSTOM", Discs: []*BurnDisc{{ChunkID: r.c.ID, Status: "PENDING"}}}).ID
+	reached, release := make(chan struct{}), make(chan struct{})
+	b3wait(t, func(n int) {
+		if n == 1 {
+			close(reached)
+			<-release
+			r.insert(t, shelf)
+		}
+	})
+	mux := http.NewServeMux()
+	burnRoutes(mux, r.app)
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", fmt.Sprintf("/api/burnqueues/%d/discs/%d/check", r.qid, r.c.ID), strings.NewReader("{}")))
+	var started struct {
+		JobID int `json:"job_id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil || started.JobID == 0 {
+		t.Fatalf("check: %d %s", w.Code, w.Body)
+	}
+	<-reached
+	jobs := map[int]int{}
+	for _, v := range r.app.BurnQueueViews() {
+		jobs[v.ID] = v.JobID
+	}
+	close(release)
+	b3jobsEnd(t, r.app)
+	if jobs[r.qid] != started.JobID || jobs[other] != 0 {
+		t.Errorf("job %d, queues carry %v", started.JobID, jobs)
+	}
 }

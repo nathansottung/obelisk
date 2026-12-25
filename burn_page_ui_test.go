@@ -35,7 +35,7 @@ globalThis.__fetch=async(u,o)=>{
   return reply(200,{});
 };
 const disc=(chunk_id,status,result,more)=>({chunk_id,status,result,can_check:false,detail:'',...more});
-const queue=(id,name,all_done,waiting_to_read,failed,discs)=>({id,name,media_kind:'BD-R25',all_done,waiting_to_read,failed,discs});
+const queue=(id,name,all_done,waiting_to_read,failed,discs,more)=>({id,name,media_kind:'BD-R25',all_done,waiting_to_read,failed,discs,...more});
 const mixed=queue(1,'Mixed',false,1,4,[
   disc(1,'DONE','verified'),
   disc(2,'UNREAD','not_read',{can_check:true,volume_id:5,detail:'KEEP-THIS-DISC'}),
@@ -76,6 +76,8 @@ const show=async(qs,js)=>{queues=qs;jobs=js||[];await vBurn();return __el('#view
   // a disc an earlier version may have marked failed for reading too soon
   h=await show([queue(8,'Old',false,0,1,[disc(1,'FAILED','burn_failed',{can_check:true})])]);
   ck(!h.includes('That disc was not burned')&&h.includes('data-call="burnCheckDlg"'),'an old failure that can be checked is not called unburned');
+  ck(!h.includes('Retry failed discs')&&h.includes('data-call="burnAgain"'),'an old failure that can be checked is left out of retry');
+  ck(h.includes('1 to check')&&!h.includes('to burn again'),'and is still to be checked');
 
   // 3 all burned
   h=await show([queue(3,'Bad later',true,0,0,[disc(1,'DONE','verified'),disc(2,'DONE','check_failed')])]);
@@ -84,13 +86,20 @@ const show=async(qs,js)=>{queues=qs;jobs=js||[];await vBurn();return __el('#view
   h=await show([queue(4,'Unchecked',true,0,0,[disc(1,'DONE','burned_unchecked',{can_check:true})])]);
   ck(!h.includes('All discs burned')&&h.includes('1 to check'),'3: not read back');
   h=await show([queue(5,'Good',true,0,0,[disc(1,'DONE','verified'),disc(2,'DONE','done')])]);
+  ck(!h.includes('All discs burned')&&h.includes('1 with no record of a read'),'3: no record of a read');
+  h=await show([queue(9,'Read',true,0,0,[disc(1,'DONE','verified')])]);
   ck(h.includes('All discs burned ✓'),'3: all good');
 
   // 9 while waiting
-  h=await show([queue(6,'Now',false,0,0,[disc(1,'VERIFYING','burning'),disc(2,'PENDING','pending')])],
+  h=await show([queue(6,'Now',false,0,0,[disc(1,'VERIFYING','burning'),disc(2,'PENDING','pending')],{job_id:4})],
     [{id:4,kind:'burn',status:'RUNNING',label:'Burn next disc in Now — Close the tray to check this disc'}]);
   ck(h.includes('Close the tray to check this disc')&&h.includes('data-call="burnStopWait"'),'9: progress and Stop waiting');
-  h=await show([queue(7,'Again',false,1,0,[disc(1,'UNREAD','not_read',{can_check:true})])],
+  // two queues of one name: the job is the one the server names
+  h=await show([queue(10,'Twin',false,1,0,[disc(1,'UNREAD','not_read',{can_check:true})],{job_id:6}),
+    queue(11,'Twin',false,1,0,[disc(2,'UNREAD','not_read',{can_check:true})])],
+    [{id:6,kind:'burn',status:'RUNNING',label:'Check a disc in Twin — Reading PKG back'}]);
+  ck(count(h,'data-call="burnStopWait"')===1&&count(h,'data-call="burnCheckDlg"')===1,'9: one of two same-named queues is busy');
+  h=await show([queue(7,'Again',false,1,0,[disc(1,'UNREAD','not_read',{can_check:true})],{job_id:5})],
     [{id:5,kind:'burn',status:'RUNNING',label:'Check a disc in Again — Reading PKG back'}]);
   ck(h.includes('Reading PKG back')&&h.includes('data-call="burnStopWait"'),'9: a check in progress');
   ck(!h.includes('data-call="burnCheckDlg"')&&!h.includes('data-call="burnAgain"'),'9: no second action while a check runs');

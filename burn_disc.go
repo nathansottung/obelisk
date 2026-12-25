@@ -523,6 +523,8 @@ type BurnQueueView struct {
 	Waiting   int            `json:"waiting_to_read"`
 	Failed    int            `json:"failed"`
 	Discs     []BurnDiscView `json:"discs"`
+	// JobID is the running job of this queue, else 0.
+	JobID int `json:"job_id,omitempty"`
 }
 
 // BurnQueueViews is every burn queue as the page shows it.
