@@ -73,26 +73,23 @@ func TestLinks_CloudDedupAndHardLinkedFilesAreOrdinary(t *testing.T) {
 	}
 }
 
-// A catalog made before links were skipped holds a record for a link to a file.
+// A catalog made before links were skipped holds a record for a link to a file:
+// it is left out of the plan and keeps its record.
 func TestLinks_OlderRecordForAFileLink(t *testing.T) {
 	app, _ := newTestApp(t, nativeTools(t))
 	src := t.TempDir()
 	writeTree(t, src, map[string]string{"a.txt": "alpha\n", "old-link.txt": "the target's bytes\n"})
-	coll := app.Store.AddCollection("Old")
-	if _, _, err := app.ScanFolder(coll.ID, src, noProg); err != nil {
-		t.Fatal(err)
-	}
+	id := scanned(t, app, src)
 	tagFiles(t, map[string]uint32{"old-link.txt": tagSymlink})
-	_, err := planAll(app, coll.ID)
-	wantRefusal(t, "the plan", err, "old-link.txt", "Rescan")
-	rescanClean(t, app, coll.ID)
-	if got := recordedPaths(t, app, coll.ID); got != "a.txt" {
+	rescanClean(t, app, id)
+	if got := recordedPaths(t, app, id); got != "a.txt old-link.txt" {
 		t.Errorf("recorded %q", got)
 	}
-	res, err := planAll(app, coll.ID)
+	res, err := planAll(app, id)
 	if err != nil {
 		t.Fatal(err)
 	}
+	wantWords(t, "the warning", warningsOf(t, res), "old-link.txt")
 	buildAll(t, app, res)
 }
 
