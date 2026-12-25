@@ -2228,10 +2228,10 @@ func TestB3_ACrashDuringTheWaitKeepsTheNamedVolume(t *testing.T) {
 	}
 }
 
-// A disc read back wrong, or a verify folder refused once the disc shows, leaves no
-// new volume.
-func TestB3_ABadOrRefusedReadBackLeavesNoNewVolume(t *testing.T) {
-	for _, what := range []string{"wrong", "another drive"} {
+// A disc read back wrong, or a verify folder refused once the disc shows, leaves the
+// volume named for it in place, empty, and says so.
+func TestB3_ABadOrRefusedReadBackLeavesTheNewVolumeEmpty(t *testing.T) {
+	for _, what := range []string{"wrong", "another drive", "edited"} {
 		t.Run(what, func(t *testing.T) {
 			r := b3new(t)
 			shelf := r.keep(t)
@@ -2240,7 +2240,12 @@ func TestB3_ABadOrRefusedReadBackLeavesNoNewVolume(t *testing.T) {
 					return
 				}
 				r.insert(t, shelf)
-				if what == "wrong" {
+				if what == "edited" {
+					v := r.app.Store.Volume(b3newVolume(r.app.Store))
+					v.Notes = "in the blue box"
+					r.app.Store.UpdateVolume(v)
+				}
+				if what != "another drive" {
 					flipByte(t, filepath.Join(r.drive, payloadName(r.c)))
 					return
 				}
@@ -2255,13 +2260,73 @@ func TestB3_ABadOrRefusedReadBackLeavesNoNewVolume(t *testing.T) {
 			if err := b3named(r); err == nil {
 				t.Fatal("want an error")
 			}
-			if id := b3newVolume(r.app.Store); id != 0 {
-				t.Errorf("volume %d was left: %+v", id, r.chunk().Copies)
+			s := b3reopened(t, r)
+			id := b3newVolume(s)
+			if id == 0 {
+				t.Fatal("the named volume is gone")
 			}
-			if id := b3newVolume(b3reopened(t, r)); id != 0 {
-				t.Errorf("volume %d was left on disk", id)
+			if what == "edited" && s.Volume(id).Notes != "in the blue box" {
+				t.Errorf("notes %q", s.Volume(id).Notes)
+			}
+			for _, cp := range r.chunk().Copies {
+				if cp.VolumeID == id {
+					t.Errorf("a copy is on it: %+v", cp)
+				}
+			}
+			if d := r.disc().Detail; !strings.Contains(d, `Volume "B3-NEW" holds nothing from this disc; choose it for the next disc.`) {
+				t.Errorf("detail %q", d)
+			}
+			if _, err := r.app.ResetBurnQueue(r.qid); err != nil {
+				t.Fatal(err)
+			}
+			if err := b3named(r); err == nil || !strings.Contains(err.Error(), "choose it from the list") {
+				t.Errorf("the same name again: %v", err)
 			}
 		})
+	}
+}
+
+// Another queue burning onto the new volume keeps its copy on a volume that exists,
+// though the first disc reads back wrong while that burner is still running.
+func TestB3_AnotherBurnOntoTheNewVolumeKeepsItsCopy(t *testing.T) {
+	r := b3new(t)
+	shelf := r.keep(t)
+	c, _ := privateChunk(t, r.app, "B3-SECOND", false)
+	qid := r.app.Store.AddBurnQueue(BurnQueue{Name: "Q-second", MediaKind: "CUSTOM", Discs: []*BurnDisc{{ChunkID: c.ID, Status: "PENDING"}}}).ID
+	running, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	vol := 0
+	b3wait(t, func(n int) {
+		if n != 1 {
+			return
+		}
+		vol = b3newVolume(r.app.Store)
+		r.burn = func() error { close(running); <-release; return nil }
+		go func() {
+			defer close(done)
+			_, _ = r.app.BurnNextOn(qid, BurnVolume{ID: vol}, noProg)
+		}()
+		select {
+		case <-running:
+		case <-done:
+			t.Error("the second burn did not start")
+		}
+		r.insert(t, shelf)
+		flipByte(t, filepath.Join(r.drive, payloadName(r.c)))
+	})
+	if err := b3named(r); err == nil {
+		t.Fatal("want an error")
+	}
+	burnDiscWaitFor = 0
+	close(release)
+	<-done
+	on := 0
+	for _, cp := range r.app.Store.Chunk(c.ID).Copies {
+		if cp.VolumeID == vol {
+			on++
+		}
+	}
+	if vol == 0 || on != 1 || r.app.Store.Volume(vol) == nil {
+		t.Errorf("volume %d exists %v, copies %+v", vol, r.app.Store.Volume(vol) != nil, r.app.Store.Chunk(c.ID).Copies)
 	}
 }
 
