@@ -1487,6 +1487,7 @@ func api(mux routeRegistrar, app *App) {
 				if mr != nil {
 					res = map[string]any{"mirrored": mr.Mirrored, "bytes": mr.Bytes, "sidecar": mr.Sidecar, "failed": mr.Failed, "dest": mr.Dest, "destination_notes": mr.DestinationNotes}
 					mr.KeptSummary.addTo(res)
+					mr.addWarnings(res)
 				}
 				return res, err
 			})
@@ -1651,7 +1652,7 @@ func api(mux routeRegistrar, app *App) {
 			}
 			out := map[string]any{"files": res.Files, "bytes": res.Bytes, "mode": res.Mode, "base": res.Base,
 				"name": res.Name, "session_id": res.SessionID, "sidecar": res.Sidecar, "planned": res.Planned,
-				"message": res.Message, "dest": res.Dest, "changed": res.Changed, "failed": res.Failed, "destination_notes": res.DestinationNotes}
+				"message": res.Message, "dest": res.Dest, "changed": res.Changed, "failed": res.Failed, "destination_notes": res.DestinationNotes, "warnings": res.Warnings}
 			res.KeptSummary.addTo(out)
 			app.noteRunCounts(out, id, folderIDs, scope, res.Files)
 			return out, err

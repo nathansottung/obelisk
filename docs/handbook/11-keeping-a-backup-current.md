@@ -59,6 +59,7 @@ Every run is recorded as a named **session** — for example, *"Incremental to A
 
 ## If something looks off
 
+- **"Nothing new to back up."** followed by a warning. The only files this drive still lacks are now links, or are below one, so they are left out. The warning names them and says what to do.
 - **"No files to copy, judged from the last scan."** The catalog lists nothing in scope that this drive lacks. That is only as current as your last scan, so run **Rescan & compare** and look again if you have worked on the files since.
 - **"Too big."** The delta may not fit on the destination's free space. This count includes files that are already there, as after an interrupted run, so you can still start it: Obelisk reads the drive first, and copies nothing if the rest does not fit. Otherwise free some room, use a larger drive, or narrow the scope with **Limit to specific folders**.
 - **The preview shows more than you expected.** If you modified a lot of files (or a re-edit touched many sidecars), they all count as "changed." Check the **Rescan & compare** view to see exactly what differs.

@@ -48,6 +48,9 @@ func writePackageTar(tarPath, manifestPath, srcRoot string, files []ChunkFileRef
 		if err != nil {
 			return err
 		}
+		if (linkFinder{}).linked(srcRoot, name) {
+			return fmt.Errorf("%s is a link, or is below one, and Obelisk does not follow links: plan again", name)
+		}
 		if err := addTarFile(tw, filepath.Join(srcRoot, filepath.FromSlash(name)), name); err != nil {
 			return err
 		}
@@ -77,7 +80,14 @@ func addTarFile(tw *tar.Writer, p, name string) error {
 	if err != nil {
 		return err
 	}
-	if !lst.Mode().IsRegular() {
+	mode, link, err := sourceEntry(p, lst)
+	if err != nil {
+		return err
+	}
+	if link {
+		return fmt.Errorf("%s is a link, and Obelisk does not follow links: plan again", name)
+	}
+	if !mode.IsRegular() {
 		return fmt.Errorf("%s is not a regular file", name)
 	}
 	f, err := os.Open(p)
@@ -89,7 +99,7 @@ func addTarFile(tw *tar.Writer, p, name string) error {
 	if err != nil {
 		return err
 	}
-	if !st.Mode().IsRegular() || !os.SameFile(lst, st) {
+	if !(st.Mode() &^ fs.ModeIrregular).IsRegular() || !os.SameFile(lst, st) {
 		return fmt.Errorf("%s is not a regular file, or was replaced while it was opened", name)
 	}
 	hdr := &tar.Header{

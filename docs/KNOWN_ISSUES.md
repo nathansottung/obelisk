@@ -71,7 +71,7 @@ A full Blu-ray holds one file far larger than 4 GB. The suggested ImgBurn comman
 
 **14. "Recognized backups" can praise a drive that holds only a few files,** or one with a failed copy. *Until fixed:* go by the Health list.
 
-**15. Skipped files are not mentioned after a scan.** Folder links are skipped, and the scan says only how many files it did record.
+**15. Skipped files are not shown after a scan or a plan.** A scan skips links and files it cannot read, and a plan leaves out files that are now links. The results name them, but the pages show only counts. *Until fixed:* run **Rescan & compare**. Its list headed "Some files could not be read" names the links, each marked as a link, and the files that cannot be read, 200 entries at most.
 
 **16. Dates are in UTC,** so an evening job can show tomorrow's date.
 

@@ -223,7 +223,11 @@ func (h *archiveHold) runJob(kind, label string, fn func(func(float64, string)) 
 		for _, id := range h.ids {
 			warnings = append(warnings, h.app.scanWarnings(id)...)
 		}
-		res, err := fn(progress)
+		var last string // a finished job shows the last thing it reported
+		res, err := fn(func(p float64, msg string) { last = msg; progress(p, msg) })
+		if kind == "mirror" && err == nil && len(warnings) > 0 {
+			progress(1, last+" Warning: "+strings.Join(warnings, " "))
+		}
 		if res != nil && len(warnings) > 0 {
 			if had, ok := res["warnings"].([]string); ok {
 				warnings = append(had, warnings...)
@@ -599,7 +603,7 @@ func (a *App) planAnswer(res *PlanResult, collectionID int, scope string) any {
 		*PlanResult
 		*planCounts
 		Warnings []string `json:"warnings,omitempty"`
-	}{PlanResult: res, Warnings: a.scanWarnings(collectionID)}
+	}{PlanResult: res, Warnings: append(res.Warnings, a.scanWarnings(collectionID)...)}
 	total, outside, err := a.countFiles(collectionID, nil, scope, nil)
 	if err != nil {
 		return out // the plan is made; only the count is left out
@@ -608,10 +612,13 @@ func (a *App) planAnswer(res *PlanResult, collectionID int, scope string) any {
 	for _, p := range res.Chunks {
 		c.Planned += p.FileCount
 	}
-	c.Already = max(total-outside-c.Planned, 0)
+	c.Already = max(total-outside-c.Planned-res.LeftOut, 0)
 	c.FileText = fmt.Sprintf("%d of %d files on record in this plan.", c.Planned, c.Total)
 	if c.Already > 0 {
 		c.FileText += fmt.Sprintf(" %d already in a planned or built package.", c.Already)
+	}
+	if res.LeftOut > 0 {
+		c.FileText += fmt.Sprintf(" %d left out as links.", res.LeftOut)
 	}
 	if c.Outside > 0 {
 		c.FileText += fmt.Sprintf(" %d outside the chosen folder.", c.Outside)
@@ -634,15 +641,18 @@ func (a *App) deltaAnswer(d *BackupDelta, collectionID int, folderIDs []int, sco
 		*BackupDelta
 		*deltaCounts
 		Warnings []string `json:"warnings,omitempty"`
-	}{BackupDelta: d, Warnings: a.scanWarnings(collectionID)}
+	}{BackupDelta: d, Warnings: append(slices.Clone(d.Warnings), a.scanWarnings(collectionID)...)}
 	total, outside, err := a.countFiles(collectionID, folderIDs, scope, nil)
 	if err != nil {
 		return out
 	}
-	c := &deltaCounts{Planned: d.Files, Total: total, Outside: outside, NotNeeded: max(total-outside-d.Files, 0)}
+	c := &deltaCounts{Planned: d.Files, Total: total, Outside: outside, NotNeeded: max(total-outside-d.Files-d.LeftOut, 0)}
 	c.FileText = fmt.Sprintf("%d of %d files on record in this run.", c.Planned, c.Total)
 	if c.NotNeeded > 0 {
 		c.FileText += fmt.Sprintf(" %d need no copy.", c.NotNeeded)
+	}
+	if d.LeftOut > 0 {
+		c.FileText += fmt.Sprintf(" %d left out as links.", d.LeftOut)
 	}
 	if c.Outside > 0 {
 		c.FileText += fmt.Sprintf(" %d outside the chosen folders.", c.Outside)

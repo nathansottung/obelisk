@@ -779,7 +779,7 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 	}
 
 	var paths []string
-	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+	err = filepath.WalkDir(walkFrom(root), func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			addProblem(p, "walk", err.Error()) // record the unreadable entry, keep scanning
 			return nil
@@ -797,7 +797,7 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 	reg := a.formatRegistry() // extension → role, for media metadata on still images
 	var recordMu sync.Mutex
 	var recordErr error // the first file the catalog could not record
-	parallelHash(paths, func(d int) {
+	parallelHashBelow(func(string) string { return root }, paths, func(d int) {
 		progress(float64(d)/float64(total), progStats(0, 0, int64(d), int64(total), "hashing source files"))
 	}, func(p, sha, b3 string, size int64, mtime time.Time) {
 		if rel, e := filepath.Rel(root, p); e == nil {
@@ -822,6 +822,7 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 	if recordErr != nil {
 		return int(scanned), problems, fmt.Errorf("the catalog could not record a scanned file: %w", recordErr)
 	}
+	listAsUnsupported(problems)
 	a.Store.Flush() // its error is the batch's: the caller's EndBatch reports the final write
 	a.Store.Log("scan", fmt.Sprintf("archive %d: %s (%d files, %d problems)", collectionID, root, scanned, len(problems)))
 	return int(scanned), problems, nil
@@ -846,6 +847,12 @@ var scanFaultHook func(path string) string
 // which the scan surfaces as ScanProblems instead of dropping. onProblem may be
 // called concurrently; callers must make it safe.
 func parallelHash(paths []string, progress func(done int), fn func(path, sha, b3 string, size int64, mtime time.Time), onProblem ...func(path, kind, msg string)) {
+	parallelHashBelow(nil, paths, progress, fn, onProblem...)
+}
+
+// parallelHashBelow is parallelHash for files of source folders: rootOf names a
+// file's folder, and a file now behind a link below it is not read.
+func parallelHashBelow(rootOf func(path string) string, paths []string, progress func(done int), fn func(path, sha, b3 string, size int64, mtime time.Time), onProblem ...func(path, kind, msg string)) {
 	report := func(path, kind, msg string) {
 		if len(onProblem) > 0 && onProblem[0] != nil {
 			onProblem[0](path, kind, msg)
@@ -872,18 +879,26 @@ func parallelHash(paths []string, progress func(done int), fn func(path, sha, b3
 					fault = scanFaultHook(p)
 				}
 				st, e := os.Stat(p)
+				mode, link, le := lstatSource(p) // links are named, never followed
 				switch {
 				case fault == "stat":
 					report(p, "stat", "injected stat failure")
+				case link:
+					report(p, "link", linkReason(p))
+				case le != nil: // not identified: unread, and not followed
+					report(p, "stat", le.Error())
+				case rootOf != nil && belowLink(rootOf(p), p):
+					report(p, "link", belowLinkReason)
 				case e != nil:
 					report(p, "stat", e.Error())
-				case !st.Mode().IsRegular():
+				case !mode.IsRegular():
 					report(p, "unsupported", "not a regular file ("+st.Mode().String()+")")
 				case fault == "hash":
 					report(p, "hash", "injected hash failure")
 				default:
-					if sha, b3, e := hashFileBoth(p); e != nil {
-						report(p, "hash", e.Error())
+					if sha, b3, e := hashSourceFile(p); e != nil {
+						kind, why := readFailure(p, e)
+						report(p, kind, why)
 					} else {
 						fn(p, sha, b3, st.Size(), st.ModTime().UTC())
 					}
@@ -934,6 +949,9 @@ type PlanResult struct {
 	// Drive is set when the plan was made for a plugged-in drive: how the packages
 	// together compare with that drive's free space.
 	Drive *PlanDriveFit `json:"drive,omitempty"`
+	// Warnings names what the plan left out; LeftOut counts those files.
+	Warnings []string `json:"warnings,omitempty"`
+	LeftOut  int      `json:"files_left_out,omitempty"`
 }
 
 // PlanDriveFit compares a drive plan's packages with the drive's free space. Each
@@ -1000,6 +1018,8 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 
 	byRoot := map[int][]*File{}
 	var bigFiles []*File // exceed one medium -> each becomes a spanned chunk
+	var linked []*File   // now links: left out, and named in the result
+	seen := linkList{}
 	for _, f := range files {
 		if scopePrefix != "" {
 			full := filepath.ToSlash(filepath.Join(folders[f.FolderID], filepath.FromSlash(f.RelPath)))
@@ -1010,6 +1030,10 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 		if bh, ok := backedHash[f.ID]; ok && (bh == "" || bh == f.Hash) {
 			continue // genuinely backed up (or a legacy chunk with no recorded hash)
 		}
+		if root := folders[f.FolderID]; root != "" && seen.linked(root, f.RelPath) {
+			linked = append(linked, f)
+			continue
+		}
 		if cost(f) > payload {
 			bigFiles = append(bigFiles, f)
 			continue
@@ -1017,9 +1041,14 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 		byRoot[f.FolderID] = append(byRoot[f.FolderID], f)
 	}
 
+	warnings := linkAdvice(files, linked, folders)
+	if len(linked) > 0 && len(byRoot) == 0 && len(bigFiles) == 0 {
+		return nil, nothingButLinks(warnings)
+	}
+
 	namer := a.newPackageNamer(coll, planStem(coll.Name), "C")
 
-	res := &PlanResult{Payload: payload}
+	res := &PlanResult{Payload: payload, Warnings: warnings, LeftOut: len(linked)}
 	fids := make([]int, 0, len(byRoot))
 	for fid := range byRoot {
 		fids = append(fids, fid)
@@ -1418,6 +1447,12 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 		return err
 	} else if len(files) == 0 {
 		return fmt.Errorf("package %s lists no files, so there is nothing to build. Nothing was changed", c.Name)
+	} else if err := refuseLinkedPackage(c.SrcRoot, files); err != nil {
+		if c.Status == "PLANNED" || c.Status == "FAILED" { // FAILED: its files can be planned again
+			c.Status, c.Error = "FAILED", storedErrorText(err.Error())
+			return errors.Join(err, a.Store.UpdateChunkErr(c))
+		}
+		return err
 	}
 	releaseStaging, err := a.Store.reserveOutputPath(cfg.StagingDir)
 	if err != nil {
