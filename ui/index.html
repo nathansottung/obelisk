@@ -1628,12 +1628,12 @@ async function vHome(){
 
   // (4) Incremental-backup recognition — adopted drives characterized against archives.
   if(inc.length){
-    h+=`<div class="panel"><h2>Recognized backups</h2>
-      <div class="dim" style="font-size:11.5px;margin-bottom:8px">Adopted drives whose contents match one of your archives — characterized automatically, so your drive stack reads correctly without any extra tooling.</div>`;
+    h+=`<div class="panel"><h2>${inc.some(e=>e.partial)?'Drives holding your files':'Recognized backups'}</h2>
+      <div class="dim" style="font-size:11.5px;margin-bottom:8px">Drives whose contents match one of your archives, and how many of the archive's files each one holds. A drive with a failed copy of an archive is not listed for it.</div>`;
     for(const e of inc){
       h+=`<div class="row" style="align-items:center;border-bottom:1px solid var(--line);padding:7px 0">
         <div style="flex:1"><b>${esc(e.label)}</b> <span class="etag enc">${esc(e.badge)}</span>
-          <div class="dim" style="font-size:11px">${e.contain_pct}% of its content (${commaN(e.match_files)} files) is in ${esc(e.archive_name)}${e.as_of?` · newest file dated ${esc(e.as_of)}`:''}</div></div>
+          <div class="dim" style="font-size:11px">${commaN(e.archive_held)} of ${commaN(e.archive_files)} file${e.archive_files===1?'':'s'} in ${esc(e.archive_name)} ${e.archive_held===1?'is':'are'} on this drive${e.partial?' · only part of the archive':''}${e.as_of?` · newest file dated ${esc(e.as_of)}`:''}</div></div>
         <a class="btn ghost" href="#volumes">View drive</a></div>`;
     }
     h+='</div>';

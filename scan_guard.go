@@ -218,7 +218,11 @@ func (h *archiveHold) start(kind, label string, begun func(jobID int), fn func(f
 // runJob is runJob for work that copies the archive's files. Its result carries the
 // unfinished-scan warning.
 func (h *archiveHold) runJob(kind, label string, fn func(func(float64, string)) (map[string]any, error)) (map[string]any, error) {
-	return h.start(kind, label, func(int) {}, func(progress func(float64, string)) (map[string]any, error) {
+	return h.runCopying(kind, label, func(int) {}, fn)
+}
+
+func (h *archiveHold) runCopying(kind, label string, begun func(jobID int), fn func(func(float64, string)) (map[string]any, error)) (map[string]any, error) {
+	return h.start(kind, label, begun, func(progress func(float64, string)) (map[string]any, error) {
 		var warnings []string
 		for _, id := range h.ids {
 			warnings = append(warnings, h.app.scanWarnings(id)...)
@@ -238,6 +242,20 @@ func (h *archiveHold) runJob(kind, label string, fn func(func(float64, string)) 
 	})
 }
 
+// runCopy is runJob for a copy onto a volume. The job names the archive and the
+// volume from the start, so that one that does not finish is still known.
+func (h *archiveHold) runCopy(kind, label string, volumeID int, fn func(func(float64, string)) (map[string]any, error)) (map[string]any, error) {
+	named := map[string]any{"collection_id": h.ids[0], "volume_id": volumeID}
+	return h.runCopying(kind, label, func(jobID int) { h.app.Store.noteScanJob(jobID, named) },
+		func(progress func(float64, string)) (map[string]any, error) {
+			res, err := fn(progress)
+			if res != nil {
+				res["collection_id"], res["volume_id"] = h.ids[0], volumeID
+			}
+			return res, err
+		})
+}
+
 // runScan is runJob for a scan of folder. The job records which archive and folder
 // it is scanning, so that one that does not finish is still known after a restart.
 func (h *archiveHold) runScan(kind, label, folder string, fn func(func(float64, string)) (map[string]any, error)) (map[string]any, error) {
@@ -254,7 +272,7 @@ func (h *archiveHold) runRescan(label, scope string, fn func(func(float64, strin
 	}, fn)
 }
 
-// noteScanJob records on a running job what it scans. A failed write leaves the
+// noteScanJob records on a running job what it scans or copies. A failed write leaves the
 // note in memory, to be written when the job ends.
 func (s *Store) noteScanJob(jobID int, note map[string]any) {
 	s.jobs.mu.Lock()

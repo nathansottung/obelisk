@@ -111,6 +111,7 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
 | No plan or copy while an archive is scanned: plan, build, mirror, back up changes, saved-plan compile and structure export are refused during a scan or rescan of that archive, and the reverse; plan answers carry the file count and a warning when a folder's last scan did not finish or could not read some files | Safety | Merged | [#136](https://github.com/nathansottung/obelisk/pull/136) | 2026-12-25 |
 | Disc names and sizes on Windows: the suggested xorriso command turns Joliet on, a package name too long for a disc label gets a short unique one, ImgBurn is suggested on Windows and writes UDF, and an older saved command is pointed out. Not yet tried on a real disc | Safety | In review | [#142](https://github.com/nathansottung/obelisk/pull/142) | 2026-12-25 |
 | The pages show the file count and warnings sent with a plan, a back-up preview, a saved plan and a finished build, mirror or back-up job, and a clicked structure export that is refused during a scan says so on the page instead of opening raw text (a middle-click is not covered) | Safety | In review | #143 | 2026-12-25 |
+| Home's recognized drives say how many of the archive's files each holds ("6 of 393 files"), word a partial set as partial, and leave out a drive whose copy of the archive failed its check or whose last mirror or back-up job did not finish cleanly | Safety | In review | #TBD | 2026-12-25 |
 
 ## Branches kept, not merged
 

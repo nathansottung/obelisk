@@ -87,6 +87,12 @@ type HomeIncremental struct {
 	AsOf        string  `json:"as_of,omitempty"` // newest file mtime on the drive ≈ when this backup was taken
 	Periodic    bool    `json:"periodic"`        // 2+ adopted drives back up the same archive
 	Badge       string  `json:"badge"`           // ready-to-show one-liner
+	// ArchiveHeld of the archive's ArchiveFiles current files have their content on
+	// the drive; Partial when that is not all of them.
+	ArchiveHeld  int  `json:"archive_held"`
+	ArchiveFiles int  `json:"archive_files"`
+	Partial      bool `json:"partial"`
+	repeats      bool // two or more sessions, or sessions on two or more drives
 }
 
 // HomeHealth is the health strip — every field a click-through in the UI.
@@ -214,12 +220,21 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 	groupedB3 := map[string]bool{}
 	archiveSha := map[int]map[string]bool{}
 	archiveB3 := map[int]map[string]bool{}
+	contents := map[int]*archiveContent{} // the archives a drive can be recognized for
 	for _, coll := range archives {
+		var content *archiveContent
+		if !coll.Retired && !coll.IsSourceless() {
+			content = newArchiveContent()
+			contents[coll.ID] = content
+		}
 		sset := map[string]bool{}
 		bset := map[string]bool{}
 		for f, err := range a.Store.FilesOf(coll.ID) {
 			if err != nil {
 				return HomeData{}, err
+			}
+			if content != nil {
+				content.add(f)
 			}
 			if f.Hash != "" {
 				sset[f.Hash] = true
@@ -442,6 +457,9 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 	}
 	data.Incremental = inc
 	data.Incremental = append(data.Incremental, a.sessionIncrementals(activeArchives, data.Incremental)...)
+	if data.Incremental, err = a.weighRecognized(data.Incremental, contents, chunks, snapshots); err != nil {
+		return HomeData{}, err
+	}
 	sort.Slice(data.Incremental, func(i, j int) bool {
 		if data.Incremental[i].ArchiveName != data.Incremental[j].ArchiveName {
 			return data.Incremental[i].ArchiveName < data.Incremental[j].ArchiveName
@@ -489,8 +507,9 @@ func (a *App) homeOverviewOnce(onlineVolumeIDs map[int]bool) (HomeData, error) {
 }
 
 // detectIncrementalBackups characterizes adopted drives that are near-subsets of a
-// SOURCED archive. Several drives backing up the same archive read as "periodic
-// backups"; one reads as "a backup." Purely descriptive — nothing is moved.
+// SOURCED archive. weighRecognized words them: several drives backing up the same
+// archive read as "periodic backups"; one reads as "a backup." Purely descriptive —
+// nothing is moved.
 func (a *App) detectIncrementalBackups(archives []*Collection, snapshots []*VolumeSnapshot,
 	archiveSha map[int]map[string]bool, archiveB3 map[int]map[string]bool) ([]HomeIncremental, error) {
 	sourced := map[int]*Collection{}
@@ -503,7 +522,6 @@ func (a *App) detectIncrementalBackups(archives []*Collection, snapshots []*Volu
 		return nil, nil
 	}
 	var out []HomeIncremental
-	perArchive := map[int]int{} // archiveID -> how many drives back it up
 	for _, snap := range snapshots {
 		if snap.TotalFiles < 3 {
 			continue
@@ -537,7 +555,6 @@ func (a *App) detectIncrementalBackups(archives []*Collection, snapshots []*Volu
 		if contain < incrementalContainThreshold {
 			continue
 		}
-		perArchive[bestAID]++
 		e := HomeIncremental{VolumeID: snap.VolumeID, Label: nonEmpty(snap.Label, fmt.Sprintf("vol#%d", snap.VolumeID)),
 			ArchiveID: bestAID, ArchiveName: sourced[bestAID].Name, MatchFiles: bestMatch,
 			ContainPct: round1(contain * 100)}
@@ -545,15 +562,6 @@ func (a *App) detectIncrementalBackups(archives []*Collection, snapshots []*Volu
 			e.AsOf = bestMax.Format("2006-01-02")
 		}
 		out = append(out, e)
-	}
-	// Second pass: set periodic + badge text now that per-archive counts are known.
-	for i := range out {
-		out[i].Periodic = perArchive[out[i].ArchiveID] >= 2
-		if out[i].Periodic {
-			out[i].Badge = fmt.Sprintf("looks like periodic backups of %s", out[i].ArchiveName)
-		} else {
-			out[i].Badge = fmt.Sprintf("looks like a backup of %s", out[i].ArchiveName)
-		}
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].ArchiveName != out[j].ArchiveName {
@@ -567,8 +575,8 @@ func (a *App) detectIncrementalBackups(archives []*Collection, snapshots []*Volu
 // sessionIncrementals turns explicit incremental "back up changes" sessions into
 // recognized backups — natively, since each session already names its volume and the
 // SOURCED archive it copied from. Skips (volume,archive) pairs already recognized by
-// the snapshot-containment feed so a drive is never listed twice. Periodic when a
-// volume received 2+ sessions, or when 2+ volumes back the same archive.
+// the snapshot-containment feed so a drive is never listed twice. repeats marks a
+// volume that received 2+ sessions.
 func (a *App) sessionIncrementals(archives []*Collection, existing []HomeIncremental) []HomeIncremental {
 	sourced := map[int]*Collection{}
 	for _, c := range archives {
@@ -582,7 +590,6 @@ func (a *App) sessionIncrementals(archives []*Collection, existing []HomeIncreme
 	type key struct{ vol, arch int }
 	agg := map[key]*HomeIncremental{}
 	sessCount := map[key]int{}
-	archVols := map[int]map[int]bool{}
 	for _, s := range a.Store.BackupSessions(0) {
 		c := sourced[s.CollectionID]
 		if c == nil {
@@ -600,10 +607,6 @@ func (a *App) sessionIncrementals(archives []*Collection, existing []HomeIncreme
 			e.AsOf = d
 		}
 		sessCount[k]++
-		if archVols[s.CollectionID] == nil {
-			archVols[s.CollectionID] = map[int]bool{}
-		}
-		archVols[s.CollectionID][s.VolumeID] = true
 	}
 	seen := map[key]bool{}
 	for _, e := range existing {
@@ -614,12 +617,7 @@ func (a *App) sessionIncrementals(archives []*Collection, existing []HomeIncreme
 		if seen[k] {
 			continue
 		}
-		e.Periodic = sessCount[k] >= 2 || len(archVols[k.arch]) >= 2
-		if e.Periodic {
-			e.Badge = "looks like periodic backups of " + e.ArchiveName
-		} else {
-			e.Badge = "looks like a backup of " + e.ArchiveName
-		}
+		e.repeats = sessCount[k] >= 2
 		out = append(out, *e)
 	}
 	return out
