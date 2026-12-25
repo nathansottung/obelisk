@@ -73,6 +73,10 @@ const show=async(qs,js)=>{queues=qs;jobs=js||[];await vBurn();return __el('#view
   ck(!h.includes('Retry failed discs'),'8: nothing to retry, no button');
   ck(!h.includes('All discs burned'),'3: an open queue is not all burned');
 
+  // a disc an earlier version may have marked failed for reading too soon
+  h=await show([queue(8,'Old',false,0,1,[disc(1,'FAILED','burn_failed',{can_check:true})])]);
+  ck(!h.includes('That disc was not burned')&&h.includes('data-call="burnCheckDlg"'),'an old failure that can be checked is not called unburned');
+
   // 3 all burned
   h=await show([queue(3,'Bad later',true,0,0,[disc(1,'DONE','verified'),disc(2,'DONE','check_failed')])]);
   ck(!h.includes('All discs burned'),'3: a failed later check');

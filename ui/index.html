@@ -3034,7 +3034,7 @@ const DISC_RESULT={pending:['pending','not burned yet'],burning:['active','in pr
 const discLook=d=>DISC_RESULT[d.result]||[DISC_CLS[d.status]||'pending',String(d.status||'').toLowerCase()];
 // The running burn or check job of a queue, and what it says it is doing.
 function burnJob(jobs,q){
-  for(const j of jobs||[]){if(j.kind!=='burn'||j.status!=='RUNNING')continue;
+  for(const j of Array.isArray(jobs)?jobs:[]){if(j.kind!=='burn'||j.status!=='RUNNING')continue;
     for(const p of ['Burn next disc in ','Check a disc in ']){const l=p+q.name;
       if(j.label===l||String(j.label).startsWith(l+' — '))return {text:String(j.label).slice(l.length+3)}}}
   return null}
@@ -3051,11 +3051,15 @@ function burnLeft(discs){
 function burnWarning(name,d){
   const m={
     wrong:{what:name+' was read back and is not what was burned.',why:'It does not count as a copy.',todo:'Set that disc aside, then use Retry failed discs to burn a new blank.'},
-    read_error:{what:name+': the disc could not be read whole.',why:'It does not count, and this queue stays open: its package can\'t go into a new queue until this disc is checked or burned again.',todo:'Clean the disc or try another drive, then use Check this disc.'},
-    not_recorded:{what:name+' was burned but not recorded.',why:'That is because the verify folder is not the disc drive.',todo:'Set the burn verify folder to your disc drive in Settings, then use Retry failed discs.'},
+    read_error:{what:name+': the disc could not be read whole.',why:'It does not count as a copy.',todo:'Clean the disc or try another drive, then use Check this disc.'},
+    not_recorded:{what:name+' was burned but not recorded.',why:'That is because the verify folder is not the disc drive.',todo:'In Settings, set the verify folder to the disc drive.'},
     check_failed:{what:name+' failed a later check.',why:'It no longer counts as a copy.',todo:'Create a new burn queue to burn its package on a new blank.'}
-  }[d.result]||{what:name+' failed.',why:'That disc was not burned.',todo:'Use Retry failed discs to burn it on a new blank.'};
-  return wbox({...m,detail:d.detail||''},'small')}
+  }[d.result]||(d.can_check? // an earlier version read the drive before the disc was back
+    {what:name+' was marked failed.',why:'The disc may be good: the drive may only not have been ready.',todo:'Use Check this disc before you burn another.'}:
+    {what:name+' failed.',why:'That disc was not burned.',todo:'Use Retry failed discs to burn it on a new blank.'});
+  const open=d.result==='read_error'? // the queue stays open for it
+    `<div class="dim" style="font-size:11.5px">Its package can't go into a new queue until this disc is checked or burned again.</div>`:'';
+  return wbox({...m,detail:d.detail||''},'small')+open}
 let burnTimer;
 async function vBurn(){
   const [qs,cs,jobs]=await Promise.all([api('GET','/api/burnqueues'),api('GET','/api/chunks'),api('GET','/api/jobs').catch(()=>[])]);
@@ -3182,7 +3186,7 @@ function burnLabelSync(){const el=document.querySelector('#burnlabel');if(!el)re
 async function burnStart(id,body,label){await api('POST',`/api/burnqueues/${id}/next`,body||{});
   toast('Burn started — see Jobs. When it finishes, write “'+(label||'the package name')+'” on the disc.','long');vBurn()}
 async function doBurnNext(id,body,label){try{await burnStart(id,body,label)}catch(e){toast(e,1)}}
-async function doResetQueue(id,n){if(!ask3({what:(n===1?'1 failed disc':n+' failed discs')+' in this queue will go back to pending.',why:'Each will be burned again on a new blank. A disc that could only not be read is left as it is.',todo:'Press OK to go on, or Cancel to stop.'}))return;
+async function doResetQueue(id,n){if(!ask3({what:(n===1?'1 failed disc':n+' failed discs')+' in this queue will go back to pending.',why:'Each will be burned again on a new blank.',todo:'Press OK to go on, or Cancel to stop.'}))return;
   try{const r=await api('POST',`/api/burnqueues/${id}/reset`);
   toast(`Reset ${r.reset} failed disc(s) to pending`);vBurn()}catch(e){toast(e,1)}}
 
