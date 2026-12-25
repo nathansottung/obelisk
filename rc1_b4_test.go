@@ -41,6 +41,7 @@ func b4NewRig(t *testing.T, tools map[string]string) *b4Rig {
 
 func (g *b4Rig) do(method, path string, body any) (int, []byte) {
 	g.t.Helper()
+	body = confirmDriveForTests(method, path, body)
 	var rdr io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
