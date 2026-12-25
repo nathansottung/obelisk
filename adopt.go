@@ -450,7 +450,7 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 		if state != "ok" {
 			id = ""
 		}
-		where, _ := locateForGate(cand.dir)
+		where, _ := locateBurnFolder(cand.dir)
 		spoiled := a.Store.RecordAdoptedCopy(nc, volumeID, cand.dir, id, nc.VerifyOK, proof.Repairable,
 			func() bool { return a.burnWaits.overlapsFolder(where, started) })
 		if driveUnconfirmed {

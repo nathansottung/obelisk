@@ -777,7 +777,7 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 		if on == 0 {
 			on = unreg
 		}
-		where, _ := locateForGate(mount)
+		where, _ := locateBurnFolder(mount)
 		prior.refused = func() bool { return a.burnWaits.overlapsFolder(where, started) }
 		a.Store.recordWrittenCopy(c, on, mount, true, false, l.id, prior)
 		if !a.Store.copyIDKnown(l.id) {
@@ -873,6 +873,9 @@ func burnRepairLostText(r repairCheck) string {
 	return fmt.Sprintf("the data on the disc matches and can be restored, but its repair files (par2) are %s. Damage to the disc could not be repaired later, so it does not count as a verified copy. Re-burn on a fresh blank.", r.problem())
 }
 
+// locateBurnFolder finds where a folder a disc is read from really is. A test seam.
+var locateBurnFolder = locateForGate
+
 // The rule for anything that reads a disc and may give credit: it takes a check
 // number (App.checkSeq) before it reads, and the bars are asked under the store lock
 // that gives the credit. While a burner runs, no good result counts for a copy it may
@@ -897,7 +900,7 @@ type barTarget struct {
 func (b *burnWaits) bar(holds burnHolds, mount string) *burnBar {
 	x := &burnBar{ended: math.MaxInt64, copies: map[int]barTarget{}, failed: map[string]bool{}}
 	if mount != "" {
-		x.mount, _ = locateForGate(mount)
+		x.mount, _ = locateBurnFolder(mount)
 	}
 	for _, h := range holds {
 		x.copies[h.ch.ID] = barTarget{h.ids, h.vol}

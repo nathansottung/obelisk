@@ -2031,3 +2031,83 @@ func TestB3_ARefusedDriveMakesNoVolumeAndSaysItWasBurned(t *testing.T) {
 		t.Errorf("the queue says %q, can check %v: %q", d.Result, d.CanCheck, d.Detail)
 	}
 }
+
+// b3noLookup makes finding where a folder really is fail, as a drive that is not ready
+// does, until the returned function is called.
+func b3noLookup(t *testing.T) (restore func()) {
+	t.Helper()
+	prev := locateBurnFolder
+	t.Cleanup(func() { locateBurnFolder = prev })
+	locateBurnFolder = func(string) (gateFolder, error) { return gateFolder{}, errors.New("the device is not ready") }
+	return func() { locateBurnFolder = prev }
+}
+
+func TestB3_AFolderThatCannotBeLocatedStillOverlaps(t *testing.T) {
+	for name, atBurnStart := range map[string]bool{"the folder adopted from": false, "the verify folder": true} {
+		t.Run(name, func(t *testing.T) {
+			r := b3new(t)
+			adopt, verified := b3foreign(t, r, r.drive)
+			restore := func() {}
+			if atBurnStart {
+				restore = b3noLookup(t)
+			}
+			r.burn = func() error {
+				if atBurnStart {
+					restore()
+				} else {
+					restore = b3noLookup(t)
+				}
+				adopt(noProg)
+				restore()
+				b3overwrite(t, r, t.TempDir())
+				return nil
+			}
+			if _, err := r.next(); err != nil {
+				t.Fatal(err)
+			}
+			if n := verified(); n != 0 {
+				t.Errorf("%d verified copies of the adopted disc", n)
+			}
+		})
+	}
+}
+
+// Verify a medium that read good data and credited nothing says why in the row.
+func TestB3_AGoodMediumWithNoCreditSaysWhy(t *testing.T) {
+	r := b3new(t)
+	_, medium := b3shown(t, r)
+	var rows []map[string]any
+	r.burn = func() error {
+		res, err := r.app.VerifyCampaign(medium, VerifyB, noProg)
+		if err != nil {
+			t.Error(err)
+		}
+		rows, _ = res["results"].([]map[string]any)
+		b3overwrite(t, r, t.TempDir())
+		return nil
+	}
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0]["ok"] != true || rows[0]["credited"] != 0 {
+		t.Fatalf("rows %v", rows)
+	}
+	if why, _ := rows[0]["reason"].(string); !strings.Contains(why, "Verify it again") {
+		t.Errorf("reason %q", why)
+	}
+}
+
+// A read-back that is refused still says what the disc held before.
+func TestB3_ARefusedReadBackSaysWhatTheDiscHeld(t *testing.T) {
+	r := b3new(t)
+	b3shown(t, r)
+	burnOver := b3secondBurn(t, r)
+	b3atFirstRead(t, r, burnOver)
+	r.burn = func() error { b3empty(t, r.drive); r.load(t, r.drive); return nil }
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	if d := r.disc().Detail; !strings.Contains(d, "does not count yet") || !strings.Contains(d, "B3-OTHER") {
+		t.Errorf("detail %q", d)
+	}
+}
