@@ -248,6 +248,7 @@ func (a *App) onRecordAt(cand adoptCand, volumeID int) *Chunk {
 // hash known to be bad. A payload already on record is skipped, its record untouched.
 // deep=true enumerates manifest-less payloads via `tar -tvf` where possible.
 func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool, progress func(float64, string)) (res map[string]any, err error) {
+	started := a.checkSeq.Add(1) // before anything is read (burn_disc.go)
 	if strings.TrimSpace(mountPath) == "" {
 		return nil, fmt.Errorf("mount_path required")
 	}
@@ -443,7 +444,14 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 		if state != "ok" {
 			id = ""
 		}
-		a.Store.RecordAdoptedCopy(nc, volumeID, cand.dir, id, nc.VerifyOK, proof.Repairable)
+		where, _ := locateForGate(cand.dir)
+		if a.Store.RecordAdoptedCopy(nc, volumeID, cand.dir, id, nc.VerifyOK, proof.Repairable,
+			func() bool { return a.burnWaits.overlapsFolder(where, started) }) {
+			a.Store.UpdateChunk(nc)
+			counts[proof.State]--
+			proof = adoptProof{State: adoptUnverified, Reason: "a disc was being burned while this was read", Next: "Verify it again"}
+			counts[proof.State]++
+		}
 		// A payload nothing could check neither passed nor failed: its event is advisory.
 		a.Store.AppendVerifyEvent(nc, VerifyEvent{At: now, OK: proof.State != adoptDamaged, Path: cand.payloadPath,
 			Note: "adopt" + proof.note(h), Advisory: proof.State == adoptUnverified})

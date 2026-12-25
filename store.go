@@ -3819,10 +3819,11 @@ func (s *Store) RecordCopy(c *Chunk, volumeID int, path string, verifiedOK bool)
 // knows it (0 when not), and the serial and partition ID of the drive actually
 // read when they could be found ("" when not).
 type CopyAt struct {
-	Path      string
-	VolumeID  int
-	Serial    string
-	Partition string
+	overlapped func(cp *Copy, ok bool) bool // burn_disc.go; asked under the store's lock
+	Path       string
+	VolumeID   int
+	Serial     string
+	Partition  string
 	// Hash is the payload hash the check read, when it read one. It tells apart two
 	// builds that both fit a remounted drive.
 	Hash string

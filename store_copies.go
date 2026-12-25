@@ -24,6 +24,8 @@ type priorBuild struct {
 	// the write. Only a copy whose own folder is gone can be the one a write to
 	// another folder replaced.
 	Gone map[string]bool
+	// refused, when set, is asked under the store's lock before a good read is recorded.
+	refused func() bool
 	// NotAPlace: the path the copy is recorded at does not name one medium (a disc
 	// drive's mount, which every burned disc shares), so no copy is found by it.
 	NotAPlace bool
@@ -166,7 +168,7 @@ func (s *Store) uncreditVolumeCopiesLocked(c *Chunk, volumeID int) bool {
 // retireTaken makes history of the copies whose credit was held back: the burn that
 // held it replaced them and was read back. A copy something else has recorded on
 // since, or checked after since, is left as it is. It returns how many it retired.
-func (r *replacedCredit) retireTaken(since time.Time) (n int) {
+func (r *replacedCredit) retireTaken(since time.Time, spoiled func(copyID string) bool) (n int) {
 	r.s.mu.Lock()
 	defer r.s.mu.Unlock()
 	after := func(at *time.Time) bool { return at != nil && at.After(since) }
@@ -175,7 +177,8 @@ func (r *replacedCredit) retireTaken(since time.Time) (n int) {
 			continue
 		}
 		cp := &r.c.Copies[i]
-		if creditOf(cp) == (copyCredit{superseded: was.superseded, unidentified: was.unidentified}) && !after(cp.LastVerifiedAt) && !after(cp.LastCheckAt) {
+		held := creditOf(cp) == (copyCredit{superseded: was.superseded, unidentified: was.unidentified}) && !after(cp.LastVerifiedAt) && !after(cp.LastCheckAt)
+		if held || cp.VerifyOK != nil && !*cp.VerifyOK && spoiled(cp.CopyID) {
 			r.c.stampIfBare(cp)
 			cp.Superseded = true
 			n++
@@ -333,6 +336,9 @@ func (s *Store) RecordWrittenCopy(c *Chunk, volumeID int, path string, ok bool, 
 func (s *Store) recordWrittenCopy(c *Chunk, volumeID int, path string, ok, repairLost bool, id string, prior priorBuild) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if ok && prior.refused != nil && prior.refused() {
+		return
+	}
 	now := time.Now().UTC()
 	v := ok
 	if !ok || repairLost {
@@ -370,9 +376,15 @@ func (s *Store) recordWrittenCopy(c *Chunk, volumeID int, path string, ok, repai
 // RecordAdoptedCopy records a medium adopted into the catalog, with the copy ID it
 // holds ("" for a medium written before copy IDs). verified is what the check of its
 // bytes found: true, false for damage, or nil when nothing could check them.
-func (s *Store) RecordAdoptedCopy(c *Chunk, volumeID int, path, id string, verified *bool, repairable bool) {
+// refused is asked under the store's lock before a good result is recorded; true
+// records the copy unverified, and is returned.
+func (s *Store) RecordAdoptedCopy(c *Chunk, volumeID int, path, id string, verified *bool, repairable bool, refused func() bool) (unverified bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if verified != nil && *verified && refused() {
+		verified, unverified = nil, true
+		c.VerifyOK, c.VerifiedAt, c.Status = nil, nil, "WRITTEN"
+	}
 	now := time.Now().UTC()
 	fresh := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, CopyID: id}
 	if verified != nil {
@@ -382,6 +394,7 @@ func (s *Store) RecordAdoptedCopy(c *Chunk, volumeID int, path, id string, verif
 	c.stampCopy(&fresh)
 	c.Copies = append(c.Copies, fresh)
 	_ = s.save()
+	return unverified
 }
 
 // retireOverwrittenSpanLocked runs once a write has replaced files on a tape. A set
@@ -599,7 +612,12 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		v := ok || at.RepairLost // the content matched, whatever its repair files are
 		c.Copies[i].LastCheckAt, c.Copies[i].LastCheckLevel, c.Copies[i].LastCheckOK = &now, VerifyB, &v
 	}
+	refused := 0 // good reads that a burner overlapped (burn_disc.go)
 	credit := func(i int) {
+		if at.overlapped != nil && at.overlapped(&c.Copies[i], ok) && ok {
+			refused++
+			return
+		}
 		checked(i)
 		v := ok
 		cp := &c.Copies[i]
@@ -615,6 +633,9 @@ func (s *Store) CreditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (in
 		cp.VerifyOK, cp.Unidentified, cp.Repairable = nil, why, false
 	}
 	done := func(n int, why string) (int, string) {
+		if n -= refused; refused > 0 && n <= 0 {
+			n, why = 0, burnOverlapText
+		}
 		_ = s.save()
 		if n > 0 && ok && at.Unproven != "" {
 			return 0, at.Unproven

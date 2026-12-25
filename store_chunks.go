@@ -982,14 +982,18 @@ func (s *Store) recordUnreadBurn(c *Chunk, d *BurnDisc, volumeID int, path, copy
 
 // settleBurnCopy records on a burn's copy what reading its disc found. A good disc
 // is verified, on volumeID when one is given, and replaces the copy whose ID the
-// drive showed before the burn. A bad one is kept once for a place, on
+// drive showed before the burn. A good one is not recorded, and false returned, when
+// overlapped says a burner may have written over it while it was read. A bad one is kept once for a place, on
 // unregistered, as each try would otherwise leave another.
-func (s *Store) settleBurnCopy(c *Chunk, burnedAt *time.Time, found, volumeID, unregistered int, path string, prior priorBuild) {
+func (s *Store) settleBurnCopy(c *Chunk, burnedAt *time.Time, found, volumeID, unregistered int, path string, prior priorBuild, overlapped func(*Copy) bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := burnCopyIndexLocked(c, burnedAt)
 	if i < 0 {
-		return
+		return true
+	}
+	if found == discGood && overlapped != nil && overlapped(&c.Copies[i]) {
+		return false
 	}
 	now := time.Now().UTC()
 	cp := &c.Copies[i]
@@ -1016,7 +1020,7 @@ func (s *Store) settleBurnCopy(c *Chunk, burnedAt *time.Time, found, volumeID, u
 				o.VerifyOK != nil && !*o.VerifyOK && (found == discWrong || o.repairFilesLost()) {
 				c.Copies = slices.Delete(c.Copies, i, i+1)
 				_ = s.save()
-				return
+				return true
 			}
 		}
 	}
@@ -1031,6 +1035,7 @@ func (s *Store) settleBurnCopy(c *Chunk, burnedAt *time.Time, found, volumeID, u
 		clearCopyCredit(c, unsure)
 	}
 	_ = s.save()
+	return true
 }
 
 // burnCheckRefusal is why the disc at at may not count for a burn's copy: what was

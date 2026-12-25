@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -303,46 +304,7 @@ type burnWaits struct {
 	queue   map[int]*burnWait
 	givenUp map[[2]int][]time.Time // queue and package -> burns given up for a new blank
 	links   map[string]burnLink    // by the new copy ID
-	barred  map[int]burnBar        // by package
-}
-
-// burnBar is which checks of a package may no longer give credit: those numbered
-// before a burner ended, for a copy that burn may have written over.
-type burnBar struct {
-	ids  map[string]int64 // by copy ID
-	noID int64            // for a folder with no copy ID, when a volume's copies were held
-}
-
-// bar keeps the check number at which a burner ended.
-func (b *burnWaits) bar(chunkID int, ids []string, onVolume bool, at int64) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.barred == nil {
-		b.barred = map[int]burnBar{}
-	}
-	x := b.barred[chunkID]
-	if x.ids == nil {
-		x.ids = map[string]int64{}
-	}
-	for _, id := range ids {
-		x.ids[id] = at
-	}
-	if onVolume {
-		x.noID = at
-	}
-	b.barred[chunkID] = x
-}
-
-// overlapped is whether the check numbered started began before a burner ended that
-// may have written over what it read.
-func (b *burnWaits) overlapped(chunkID int, at CopyAt, started int64) bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	x := b.barred[chunkID]
-	if at.IDState == "ok" {
-		return started < x.ids[at.CopyID]
-	}
-	return started < x.noID
+	bars    []*burnBar
 }
 
 // burnLink is what a burn may replace: the copy ID the drive showed before it, and
@@ -728,6 +690,7 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 	}
 	w, end := a.beginBurnWait(q.ID)
 	defer end()
+	started := a.checkSeq.Add(1) // before anything is read
 	l, _ := a.waitForDisc(c, vals, mount, mine, burnCheckWaitFor, w, progress)
 	end()
 
@@ -774,7 +737,12 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 		if on == 0 {
 			on = unreg
 		}
+		where, _ := locateForGate(mount)
+		prior.refused = func() bool { return a.burnWaits.overlapsFolder(where, started) }
 		a.Store.recordWrittenCopy(c, on, mount, true, false, l.id, prior)
+		if !a.Store.copyIDKnown(l.id) {
+			return nil, errors.New("This disc does not count yet: " + burnOverlapText + ".")
+		}
 		a.Store.retireFailedBurnCopy(c, unreg, mount)
 		a.Store.mu.Lock()
 		for i := range c.Copies {
@@ -785,7 +753,13 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 		}
 		a.Store.mu.Unlock()
 	} else {
-		a.Store.settleBurnCopy(c, d.BurnedAt, l.found, volID, unreg, mount, prior)
+		overlapped := func(cp *Copy) bool { return a.burnWaits.overlaps(c.ID, cp, true, started) }
+		if !a.Store.settleBurnCopy(c, d.BurnedAt, l.found, volID, unreg, mount, prior, overlapped) {
+			if volID > 0 {
+				a.Store.moveBurnCopy(c, d.BurnedAt, volID)
+			}
+			return nil, errors.New("This disc does not count yet: " + burnOverlapText + ".")
+		}
 		if l.found == discGood {
 			a.Store.retireGivenUp(c, givenUp)
 		}
@@ -813,3 +787,106 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 func burnRepairLostText(r repairCheck) string {
 	return fmt.Sprintf("the data on the disc matches and can be restored, but its repair files (par2) are %s. Damage to the disc could not be repaired later, so it does not count as a verified copy. Re-burn on a fresh blank.", r.problem())
 }
+
+// The rule for anything that reads a disc and may give credit: it takes a check
+// number (App.checkSeq) before it reads, and the bars are asked under the store lock
+// that gives the credit. While a burner runs, no good result counts for a copy it may
+// be writing over, and a read that began before the burner ended never does.
+
+// burnBar is what one burn's burner may have written over.
+type burnBar struct {
+	ended  int64             // the check number when the burner ended; the highest while it runs
+	mount  gateFolder        // the verify folder, where the disc shows
+	copies map[int]barTarget // by package
+	failed map[string]bool   // copy IDs that an overlapping check found bad
+}
+
+// barTarget is one package's copies on the disc: by the ID it shows, and by the
+// volume picked for the burn.
+type barTarget struct {
+	ids []string
+	vol int
+}
+
+// bar puts up the bar of a burner that is about to run.
+func (b *burnWaits) bar(holds burnHolds, mount string) *burnBar {
+	x := &burnBar{ended: math.MaxInt64, copies: map[int]barTarget{}, failed: map[string]bool{}}
+	if mount != "" {
+		x.mount, _ = locateForGate(mount)
+	}
+	for _, h := range holds {
+		x.copies[h.ch.ID] = barTarget{h.ids, h.vol}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.bars = append(b.bars, x)
+	return x
+}
+
+// ended gives a bar the number at which its burner ended.
+func (b *burnWaits) ended(x *burnBar, at int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	x.ended = at
+}
+
+// drop takes down the bar of a burner that never started.
+func (b *burnWaits) drop(x *burnBar) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.bars = slices.DeleteFunc(b.bars, func(o *burnBar) bool { return o == x })
+}
+
+// lift takes one package off a bar: its disc was read and found unchanged.
+func (b *burnWaits) lift(x *burnBar, chunkID int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(x.copies, chunkID)
+}
+
+// overlaps is whether the check numbered started read this copy while a burner may
+// have been writing over it. ok is what the check found; a bad result is kept in mind
+// for the burn to make history of the copy. The caller holds the store's lock.
+func (b *burnWaits) overlaps(chunkID int, cp *Copy, ok bool, started int64) (over bool) {
+	if len(cp.Segments) > 0 {
+		return false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, x := range b.bars {
+		t, on := x.copies[chunkID]
+		if !on || !(cp.CopyID != "" && slices.Contains(t.ids, cp.CopyID) || t.vol > 0 && cp.VolumeID == t.vol) {
+			continue
+		}
+		switch {
+		case started < x.ended:
+			over = true
+			if !ok && cp.CopyID != "" {
+				x.failed[cp.CopyID] = true
+			}
+		case !ok:
+			delete(x.failed, cp.CopyID) // read again since, and still bad: its own medium
+		}
+	}
+	return over
+}
+
+// overlapsFolder is whether the check numbered started read a folder a burner may
+// have been writing over.
+func (b *burnWaits) overlapsFolder(where gateFolder, started int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.ContainsFunc(b.bars, func(x *burnBar) bool {
+		return started < x.ended && x.mount.canonical != "" && where.overlaps(x.mount)
+	})
+}
+
+// spoiled is whether an overlapping check found this copy bad.
+func (b *burnWaits) spoiled(x *burnBar, copyID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return x.failed[copyID]
+}
+
+// burnOverlapText says why a good read does not count.
+const burnOverlapText = "a disc was being burned while this was read, so it may not be what was read. Verify it again"

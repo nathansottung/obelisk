@@ -195,8 +195,8 @@ func noteNotSaved(res map[string]any, err error) {
 
 // driveReadFailure records a check that failed because the drive reported a read error:
 // the copy cannot be relied on. par2 is not asked.
-func (a *App) driveReadFailure(c *Chunk, at CopyAt, file, label string, out checkOutcome) (credited int, why string, who []copyRef, saveErr error) {
-	who = a.creditedBy(c, func() { credited, why = a.creditCheck(c, at, false, false, true, a.checkSeq.Add(1)) })
+func (a *App) driveReadFailure(c *Chunk, at CopyAt, file, label string, out checkOutcome, started int64) (credited int, why string, who []copyRef, saveErr error) {
+	who = a.creditedBy(c, func() { credited, why = a.creditCheck(c, at, false, false, true, started) })
 	saveErr = a.recordCheck(c, VerifyEvent{At: time.Now().UTC(), OK: false, Path: file, Level: VerifyB, Advisory: credited == 0,
 		Note: label + ": the drive reported an error reading this copy: " + out.SysErr})
 	return

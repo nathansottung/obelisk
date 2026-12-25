@@ -353,11 +353,16 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		return nil, errors.New(disc.Detail)
 	}
 	prior := priorBuild{NotAPlace: true, CopyID: onDisc}
+	var bar *burnBar
+	spoiled := func(copyID string) bool { return a.burnWaits.spoiled(bar, copyID) }
+	bar = a.barBurner(mayOverwrite, mount, heldAt)
 	err = runBurnProgram(argv)
 	ended := time.Now().UTC() // a medium checked from here on is not the one written over
 	var ns *burnNotStarted
-	if !errors.As(err, &ns) {
-		a.burnerEnded(mayOverwrite, heldAt)
+	if errors.As(err, &ns) {
+		a.burnWaits.drop(bar)
+	} else {
+		a.burnWaits.ended(bar, a.checkSeq.Add(1))
 	}
 	if err != nil {
 		if ns != nil { // the disc was not touched: the copies keep their credit
@@ -365,7 +370,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 			set("FAILED", "burn command failed: "+err.Error())
 			return nil, err
 		}
-		set("FAILED", "burn command failed: "+err.Error()+a.afterFailure(holds, c, mount))
+		set("FAILED", "burn command failed: "+err.Error()+a.afterFailure(bar, mayOverwrite, c, mount))
 		return nil, err
 	}
 
@@ -407,7 +412,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		return v.ID
 	}
 
-	verified := false
+	verified, started := false, int64(0)
 	if mount != "" {
 		unreadText := func(why string) string {
 			msg := fmt.Sprintf("The disc was burned but has not been read back: %s. It does not count as a copy until it is. Keep this disc: close the tray, then use Verify a medium on %s.", why, mount)
@@ -423,6 +428,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		set("VERIFYING", "")
 		w, end := a.beginBurnWait(q.ID)
 		defer end()
+		started = a.checkSeq.Add(1) // after this burn's own bar, before anything is read
 		l, stopped := a.waitForDisc(c, c.valuesOf(&Copy{}), mount, func(id string) bool { return id == copyID }, burnDiscWaitFor, w, progress)
 		end() // what follows cannot be stopped, so Stop says so
 		switch l.found {
@@ -435,9 +441,9 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 			a.Store.Log("burn", fmt.Sprintf("%s burned in %q, not read back yet", c.Name, q.Name))
 			return nil, errors.New(disc.Detail)
 		case discWrong, discReadError:
-			a.Store.settleBurnCopy(c, disc.BurnedAt, l.found, 0, unreg, copyPath, prior)
+			a.Store.settleBurnCopy(c, disc.BurnedAt, l.found, 0, unreg, copyPath, prior, nil)
 			recorded()
-			set("FAILED", burnWrongText(l, c.EncHash)+a.afterFailure(holds, c, mount))
+			set("FAILED", burnWrongText(l, c.EncHash)+a.afterFailure(bar, mayOverwrite, c, mount))
 			why := "burn verify: hash mismatch"
 			if l.found == discReadError {
 				why = "burn verify: " + l.readErr
@@ -451,8 +457,8 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		}
 		a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: l.found == discGood, Path: l.payload, Note: note})
 		if l.found == discRepairLost {
-			gone := holds.retire(c, ended) // the disc was burned and reads back: what it held is gone
-			a.Store.settleBurnCopy(c, disc.BurnedAt, discRepairLost, 0, unreg, copyPath, prior)
+			gone := holds.retire(c, ended, spoiled) // the disc was burned and reads back: what it held is gone
+			a.Store.settleBurnCopy(c, disc.BurnedAt, discRepairLost, 0, unreg, copyPath, prior, nil)
 			recorded()
 			set("FAILED", strings.TrimSpace(burnRepairLostText(l.repair)+" "+gone))
 			if gone != "" {
@@ -476,9 +482,16 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	made := newVolume()
 	gone := ""
 	if verified {
-		a.Store.settleBurnCopy(c, disc.BurnedAt, discGood, made, unreg, copyPath, prior)
+		overlapped := func(cp *Copy) bool { return a.burnWaits.overlaps(c.ID, cp, true, started) }
+		if !a.Store.settleBurnCopy(c, disc.BurnedAt, discGood, made, unreg, copyPath, prior, overlapped) {
+			if made > 0 {
+				a.Store.moveBurnCopy(c, disc.BurnedAt, made)
+			}
+			set(discUnread, "This disc does not count yet: "+burnOverlapText+".")
+			return nil, errors.New(disc.Detail)
+		}
 		a.Store.retireGivenUp(c, link.givenUp)
-		gone = holds.retire(c, ended) // the disc was read back as the new burn: what it held is gone
+		gone = holds.retire(c, ended, spoiled) // the disc was read back as the new burn: what it held is gone
 		volumeNote = strings.TrimSpace(volumeNote + " " + gone)
 	} else {
 		if made > 0 {

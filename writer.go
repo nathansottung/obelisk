@@ -720,7 +720,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 		// Locked, refused, the drive pulled: it was not read, so nothing is recorded.
 		return nil, fmt.Errorf("the payload of %s %s: %s", c.Name, couldNotRead, read.SysErr)
 	case read.Failed(): // the drive reported an error reading the data
-		credited, why, who, saveErr := a.driveReadFailure(c, at, enc, "media verify", read)
+		credited, why, who, saveErr := a.driveReadFailure(c, at, enc, "media verify", read, started)
 		res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": false, "repairable": false, "credited": credited, "not_credited": why,
 			"reason": read.Text, "read_error": read.SysErr, "status": c.Status, "verified_copies": c.VerifiedCopyCount()}
 		addCopyRef(res, who)
@@ -831,9 +831,7 @@ func (a *App) creditCheck(c *Chunk, at CopyAt, ok, repairable, readErr bool, sta
 	if a.stagingRefusal(c, at, ok) {
 		return 0, "this folder is where Obelisk stages this package, not a copy of it"
 	}
-	if ok && a.burnWaits.overlapped(c.ID, at, started) {
-		return 0, "a disc was being burned while this was read, so it may not be what was read. Verify it again"
-	}
+	at.overlapped = func(cp *Copy, ok bool) bool { return a.burnWaits.overlaps(c.ID, cp, ok, started) }
 	n, why := a.Store.CreditPackageCheck(c, at, ok, repairable)
 	checked := ""
 	if n > 0 {
