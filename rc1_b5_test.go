@@ -48,18 +48,18 @@ func TestB5DiscLabel(t *testing.T) {
 	}
 }
 
-// A 20 GiB file, the big disc of docs/INTERNAL-TEST.md, plans as one BD-R 25.
+// A file of 300 x 64 MiB, the big disc of docs/INTERNAL-TEST.md, plans as one BD-R 25.
 func TestB5BigFilePlansAsOneDisc(t *testing.T) {
 	app := newSetupApp(t)
 	coll := app.Store.AddCollectionKind("Big Test", ArchiveSourced)
 	fo := app.Store.AddFolder(coll.ID, t.TempDir())
-	app.Store.UpsertFile(File{CollectionID: coll.ID, FolderID: fo.ID, RelPath: "big.bin", SizeBytes: 320 * 64 << 20})
+	app.Store.UpsertFile(File{CollectionID: coll.ID, FolderID: fo.ID, RelPath: "big.bin", SizeBytes: 300 * 64 << 20})
 	res, err := app.Plan(coll.ID, "BD-R25", 0, 10, false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	chunks := app.Store.Chunks(coll.ID)
-	if len(chunks) != 1 || chunks[0].MediaKind != "BD-R25" {
+	if len(chunks) != 1 || chunks[0].MediaKind != "BD-R25" || chunks[0].Spanned {
 		t.Fatalf("planned %d packages: %+v", len(chunks), res)
 	}
 }
@@ -98,6 +98,7 @@ globalThis.__fetch=async(u)=>{
   ck(h.includes('id="burnnote"')&&h.includes(note),'settings shows the note');
   ck(h.includes('data-cmd="'+esc(suggestion)+'"')&&h.includes('Use the suggested command'),'the button carries the suggestion');
   ck(h.includes('placeholder="'+esc(suggestion)+'"'),'the placeholder is the suggestion');
+  ck(h.includes('E: is only an example'),'settings says to change the drive letter');
   location.hash='#burn';await vBurn();
   h=__el('#view').innerHTML;
   ck(h.includes(note),'the burn page shows the note');
@@ -187,5 +188,104 @@ func TestB5DocumentedCommandsMatch(t *testing.T) {
 				t.Errorf("%s does not give the suggested command %s", file, c)
 			}
 		}
+	}
+}
+
+func b5BurnSetup(t *testing.T, name string) (*App, int) {
+	t.Helper()
+	app, qid, _ := burnSetupForTest(t, name)
+	cfg := mustConfig(t, app)
+	cfg.BurnCommand = xorrisoBurnCommand
+	if err := writeConfigForTest(app, cfg); err != nil {
+		t.Fatal(err)
+	}
+	return app, qid
+}
+
+// A long package name is burned under its short label.
+func TestB5BurnUsesTheDiscLabel(t *testing.T) {
+	name := "A-Very-Long-Archive-Name-inc10001"
+	app, qid := b5BurnSetup(t, name)
+	var got []string
+	prev := runBurnProgram
+	runBurnProgram = func(argv []string) error { got = argv; return errStopBurnForTest }
+	t.Cleanup(func() { runBurnProgram = prev })
+	_, _ = app.BurnNextOn(qid, BurnVolume{}, func(float64, string) {})
+	i := slices.Index(got, "-volid")
+	if i < 0 || got[i+1] != discLabel(name) || got[i+1] == name {
+		t.Fatalf("burned with %q, want -volid %s", got, discLabel(name))
+	}
+}
+
+// A package split into parts is neither queued nor burned.
+func TestB5SpannedPackageIsNotBurned(t *testing.T) {
+	app, qid := b5BurnSetup(t, "SPAN-c0001")
+	c := app.Store.Chunks(0)[0]
+	c.Spanned = true
+	app.Store.UpdateChunk(c)
+	ran := false
+	prev := runBurnProgram
+	runBurnProgram = func([]string) error { ran = true; return errStopBurnForTest }
+	t.Cleanup(func() { runBurnProgram = prev })
+	_, err := app.BurnNextOn(qid, BurnVolume{}, func(float64, string) {})
+	if ran || err == nil || refusalBody(err)["todo"] == "" {
+		t.Fatalf("a queued spanned package: burner ran=%v, err=%v", ran, err)
+	}
+	if d := app.Store.BurnQueue(qid).Discs[0]; d.Status != "FAILED" || !strings.Contains(d.Detail, "parts") {
+		t.Errorf("the disc says %s %q", d.Status, d.Detail)
+	}
+
+	app2 := newSetupApp(t)
+	app2.Store.AddChunk(Chunk{Name: "SPAN", Status: "STAGED", MediaKind: "BD-R25", Spanned: true})
+	if _, err := app2.CreateBurnQueue(0, "BD-R25", ""); err == nil || refusalBody(err)["todo"] == "" {
+		t.Errorf("only a spanned package: %v", err)
+	}
+	app2.Store.AddChunk(Chunk{Name: "WHOLE", Status: "STAGED", MediaKind: "BD-R25"})
+	if q, err := app2.CreateBurnQueue(0, "BD-R25", ""); err != nil || len(q.Discs) != 1 {
+		t.Errorf("the spanned one should be left out: %v %v", q, err)
+	}
+	if n := app2.spannedLeftOut(0, "BD-R25"); n != 1 {
+		t.Errorf("left out %d, want 1", n)
+	}
+}
+
+func TestB5BurnCommandNoteCases(t *testing.T) {
+	prev := burnGOOS
+	t.Cleanup(func() { burnGOOS = prev })
+	burnGOOS = "linux"
+	img := imgburnBurnCommand
+	for cmd, noted := range map[string]bool{
+		"xorriso -outdev /dev/sr0 -JOLIET ON -map {SRC} / -commit":             false,
+		"xorriso -outdev /dev/sr0 -joliet on -joliet off -map {SRC} / -commit": true,
+		"xorriso -outdev /dev/sr0 -joliet off -joliet on -map {SRC} / -commit": false,
+		"xorriso -as cdrecord -v dev=/dev/sr0 {SRC}":                           false,
+		img: false,
+		strings.Replace(img, `/FILESYSTEM "UDF"`, `/FILESYSTEM "ISO9660 + UDF"`, 1): false,
+		strings.Replace(img, `/FILESYSTEM "UDF"`, `/FILESYSTEM "ISO9660"`, 1):       true,
+		strings.Replace(img, " /ROOTFOLDER YES", "", 1):                             true,
+	} {
+		if got := burnCommandNote(cmd) != ""; got != noted {
+			t.Errorf("noted=%v, want %v: %s", got, noted, cmd)
+		}
+	}
+	if !strings.Contains(img, " /ROOTFOLDER YES ") {
+		t.Error("the suggested ImgBurn command does not answer the root folder question")
+	}
+	old := "xorriso -outdev E: -map {SRC} / -commit"
+	if strings.Contains(burnCommandNote(old), "ImgBurn") {
+		t.Error("ImgBurn named away from Windows")
+	}
+	burnGOOS = "windows"
+	if !strings.Contains(burnCommandNote(old), "ImgBurn, a different program") {
+		t.Errorf("on Windows: %s", burnCommandNote(old))
+	}
+}
+
+func TestB5ToolsDoNotCallXorrisoTheWindowsDefault(t *testing.T) {
+	prev := burnGOOS
+	t.Cleanup(func() { burnGOOS = prev })
+	burnGOOS = "windows"
+	if d := xorrisoAdds(); strings.Contains(d, "default") || !strings.Contains(d, "ImgBurn") {
+		t.Error(d)
 	}
 }

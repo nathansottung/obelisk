@@ -2928,7 +2928,10 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, err)
 			return
 		}
-		jsonOut(w, q)
+		jsonOut(w, struct {
+			*BurnQueue
+			LeftOut int `json:"left_out,omitempty"` // packages split into parts
+		}{q, app.spannedLeftOut(int(f(b, "collection_id")), s(b, "media_kind"))})
 	})
 	mux.HandleFunc("POST /api/burnqueues/{id}/next", func(w http.ResponseWriter, r *http.Request) {
 		id := pathID(r)
