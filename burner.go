@@ -413,8 +413,8 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 
 	// The disc is burned. It is recorded at once, unverified, on the volume the person
 	// chose, so nothing is lost if it cannot be read yet or Obelisk is closed. A new
-	// volume is made only for a disc that is done, so until then the disc is listed
-	// under "(unregistered)", as a disc with no volume is.
+	// volume is made once the disc is kept, read back or not; until the wait ends it is
+	// listed under "(unregistered)", as a disc with no volume is.
 	unreg := a.Store.EnsureUnregistered().ID
 	volID := unreg
 	if bv.ID > 0 {
@@ -449,9 +449,15 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	verified, started := false, int64(0)
 	if mount != "" {
 		unreadText := func(why string) string {
-			msg := fmt.Sprintf("The disc was burned but has not been read back: %s. It does not count as a copy until it is. Keep this disc: close the tray, then use Verify a medium on %s.", why, mount)
-			if bv.New != nil {
-				msg += fmt.Sprintf(" The new volume %q has not been made; the disc is listed under (unregistered) for now.", strings.TrimSpace(bv.New.Label))
+			msg := fmt.Sprintf("The disc was burned but has not been read back: %s. It does not count as a copy until it is. Keep this disc: close the tray, then use Check this disc.", why)
+			if bv.New != nil { // the disc is kept, so the volume named for it is made
+				if made := newVolume(); made > 0 {
+					a.Store.moveBurnCopy(c, disc.BurnedAt, made)
+					recorded()
+					msg += fmt.Sprintf(" It is recorded on the new volume %q, not verified.", strings.TrimSpace(bv.New.Label))
+				} else {
+					msg += " " + volumeNote
+				}
 			}
 			for _, h := range holds {
 				msg += " " + h.note(c)
@@ -662,6 +668,9 @@ func hasFiles(dir string) bool {
 	return err == nil && len(es) > 0
 }
 
+// notRecordedPrefix starts the detail of a disc that was burned and not recorded.
+const notRecordedPrefix = "the disc was burned but not recorded"
+
 // burnedNotRecorded says what happened when the disc was burned and the folder it was to
 // be checked in turned out not to be the disc.
 func (a *App) burnedNotRecorded(v *Volume, mount string) string {
@@ -669,5 +678,5 @@ func (a *App) burnedNotRecorded(v *Volume, mount string) string {
 	if _, other := judgeDrive(a.Store.Volumes(), v, readDrive(driveFolder(mount))); other != nil {
 		where = "on the drive of " + other.Label
 	}
-	return fmt.Sprintf("the disc was burned but not recorded as a copy: the burn verify folder %s is %s. Set the burn verify folder to your disc drive in Settings, then burn the package again on a new disc", mount, where)
+	return fmt.Sprintf(notRecordedPrefix+" as a copy: the burn verify folder %s is %s. Set the burn verify folder to your disc drive in Settings, then burn the package again on a new disc", mount, where)
 }

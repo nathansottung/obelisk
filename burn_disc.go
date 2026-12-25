@@ -433,8 +433,7 @@ func (s *Store) copyIDKnown(id string) bool {
 }
 
 // burnUncheckedNote is what a disc burned with no verify folder says.
-const burnUncheckedNote = "This burn was not read back, so it is not counted. Set the verify folder in Settings and burn it again. " +
-	"Or, to keep this disc: set the verify folder, then check this disc."
+const burnUncheckedNote = "This burn was not read back, so it is not counted. Set the verify folder in Settings, then check this disc."
 
 // resolveUnreadDiscs settles each queued disc of this package that another check has
 // since read (Verify a medium): one waiting to be read, or failed after its burn, is
@@ -489,7 +488,7 @@ func unreadAfterRestart(d *BurnDisc) bool {
 		return false
 	}
 	d.Status = discUnread
-	d.Detail = "Obelisk closed before this disc was read back. Keep this disc: close the tray, then use Verify a medium on the verify folder."
+	d.Detail = "Obelisk closed before this disc was read back. Keep this disc: close the tray, then use Check this disc."
 	return true
 }
 
@@ -505,6 +504,7 @@ func checkableFailure(d *BurnDisc) bool {
 type BurnDiscView struct {
 	BurnDisc
 	// Result is pending, burning, verified, burned_unchecked (no verify folder),
+	// not_recorded (the verify folder was not the disc drive),
 	// check_failed (a later check of the disc failed), done (no record to tell which),
 	// not_read, read_error (the drive could not read it all), wrong or burn_failed.
 	Result   string `json:"result"`
@@ -550,7 +550,9 @@ func (a *App) BurnQueueViews() []BurnQueueView {
 				v.Waiting++
 			case "FAILED":
 				dv.Result, dv.CanCheck = "burn_failed", checkableFailure(d)
-				if readFailed(d) {
+				if strings.HasPrefix(d.Detail, notRecordedPrefix) {
+					dv.Result = "not_recorded"
+				} else if readFailed(d) {
 					dv.Result, dv.CanCheck = "read_error", true
 				} else if d.BurnedAt != nil {
 					dv.Result = "wrong"
@@ -574,11 +576,29 @@ func (a *App) BurnQueueViews() []BurnQueueView {
 					}
 				}
 			}
+			dv.VolumeID = s.burnVolumeLocked(chunks[d.ChunkID], d)
 			v.Discs = append(v.Discs, dv)
 		}
 		out = append(out, v)
 	}
 	return out
+}
+
+// burnVolumeLocked is the volume of its own that a disc's burn is recorded on, else 0.
+func (s *Store) burnVolumeLocked(c *Chunk, d *BurnDisc) int {
+	if c == nil {
+		return 0
+	}
+	i := burnCopyIndexLocked(c, d.BurnedAt)
+	if i < 0 {
+		return 0
+	}
+	for _, v := range s.c.Volumes {
+		if v.ID == c.Copies[i].VolumeID && v.Label != "(unregistered)" {
+			return v.ID
+		}
+	}
+	return 0
 }
 
 // errNoBurnDisc is a queue, or a package in it, that does not exist.
