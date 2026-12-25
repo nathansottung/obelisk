@@ -68,29 +68,44 @@ func mediaKindOf(rel string) string {
 // is accepted for call-site clarity but classification is by extension, so any
 // discipline's media is handled uniformly.
 func (a *App) extractMediaMeta(path, role string, cfg Config) (time.Time, string) {
+	shot, serial, _ := readMediaMeta(path, cfg)
+	return shot, serial
+}
+
+// readMediaMeta is extractMediaMeta that also reports whether the metadata was
+// read. It is false for a file that could not be read, when ffprobe is missing,
+// fails or times out, and for a file that is not media.
+func readMediaMeta(path string, cfg Config) (time.Time, string, bool) {
 	switch mediaKindOf(path) {
 	case "image":
-		return extractShotMeta(path)
+		return readShotMeta(path)
 	case "audio", "video":
-		if bin, err := resolveConfigTool("ffprobe", cfg); err == nil {
-			if t := probeCreated(bin, path); !t.IsZero() {
-				return t, ""
-			}
-		}
+		shot, ok := probeMedia(path, cfg)
+		return shot, "", ok
 	}
-	return time.Time{}, ""
+	return time.Time{}, "", false
+}
+
+// probeMedia reads an audio or video file's creation time with ffprobe. A
+// variable so a test can stand in for ffprobe.
+var probeMedia = func(path string, cfg Config) (time.Time, bool) {
+	bin, err := resolveConfigTool("ffprobe", cfg)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return probeCreated(bin, path)
 }
 
 // probeCreated shells out to ffprobe for a file's container-level creation time.
-// Mirrors the smartctl exec pattern (bounded context, parse stdout). Returns zero
-// time on any failure — a missing tool, an unreadable file, or a container with no
-// creation tag.
-func probeCreated(bin, path string) time.Time {
+// Mirrors the smartctl exec pattern (bounded context, parse stdout). The time is
+// zero when there is none; the bool is false when the file could not be probed (a
+// failed run, a timeout or unreadable output), which says nothing about its date.
+func probeCreated(bin, path string) (time.Time, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	out, err := helperCommandContext(ctx, bin, "-v", "quiet", "-print_format", "json", "-show_format", path).Output()
 	if err != nil {
-		return time.Time{}
+		return time.Time{}, false
 	}
 	var probe struct {
 		Format struct {
@@ -98,7 +113,7 @@ func probeCreated(bin, path string) time.Time {
 		} `json:"format"`
 	}
 	if json.Unmarshal(out, &probe) != nil {
-		return time.Time{}
+		return time.Time{}, false
 	}
 	// Match tags case-insensitively; different muxers name the field differently.
 	low := make(map[string]string, len(probe.Format.Tags))
@@ -108,11 +123,11 @@ func probeCreated(bin, path string) time.Time {
 	for _, k := range []string{"creation_time", "com.apple.quicktime.creationdate", "date", "date_recorded", "originaldate"} {
 		if v := strings.TrimSpace(low[k]); v != "" {
 			if t := parseCreatedTime(v); !t.IsZero() {
-				return t
+				return t, true
 			}
 		}
 	}
-	return time.Time{}
+	return time.Time{}, true
 }
 
 // parseCreatedTime parses the datetime forms ffprobe emits (RFC3339 and a few

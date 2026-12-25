@@ -17,6 +17,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -42,23 +43,30 @@ const (
 // file, or zero/empty when it cannot be parsed. It never returns an error: the
 // snapshot treats unparseable metadata as simply absent (per the ingest spec).
 func extractShotMeta(path string) (time.Time, string) {
+	shot, serial, _ := readShotMeta(path)
+	return shot, serial
+}
+
+// readShotMeta is extractShotMeta that also reports whether the file was read, so
+// a caller can tell "it has no date" from "it could not be read". A variable so a
+// test can make a read fail.
+var readShotMeta = func(path string) (time.Time, string, bool) {
 	f, err := os.Open(path) // O_RDONLY — read-only toward the drive, like every other read
 	if err != nil {
-		return time.Time{}, ""
+		return time.Time{}, "", false
 	}
 	defer f.Close()
 	buf := make([]byte, exifReadCap)
-	n, _ := f.Read(buf)
-	if n <= 0 {
-		return time.Time{}, ""
+	n, err := io.ReadFull(f, buf) // a short read is not "no date"
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return time.Time{}, "", false
 	}
-	buf = buf[:n]
-
-	tiff := locateTIFF(buf)
+	tiff := locateTIFF(buf[:n])
 	if tiff == nil {
-		return time.Time{}, ""
+		return time.Time{}, "", true
 	}
-	return parseTIFFExif(tiff)
+	shot, serial := parseTIFFExif(tiff)
+	return shot, serial, true
 }
 
 // locateTIFF returns the byte slice starting at the TIFF header ("II*\0"/"MM\0*")
