@@ -44,7 +44,9 @@ var deviceIdentityOf = resolveDeviceIdentity
 // real serial captured earlier). Returns the identity it found and whether the
 // volume was updated. Caller persists via Store.UpdateVolume. A volume with a
 // partition recorded is never updated from another partition. One with none
-// recorded takes the partition read only when all its copies are on it.
+// recorded takes the partition read only when all its copies are on it. A read that
+// cannot be told from the drive on record changes nothing: only "Detect drive
+// identity…" replaces a record, after asking.
 func (a *App) resolveVolumeIdentity(v *Volume, path string) (DeviceIdentity, bool) {
 	id, err := deviceIdentityOf(path)
 	if err != nil || !id.resolved() {
@@ -53,11 +55,16 @@ func (a *App) resolveVolumeIdentity(v *Volume, path string) (DeviceIdentity, boo
 	if same, known := partitionCompare(v.PartitionID, id.Partition); known && !same {
 		return id, false
 	}
+	if v.ID != 0 && drivesApart(v) && volumeKnown(v) {
+		if d, _ := compareIdentity(v.Serial, v.PartitionID, id.Serial, id.Partition); d != driveSame {
+			return id, false
+		}
+	}
 	changed := false
 	if id.Partition != "" && v.PartitionID == "" && a.volumeCopiesAt(v, path) {
 		v.PartitionID, changed = id.Partition, true
 	}
-	if id.Serial != "" && id.Serial != v.Serial {
+	if id.Serial != "" && id.Serial != v.Serial && (usableSerial(id.Serial) != "" || usableSerial(v.Serial) == "") {
 		v.Serial, changed = id.Serial, true
 	}
 	if id.Model != "" && id.Model != v.Model {
@@ -118,38 +125,42 @@ func driveTop(path string) string {
 	}
 }
 
-// replaceQuestion asks before a drive on record is replaced, naming both.
-func replaceQuestion(v *Volume, id DeviceIdentity) error {
+// replaceQuestion asks before a drive on record is replaced, naming both. d says whether
+// the drive read is another one or cannot be told from it.
+func replaceQuestion(v *Volume, id DeviceIdentity, d driveVerdict) error {
+	what := fmt.Sprintf("%s is recorded as another drive.", v.Label)
+	if d == driveUnknown {
+		what = fmt.Sprintf("Obelisk can't tell if this is the drive recorded for %s.", v.Label)
+	}
 	return refusal(
-		fmt.Sprintf("%s is recorded as another drive.", v.Label),
+		what,
 		fmt.Sprintf("Recorded: %s. This folder is on: %s.", driveWords(v.Serial, v.PartitionID), driveWords(id.Serial, id.Partition)),
-		fmt.Sprintf("Replace it only if the drive you picked is %s. Copies not found on it will show \"drive not confirmed\".", v.Label),
+		fmt.Sprintf("Replace it only if the drive you picked is %s. Mirrors, and copies not found on it, will show \"drive not confirmed\" until checked.", v.Label),
 		fmt.Errorf("%q is recorded as %s, and this folder is on %s", v.Label, driveWords(v.Serial, v.PartitionID), driveWords(id.Serial, id.Partition)))
 }
 
-// markNotFoundOn marks every current copy on v that is not found at its recorded place
-// on the drive just recorded for v. A later check of such a copy on that drive clears it.
+// markNotFoundOn marks every current copy on v that is not shown, by its copy ID, to be
+// on the drive just recorded for v. A folder at the recorded place shows nothing, since
+// drive letters are used again: a mirror, and a copy with no copy ID, are always marked.
+// A full check of such a copy on that drive clears the mark.
 func (a *App) markNotFoundOn(v *Volume) {
 	run := &driveRun{}
-	there := func(dir string) bool {
-		if _, err := os.Stat(dir); err != nil {
+	holds := func(c *Chunk, dir, copyID string) bool {
+		if _, err := os.Stat(dir); err != nil || copyID == "" || compareDrive(v, run.read(dir)) != driveSame {
 			return false
 		}
-		return compareDrive(v, run.read(dir)) == driveSame
+		id, state := run.copyID(c, dir)
+		return state == "ok" && id == copyID
 	}
 	for _, c := range a.Store.Chunks(0) {
 		for _, cp := range a.Store.copiesOn(c, v.ID) {
-			found := true
+			found := !c.Mirror
+			if len(cp.Segments) == 0 {
+				found = found && holds(c, cp.Path, cp.CopyID)
+			}
 			for _, sg := range cp.Segments {
 				if sg.VolumeID == v.ID {
-					found = found && there(filepath.Join(sg.Dest, c.Name))
-				}
-			}
-			if len(cp.Segments) == 0 {
-				found = there(cp.Path)
-				if found && cp.CopyID != "" && !c.Mirror {
-					id, state := run.copyID(c, cp.Path)
-					found = state == "ok" && id == cp.CopyID
+					found = found && holds(c, filepath.Join(sg.Dest, c.Name), sg.CopyID)
 				}
 			}
 			if !found {

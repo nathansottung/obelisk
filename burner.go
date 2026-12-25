@@ -314,6 +314,16 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		}
 		return a.assessDrive(discVol, readDrive(driveFolder(mount)), sources)
 	}
+	// A verify folder on another volume's drive stops the burn before a blank is used.
+	// One that reads as the system disk may be an empty mount folder: the check after
+	// the burn judges it.
+	if mount := strings.TrimSpace(cfg.BurnVerifyMount); mount != "" && discVol != nil && discVol.Label != "(unregistered)" {
+		r := readDrive(driveFolder(mount))
+		if _, other := judgeDrive(a.Store.Volumes(), discVol, r); other != nil && !onSystemOrSource(r, nil) {
+			set("FAILED", "nothing was burned: "+wrongDrive(discVol, other, false).Error())
+			return nil, errors.New(disc.Detail)
+		}
+	}
 	// The disc in the drive is about to be written over: the credit of the copies it
 	// may hold is held back first (burn_hold.go).
 	mount := strings.TrimSpace(cfg.BurnVerifyMount)
@@ -429,7 +439,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 
 	unconfirmed, err := discDrive(mount)
 	if err != nil {
-		set("FAILED", "the burn was not recorded: "+err.Error()+a.afterFailure(holds, c, mount))
+		set("FAILED", a.burnedNotRecorded(discVol, mount)+a.afterFailure(holds, c, mount))
 		return nil, errors.New(disc.Detail)
 	}
 	prior.DriveUnconfirmed = unconfirmed
@@ -520,3 +530,13 @@ func (a *App) carryEccToNextDisc(q *BurnQueue, current *BurnDisc, c *Chunk, eccP
 // burnStagedCheck is the write gate a burn applies (chunkStagedForWrite). A
 // variable so the burn-command tests, which stage no real package, can run.
 var burnStagedCheck = chunkStagedForWrite
+
+// burnedNotRecorded says what happened when the disc was burned and the folder it was to
+// be checked in turned out not to be the disc.
+func (a *App) burnedNotRecorded(v *Volume, mount string) string {
+	where := "on the system disk or a source disk"
+	if _, other := judgeDrive(a.Store.Volumes(), v, readDrive(driveFolder(mount))); other != nil {
+		where = "on the drive of " + other.Label
+	}
+	return fmt.Sprintf("the disc was burned but not recorded as a copy: the burn verify folder %s is %s. Set the burn verify folder to your disc drive in Settings, then burn the package again on a new disc", mount, where)
+}

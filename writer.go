@@ -1076,6 +1076,13 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			return nil, err
 		}
 		m := checkMirror(listed, destDir, level)
+		// Read outside what the job keeps: the drive may have been swapped since.
+		if _, same := readAgain(destDir, DriveRead{Serial: strings.TrimSpace(serial), Part: strings.TrimSpace(part)}); !same {
+			skipped++
+			mirrorResults = append(mirrorResults, map[string]any{"chunk": c.Name, "ok": false, "unreadable": true, "skipped": driveChangedSkip,
+				"level": level, "path": destDir})
+			continue
+		}
 		if m.NotChecked() {
 			// The folder or a file could not be read: not a failed check. Nothing is
 			// recorded and the package's status does not change.

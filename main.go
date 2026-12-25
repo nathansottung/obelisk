@@ -1295,6 +1295,21 @@ func api(mux routeRegistrar, app *App) {
 			return app.AdoptFolder(path, id, vol, p, unsure)
 		}))
 	})
+	// The drive question of adopt-folder for a volume about to be made, asked before it
+	// is made, so that a no leaves nothing behind. It makes and records nothing.
+	register(mux, "POST /api/collections/{id}/adopt-folder/check", func(w http.ResponseWriter, r *http.Request) {
+		b := body(r)
+		path := s(b, "path")
+		if strings.TrimSpace(path) == "" {
+			jsonErr(w, 400, fmt.Errorf("path required"))
+			return
+		}
+		vid, nl, nk := volumeAsked(b)
+		if _, ok := driveGate(w, app, vid, nl, nk, driveFolder(path), app.allSources(), bl(b, "confirm_drive")); !ok {
+			return
+		}
+		jsonOut(w, map[string]any{"ok": true})
+	})
 	register(mux, "POST /api/collections/{id}/reconcile", func(w http.ResponseWriter, r *http.Request) {
 		id := pathID(r)
 		c := app.Store.Collection(id)
@@ -3097,11 +3112,13 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 422, refusalNoDevice(mp))
 			return
 		}
-		// Another drive than the one on record replaces it only after a question.
+		// A drive that is not shown to be the one on record replaces it only after a
+		// question, and the record then holds what was read and nothing of the old one.
 		replacing := false
-		if d, _ := compareIdentity(v.Serial, v.PartitionID, id.Serial, id.Partition); drivesApart(v) && volumeKnown(v) && d == driveDiffers {
+		read := DriveRead{Serial: id.Serial, Part: id.Partition}
+		if d, _ := compareIdentity(v.Serial, v.PartitionID, id.Serial, id.Partition); drivesApart(v) && volumeKnown(v) && read.known() && d != driveSame {
 			if !bl(asked, "replace_drive") {
-				jsonErrCode(w, 409, replaceQuestion(v, id), "drive_replace", nil)
+				jsonErrCode(w, 409, replaceQuestion(v, id, d), "drive_replace", nil)
 				return
 			}
 			replacing, changed = true, true
@@ -3123,9 +3140,15 @@ func api(mux routeRegistrar, app *App) {
 		}
 		if replacing {
 			app.markNotFoundOn(v)
+			if _, err := app.Store.RecomputeProtection(nil); err != nil {
+				log.Printf("refreshing the protection summary: %v", err) // a cached tally; the next refresh retries
+			}
 		}
 		recorded := !drivesApart(v) || volumeKnown(v)
 		message := fmt.Sprintf("Recorded for %s: %s.", v.Label, driveWords(v.Serial, v.PartitionID))
+		if recorded && !identity && !replacing {
+			message = fmt.Sprintf("Nothing was changed for %s. It is recorded as %s; this folder reads as %s.", v.Label, driveWords(v.Serial, v.PartitionID), driveWords(id.Serial, id.Partition))
+		}
 		if !recorded {
 			message = fmt.Sprintf("No drive identity was recorded for %s. This drive gives no usable serial number, and its partition ID is recorded only when every copy on %s is found on this drive.", v.Label, v.Label)
 		}

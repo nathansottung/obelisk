@@ -320,6 +320,13 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 			continue
 		}
 		m := checkMirror(listed, t.base, level)
+		// Read outside what the job keeps: the drive may have been swapped since.
+		if _, same := readAgain(driveFolder(t.base), live); !same {
+			unreadable++
+			results = append(results, map[string]any{"chunk": t.c.Name, "ok": false, "unreadable": true,
+				"skipped": driveChangedSkip, "level": level, "path": t.base, "volume_id": volumeID})
+			continue
+		}
 		if m.NotChecked() {
 			// Nothing was read that says anything about the copy: nothing is recorded.
 			unreadable++

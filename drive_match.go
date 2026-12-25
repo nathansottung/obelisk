@@ -311,22 +311,7 @@ func (a *App) recheckDrive(volumeID int, folder string, sources []string, start 
 	if v == nil || v.Label == "(unregistered)" {
 		return nil
 	}
-	at := driveFolder(folder)
-	now := readDrive(at)
-	if start.Serial != "" && now.Serial == "" || start.Part != "" && now.Part == "" {
-		again := readDrive(at)
-		if now.Serial == "" {
-			now.Serial = again.Serial
-		}
-		if now.Part == "" {
-			now.Part = again.Part
-		}
-	}
-	same := sameRead(start, now)
-	if !same {
-		d, _ := compareIdentity(start.Serial, start.Part, now.Serial, now.Part)
-		same = d == driveSame
-	}
+	now, same := readAgain(driveFolder(folder), start)
 	_, err := a.assessDrive(v, now, sources, adopting...)
 	if same && err == nil {
 		return nil
@@ -341,6 +326,26 @@ func (a *App) recheckDrive(volumeID int, folder string, sources []string, start 
 		fmt.Sprintf("Plug in %s, then run the job again.", v.Label),
 		fmt.Errorf("the drive changed while copying to %q: no copy was recorded.%s Plug in %q and run the job again", v.Label, on, v.Label))}
 }
+
+// readAgain reads folder's drive once more and reports whether it is still the one read
+// as start. A read that lost a value is tried once more.
+func readAgain(folder string, start DriveRead) (now DriveRead, same bool) {
+	now = readDrive(folder)
+	if start.Serial != "" && now.Serial == "" || start.Part != "" && now.Part == "" {
+		again := readDrive(folder)
+		if now.Serial == "" {
+			now.Serial = again.Serial
+		}
+		if now.Part == "" {
+			now.Part = again.Part
+		}
+	}
+	d, _ := compareIdentity(start.Serial, start.Part, now.Serial, now.Part)
+	return now, sameRead(start, now) || d == driveSame
+}
+
+// driveChangedSkip is why a mirror read while its drive changed is not checked.
+const driveChangedSkip = "Not checked: the drive changed while it was read. Plug the drive back in and check it again."
 
 // checkSpanDrive is checkDriveMatch for one tape or drive of a spanned set. A segment has
 // no place for "drive not confirmed", so a drive that cannot be told is refused.
