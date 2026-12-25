@@ -58,8 +58,9 @@ The squares change colour so you always know where you are:
 
 - **Green** = done and good.
 - **Amber** = burning right now.
-- **Red** = failed: the burn did not work, or the disc was read back and was wrong.
-- **Grey** = still waiting: not burned yet, or burned and not read back yet.
+- **Red** = a problem: the burn failed, the disc was read and was wrong or could not be read whole, or it was not recorded. The text under the queue says which.
+- **Grey** = not burned yet.
+- **Amber outline** = burned, and not read back.
 
 You should now see squares turn green one by one as you burn and label each disc.
 
@@ -67,7 +68,9 @@ You should now see squares turn green one by one as you burn and label each disc
 
 With a verify folder set, Obelisk waits a few minutes after the burn for the drive to show the disc again. If it asks you to close the tray, close it. If the disc still can't be read, the job says it **has not been read back**. It does not count as a copy yet, and it is not marked bad. Keep that disc.
 
-To get it counted, put it in the drive and use **Verify a medium…** on the verify folder. When all of it matches, it counts and its square turns green. If it does not match, the disc is marked failed. If the drive reports errors reading it, clean the disc or try another drive, then check it again with **Verify a medium…**; it is not burned again unless you ask. (A **Check this disc** button for this is not on the Burn tab yet.) If you gave the disc a new volume, that volume is not made until the disc is read in the job that burned it, so it is listed under **(unregistered)**.
+To get it counted, put it in the drive and press **Check this disc** on the Burn tab. When all of it matches, it counts and its square turns green. If it does not match, the disc is marked failed. If the drive reports errors reading it, clean the disc or try another drive, then check it again; it is not burned again unless you ask with **Burn it again…**. If you named a new volume for the disc, the disc is recorded on it, not counted until it is checked, and **Check this disc** has it chosen for you.
+
+While Obelisk is waiting for the drive, **Stop waiting** ends the wait and keeps the disc as not read back. A burn or check that reads a folder on the system disk, a source disk or another volume's drive counts nothing; set the burn verify folder in Settings to your disc drive.
 
 ### About reboots and coasters
 
@@ -156,7 +159,7 @@ You should now see rising coverage as you work through the box, and a saved repo
 ## If something went wrong
 
 - **The Burn tab won't burn.** Check that a burn command is set in Settings (Part A, Step 1). Without it, there's nothing to run.
-- **A disc turned red (failed).** Throw that disc away — it may be a coaster — and burn that package again on a fresh blank.
+- **A disc turned red (failed).** Read the text under the queue. If it offers **Check this disc**, check it first. Otherwise set that disc aside and use **Retry failed discs** to burn a new blank.
 - **The app restarted mid-burn.** That's fine. The queue survived. The disc that was burning is now grey (pending); discard it and re-burn on a new blank. A disc that was already burned and was being read back is kept: see **If a disc is burned but not read back**.
 - **Dock finds no matches on an old drive.** Almost always this means the original source was never scanned into an Archive, so there's nothing to compare against. Scan the source first (see the prerequisite), then run the Dock session again. Your files are safe either way — Dock only reads.
 - **A drive doesn't appear in Dock.** Give it a few more seconds. Confirm it mounts (shows a drive letter) in your normal file manager first.
