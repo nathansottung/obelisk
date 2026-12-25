@@ -1631,7 +1631,7 @@ func TestB3_ACheckThatEndsWhileTheBurnerRunsDoesNotCount(t *testing.T) {
 			other, medium := b3shown(t, r)
 			shelf := filepath.Join(t.TempDir(), "shelf")
 			r.burn = func() error {
-				wantVerifies(t, r.app, other.ID, medium) // before anything is written
+				_, _ = r.app.VerifyChunk(other.ID, medium) // before anything is written
 				b3overwrite(t, r, shelf)
 				if fails {
 					return errors.New("exit status 5")
@@ -1657,7 +1657,7 @@ func TestB3_AnUncreditedDiscGainsNothingWhileItIsBurnedOver(t *testing.T) {
 	c.Copies[0].VerifyOK = nil
 	r.app.Store.mu.Unlock()
 	r.burn = func() error {
-		wantVerifies(t, r.app, other.ID, medium)
+		_, _ = r.app.VerifyChunk(other.ID, medium)
 		b3overwrite(t, r, t.TempDir())
 		return nil
 	}
@@ -1715,7 +1715,7 @@ func TestB3_ABurnThatNeverStartedKeepsWhatWasThere(t *testing.T) {
 	r := b3new(t)
 	other, medium := b3shown(t, r)
 	r.burn = func() error {
-		wantVerifies(t, r.app, other.ID, medium)
+		_, _ = r.app.VerifyChunk(other.ID, medium)
 		return &burnNotStarted{errors.New("no such program")}
 	}
 	if _, err := r.next(); err == nil {
@@ -1745,4 +1745,250 @@ func TestB3_MovedStagingNeverCounts(t *testing.T) {
 	r.b3want(t, "UNREAD", 0)
 	_, _ = r.app.VerifyChunk(r.c.ID, moved)
 	r.b3want(t, "UNREAD", 0)
+}
+
+// ---- one rule: nothing counts for a disc a burner may be writing over ------
+
+// b3reopened is the catalog as it is on disk now: what a crash would leave.
+func b3reopened(t *testing.T, r *b3rig) *Store {
+	t.Helper()
+	dir := t.TempDir()
+	copyFolderFiles(t, r.data, dir, func(n string) bool {
+		return strings.HasPrefix(n, "catalog.") && !strings.HasSuffix(n, "-shm")
+	})
+	s, err := openTestStore(t, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func TestB3_ACrashWhileTheBurnerRunsLeavesNoCredit(t *testing.T) {
+	r := b3new(t)
+	other, medium := b3shown(t, r)
+	r.burn = func() error {
+		_, _ = r.app.VerifyChunk(other.ID, medium)
+		if n := b3reopened(t, r).Chunk(other.ID).VerifiedCopyCount(); n != 0 {
+			t.Errorf("%d verified copies on disk while the disc is being written", n)
+		}
+		b3overwrite(t, r, t.TempDir())
+		return nil
+	}
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A burner that fails without writing leaves a check that runs on past it alone.
+func TestB3_ABurnThatNeverWroteLetsARunningCheckCount(t *testing.T) {
+	r := b3new(t)
+	other, medium := b3shown(t, r)
+	start, finish := b3checkDuringBurn(t, medium, func() { _, _ = r.app.VerifyChunk(other.ID, medium) })
+	r.burn = func() error { start(); return errors.New("exit status 5") }
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	finish()
+	if cp := r.app.Store.Chunk(other.ID).Copies[0]; cp.VerifyOK == nil || !*cp.VerifyOK || cp.LastCheckAt == nil || !cp.LastCheckAt.After(*cp.WrittenAt) {
+		t.Errorf("the check after a burn that wrote nothing: %+v", cp)
+	}
+}
+
+func TestB3_AHardDriveCopyCheckedAcrossTheBurnerCounts(t *testing.T) {
+	r := b3new(t)
+	other, medium := b3shown(t, r)
+	hdd := t.TempDir()
+	if _, err := r.app.WriteChunk(other.ID, hdd, 0, 0, 0, r.app.Store.AddVolume(Volume{Label: "B3-HDD", Kind: "HDD"}).ID, noProg); err != nil {
+		t.Fatal(err)
+	}
+	start, finish := b3checkDuringBurn(t, hdd, func() { wantVerifiesQuietly(t, r, other.ID, hdd) })
+	r.burn = func() error { start(); b3overwrite(t, r, t.TempDir()); return nil }
+	b3wait(t, func(int) {})
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	finish()
+	if n := b3otherCount(r, other.ID); n != 1 {
+		t.Errorf("%d verified copies, want the hard drive one: %+v (%s)", n, r.app.Store.Chunk(other.ID).Copies, medium)
+	}
+}
+
+func wantVerifiesQuietly(t *testing.T, r *b3rig, id int, dir string) {
+	res, err := r.app.VerifyChunk(id, dir)
+	if err != nil {
+		t.Errorf("verify: %v", err)
+		return
+	}
+	if n, _ := res["credited"].(int); n != 1 {
+		t.Errorf("credited %v: %v", res["credited"], res["not_credited"])
+	}
+}
+
+// b3secondBurn builds another package and burns it over the drive, which the
+// stand-in burner leaves showing what it showed.
+func b3secondBurn(t *testing.T, r *b3rig) func() {
+	t.Helper()
+	c, _ := privateChunk(t, r.app, "B3-SECOND", false)
+	qid := r.app.Store.AddBurnQueue(BurnQueue{Name: "Q-second", MediaKind: "CUSTOM", Discs: []*BurnDisc{{ChunkID: c.ID, Status: "PENDING"}}}).ID
+	return func() {
+		prevBurn, prevFor := r.burn, burnDiscWaitFor
+		r.burn, burnDiscWaitFor = nil, 0
+		defer func() { r.burn, burnDiscWaitFor = prevBurn, prevFor }()
+		_, _ = r.app.BurnNextOn(qid, BurnVolume{}, noProg)
+	}
+}
+
+// b3atFirstRead runs do just before the disc in the drive is first read.
+func b3atFirstRead(t *testing.T, r *b3rig, do func()) {
+	t.Helper()
+	prev := readFault
+	t.Cleanup(func() { readFault = prev })
+	done := false
+	readFault = func(p string) error {
+		if !done && filepath.Dir(p) == r.drive {
+			done = true
+			do()
+		}
+		return nil
+	}
+}
+
+func TestB3_CheckThisDiscAcrossAnotherBurnDoesNotCount(t *testing.T) {
+	r := b3new(t)
+	shelf := r.keep(t)
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	burnOver := b3secondBurn(t, r)
+	r.insert(t, shelf)
+	b3atFirstRead(t, r, burnOver)
+	if err := r.check(BurnVolume{}); err == nil {
+		t.Error("want a refusal")
+	}
+	r.b3want(t, "UNREAD", 0)
+}
+
+func TestB3_AReadBackAcrossAnotherBurnDoesNotCount(t *testing.T) {
+	r := b3new(t)
+	burnOver := b3secondBurn(t, r)
+	b3atFirstRead(t, r, burnOver)
+	r.burn = func() error { r.load(t, r.drive); return nil }
+	if _, err := r.next(); err == nil {
+		t.Error("want an error")
+	}
+	r.b3want(t, "UNREAD", 0)
+}
+
+func TestB3_AFailedCheckAcrossTheBurnerBecomesHistory(t *testing.T) {
+	r := b3new(t)
+	other, medium := b3shown(t, r)
+	flipByte(t, filepath.Join(medium, other.Name, payloadName(other))) // read as it is written over
+	start, finish := b3checkDuringBurn(t, medium, func() { _, _ = r.app.VerifyChunk(other.ID, medium) })
+	shelf := filepath.Join(t.TempDir(), "shelf")
+	r.burn = func() error { start(); b3empty(t, r.drive); r.load(t, shelf); return nil }
+	b3wait(t, func(n int) {
+		if n == 1 {
+			finish()
+			r.insert(t, shelf)
+		}
+	})
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	if ids := b3current(r.app.Store.Chunk(other.ID)); len(ids) != 0 {
+		t.Errorf("the disc written over is still current: %+v", r.app.Store.Chunk(other.ID).Copies)
+	}
+	if d := r.disc().Detail; !strings.Contains(d, "no longer counts") {
+		t.Errorf("detail %q", d)
+	}
+}
+
+// ---- adopting while a disc is burned ----------------------------------------
+
+// b3foreign puts a package this catalog does not know into dir, and returns a
+// function that adopts from there.
+func b3foreign(t *testing.T, r *b3rig, dir string) (adopt func(progress func(float64, string)), verified func() int) {
+	t.Helper()
+	makeLegacyTar(t, nativeTools(t), dir, "b3-foreign", map[string][]byte{"a.txt": []byte("from another catalog\n")})
+	coll := r.app.Store.AddCollection("B3-adopted")
+	vol := r.app.Store.AddVolume(Volume{Label: "B3-ADOPT", Kind: "OPTICAL"})
+	return func(progress func(float64, string)) {
+			if _, err := r.app.AdoptMedia(dir, coll.ID, vol.ID, false, progress); err != nil {
+				t.Errorf("adopt: %v", err)
+			}
+		}, func() (n int) {
+			found := false
+			for _, c := range r.app.Store.Chunks(0) {
+				if c.CollectionID == coll.ID {
+					found, n = true, n+c.VerifiedCopyCount()
+				}
+			}
+			if !found {
+				t.Error("nothing was adopted")
+			}
+			return n
+		}
+}
+
+func TestB3_AdoptingTheDiscBeingBurnedOverIsNotVerified(t *testing.T) {
+	r := b3new(t)
+	adopt, verified := b3foreign(t, r, r.drive)
+	r.burn = func() error {
+		adopt(noProg)
+		b3overwrite(t, r, t.TempDir())
+		return nil
+	}
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	if n := verified(); n != 0 {
+		t.Errorf("%d verified copies of the adopted disc", n)
+	}
+}
+
+func TestB3_AnAdoptionThatSpansTheBurnerIsNotVerified(t *testing.T) {
+	r := b3new(t)
+	adopt, verified := b3foreign(t, r, r.drive)
+	reached, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	r.burn = func() error {
+		var first sync.Once
+		go func() {
+			defer close(done)
+			adopt(func(_ float64, m string) {
+				if strings.HasPrefix(m, "hashing") {
+					first.Do(func() { close(reached); <-release })
+				}
+			})
+		}()
+		select {
+		case <-reached:
+		case <-done:
+			t.Error("the adoption did not read")
+		}
+		return errors.New("exit status 5")
+	}
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	close(release)
+	<-done
+	if n := verified(); n != 0 {
+		t.Errorf("%d verified copies of the adopted disc", n)
+	}
+}
+
+func TestB3_AdoptingFromAnotherFolderDuringABurnIsUnaffected(t *testing.T) {
+	r := b3new(t)
+	adopt, verified := b3foreign(t, r, t.TempDir())
+	r.burn = func() error {
+		adopt(noProg)
+		r.load(t, r.drive)
+		return nil
+	}
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	if n := verified(); n != 1 {
+		t.Errorf("%d verified copies, want 1", n)
+	}
 }
