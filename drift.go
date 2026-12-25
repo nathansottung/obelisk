@@ -101,6 +101,16 @@ func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress
 	// Snapshot the File table BEFORE the rescan overwrites hashes — used only as a
 	// legacy fallback for chunks planned before ChunkFileRef.Hash existed.
 	preHash := map[int]string{}
+	// probed holds the hash of each audio or video file ffprobe need not read
+	// again while the bytes are the same: its record has a role and no earlier
+	// version. A record an older rescan made has no role, and one it saw an edit
+	// of has a version and may keep the old bytes' date; both are probed. Images
+	// are always read: the rescan reads every byte of them anyway.
+	type source struct {
+		folder int
+		rel    string
+	}
+	probed := map[source]string{}
 	fileFolder := map[int]int{}
 	fileRel := map[int]string{}
 	for f, err := range a.Store.FilesOf(collectionID) {
@@ -108,6 +118,9 @@ func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress
 			return nil, err
 		}
 		preHash[f.ID], fileFolder[f.ID], fileRel[f.ID] = f.Hash, f.FolderID, f.RelPath
+		if k := mediaKindOf(f.RelPath); (k == "audio" || k == "video") && f.Role != "" && len(f.Versions) == 0 {
+			probed[source{f.FolderID, f.RelPath}] = f.Hash
+		}
 	}
 	volm := map[int]*Volume{}
 	for _, v := range a.Store.Volumes() {
@@ -214,6 +227,7 @@ func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress
 	curByAbs := map[string]*cur{}
 	var mu sync.Mutex
 	var recordErr error // the first file the catalog could not record, under mu
+	reg := a.formatRegistry()
 	parallelHashBelow(func(p string) string { return folderPath[perFolder[p]] }, paths, func(dd int) {
 		if total > 0 {
 			progress(0.05+0.7*float64(dd)/float64(total), progStats(0, 0, int64(dd), int64(total), "hashing changed files"))
@@ -224,8 +238,10 @@ func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress
 		mu.Unlock()
 		fol := perFolder[p]
 		if rel, e := filepath.Rel(folderPath[fol], p); e == nil {
-			if _, err := a.Store.UpsertFileErr(File{CollectionID: collectionID, FolderID: fol,
-				RelPath: filepath.ToSlash(rel), SizeBytes: size, HashAlg: "SHA256", Hash: sha, Blake3: b3, ModTime: mtime}); err != nil {
+			f, metaRead := sourceFile(reg, cfg, p, rel, File{CollectionID: collectionID, FolderID: fol,
+				SizeBytes: size, Hash: sha, Blake3: b3, ModTime: mtime},
+				probed[source{fol, filepath.ToSlash(rel)}] != sha)
+			if _, err := a.Store.UpsertScannedFile(f, metaRead); err != nil {
 				mu.Lock()
 				if recordErr == nil {
 					recordErr = err
