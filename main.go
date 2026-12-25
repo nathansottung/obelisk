@@ -2482,6 +2482,7 @@ func api(mux routeRegistrar, app *App) {
 		}
 		// What is already at the target is said next, once the folder is decided,
 		// before any job starts. A volume asked for is made only after.
+		defer app.awake.hold()() // a copy already there is read and hashed here
 		if wo := inspectWriteTarget(c, filepath.Join(dest, c.Name)); wo != nil {
 			writeOverResponse(w, wo)
 			return
@@ -2520,6 +2521,7 @@ func api(mux routeRegistrar, app *App) {
 		if !keyDriveGate(w, app, c, dest, keyOpt) {
 			return
 		}
+		defer app.awake.hold()() // what is already there is read and hashed here
 		if wo := app.spanTargetConflict(c, filepath.Join(dest, c.Name)); wo != nil {
 			writeOverResponse(w, wo)
 			return
@@ -2534,6 +2536,7 @@ func api(mux routeRegistrar, app *App) {
 		}))
 	})
 	register(mux, "POST /api/chunks/{id}/verify", func(w http.ResponseWriter, r *http.Request) {
+		defer app.awake.hold()() // the whole package is read inside the request
 		res, err := app.VerifyChunk(pathID(r), s(body(r), "dest_dir"))
 		if err != nil {
 			jsonErr(w, 400, err)
