@@ -1167,6 +1167,11 @@ func api(mux routeRegistrar, app *App) {
 		if strings.TrimSpace(dir) != "" && !outFolderGate(w, app, dir) {
 			return
 		}
+		hold, ok := holdPacking(w, app, "An export", id)
+		if !ok {
+			return
+		}
+		defer hold.done()
 		paths, err := app.writeStructureExportTo(id, dir)
 		if err != nil {
 			jsonErr(w, 400, err)
@@ -1234,7 +1239,12 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, fmt.Errorf("path required"))
 			return
 		}
-		startedOn(w).write(runJob(app, "scan", "Scan "+root, func(p func(float64, string)) (map[string]any, error) {
+		hold, ok := holdScan(w, app, id)
+		if !ok {
+			return
+		}
+		defer hold.done()
+		startedOn(w).write(hold.runScan("scan", "Scan "+root, root, func(p func(float64, string)) (map[string]any, error) {
 			n, problems, err := app.ScanFolder(id, root, p)
 			if err != nil {
 				return nil, err
@@ -1287,11 +1297,17 @@ func api(mux routeRegistrar, app *App) {
 		if disp := app.Store.scopeDisplay(id, scope); disp != "" {
 			label += " — " + disp
 		}
-		startedOn(w).write(runJob(app, "reconcile", label, func(p func(float64, string)) (map[string]any, error) {
-			d, err := app.ReconcileCollection(id, scope, p)
+		hold, ok := holdScan(w, app, id)
+		if !ok {
+			return
+		}
+		defer hold.done()
+		startedOn(w).write(hold.runRescan(label, scope, func(p func(float64, string)) (map[string]any, error) {
+			d, unread, err := app.reconcileNoting(id, scope, p)
 			var res map[string]any
 			if d != nil {
 				res = map[string]any{"collection_id": id, "changes": d.Changes(), "unknown": d.Unknown(), "scoped": scope != ""}
+				noteRescanRead(res, scope, unread)
 				if scope == "" {
 					// Whole-archive run persists the badge-linked report — deep-link to it.
 					res["artifacts"] = []Artifact{{
@@ -1352,6 +1368,11 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, fmt.Errorf("collection_id required (the archive to mirror)"))
 			return
 		}
+		hold, ok := holdPacking(w, app, "A mirror", cid)
+		if !ok {
+			return
+		}
+		defer hold.done()
 		folderIDs := intList(b, "folder_ids")
 		scope := s(b, "scope_prefix")
 		scopeDisp := app.Store.scopeDisplay(cid, scope)
@@ -1391,7 +1412,7 @@ func api(mux routeRegistrar, app *App) {
 				label = fmt.Sprintf("Mirror %s — %s → %s", coll.Name, scopeDisp, dest)
 			}
 			// One job per volume — they run concurrently (v1's multi-volume copy).
-			resp, jerr := runJob(app, "mirror", label, func(p func(float64, string)) (map[string]any, error) {
+			resp, jerr := hold.runJob("mirror", label, func(p func(float64, string)) (map[string]any, error) {
 				mr, err := app.MirrorToVolume(cid, folderIDs, dest, vol, throttle, scope, p)
 				var res map[string]any
 				if mr != nil {
@@ -1471,6 +1492,11 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 404, fmt.Errorf("archive not found"))
 			return
 		}
+		hold, ok := holdPacking(w, app, "A backup", id)
+		if !ok {
+			return
+		}
+		defer hold.done()
 		b := body(r)
 		// volume_id may be 0 here (previewing before registering a volume inline) — a
 		// fresh volume holds nothing, so the delta is the whole in-scope set.
@@ -1480,7 +1506,7 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, err)
 			return
 		}
-		jsonOut(w, d)
+		jsonOut(w, app.deltaAnswer(d, id, intList(b, "folder_ids"), s(b, "scope_prefix")))
 	})
 	// Run the incremental backup of the delta onto a volume (mirror or package).
 	register(mux, "POST /api/collections/{id}/backup-changes", func(w http.ResponseWriter, r *http.Request) {
@@ -1490,6 +1516,11 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 404, fmt.Errorf("archive not found"))
 			return
 		}
+		hold, ok := holdPacking(w, app, "A backup", id)
+		if !ok {
+			return
+		}
+		defer hold.done()
 		b := body(r)
 		// A chosen media type is checked before a volume is made for it.
 		if mk := s(b, "media_kind"); mk != "" {
@@ -1527,7 +1558,7 @@ func api(mux routeRegistrar, app *App) {
 		if disp := app.Store.scopeDisplay(id, scope); disp != "" {
 			label = fmt.Sprintf("Back up changes — %s → %s", disp, volLabel)
 		}
-		resp, jerr := runJob(app, "incremental", label, func(p func(float64, string)) (map[string]any, error) {
+		resp, jerr := hold.runJob("incremental", label, func(p func(float64, string)) (map[string]any, error) {
 			res, err := app.BackupChangesSized(s(b, "media_kind"), id, folderIDs, vol, base, mode, dest, throttle, scope, p)
 			if res == nil {
 				return nil, err
@@ -1536,6 +1567,7 @@ func api(mux routeRegistrar, app *App) {
 				"name": res.Name, "session_id": res.SessionID, "sidecar": res.Sidecar, "planned": res.Planned,
 				"message": res.Message, "dest": res.Dest, "changed": res.Changed, "failed": res.Failed, "destination_notes": res.DestinationNotes, "warnings": res.Warnings}
 			res.KeptSummary.addTo(out)
+			app.noteRunCounts(out, id, folderIDs, scope, res.Files)
 			return out, err
 		})
 		if jerr != nil {
@@ -1978,7 +2010,7 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 500, err)
 			return
 		}
-		out := map[string]any{"plan": p, "report": rep, "unrouted": app.planUnrouted(pfiles)}
+		out := app.notePlan(p.ID, map[string]any{"plan": p, "report": rep, "unrouted": app.planUnrouted(pfiles)}, pfiles)
 		cov, err := app.PlanCoverage(p)
 		if err != nil {
 			jsonErr(w, 500, err)
@@ -2041,12 +2073,17 @@ func api(mux routeRegistrar, app *App) {
 	})
 	// Dry-run compile gate: freezes the mapping only if unrouted=0 and no conflicts.
 	mux.HandleFunc("POST /api/plans/{id}/compile", func(w http.ResponseWriter, r *http.Request) {
+		hold, ok := holdSavedPlan(w, app, pathID(r))
+		if !ok {
+			return
+		}
+		defer hold.done()
 		rep, err := app.CompilePlan(pathID(r))
 		if err != nil {
 			jsonErr(w, 404, err)
 			return
 		}
-		jsonOut(w, map[string]any{"report": rep, "plan": app.Store.Plan(pathID(r))})
+		jsonOut(w, app.notePlan(pathID(r), map[string]any{"report": rep, "plan": app.Store.Plan(pathID(r))}, nil))
 	})
 	// Manual placement override (drag): {hash, dest}. Empty dest clears it.
 	mux.HandleFunc("POST /api/plans/{id}/override", func(w http.ResponseWriter, r *http.Request) {
@@ -2114,7 +2151,13 @@ func api(mux routeRegistrar, app *App) {
 	// ---- Portable exports / imports (hash-keyed, zero file content) -------
 	// Structure Export for an archive as json (default), csv, or md.
 	mux.HandleFunc("GET /api/collections/{id}/structure-export", func(w http.ResponseWriter, r *http.Request) {
+		hold, ok := holdPacking(w, app, "An export", pathID(r))
+		if !ok {
+			return
+		}
+		defer hold.done()
 		exp, err := app.StructureExport(pathID(r))
+		hold.done() // built: sending it needs no hold
 		if err != nil {
 			jsonErr(w, 404, err)
 			return
@@ -2317,6 +2360,11 @@ func api(mux routeRegistrar, app *App) {
 			drive = &d
 			kind, targetGB = "HDD", float64(d.TargetBytes/1_000_000)/1000
 		}
+		hold, ok := holdPacking(w, app, "A plan", cid)
+		if !ok {
+			return
+		}
+		defer hold.done()
 		res, err := app.planSized(cid, kind, targetGB, par2, encrypted, s(b, "scope_prefix"), drive != nil)
 		if err != nil {
 			jsonErr(w, 400, err)
@@ -2330,7 +2378,7 @@ func api(mux routeRegistrar, app *App) {
 			fit.Fits = fit.TotalBytes <= fit.FreeBytes
 			res.Drive = fit
 		}
-		jsonOut(w, res)
+		jsonOut(w, app.planAnswer(res, cid, s(b, "scope_prefix")))
 	})
 	// Plugged-in drives to plan for, with real free space and the package size each
 	// would get. Volume information only; nothing is opened or written.
@@ -2434,7 +2482,12 @@ func api(mux routeRegistrar, app *App) {
 		if cfg, err := app.LoadConfig(); err == nil && !keyDriveGate(w, app, c, cfg.StagingDir, keyOpt) {
 			return
 		}
-		startedOn(w).write(runJob(app, "build", "Build "+c.Name, func(p func(float64, string)) (map[string]any, error) {
+		hold, ok := holdPacking(w, app, "A package", c.CollectionID)
+		if !ok {
+			return
+		}
+		defer hold.done()
+		startedOn(w).write(hold.runJob("build", "Build "+c.Name, func(p func(float64, string)) (map[string]any, error) {
 			if err := app.BuildChunk(id, p, keyOpt); err != nil {
 				return nil, err
 			}
