@@ -882,10 +882,10 @@ func parallelHashBelow(rootOf func(path string) string, paths []string, progress
 					report(p, "stat", "injected stat failure")
 				case link:
 					report(p, "link", linkReason(p))
+				case le != nil: // not identified: unread, and not followed
+					report(p, "stat", le.Error())
 				case rootOf != nil && belowLink(rootOf(p), p):
 					report(p, "link", belowLinkReason)
-				case le != nil:
-					report(p, "stat", le.Error())
 				case e != nil:
 					report(p, "stat", e.Error())
 				case !mode.IsRegular():

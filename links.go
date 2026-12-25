@@ -71,11 +71,11 @@ func sourceEntry(path string, fi fs.FileInfo) (mode fs.FileMode, link bool, err 
 	return mode &^ fs.ModeIrregular, false, nil
 }
 
-// readFailure is how a scan records a file it could not hash. A reparse point
-// that Windows lets no other program open, such as an app shortcut or a Linux
-// special file, would fail at every scan, so it is listed as unsupported. A cloud
-// or deduplicated file is the user's own, whatever the error: it stays unread.
-// Nothing is judged by its tag before the read has failed.
+// readFailure is how a scan records a file it could not hash. A reparse point of a
+// known special kind that no other program can open (an app-execution alias, or a
+// FIFO, character or block device made by WSL) would fail at every scan, so it is
+// listed as unsupported. Everything else, whatever its tag, stays unread. Nothing
+// is judged by its tag before the read has failed.
 func readFailure(path string, err error) (kind, why string) {
 	if noProgramOpens(err) {
 		var tag uint32
@@ -86,25 +86,11 @@ func readFailure(path string, err error) (kind, why string) {
 		if !hooked {
 			tag, _ = readReparseTag(path)
 		}
-		if tag != 0 && !dataTag(tag) {
+		if tag == 0x8000001B || tag >= 0x80000024 && tag <= 0x80000026 {
 			return "unsupported", "skipped: a special Windows entry, such as an app shortcut, that no other program can open"
 		}
 	}
 	return "hash", err.Error()
-}
-
-// dataTag reports whether tag is one Windows uses for a file with contents of its
-// own: cloud files, deduplication, offline storage and compression.
-func dataTag(tag uint32) bool {
-	switch {
-	case tag&0xFFFF0FFF == 0x9000001A: // cloud files, in their sixteen variants
-		return true
-	case tag == 0x80000013, tag == 0x80000017: // deduplicated, compressed
-		return true
-	case tag == 0xC0000004, tag == 0x80000006: // moved to other storage
-		return true
-	}
-	return false
 }
 
 // linkReason is the scan's words for a skipped link.
@@ -294,7 +280,7 @@ func linkAdvice(all, linked []*File, folders map[int]string) []string {
 	}
 	out := linkWarnings(rest, folders)
 	if len(moved) > 0 {
-		out = append(out, fmt.Sprintf("%d file(s) were left out, because their old entries are now links, or are below one. The same content is recorded at another path in this archive, so there is nothing to add for them: %s", len(moved), linkNames(moved)))
+		out = append(out, fmt.Sprintf("%d file(s) were left out, because their old entries are now links, or are below one: %s. The same content is on record at another path in this archive.", len(moved), linkNames(moved)))
 	}
 	return out
 }

@@ -58,7 +58,7 @@ type BackupDelta struct {
 	FreeBytes    int64       `json:"free_bytes,omitempty"`
 	FreeKnown    bool        `json:"free_known"`
 	Fits         bool        `json:"fits"`
-	AlreadyDone  bool        `json:"already_current"` // true when the delta is empty — nothing to do
+	AlreadyDone  bool        `json:"already_current"` // true when the delta is empty and nothing was left out
 	LeftOut      int         `json:"files_left_out,omitempty"`
 	Warnings     []string    `json:"warnings,omitempty"` // the files left out
 }
@@ -323,7 +323,7 @@ func (a *App) BackupDeltaPreview(collectionID int, folderIDs []int, volumeID int
 		d.Bytes += f.SizeBytes
 	}
 	d.Roles = a.roleBreakdown(files)
-	d.AlreadyDone = len(files) == 0
+	d.AlreadyDone = len(files) == 0 && len(linked) == 0
 	if strings.TrimSpace(destDir) != "" {
 		if free, ferr := diskFree(destDir); ferr == nil {
 			d.FreeBytes, d.FreeKnown = free, true
