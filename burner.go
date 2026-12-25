@@ -88,12 +88,7 @@ func (s *Store) UpdateBurnQueue(q *BurnQueue) { s.mu.Lock(); defer s.mu.Unlock()
 func (s *Store) ChunksInOpenBurnQueues() map[int]bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m, split := map[int]bool{}, map[int]bool{}
-	for _, c := range s.c.Chunks {
-		if c.Spanned {
-			split[c.ID] = true
-		}
-	}
+	m, split := map[int]bool{}, s.splitChunkIDsLocked()
 	for _, q := range s.c.BurnQueues {
 		if !q.isOpen(split) {
 			continue

@@ -2881,6 +2881,17 @@ func (s *Store) Search(qr SearchQuery) ([]map[string]any, error) {
 
 // ---- chunks -----------------------------------------------------------
 
+// splitChunkIDsLocked is the packages split into parts. The caller holds s.mu.
+func (s *Store) splitChunkIDsLocked() map[int]bool {
+	split := map[int]bool{}
+	for _, c := range s.c.Chunks {
+		if c.Spanned {
+			split[c.ID] = true
+		}
+	}
+	return split
+}
+
 // AddChunkErr adds a package with its listings and saves. A failure to record
 // the listings is returned; the package is not added.
 func (s *Store) AddChunkErr(c Chunk) (*Chunk, error) {
