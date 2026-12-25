@@ -215,8 +215,8 @@ func (a *App) ReconcileCollection(collectionID int, scopePrefix string, progress
 		}
 	}, func(p, kind, msg string) {
 		mu.Lock()
-		noteUnread(p)
 		links[perFolder[p]] = append(links[perFolder[p]], ScanProblem{Path: p, Kind: kind, Err: msg})
+		noteUnread(p)
 		mu.Unlock()
 	})
 	if recordErr != nil {
