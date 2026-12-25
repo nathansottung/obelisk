@@ -2331,3 +2331,24 @@ func TestB3_OnlyTheQueueThatStartedAJobCarriesIt(t *testing.T) {
 		t.Errorf("job %d, queues carry %v", started.JobID, jobs)
 	}
 }
+
+// A bar whose verify folder could not be located may be any folder, so whatever it is
+// called it overlaps a read. A burn with no verify folder overlaps nothing.
+func TestB3_AnUnlocatedBarOverlapsAnyFolder(t *testing.T) {
+	var w burnWaits
+	restore := b3noLookup(t)
+	w.bar(nil, "")
+	restore()
+	where, err := locateForGate(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.overlapsRead(where, nil, 1) || w.overlapsRead(where, errors.New("not found"), 1) {
+		t.Error("a burn with no verify folder overlaps a read")
+	}
+	b3noLookup(t)
+	w.bar(nil, filepath.Join(t.TempDir(), "drive"))
+	if !w.overlapsRead(where, nil, 1) {
+		t.Error("an unlocated verify folder does not overlap a folder of another spelling")
+	}
+}
