@@ -885,7 +885,7 @@ func parallelHash(paths []string, progress func(done int), fn func(path, sha, b3
 				case fault == "hash":
 					report(p, "hash", "injected hash failure")
 				default:
-					if sha, b3, e := hashFileBoth(p); e != nil {
+					if sha, b3, e := hashSourceFile(p); e != nil {
 						report(p, "hash", e.Error())
 					} else {
 						fn(p, sha, b3, st.Size(), st.ModTime().UTC())

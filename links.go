@@ -27,6 +27,19 @@ const reparseNameSurrogate = 0x20000000
 // taken to be a reparse point with that tag.
 var sourceReparseHook func(path string) (tag uint32, ok bool)
 
+// Seams for tests: how a folder is listed, a reparse tag read and a source file
+// hashed.
+var (
+	listSourceDir  = os.ReadDir
+	readReparseTag = reparseTag
+	hashSourceFile = hashFileBoth
+)
+
+// unreadPathKey is the key a rescan keeps for a path it could not read.
+func unreadPathKey(path string) string {
+	return HostPathRules().key(filepath.ToSlash(path))
+}
+
 // sourceEntry says what the entry at path is, from its Lstat result fi: a link,
 // or else the mode to treat it by. A reparse point that is not a link loses the
 // irregular bit Go gives it, so a cloud file is a regular file.
@@ -46,7 +59,7 @@ func sourceEntry(path string, fi fs.FileInfo) (mode fs.FileMode, link bool, err 
 		return mode, false, nil
 	}
 	if !hooked {
-		if tag, err = reparseTag(path); err != nil {
+		if tag, err = readReparseTag(path); err != nil {
 			return mode, false, err
 		}
 	}

@@ -161,7 +161,7 @@ func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress
 	var unread []string      // folders and files the rescan could not read (path-rule keys)
 	var unreadShown []string // the same, as found, for the report (at most 200)
 	noteUnread := func(p string) {
-		unread = append(unread, HostPathRules().key(filepath.ToSlash(p)))
+		unread = append(unread, unreadPathKey(p))
 		if _, link, _ := lstatSource(p); link {
 			p += " (a link, not followed)"
 		}

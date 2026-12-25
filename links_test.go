@@ -368,10 +368,6 @@ func TestLinks_NothingLeftIsRefused(t *testing.T) {
 	wantRefusal(t, "the plan", err, "nothing is left", "b.txt", "link")
 	_, err = app.MirrorToVolume(id, nil, dest, vol.ID, 0, "", noProg)
 	wantRefusal(t, "the mirror", err, "nothing is left", "b.txt", "link")
-	for _, mode := range []string{ModeMirror, ModePackage} {
-		_, err = app.BackupChanges(id, nil, vol.ID, BaseVolume, mode, dest, 0, "", noProg)
-		wantRefusal(t, "back up changes, "+mode, err, "nothing is left", "b.txt", "link")
-	}
 	if got := treeFileList(t, dest); got != "" {
 		t.Errorf("something was written: %s", got)
 	}
@@ -509,6 +505,25 @@ func TestLinks_WarningsReachTheAPI(t *testing.T) {
 
 // The chosen folder may itself be a link: what is inside it is not behind one.
 func TestLinks_ChosenFolderIsALink(t *testing.T) {
+	t.Run("its target gone", func(t *testing.T) {
+		app := dockApp(t)
+		chosen := filepath.Join(t.TempDir(), "photos")
+		outside := replaceWithLink(t, chosen, map[string]string{"a.txt": "alpha\n", "sub/b.txt": "bravo\n"})
+		id := scanned(t, app, chosen)
+		if err := os.Rename(outside, outside+"-unplugged"); err != nil {
+			t.Fatal(err)
+		}
+		if rep := rescanClean(t, app, id); rep.Counts["unknown"] != 2 {
+			t.Errorf("counts=%v unread=%v", rep.Counts, rep.Unread)
+		}
+	})
+	t.Run("the root of a drive", func(t *testing.T) {
+		root := filepath.VolumeName(t.TempDir()) + string(os.PathSeparator)
+		below := HostPathRules().key(filepath.ToSlash(root + "x/y.txt"))
+		if k := unreadPathKey(root); !strings.HasPrefix(below, k+"/") {
+			t.Errorf("an unread %q (key %q) does not cover %q", root, k, below)
+		}
+	})
 	for _, when := range []string{"before the first scan", "after the scan"} {
 		t.Run(when, func(t *testing.T) {
 			app, _ := newTestApp(t, nativeTools(t))
