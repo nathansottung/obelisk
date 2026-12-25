@@ -37,7 +37,7 @@ func replaceWithLink(t *testing.T, path string, files map[string]string) string 
 func linkProblems(problems []ScanProblem) map[string]string {
 	m := map[string]string{}
 	for _, p := range problems {
-		if p.Kind == "link" {
+		if p.Kind == "unsupported" && strings.HasPrefix(p.Err, "skipped: a link") {
 			m[filepath.Base(p.Path)] = p.Err
 		}
 	}

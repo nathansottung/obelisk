@@ -219,13 +219,17 @@ func refuseLinkedPackage(root string, listed []ChunkFileRef) error {
 // forgetLinkRecords drops the catalog records of files a scan found to be links,
 // or below one, that no backup holds: a catalog made before links were skipped,
 // or a file replaced by a link. Nothing on any drive or in any folder is touched.
+//
+// It then lists each link under the kind the problem list already has for an
+// entry a scan cannot record, "unsupported"; its words say it is a link.
 func (a *App) forgetLinkRecords(collectionID, folderID int, root string, problems []ScanProblem) error {
 	rules := HostPathRules()
 	var links []string
-	for _, p := range problems {
+	for i, p := range problems {
 		if p.Kind != "link" {
 			continue
 		}
+		problems[i].Kind = "unsupported"
 		if rel, err := filepath.Rel(root, p.Path); err == nil && rel != "." && filepath.IsLocal(rel) {
 			links = append(links, rules.key(filepath.ToSlash(rel)))
 		}

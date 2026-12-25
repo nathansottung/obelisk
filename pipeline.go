@@ -735,7 +735,7 @@ func (a *App) syncKeystores() (KeySyncReport, error) {
 
 // ScanProblem is one file the scan could not catalog, kept instead of silently
 // dropped so the scan/job result can tell the operator exactly what was skipped and
-// why. Kind ∈ walk|stat|hash|unsupported|link: a WalkDir traversal error, a failed
+// why. Kind ∈ walk|stat|hash|unsupported: a WalkDir traversal error, a failed
 // os.Stat, a failed content hash (e.g. unreadable/locked), or a non-regular file.
 type ScanProblem struct {
 	Path string `json:"path"`
