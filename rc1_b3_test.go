@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -1583,4 +1584,165 @@ func TestB3_ACopyWhereStagingNowPointsIsCreditedAfterARepair(t *testing.T) {
 	}
 	flipByte(t, payload)
 	wantVerifies(t, r.app, r.c.ID, dest)
+}
+
+// ---- a check that runs while another disc is being burned over -------------
+
+// b3checkDuringBurn starts a check of the package whose copy is at medium and holds
+// it at its first read. finish lets it go and waits for it.
+func b3checkDuringBurn(t *testing.T, medium string, verify func()) (start, finish func()) {
+	t.Helper()
+	reached, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	prev := readFault
+	t.Cleanup(func() { readFault = prev })
+	var first sync.Once
+	readFault = func(p string) error {
+		if pathRelated(p, medium) {
+			first.Do(func() { close(reached); <-release })
+		}
+		return nil
+	}
+	return func() {
+			go func() { defer close(done); verify() }()
+			select {
+			case <-reached:
+			case <-done:
+				t.Error("the check ended without reading")
+			}
+		}, func() {
+			close(release)
+			<-done
+		}
+}
+
+// b3overwrite is a burner that writes this package's disc over what the drive shows.
+func b3overwrite(t *testing.T, r *b3rig, shelf string) {
+	b3empty(t, r.drive)
+	r.load(t, r.drive)
+	r.load(t, shelf)
+}
+
+func b3otherCount(r *b3rig, id int) int { return r.app.Store.Chunk(id).VerifiedCopyCount() }
+
+func TestB3_ACheckThatEndsWhileTheBurnerRunsDoesNotCount(t *testing.T) {
+	for name, fails := range map[string]bool{"the burn works": false, "the burn fails": true} {
+		t.Run(name, func(t *testing.T) {
+			r := b3new(t)
+			other, medium := b3shown(t, r)
+			shelf := filepath.Join(t.TempDir(), "shelf")
+			r.burn = func() error {
+				wantVerifies(t, r.app, other.ID, medium) // before anything is written
+				b3overwrite(t, r, shelf)
+				if fails {
+					return errors.New("exit status 5")
+				}
+				return nil
+			}
+			if _, err := r.next(); (err != nil) != fails {
+				t.Fatal(err)
+			}
+			if n := b3otherCount(r, other.ID); n != 0 {
+				t.Errorf("%d verified copies of the disc written over: %+v", n, r.app.Store.Chunk(other.ID).Copies)
+			}
+		})
+	}
+}
+
+// A copy that had no credit to hold back gains none from a check during the burn.
+func TestB3_AnUncreditedDiscGainsNothingWhileItIsBurnedOver(t *testing.T) {
+	r := b3new(t)
+	other, medium := b3shown(t, r)
+	c := r.app.Store.Chunk(other.ID)
+	r.app.Store.mu.Lock()
+	c.Copies[0].VerifyOK = nil
+	r.app.Store.mu.Unlock()
+	r.burn = func() error {
+		wantVerifies(t, r.app, other.ID, medium)
+		b3overwrite(t, r, t.TempDir())
+		return nil
+	}
+	if _, err := r.next(); err != nil {
+		t.Fatal(err)
+	}
+	if n := b3otherCount(r, other.ID); n != 0 {
+		t.Errorf("%d verified copies of the disc written over", n)
+	}
+}
+
+func TestB3_ACheckStartedBeforeTheBurnerEndedDoesNotCount(t *testing.T) {
+	for name, kind := range map[string]struct {
+		readBack bool
+		verify   func(r *b3rig, id int, medium string)
+	}{
+		"package, read back":     {true, func(r *b3rig, id int, m string) { _, _ = r.app.VerifyChunk(id, m) }},
+		"medium, read back":      {true, func(r *b3rig, _ int, m string) { _, _ = r.app.VerifyCampaign(m, VerifyB, noProg) }},
+		"package, not read back": {false, func(r *b3rig, id int, m string) { _, _ = r.app.VerifyChunk(id, m) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := b3new(t)
+			other, medium := b3shown(t, r)
+			start, finish := b3checkDuringBurn(t, medium, func() { kind.verify(r, other.ID, medium) })
+			shelf := filepath.Join(t.TempDir(), "shelf")
+			r.burn = func() error {
+				start()
+				b3empty(t, r.drive)
+				r.load(t, shelf)
+				return nil
+			}
+			if kind.readBack { // the check ends during the wait, then the disc is read
+				b3wait(t, func(n int) {
+					if n == 1 {
+						finish()
+						r.insert(t, shelf)
+					}
+				})
+			}
+			_, err := r.next()
+			if (err == nil) != kind.readBack {
+				t.Fatal(err)
+			}
+			if !kind.readBack {
+				finish()
+			}
+			if n := b3otherCount(r, other.ID); n != 0 {
+				t.Errorf("%d verified copies of the disc written over: %+v", n, r.app.Store.Chunk(other.ID).Copies)
+			}
+		})
+	}
+}
+
+func TestB3_ABurnThatNeverStartedKeepsWhatWasThere(t *testing.T) {
+	r := b3new(t)
+	other, medium := b3shown(t, r)
+	r.burn = func() error {
+		wantVerifies(t, r.app, other.ID, medium)
+		return &burnNotStarted{errors.New("no such program")}
+	}
+	if _, err := r.next(); err == nil {
+		t.Fatal("want an error")
+	}
+	if n := b3otherCount(r, other.ID); n != 1 {
+		t.Errorf("%d verified copies, want 1", n)
+	}
+}
+
+// ---- staging that was moved ------------------------------------------------
+
+func TestB3_MovedStagingNeverCounts(t *testing.T) {
+	r := b3new(t)
+	b3stuckID(t, r)
+	old := b3staging(t, r)
+	moved := filepath.Join(t.TempDir(), "moved")
+	if err := os.Rename(old, moved); err != nil {
+		t.Fatal(err)
+	}
+	cfg := mustConfig(t, r.app)
+	cfg.StagingDir = moved
+	if err := writeConfigForTest(r.app, cfg); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = r.app.VerifyCampaign(moved, VerifyB, noProg)
+	r.b3want(t, "UNREAD", 0)
+	_, _ = r.app.VerifyChunk(r.c.ID, moved)
+	r.b3want(t, "UNREAD", 0)
 }
