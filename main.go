@@ -403,6 +403,8 @@ func configResponse(cfg Config, keystoreStatus map[string]any) map[string]any {
 		"config":          redactConfig(cfg),
 		"auth_token_set":  cfg.AuthToken != "",
 		"keystore_status": keystoreStatus,
+		"burn_suggestion": suggestedBurnCommand(),
+		"burn_note":       burnCommandNote(cfg.BurnCommand),
 	}
 }
 

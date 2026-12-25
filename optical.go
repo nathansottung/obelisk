@@ -12,7 +12,10 @@ package main
 // because par2 repair of the payload works regardless of whether dvdisaster was
 // ever used.
 
-import "strings"
+import (
+	"runtime"
+	"strings"
+)
 
 // opticalKinds are the media kinds that are burned discs (as opposed to tape/HDD).
 var opticalKinds = map[string]bool{
@@ -22,11 +25,65 @@ var opticalKinds = map[string]bool{
 // isOpticalKind reports whether a media kind is a burnable optical disc.
 func isOpticalKind(kind string) bool { return opticalKinds[strings.ToUpper(strings.TrimSpace(kind))] }
 
-// defaultBurnCommand is the documented xorriso default: build a filesystem from
-// the staged package folder and burn it to the disc. It does not eject: the disc is
-// read back straight after. The operator sets their real device in Settings; {SRC}/{LABEL} are substituted at
-// burn time (see BurnNext).
-const defaultBurnCommand = `xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit`
+// The suggested burn commands. None is saved for anyone: the Settings page offers
+// the one for the computer Obelisk runs on, and {SRC}/{LABEL} are filled in at
+// burn time (see BurnNext). Neither ejects: the disc is read back straight after.
+// The operator sets their real drive.
+//
+// xorrisoBurnCommand turns Joliet on so Windows sees the full file names.
+const xorrisoBurnCommand = `xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -joliet on -map "{SRC}" / -commit`
+
+// imgburnFileSystem is the file system ImgBurn is told to write, so that a file
+// over 4 GB does not make it stop and ask: UDF has no such limit, ISO9660 does.
+// NOT YET TRIED ON A REAL DISC; change it here if a real burn says otherwise.
+const imgburnFileSystem = `/FILESYSTEM "UDF" /UDFREVISION "2.50"`
+
+const imgburnBurnCommand = `"C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST E: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" ` + imgburnFileSystem + ` /START /CLOSESUCCESS /NOIMAGEDETAILS`
+
+// defaultBurnCommand is the default away from Windows.
+const defaultBurnCommand = xorrisoBurnCommand
+
+// burnGOOS is the system Obelisk runs on. A variable so tests can try the others.
+var burnGOOS = runtime.GOOS
+
+// suggestedBurnCommand is the command offered for this computer: the one that
+// burns, not the one showing the page.
+func suggestedBurnCommand() string {
+	if burnGOOS == "windows" {
+		return imgburnBurnCommand
+	}
+	return defaultBurnCommand
+}
+
+// burnCommandNote says what a saved burn command is missing that the suggested
+// ones now have, or "". The command itself is never changed.
+func burnCommandNote(cmd string) string {
+	args, err := parseBurnCommand(cmd)
+	if err != nil {
+		return ""
+	}
+	has := func(match func(i int) bool) bool {
+		for i := 1; i < len(args); i++ {
+			if match(i) {
+				return true
+			}
+		}
+		return false
+	}
+	switch burnPrograms[strings.TrimSuffix(strings.ToLower(burnProgramName(args[0])), ".exe")] {
+	case burnStyleXorriso:
+		if !has(func(i int) bool {
+			return strings.TrimLeft(args[i], "-") == "joliet" && i+1 < len(args) && strings.EqualFold(args[i+1], "on")
+		}) {
+			return "Your burn command does not turn on Joliet, so Windows may show changed file names on the discs. Add -joliet on before -map, or use the suggested command in Settings."
+		}
+	case burnStyleImgBurn:
+		if !has(func(i int) bool { return strings.EqualFold(args[i], "/FILESYSTEM") }) {
+			return "Your burn command does not choose a file system, so ImgBurn may stop and ask when a file is over 4 GB. Use the suggested command in Settings, with your drive letter."
+		}
+	}
+	return ""
+}
 
 // dvdisasterAugmentHint documents the ALTERNATIVE manual flow: augment an ISO with
 // an embedded ECC layer BEFORE burning, so the ECC rides inside the disc itself.

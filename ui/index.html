@@ -3067,13 +3067,15 @@ function burnWarning(name,d){
   return wbox({...m,detail:d.detail||''},'small')+open}
 let burnTimer;
 async function vBurn(){
-  const [qs,cs,jobs]=await Promise.all([api('GET','/api/burnqueues'),api('GET','/api/chunks'),api('GET','/api/jobs').catch(()=>[])]);
+  const [qs,cs,jobs,conf]=await Promise.all([api('GET','/api/burnqueues'),api('GET','/api/chunks'),api('GET','/api/jobs').catch(()=>[]),api('GET','/api/config').catch(()=>null)]);
+  window._discLabels={};for(const q of (qs||[]))for(const d of (q.discs||[]))if(d.label)window._discLabels[d.chunk_id]=d.label;
   const cmap={};for(const c of (cs||[]))cmap[c.id]=c;
   const nm=d=>{const c=cmap[d.chunk_id];return c?c.name:'package#'+d.chunk_id};
   const sz=d=>{const c=cmap[d.chunk_id];return c?GB(c.enc_bytes||c.data_bytes):'?'};
   let h=`${hdr('Burn','optical discs · one blank at a time · queue survives reboots','burn')}
   <div class="panel"><div class="row"><button class="btn" onclick="burnQueueDlg()">Create burn queue…</button>
     <span class="dim">Gathers every staged/written/verified package of one media kind, one disc each.</span></div></div>`;
+  if(conf&&conf.burn_note)h+=`<div class="panel" style="color:var(--warn)">${esc(conf.burn_note)}</div>`;
   const list=(qs||[]).sort((a,b)=>b.id-a.id);
   let anyActive=false;
   if(!list.length)h+='<div class="panel"><div class="empty">No burn queues yet — a queue bundles packages of one media kind, one disc each.<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="burnQueueDlg()">Create burn queue…</button></div></div></div>';
@@ -3106,7 +3108,7 @@ async function vBurn(){
       if(!active||active.status==='VERIFYING')h+=` <button class="btn ghost" data-call="burnStopWait" data-args="${callArgs(q.id)}">Stop waiting</button>`;
     }else if(next){
       const pos=discs.indexOf(next)+1;
-      h+=`<div class="dim" style="margin:2px 0 10px">Next: <b>${esc(nm(next))}</b> (${sz(next)} GB). After it burns, <b>write its label on the disc</b> with a marker before moving on. Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>
+      h+=`<div class="dim" style="margin:2px 0 10px">Next: <b>${esc(nm(next))}</b> (${sz(next)} GB${next.label?`, disc label <span class="mono">${esc(next.label)}</span>`:''}). After it burns, <b>write its label on the disc</b> with a marker before moving on. Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>
         <button class="btn" data-call="burnNextDlg" data-args="${callArgs(q.id,nm(next),next.chunk_id)}">Insert blank → Burn next disc (${pos}/${discs.length})</button>`;
     }else{
       const left=burnLeft(discs);
@@ -3127,7 +3129,7 @@ async function burnCheckDlg(qid,chunkID,name,volumeID){
   const [all,chk]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/chunks/'+chunkID).catch(()=>null)]);
   const vols=(all||[]).filter(r=>{const v=r.volume||r;return v.label!=='(unregistered)'&&(v.id===volumeID||isDiscKind(v.kind))});
   dlg(`<h1>Check this disc: ${esc(name)}</h1>
-    <div class="dim" style="margin-bottom:6px">Put the burned disc in the drive and close the tray.</div>
+    <div class="dim" style="margin-bottom:6px">Put the burned disc in the drive and close the tray.${discLabelLine(chunkID)}</div>
     ${volPicker(vols,chk?heldVolumes(chk):[],{none:'No volume of its own (counts with other such discs)'})}
     <div class="row"><button class="btn" onclick="go()">Check this disc</button></div>`,
   async()=>{const body=volChoice();
@@ -3173,7 +3175,7 @@ async function burnNextDlg(qid,name,chunkID){
   const vols=(all||[]).filter(r=>{const v=r.volume||r;return v.label!=='(unregistered)'&&isDiscKind(v.kind)});
   window._burnName=name;
   dlg(`<h1>Burn next disc: ${esc(name)}</h1>
-    <div class="dim" style="margin-bottom:6px">Insert a blank disc.</div>
+    <div class="dim" style="margin-bottom:6px">Insert a blank disc.${discLabelLine(chunkID)}</div>
     ${volPicker(vols,chk?heldVolumes(chk):[],{none:'No volume of its own (counts with other such discs)'})}
     <div class="dim" style="font-size:11.5px;margin:6px 0">Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>
     <div id="burnlabel" class="panel" style="margin:8px 0">Write on the disc: <b>${esc(name)}</b></div>
@@ -3183,6 +3185,8 @@ async function burnNextDlg(qid,name,chunkID){
     await burnStart(qid,body,burnLabelText())});
   const k=$('#nvkind');if(k)k.value='OPTICAL';
 }
+// The label the computer shows for this package's disc, to tell discs apart.
+function discLabelLine(chunkID){const l=(window._discLabels||{})[chunkID];return l?` The computer shows this disc as <span class="mono">${esc(l)}</span>.`:''}
 function burnLabelText(){const sel=document.querySelector('#vol');
   let l=window._burnName||'';
   if(sel&&sel.value==='new'){l=(((document.querySelector('#nvlabel')||{}).value)||'').trim()||l}
@@ -4641,6 +4645,7 @@ function ccRender(res,path,job){
 async function vSettings(){
   const [c,ivdata,prof]=await Promise.all([api('GET','/api/config'),api('GET','/api/integrity'),api('GET','/api/profiles').catch(()=>[])]);
   const cfg=c.config||{};const ks=c.keystore_status||{};const tokSet=!!c.auth_token_set;
+  const burnSuggestion=c.burn_suggestion||'',burnNote=c.burn_note||'';
   _ivPresets={};for(const q of (ivdata.presets||[]))_ivPresets[q.name]=q;
   _ivEff=ivdata.effective||ivdata.global||{};
   const wants=t=>(cfg.backup_targets||['drives']).some(x=>String(x).toLowerCase()===t);
@@ -4817,8 +4822,9 @@ async function vSettings(){
       <label>Discs — burning &amp; repair</label>
       <div class="help" style="margin-top:2px">${wants('optical')?'You chose Blu-ray/DVD as a backup target — configure your burner here.':'You didn\'t pick discs in setup; fill this in only if you write to Blu-ray/DVD. Tape and drive users can ignore it.'}</div>
       <label style="margin-top:8px">Disc-burning command</label>
-      <input id="bc" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_command||'')}" placeholder='xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit'>
-      <div class="help">The command Obelisk runs to burn a disc. <span class="mono dim">{SRC}</span> is the folder to burn and <span class="mono dim">{LABEL}</span> is the disc name. <b>xorriso</b> is the recommended free burner (point at it in External Tools). <button class="btn ghost" style="font-size:10px;padding:1px 7px" onclick="document.getElementById('bc').value='xorriso -outdev /dev/sr0 -volid \\'{LABEL}\\' -blank as_needed -map \\'{SRC}\\' / -commit'">Use xorriso default</button></div>
+      <input id="bc" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_command||'')}" placeholder="${esc(burnSuggestion)}">
+      <div class="help">The command Obelisk runs to burn a disc. <span class="mono dim">{SRC}</span> is the folder to burn and <span class="mono dim">{LABEL}</span> is a short disc label made from the package name. The suggested command for the computer Obelisk runs on uses <b>${burnSuggestion.includes('ImgBurn')?'ImgBurn':'xorriso'}</b>; set your own drive in it. <button class="btn ghost" style="font-size:10px;padding:1px 7px" data-cmd="${esc(burnSuggestion)}" onclick="document.getElementById('bc').value=this.dataset.cmd">Use the suggested command</button></div>
+      ${burnNote?`<div class="help" id="burnnote" style="color:var(--warn)">${esc(burnNote)}</div>`:''}
       <label style="margin-top:8px">Folder to re-read a burned disc from (optional)</label>
       <input id="bv" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_verify_mount||'')}" placeholder="E:\\ or /mnt/optical">${browseBtn('bv')}
       <div class="help">After burning, Obelisk re-reads the disc here and confirms it matches what it wrote. Leave blank to skip.</div>

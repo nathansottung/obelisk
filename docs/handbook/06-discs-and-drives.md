@@ -22,15 +22,25 @@ Discs are handy for small, cheap, shelf-stable copies. Obelisk burns them from t
 Obelisk uses a separate burning program on your computer to actually write discs. You tell it which one to use, once.
 
 1. Open the **Settings** tab.
-2. Find the burn command setting and point it at your burning program. The recommended default is **xorriso** — one free, actively-maintained, cross-platform program. On the Settings page, click **Use xorriso default** to fill it in:
+2. Find the burn command setting and point it at your burning program. On the Settings page, click **Use the suggested command** to fill in the one for the computer Obelisk runs on, then change the drive to yours. Obelisk never changes a command you have saved.
+
+   On Windows the suggestion is **ImgBurn**:
 
    ```
-   xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit
+   "C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST E: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" /FILESYSTEM "UDF" /UDFREVISION "2.50" /START /CLOSESUCCESS /NOIMAGEDETAILS
    ```
 
-   `{SRC}` is the package's staged folder and `{LABEL}` is the package name — Obelisk fills those in for each disc. Install xorriso with `apt install xorriso` (Linux) or `brew install xorriso` (macOS).
+   The ImgBurn file system options (`/FILESYSTEM "UDF" /UDFREVISION "2.50"`) have not been tried on a real disc yet.
 
-   Other burners work too: **growisofs** on Linux, and **ImgBurn** (a common free choice) on Windows. Whatever you pick, the burn command just needs to write the `{SRC}` folder to the disc and return success (exit code 0).
+   Elsewhere it is **xorriso** (install it with `apt install xorriso` on Linux or `brew install xorriso` on macOS):
+
+   ```
+   xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -joliet on -map "{SRC}" / -commit
+   ```
+
+   `{SRC}` is the package's staged folder, and `{LABEL}` is a short disc label made from the package name (at most 16 of A-Z, 0-9 and `_`, the number Windows shows); files on the disc keep their full names. Obelisk fills both in for each disc.
+
+   Other burners work too, such as **growisofs** on Linux. The burn command just needs to write the `{SRC}` folder to the disc and return success (exit code 0).
 
 You should now see a burn command saved in Settings. Without this, the Burn tab has nothing to run.
 

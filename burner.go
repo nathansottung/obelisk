@@ -139,7 +139,7 @@ var moveManifestAside = renameNew
 var moveManifestBack = renameNew
 
 // BurnNext burns the first PENDING disc: shell out to the configured burn
-// command (with {SRC}/{LABEL} substituted), then, with a verify folder, wait for
+// command (with {SRC}/{LABEL} substituted; see discLabel), then, with a verify folder, wait for
 // the disc to be readable and hash the burned payload against the chunk's
 // enc_hash before marking it DONE.
 func (a *App) BurnNext(id int, progress func(float64, string)) (map[string]any, error) {
@@ -312,7 +312,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 			set(disc.Status, note)
 		}
 	}()
-	argv, err := burnArgv(cfg.BurnCommand, c.StagedDir, c.Name)
+	argv, err := burnArgv(cfg.BurnCommand, c.StagedDir, discLabel(c.Name))
 	if err != nil {
 		set("FAILED", "burn command refused: "+err.Error())
 		return nil, err

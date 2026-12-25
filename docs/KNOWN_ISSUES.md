@@ -48,16 +48,19 @@ Fixed on main by [#137](https://github.com/nathansottung/obelisk/pull/137), afte
 *In v0.9.2-beta.1:* **Verify a medium…** can read the disc and find it good, but the copy still gets no credit, and **Retry failed discs** burns a new blank. There is no way round this. The files on the disc are still good to restore by hand, so keep it.
 
 **7. Discs from the suggested xorriso command show changed names on Windows.**
-Windows does not read the kind of long names that command writes. `Name.tar.vol000+200.par2` becomes `NAME_TAR_VOL000_.PAR`, so the steps in `RESTORE.txt` don't match the disc.
+Fixed on main by #TBD, after this build: the suggested command turns Joliet on, and Obelisk warns about a saved command that does not. A command you saved is not changed: use the suggested one in Settings. Not yet tried on a real disc.
+*In v0.9.2-beta.1:* Windows does not read the kind of long names that command writes. `Name.tar.vol000+200.par2` becomes `NAME_TAR_VOL000_.PAR`, so the steps in `RESTORE.txt` don't match the disc.
 *Until fixed:* add `-joliet on` before `-map`. Discs already burned can be read with their real names on Linux.
 
 **8. Long package names stop xorriso.**
-A disc label may have at most 32 characters. A longer package name makes the burn fail before it starts.
+Fixed on main by #TBD, after this build: the disc gets a short label made from the package name, which the Burn tab shows. Files on the disc keep their full names.
+*In v0.9.2-beta.1:* a disc label may have at most 32 characters. A longer package name makes the burn fail before it starts.
 *Until fixed:* use a short archive name.
 
 **9. Big packages on discs are not proven on Windows.**
-A full Blu-ray holds one file far larger than 4 GB. The suggested ImgBurn command does not choose a disc format that allows this, and ImgBurn may stop and ask.
-*Until fixed:* watch the first burn, and choose UDF if ImgBurn asks.
+A full Blu-ray holds one file far larger than 4 GB. On main (#TBD, after this build) the suggested ImgBurn command chooses UDF, which allows this, but it has not been tried on a real disc, so this stays open. A command you saved is not changed.
+*In v0.9.2-beta.1:* the suggested ImgBurn command does not choose a disc format that allows this, and ImgBurn may stop and ask.
+*Until proven:* watch the first burn, and choose UDF if ImgBurn asks.
 
 ### Messages and searches that mislead
 

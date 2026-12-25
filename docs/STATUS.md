@@ -108,6 +108,7 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
 | Owner rulings D124 (release candidate before tape and encryption) and D125 (a drive that cannot be identified) | Safety | Merged | [#131](https://github.com/nathansottung/obelisk/pull/131) | 2026-12-23 |
 | CI: the Linux race job gets 75 minutes for `go test` and 95 for the job, after runs reached the old 50-minute limit | Platform | In review | [#135](https://github.com/nathansottung/obelisk/pull/135) | 2026-12-24 |
 | No plan or copy while an archive is scanned: plan, build, mirror, back up changes, saved-plan compile and structure export are refused during a scan or rescan of that archive, and the reverse; plan answers carry the file count and a warning when a folder's last scan did not finish or could not read some files. The pages do not show the count yet | Safety | In review | [#136](https://github.com/nathansottung/obelisk/pull/136) | 2026-12-24 |
+| Disc names and sizes on Windows: the suggested xorriso command turns Joliet on, discs get a short unique label, ImgBurn is suggested on Windows and writes UDF, and an older saved command is pointed out. Not yet tried on a real disc | Safety | In review | #TBD | 2026-12-25 |
 
 ## Branches kept, not merged
 
