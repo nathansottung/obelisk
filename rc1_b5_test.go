@@ -95,9 +95,9 @@ func TestB5OldSavedCommandIsNotedNotChanged(t *testing.T) {
 // The commands in the documents are the ones Obelisk suggests.
 func TestB5DocumentedCommandsMatch(t *testing.T) {
 	for file, cmds := range map[string][]string{
-		"README.md":                             {xorrisoBurnCommand, imgburnBurnCommand},
+		"README.md":                            {xorrisoBurnCommand, imgburnBurnCommand},
 		"docs/handbook/06-discs-and-drives.md": {xorrisoBurnCommand, imgburnBurnCommand},
-		"docs/INTERNAL-TEST.md":                 {imgburnBurnCommand},
+		"docs/INTERNAL-TEST.md":                {imgburnBurnCommand},
 	} {
 		b, err := os.ReadFile(file)
 		if err != nil {
