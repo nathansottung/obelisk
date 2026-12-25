@@ -1002,27 +1002,6 @@ func (s *Store) dropBurnCopy(c *Chunk, d *BurnDisc) {
 	_ = s.save()
 }
 
-// removeUnusedVolume takes away a volume that holds no copy and no file list, and says
-// whether it did.
-// It is for one a burn made and then had no use for.
-func (s *Store) removeUnusedVolume(id int) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, c := range s.c.Chunks {
-		for i := range c.Copies {
-			if copyOnAny(c.Copies[i].VolumeID, c.Copies[i].Segments, map[int]bool{id: true}) {
-				return false
-			}
-		}
-	}
-	if slices.ContainsFunc(s.c.Snapshots, func(n *VolumeSnapshot) bool { return n.VolumeID == id }) {
-		return false
-	}
-	s.c.Volumes = slices.DeleteFunc(s.c.Volumes, func(v *Volume) bool { return v.ID == id })
-	_ = s.saveNowLocked()
-	return true
-}
-
 // settleBurnCopy records on a burn's copy what reading its disc found. A good disc
 // is verified, on volumeID when one is given, and replaces the copy whose ID the
 // drive showed before the burn. A good one is not recorded, and false returned, when
