@@ -499,7 +499,7 @@ async function openMedia(u){const w=window.open('about:blank','_blank');
     if(u.includes('/structure-export?')){
       const box=$('#exporterr');box.innerHTML='';
       const no=await exportRefusal(u);
-      if(no){w.close();box.innerHTML=errBox(no);return}}
+      if(no){w.close();box.innerHTML=errBox(no);box.scrollIntoView({block:'nearest'});return}}
     const r=await api('POST','/api/session/ticket',{url:u});w.location=r.url}
   catch(e){w.close();toast(e,1)}}
 // A structure export is refused while its archive is scanned, which a new tab would show as raw
@@ -507,7 +507,9 @@ async function openMedia(u){const w=window.open('about:blank','_blank');
 // tab, which saves it as it arrives. A 401 is left to the ticket request, which asks to sign in.
 async function exportRefusal(u){
   const stop=new AbortController();
-  const r=await fetch(u,{headers:{'X-Requested-By':'obelisk-ui','X-Obelisk-Page-Key':pageKey()},signal:stop.signal});
+  let r;
+  try{r=await fetch(u,{headers:{'X-Requested-By':'obelisk-ui','X-Obelisk-Page-Key':pageKey()},signal:stop.signal})}
+  catch(e){throw await connectionError(e,'GET',u)}
   if(r.ok||r.status===401){stop.abort();return null}
   const j=await r.json().catch(()=>({}));
   const e=new Error(j.error||r.statusText);e.body=j;return e}
@@ -675,14 +677,16 @@ function warnHtml(m,cls,def){
 // A warning or refusal shown inline, in the page. cls: 'warn' for amber, 'small' for a smaller type.
 const wbox=(m,cls,def)=>warnHtml(m,'inline'+(cls?' '+cls:''),def);
 const errBox=e=>wbox(e);
-// The file count and warnings the server sends with a plan, a preview or a finished job. The
-// first five warnings show; the rest are folded.
-function warnLine(w){return wbox(String(w).replace(/^Warning:\s*/,''),'warn small').replace('<p class="w1">','<p class="w1"><b style="color:var(--warn)">Warning:</b> ')}
-function planNotes(filesText,warnings){
+// The file count and warnings the server sends with a plan, a preview or a finished job. A
+// warning is shown whole: cut short, a long path would hide what happened. The first five show
+// and fold() shows the rest.
+function warnLine(w){return `<div class="wbox inline warn small" role="alert" style="overflow-wrap:anywhere"><p class="w1" style="font-weight:400"><b style="color:var(--warn)">Warning:</b> ${esc(String(w).replace(/^Warning:\s*/,''))}</p></div>`}
+const foldWarnings=rest=>`<details style="font-size:12px;margin-top:4px"><summary>And ${rest.length} more warnings</summary>${rest.map(warnLine).join('')}</details>`;
+function planNotes(filesText,warnings,fold=foldWarnings){
   const w=(warnings||[]).filter(Boolean);
   return (filesText?`<div style="font-size:12.5px;margin-top:6px">${esc(filesText)}</div>`:'')
     +w.slice(0,5).map(warnLine).join('')
-    +(w.length>5?`<details style="font-size:12px;margin-top:4px"><summary>And ${w.length-5} more warnings</summary>${w.slice(5).map(warnLine).join('')}</details>`:'')}
+    +(w.length>5?fold(w.slice(5)):'')}
 // A native confirm or prompt cannot fold, so it keeps the same three lines and sets any detail apart below them.
 const ask3=(s,type)=>{const t=[s.what,s.why,s.todo].join('\n')+(s.detail?'\n\n'+s.detail:'');return type?prompt(t,''):confirm(t)};
 const toast=(m,bad)=>{const d=document.createElement('div');
@@ -4031,12 +4035,15 @@ function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j
   if((j.kind==='write'||j.kind==='burn')&&r.repair_set)return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.repair_set)}</div>`;
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
-// What a finished build, mirror or back-up job says about the files it holds. A warning its
-// closing text already has is not repeated.
-function jobRunNotes(j){const r=(j&&j.result)||{};
+// What a finished build, mirror or back-up job says about the files it holds. shown is the text
+// of the job that the view already has on screen; a warning in it is not repeated. The Jobs list
+// is redrawn while any job runs, which would close a fold, so it links to the job for the rest;
+// the job's own page (all) shows every warning.
+function jobRunNotes(j,shown,all){const r=(j&&j.result)||{};
   if(!['build','mirror','incremental'].includes(j.kind))return '';
-  const said=(j.label||'')+'\n'+(r.message||'');
-  return planNotes(r.files_text,(r.warnings||[]).filter(w=>!said.includes(w)))}
+  const more=all?rest=>rest.map(warnLine).join('')
+    :rest=>`<div style="font-size:12px;margin-top:4px"><a href="#job/${j.id}" style="color:var(--act)">And ${rest.length} more warnings</a></div>`;
+  return planNotes(r.files_text,(r.warnings||[]).filter(w=>!shown.includes(w)),more)}
 // A finished restore says how many files it placed, and where.
 function restoredLine(r){return r&&r.output&&typeof r.files==='number'?`<div style="font-size:11.5px;margin-top:3px">Restored ${r.files} file${r.files===1?'':'s'} to <span class="mono">${esc(r.output)}</span>.</div>`:''}
 // A restore that repaired a damaged copy says so, and that the copy itself was not changed.
@@ -4095,7 +4102,7 @@ async function vJobs(){
   let h=`${hdr('Jobs','long operations run in the background — safe to navigate away','jobs')}<div class="panel">`;
   if(!js.length)h+='<div class="empty">No jobs yet — scans, builds, writes and verifies report their progress here.</div>';
   else{h+='<table><tr><th style="width:52%">Job</th><th>Progress</th><th>State</th></tr>';
-    for(const j of js)h+=`<tr><td><a href="#job/${j.id}" style="color:var(--act);font-weight:600">${esc(jobLabel(j))}</a>${jobArtifact(j)}${jobRunNotes(j)}${jobLaterNote(j)}${destNotes(j)}${jobWrites(j,cfg)}${jobRecordingNote(j)}</td>
+    for(const j of js)h+=`<tr><td><a href="#job/${j.id}" style="color:var(--act);font-weight:600">${esc(jobLabel(j))}</a>${jobArtifact(j)}${jobRunNotes(j,(j.label||'')+'\n'+((j.result&&j.result.message)||''))}${jobLaterNote(j)}${destNotes(j)}${jobWrites(j,cfg)}${jobRecordingNote(j)}</td>
       <td><div class="bar"><div style="width:${Math.round((j.progress||0)*100)}%"></div></div>${jobTelemetry(j)}</td>
       <td><span class="stamp ${jobStamp(j)}">${esc(jobStampText(j))}</span></td></tr>`;
     h+='</table>'}
@@ -4254,7 +4261,7 @@ async function vJobDetail(id){
         <div><span class="stamp ${jobStamp(j)}">${esc(jobStampText(j))}</span> <span class="dim" style="font-size:12px;margin-left:6px">${esc(j.kind)}</span></div>
         <button class="btn ghost" style="font-size:11px;padding:2px 12px" onclick="loc('jobs')">← All jobs</button></div>
       <div class="dim" style="font-size:12px;margin-top:8px">Started ${esc((j.created_at||'').slice(0,19).replace('T',' '))} UTC${dur?` · ${running?'running for':'took'} ${dur}`:''}</div>
-      ${(['adopt','verify','restore'].includes(j.kind)&&jobArtifact(j))||jobSkippedNote(j)}${jobRunNotes(j)}${jobLaterNote(j)}${jobRecordingNote(j)}
+      ${(['adopt','verify','restore'].includes(j.kind)&&jobArtifact(j))||jobSkippedNote(j)}${jobRunNotes(j,j.label||'',true)}${jobLaterNote(j)}${jobRecordingNote(j)}
       ${jobWrites(j,cfg)}
       ${running?`<div style="margin-top:10px"><div class="bar"><div style="width:${Math.round((j.progress||0)*100)}%"></div></div>${jobTelemetry(j)}</div>
       <div id="perfstrip" class="perfstrip" style="margin-top:12px;margin-bottom:0"></div>`:''}`;

@@ -37,6 +37,13 @@ const warned=h=>h.includes('Warning:</b>')&&h.includes('var(--warn)')&&h.include
   h=planNotes('',many);
   ck(h.includes('And 3 more warnings')&&h.indexOf('And 3 more')>h.indexOf('Folder 4')&&h.indexOf('Folder 5')>h.indexOf('And 3 more'),'first five, then the rest folded: '+h);
 
+  // a long path does not push the point of the sentence into a fold
+  const long='The last scan of D:\\My Photos\\'+'Summer Holiday With The Whole Family\\'.repeat(4)+'raw files did not finish, so files may be missing. Run Rescan & compare, then try again.';
+  h=planNotes('',[long]);
+  const open=h.replace(/<details[\s\S]*?<\/details>/g,'');
+  ck(open.includes(long.replace('&','&amp;')),'the whole warning is in the open: '+h);
+  ck(h.includes('overflow-wrap:anywhere'),'a long path wraps: '+h);
+
   // after Plan
   renderPlanResult({chunks_created:[],files_text:count_,warnings:[linked,hostile]},null);
   h=__el('#view').innerHTML;
@@ -72,10 +79,17 @@ const warned=h=>h.includes('Warning:</b>')&&h.includes('var(--warn)')&&h.include
     ck(count(h,'Warning:</b>')===0,'mirror job repeats its closing text, '+where+': '+h)}
   for(const [where,h] of await all(job(3,'mirror','Mirror A → D',{mirrored:1,sidecar:'s',warnings:[hostile]}))){
     ck(count(h,'Warning:</b>')===1&&clean(h),'mirror job, '+where+': '+h)}
-  const msg='Copied 3 file(s). Warning: '+linked;
-  for(const [where,h] of await all(job(4,'incremental','Back up changes — A → V — '+msg,{message:msg,files_text:'3 of 9 files on record in this run.',warnings:[linked,hostile]}))){
-    ck(h.includes('3 of 9 files on record in this run.'),'back-up job count, '+where+': '+h);
-    ck(count(h,'class="wbox')===1&&h.includes('did not finish')&&clean(h),'back-up job shows only what its message does not, '+where+': '+h)}
+  // as the server makes it: the label has the closing text from before the warning was added,
+  // and only the list shows result.message
+  const said='Copied 3 file(s).',msg=said+' Warning: '+linked;
+  const [[,list],[,detail]]=await all(job(4,'incremental','Back up changes — A → V — '+said,{message:msg,files_text:'3 of 9 files on record in this run.',warnings:[linked,hostile]}));
+  for(const h of [list,detail])ck(h.includes('3 of 9 files on record in this run.')&&h.includes('did not finish')&&clean(h),'back-up job: '+h);
+  ck(count(list,'class="wbox')===1&&count(list,'two.jpg')===1,'the list does not repeat its message: '+list);
+  ck(count(detail,'class="wbox')===2&&detail.includes('two.jpg'),'the detail page shows the warning its label does not have: '+detail);
+  // many warnings: the list, which is redrawn while jobs run, links to the job; the job shows all
+  const [[,ml],[,md]]=await all(job(6,'build','Build PKG',{warnings:many}));
+  ck(!ml.includes('<details')&&ml.includes('href="#job/6"')&&ml.includes('And 3 more warnings')&&!ml.includes('Folder 7'),'many, list: '+ml);
+  ck(md.includes('Folder 7')&&!md.includes('And 3 more'),'many, detail: '+md);
   for(const [where,h] of await all(job(5,'build','Build PKG',{chunk_id:1}))){
     ck(!h.includes('Warning:')&&!h.includes('undefined'),'job with nothing to say, '+where+': '+h)}
 
@@ -101,6 +115,17 @@ const warned=h=>h.includes('Warning:</b>')&&h.includes('var(--warn)')&&h.include
   ck(!opened[1].closed&&String(opened[1].location).includes('ticket=T'),'a good export opens with its ticket: '+JSON.stringify(opened[1]));
   ck(aborted===1,'the check stops before reading the file; aborted '+aborted);
   ck(__el('#exporterr').innerHTML==='','the old refusal is cleared');
+  // the refusal is brought into view
+  status=409;let scrolled=0;__el('#exporterr').scrollIntoView=()=>scrolled++;
+  await openMedia(url);
+  ck(scrolled===1,'the refusal is scrolled into view; '+scrolled);
+  // Obelisk stopped: the same words as any other download
+  globalThis.__fetch=async()=>{throw new TypeError('Failed to fetch')};
+  __toasts.length=0;
+  await openMedia(url);
+  ck(__toasts.length===1&&__toasts[0].text.includes('This page cannot reach Obelisk.'),'stopped: '+JSON.stringify(__toasts));
+  ck(opened[opened.length-1].closed,'the empty tab is closed when Obelisk is stopped');
+  globalThis.__fetch=async(u,o)=>{seen.push({u});return {status:200,ok:true,json:async()=>({url:'x'})}};
   // other downloads are not checked first
   seen=[];
   await openMedia('/api/plans/1/export');
