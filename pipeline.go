@@ -134,7 +134,8 @@ type App struct {
 	Store   *Store
 	// Perf is the live transfer meter behind the Performance strip. It has its OWN
 	// mutex and never touches the catalog lock, so /api/perf can't contend with jobs.
-	Perf *PerfMeter
+	Perf  *PerfMeter
+	awake keepAwake // keeps the PC awake while jobs run (keepawake.go)
 	// Preflight cache: the tool-version checks shell out to tar/gpg/par2, and a
 	// cold tool (notably gpg spawning its agent on Windows) can take many seconds.
 	// Both the Settings view and the periodic status lamp call Preflight, so a
