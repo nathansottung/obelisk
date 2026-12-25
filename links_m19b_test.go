@@ -34,7 +34,7 @@ func TestLinks_OnlyLinkedFilesLeftCompletes(t *testing.T) {
 		}
 	}
 	d, err := app.BackupDeltaPreview(id, nil, vol.ID, BaseVolume, ModeMirror, dest, "")
-	if err != nil || !d.AlreadyDone || d.Files != 0 {
+	if err != nil || d.AlreadyDone || d.Files != 0 || d.LeftOut != 1 {
 		t.Errorf("preview: %+v %v", d, err)
 	}
 	wantWords(t, "the preview", warningsOf(t, d), "b.txt", "left out")
@@ -96,7 +96,10 @@ func TestLinks_PlanRefusalKnowsTheContentIsElsewhere(t *testing.T) {
 	buildAll(t, app, res)
 	for run := 2; run <= 3; run++ {
 		_, err := planAll(app, id)
-		wantRefusal(t, "the plan", err, "nothing is left", "b.txt", "recorded at another path")
+		wantRefusal(t, "the plan", err, "nothing is left", "b.txt", "on record at another path")
+		if err != nil && strings.Contains(err.Error(), "nothing to add") {
+			t.Errorf("promises more than the record shows: %v", err)
+		}
 		if err != nil && strings.Contains(err.Error(), "add the folder") {
 			t.Errorf("advice already followed: %v", err)
 		}
