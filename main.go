@@ -628,6 +628,7 @@ func runJob(app *App, kind, label string, fn func(progress func(float64, string)
 		return nil, jerr
 	}
 	go func() {
+		defer app.awake.hold()()
 		est := newJobEstimate(time.Now())
 		prog := func(p float64, msg string) {
 			r := est.observe(p, msg, time.Now()) // bar, MB/s and time left; see jobestimate.go

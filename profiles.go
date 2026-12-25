@@ -773,6 +773,7 @@ func (a *App) recomputeJob() map[string]any {
 		res["job_error"] = jerr.Error()
 		return res
 	}
+	defer a.awake.hold()()
 	res, rerr := a.Store.RecomputeProtection(func(p float64, msg string) {
 		l := "Recompute protection status"
 		if msg != "" {
