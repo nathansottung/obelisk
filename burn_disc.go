@@ -509,6 +509,8 @@ type BurnDiscView struct {
 	// not_read, read_error (the drive could not read it all), wrong or burn_failed.
 	Result   string `json:"result"`
 	CanCheck bool   `json:"can_check"`
+	// VolumeID is the volume the burn's copy is on; 0 for none of its own.
+	VolumeID int `json:"volume_id,omitempty"`
 }
 
 // BurnQueueView is a burn queue with its counts.

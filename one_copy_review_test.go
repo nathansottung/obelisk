@@ -197,22 +197,52 @@ func TestPackages_DiscsWithTheirOwnVolume(t *testing.T) {
 // A volume the person named is not left behind by a burn that failed, and a volume
 // that does not exist is refused before anything is burned.
 func TestPackages_FailedBurnLeavesNoVolume(t *testing.T) {
-	app, _, burn := burnFixture(t)
-	runBurnProgram = func([]string) error { return fmt.Errorf("the burner is empty") }
+	app, c, burn := burnFixture(t)
+	named := BurnVolume{New: &Volume{Label: "NEVER", Kind: "OPTICAL"}}
+	made := func() (ids []int) {
+		for _, v := range app.Store.Volumes() {
+			if v.Label == "NEVER" {
+				ids = append(ids, v.ID)
+			}
+		}
+		return ids
+	}
 	before := len(app.Store.Volumes())
-	if err := burn(BurnVolume{New: &Volume{Label: "NEVER", Kind: "OPTICAL"}}); err == nil {
-		t.Fatal("the burn should have failed")
-	}
-	runBurnProgram = func([]string) error { return nil } // burns, but nothing is on the disc to read back
-	if err := burn(BurnVolume{New: &Volume{Label: "NEVER", Kind: "OPTICAL"}}); err == nil {
-		t.Fatal("an unreadable disc should have failed")
-	}
-	for _, v := range app.Store.Volumes() {
-		if v.Label == "NEVER" {
-			t.Errorf("a failed burn left volume %+v", v)
+	for what, err := range map[string]error{
+		"a burn that failed":        fmt.Errorf("the burner is empty"),
+		"a burn that never started": &burnNotStarted{fmt.Errorf("the burner is not there")},
+	} {
+		runBurnProgram = func([]string) error { return err }
+		if err := burn(named); err == nil {
+			t.Fatalf("%s should have failed", what)
+		}
+		if ids := made(); len(ids) != 0 {
+			t.Fatalf("%s left volumes %v", what, ids)
 		}
 	}
-	if after := len(app.Store.Volumes()); after > before+1 {
+	// Burned and not read back: kept on the volume named, unverified and not counted.
+	runBurnProgram = func([]string) error { return nil } // burns, but nothing is on the disc to read back
+	if err := burn(named); err == nil {
+		t.Fatal("an unreadable disc should have failed")
+	}
+	ids := made()
+	if len(ids) != 1 {
+		t.Fatalf("want the one named volume, got %v", ids)
+	}
+	ch := app.Store.Chunk(c.ID)
+	on := 0
+	for _, cp := range ch.Copies {
+		if cp.VolumeID == ids[0] {
+			on++
+			if cp.VerifyOK != nil {
+				t.Errorf("the disc was not read, but its copy says %v", *cp.VerifyOK)
+			}
+		}
+	}
+	if on != 1 || ch.VerifiedCopyCount() != 0 {
+		t.Errorf("%d copies on the volume, %d counted", on, ch.VerifiedCopyCount())
+	}
+	if after := len(app.Store.Volumes()); after > before+2 {
 		t.Errorf("volumes grew from %d to %d", before, after)
 	}
 	if err := burn(BurnVolume{ID: 9999}); err == nil {

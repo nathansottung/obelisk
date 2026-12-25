@@ -487,25 +487,38 @@ func TestB3_BurnerErrorAfterAWrongDisc(t *testing.T) {
 	r.b3result(t, "burn_failed", false, false)
 }
 
-// A new volume is made only for a disc that was read, so it can be named at the check.
-func TestB3_NewVolumeIsNamedAtTheCheck(t *testing.T) {
+// A disc burned and not read back is recorded on the new volume named for it, and the
+// page is told which, so Check this disc can offer it.
+func TestB3_AnUnreadDiscIsOnTheNewVolumeNamed(t *testing.T) {
 	r := b3new(t)
 	shelf := r.keep(t)
 	named := BurnVolume{New: &Volume{Label: "B3-NEW", Kind: "OPTICAL"}}
 	if _, err := r.app.BurnNextOn(r.qid, named, noProg); err == nil {
 		t.Fatal("want an error")
 	}
-	if !strings.Contains(r.disc().Detail, "B3-NEW") {
-		t.Errorf("the disc must say which volume was not made: %q", r.disc().Detail)
+	if d := r.disc().Detail; !strings.Contains(d, "B3-NEW") || strings.Contains(d, "not been made") || !strings.Contains(d, "Check this disc") {
+		t.Errorf("the disc must say where it is recorded and what to do: %q", d)
+	}
+	r.b3want(t, discUnread, 0)
+	vol := 0
+	for _, v := range r.app.Store.Volumes() {
+		if v.Label == "B3-NEW" {
+			vol = v.ID
+		}
+	}
+	if cp := currentCopyAt(t, r.chunk(), r.drive); vol == 0 || cp.VolumeID != vol || cp.VerifyOK != nil {
+		t.Fatalf("volume %d, copy %+v", vol, cp)
+	}
+	if got := r.app.BurnQueueViews()[0].Discs[0].VolumeID; got != vol {
+		t.Errorf("the view names volume %d, want %d", got, vol)
 	}
 	r.insert(t, shelf)
-	if err := r.check(named); err != nil {
+	if err := r.check(BurnVolume{ID: vol}); err != nil {
 		t.Fatal(err)
 	}
 	r.b3want(t, "DONE", 1)
-	cp := currentCopyAt(t, r.chunk(), r.drive)
-	if v := r.app.Store.Volume(cp.VolumeID); v == nil || v.Label != "B3-NEW" {
-		t.Errorf("recorded on %+v", v)
+	if cp := currentCopyAt(t, r.chunk(), r.drive); cp.VolumeID != vol {
+		t.Errorf("recorded on volume %d", cp.VolumeID)
 	}
 }
 
@@ -1990,5 +2003,31 @@ func TestB3_AdoptingFromAnotherFolderDuringABurnIsUnaffected(t *testing.T) {
 	}
 	if n := verified(); n != 1 {
 		t.Errorf("%d verified copies, want 1", n)
+	}
+}
+
+// A verify folder that turns out to be another drive's records nothing: no volume is
+// made, and the queue says the disc was burned.
+func TestB3_ARefusedDriveMakesNoVolumeAndSaysItWasBurned(t *testing.T) {
+	r := b3new(t)
+	r.app.Store.AddVolume(Volume{Label: "Passport B", Kind: "HDD", Serial: "SER-B", PartitionID: "PART-B"})
+	burned := false
+	rc1Identity(t, func(p string) (string, string) {
+		if burned && rc1Under(p, r.drive) {
+			return "SER-B", "PART-B"
+		}
+		return "SER-SYSTEM", "PART-SYSTEM"
+	})
+	r.burn = func() error { burned = true; r.load(t, r.drive); return nil }
+	if _, err := r.app.BurnNextOn(r.qid, BurnVolume{New: &Volume{Label: "B3-NEW", Kind: "OPTICAL"}}, noProg); err == nil {
+		t.Fatal("want an error")
+	}
+	for _, v := range r.app.Store.Volumes() {
+		if v.Label == "B3-NEW" {
+			t.Error("a volume was made for a copy that was not recorded")
+		}
+	}
+	if d := r.app.BurnQueueViews()[0].Discs[0]; d.Result != "not_recorded" || d.CanCheck {
+		t.Errorf("the queue says %q, can check %v: %q", d.Result, d.CanCheck, d.Detail)
 	}
 }
