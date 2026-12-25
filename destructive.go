@@ -250,6 +250,11 @@ func destructiveHTTPError(w http.ResponseWriter, err error) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"error": storedErrorText(err.Error()), "key_drive": true})
 		return
 	}
+	var dr *driveRefusal
+	if errors.As(err, &dr) {
+		jsonErrCode(w, 409, err, dr.code, nil)
+		return
+	}
 	var de *destructiveError
 	if errors.As(err, &de) {
 		jsonErr(w, de.status, err)

@@ -194,6 +194,12 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 	}
 	// The medium is decided by where it really is, and every file is written
 	// beneath the folder that was decided about (see outfolder.go).
+	// The tape or drive must be the volume chosen, checked before anything is written.
+	sources := append(a.sourceFolders(c.CollectionID), c.SrcRoot)
+	driveRead, err := a.checkSpanDrive(volumeID, driveFolder(filepath.Join(destDir, c.Name)), sources)
+	if err != nil {
+		return nil, err
+	}
 	openOut := a.openOutFolder
 	if over {
 		openOut = a.openOutFolderOver
@@ -253,6 +259,9 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 		return nil, err
 	}
 	set("WRITING")
+	if err := a.recheckDrive(volumeID, destChunk, sources, driveRead); err != nil {
+		return fail(err)
+	}
 
 	if seg.Par2 {
 		// Dedicated par2 tape.
@@ -329,6 +338,10 @@ func (a *App) spanWriteNext(id int, destDir string, bufferGB float64, blockMB in
 		return fail(err)
 	}
 
+	// The drive must still be the one checked before this tape is recorded.
+	if err := a.recheckDrive(volumeID, destChunk, sources, driveRead); err != nil {
+		return fail(err)
+	}
 	now := time.Now().UTC()
 	seg.Status, seg.Dest = "VERIFIED", destDir
 	if err := putSeg(); err != nil {

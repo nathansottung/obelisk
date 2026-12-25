@@ -98,6 +98,7 @@ func TestUnchecked_WritesKeepTheRepairFilesItCameWith(t *testing.T) {
 						medium, vol = f.mount, f.vol.ID
 						_, err = writeOver(t, f.app, c.ID, medium, vol)
 					case "span":
+						giveOneDrive(t, f.app.Store, vol, "NEW-DRIVE")
 						first := c.EncBytes / 2
 						c.Spanned, c.Copies = true, nil
 						c.Segments = []Segment{{Index: 1, Bytes: first, Status: "PENDING"}, {Index: 2, Bytes: c.EncBytes - first, Status: "PENDING"}, {Index: 3, Par2: true, Status: "PENDING"}}

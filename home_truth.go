@@ -79,7 +79,7 @@ func homePackageGoal(settings, profile int) (int, string) {
 // "short" when its archive has files: the file counts already judge it. A mirror in an
 // archive with no files (an adopted drive) is judged by how many distinct drives hold
 // that archive's checked mirrors.
-func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch map[int]homeArch) (HomePackageHealth, map[int]homeArchPackages) {
+func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch map[int]homeArch, vols ...map[int]*Volume) (HomePackageHealth, map[int]homeArchPackages) {
 	out := HomePackageHealth{}
 	per := map[int]homeArchPackages{}
 	mirrorDrives := map[int]map[int]bool{} // archive -> drives holding a checked mirror
@@ -95,6 +95,10 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 				mirrorDrives[c.CollectionID][cp.VolumeID] = true
 			}
 		}
+	}
+	volumes := map[int]*Volume{} // copies on two volumes of one drive count once
+	for _, m := range vols {
+		volumes = m
 	}
 	var notMetReasons []string
 	shortGoals := map[string]int{} // "from/goal" of archives with a short package
@@ -117,7 +121,7 @@ func homePackageHealth(chunks []*Chunk, retired map[int]bool, settings int, arch
 				failed = true
 			}
 		}
-		vc := c.VerifiedCopyCount()
+		vc := c.verifiedPlaces(volumes)
 		// An archive with no files is judged by the whole profile, not only the count.
 		unmet := func(st string) bool { return st == StatusPartial || st == StatusOutOfPolicy || st == StatusNotBackedUp }
 		need := goal

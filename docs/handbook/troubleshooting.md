@@ -37,6 +37,26 @@ A couple of words used below:
 **Why:** Your staging folder's drive is too small or too full. Staging only needs room for **one** package at a time, but it does need that much.
 **Fix:** In **Settings**, point the staging folder at a bigger, faster drive with plenty of free space.
 
+**Symptom:** A write, Mirror, Back up changes, Overwrite or Re-write stops with **"<volume> isn't plugged in"**, or says the folder is on a different drive than the volume you chose.
+**Why:** Before writing, Obelisk compares the drive behind the folder with the drive recorded for the volume. They differ, so a copy written there would be recorded on the wrong drive. Nothing was written.
+**Fix:** Plug in the volume's drive and choose a folder on it, or choose the volume that belongs to the folder.
+
+**Symptom:** Obelisk asks about a drive it **"can't tell"**, or a copy shows **drive not confirmed**.
+**Why:** Obelisk cannot show that the copy is on the volume's drive: the drive reports no serial number, the volume has none on record (copies made by older versions), or two drives report the same identity. The copy is kept and counts as a copy, but not as offsite or a second kind of media until the drive is confirmed.
+**Fix:** For packages: plug in the drive, open **Packages**, choose **Verify a medium…** and pick the folder that holds the package folders. For a mirror, or if the label stays: open the volume, choose **Detect drive identity…** and pick a folder on the drive, then check the copy: **Re-verify mirror…** (level B) for a mirror, **Verify a medium…** for a package. If you are asked while writing, go on only if you are sure it is the right drive.
+
+- A drive with a partition ID and no serial number is recorded only when every copy on the volume is found on it at its recorded place: give it the drive letter or mount path it had.
+- A spanned set keeps the label. A check does not remove it; writing the whole set again does, and Obelisk does that only after **Refill staging**, offered when staging is missing or damaged. If the package's staging is intact, there is currently no way to remove the label.
+- A drive with neither a serial number nor a partition ID keeps the label.
+
+**Symptom:** The volume is recorded as the **wrong drive**, so the right one is refused.
+**Why:** A check can record the drive it read the copies on. If another drive was plugged in when you went on, that one is on record.
+**Fix:** Plug in the right drive, open the volume, choose **Detect drive identity…** and pick a folder on it. Obelisk names both drives and asks before replacing, also when it can't tell whether they are one drive. After a replacement every mirror on the volume, and any copy not found on the drive by its copy ID, shows **drive not confirmed**. Check them on the drive; a full (level B) check removes the label.
+
+**Symptom:** Adopting, running a plan or burning stops because the folder is on the **system disk** or a **source disk**.
+**Why:** A copy there is lost together with the originals, so Obelisk does not record it.
+**Fix:** Choose a folder on the backup drive or disc.
+
 **Symptom:** An error like **"refusing: <path> is inside a source root."**
 **Why:** You pointed a **write** destination — staging, a backup target, or the recovery kit — at a folder that sits inside one of the folders you are backing up. The app never writes into your originals.
 **Fix:** Choose a different folder that is **not** inside any of your scanned source folders.

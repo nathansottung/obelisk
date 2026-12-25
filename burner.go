@@ -298,6 +298,34 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	if copyPath == "" {
 		copyPath = "optical disc " + c.Name
 	}
+	// A disc is never read back from the system disk, a source disk or another
+	// volume's drive: checked before the burn and again before it is recorded.
+	discVol := &Volume{Label: "the disc", Kind: "OPTICAL"}
+	if v := a.Store.Volume(bv.ID); bv.ID > 0 && v != nil {
+		discVol = v
+	} else if bv.New != nil {
+		nv := *bv.New
+		discVol = &nv
+	}
+	sources := append(a.sourceFolders(c.CollectionID), c.SrcRoot)
+	discDrive := func(mount string) (bool, error) {
+		if mount == "" {
+			return false, nil
+		}
+		return a.assessDrive(discVol, readDrive(driveFolder(mount)), sources)
+	}
+	// A verify folder holding files on another volume's drive stops the burn before a
+	// blank is used, also when no volume is named for the disc. An empty folder, or one
+	// on the system disk, may be where the disc mounts: the check after the burn judges it.
+	if mount := strings.TrimSpace(cfg.BurnVerifyMount); mount != "" && discVol.Label != "(unregistered)" {
+		if files, err := os.ReadDir(mount); err == nil && len(files) > 0 {
+			r := readDrive(driveFolder(mount))
+			if _, other := judgeDrive(a.Store.Volumes(), discVol, r); other != nil && !onSystemOrSource(r, nil) {
+				set("FAILED", fmt.Sprintf("nothing was burned: the burn verify folder %s is on the drive of %s. Change the burn verify folder in Settings to your disc drive, then burn again", mount, other.Label))
+				return nil, errors.New(disc.Detail)
+			}
+		}
+	}
 	// The disc in the drive is about to be written over: the credit of the copies it
 	// may hold is held back first (burn_hold.go).
 	mount := strings.TrimSpace(cfg.BurnVerifyMount)
@@ -411,6 +439,12 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		}
 	}
 
+	unconfirmed, err := discDrive(mount)
+	if err != nil {
+		set("FAILED", a.burnedNotRecorded(discVol, mount)+a.afterFailure(holds, c, mount))
+		return nil, errors.New(disc.Detail)
+	}
+	prior.DriveUnconfirmed = unconfirmed
 	now := time.Now().UTC()
 	disc.BurnedAt = &now
 	// verify_ok reflects whether a mount read-back actually happened.
@@ -498,3 +532,13 @@ func (a *App) carryEccToNextDisc(q *BurnQueue, current *BurnDisc, c *Chunk, eccP
 // burnStagedCheck is the write gate a burn applies (chunkStagedForWrite). A
 // variable so the burn-command tests, which stage no real package, can run.
 var burnStagedCheck = chunkStagedForWrite
+
+// burnedNotRecorded says what happened when the disc was burned and the folder it was to
+// be checked in turned out not to be the disc.
+func (a *App) burnedNotRecorded(v *Volume, mount string) string {
+	where := "on the system disk or a source disk"
+	if _, other := judgeDrive(a.Store.Volumes(), v, readDrive(driveFolder(mount))); other != nil {
+		where = "on the drive of " + other.Label
+	}
+	return fmt.Sprintf("the disc was burned but not recorded as a copy: the burn verify folder %s is %s. Set the burn verify folder to your disc drive in Settings, then burn the package again on a new disc", mount, where)
+}

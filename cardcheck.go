@@ -58,8 +58,11 @@ type CardCopy struct {
 	// Offline: the volume is not connected now, so this copy was not rechecked; its
 	// date is from the last time it was.
 	Offline bool `json:"offline,omitempty"`
-	vols    []int
-	devs    []string // the physical devices it is on; a file counts each device once
+	// DriveUnconfirmed: the copy was written to a drive that could not be told apart from
+	// others, and the person confirmed it.
+	DriveUnconfirmed bool `json:"drive_unconfirmed,omitempty"`
+	vols             []int
+	devs             []string // the physical devices it is on; a file counts each device once
 }
 
 // CardFileResult is one file on the card and the backup copies its content has.
@@ -170,8 +173,8 @@ func (d cardDevice) placeOf(v *Volume, copyPath string) (onCard, known bool) {
 	if same, ok := partitionCompare(v.PartitionID, d.partition); ok && same {
 		return true, true
 	}
-	vs := strings.TrimSpace(v.Serial)
-	if d.serial != "" && vs != "" {
+	vs := usableSerial(v.Serial) // a placeholder serial identifies no drive
+	if usableSerial(d.serial) != "" && vs != "" {
 		return strings.EqualFold(vs, d.serial), true
 	}
 	// Without both serials the device cannot be told apart. A copy recorded under the
@@ -228,7 +231,7 @@ func (a *App) cardCopiesOnce(dev cardDevice) (*cardCopyIndex, error) {
 			kind = "adopted"
 		}
 		pkg := &cardPkg{counted: map[string]CardCopy{}}
-		judge := func(v *Volume, cpPath string, verifyOK *bool, verifiedAt *time.Time, checkOK *bool, checkAt *time.Time) (CardCopy, string) {
+		judge := func(v *Volume, cpPath string, verifyOK *bool, verifiedAt *time.Time, checkOK *bool, checkAt *time.Time, unconfirmed bool) (CardCopy, string) {
 			if v == nil {
 				return CardCopy{}, "the drive this copy was on is no longer registered"
 			}
@@ -248,7 +251,7 @@ func (a *App) cardCopiesOnce(dev cardDevice) (*cardCopyIndex, error) {
 			case checkOK != nil && !*checkOK && checkAt != nil && checkAt.After(*verifiedAt):
 				return CardCopy{}, name + ": a later check failed"
 			}
-			return CardCopy{Where: name, Package: c.Name, Kind: kind, LastVerifiedAt: *verifiedAt, vols: []int{v.ID}, devs: []string{devKey(v)}}, ""
+			return CardCopy{Where: name, Package: c.Name, Kind: kind, LastVerifiedAt: *verifiedAt, vols: []int{v.ID}, devs: []string{devKey(v)}, DriveUnconfirmed: unconfirmed}, ""
 		}
 		if c.Spanned {
 			// One logical copy spread over its segment media: it counts only when every
@@ -298,7 +301,7 @@ func (a *App) cardCopiesOnce(dev cardDevice) (*cardCopyIndex, error) {
 					continue // history only
 				}
 				v := vols[cp.VolumeID]
-				cc, why := judge(v, cp.Path, cp.VerifyOK, cp.LastVerifiedAt, cp.LastCheckOK, cp.LastCheckAt)
+				cc, why := judge(v, cp.Path, cp.VerifyOK, cp.LastVerifiedAt, cp.LastCheckOK, cp.LastCheckAt, cp.DriveUnconfirmed)
 				if was, failed := strings.CutSuffix(why, "last verification failed"); failed && cp.repairFilesLost() {
 					why = was + repairLostText
 				}

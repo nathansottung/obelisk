@@ -418,6 +418,10 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	// object actually opened, and every destination mutation below — payload,
 	// read-back, sidecar, cleanup — goes through the returned handle. This is the
 	// full set of this caller's destination effects, not just the shared helper.
+	driveUnconfirmed, driveRead, err := a.checkDriveMatch(volumeID, driveFolder(destDir), a.sourceFolders(collectionID))
+	if err != nil {
+		return nil, err
+	}
 	dest, err := a.Store.AuthorizeDestination(destDir)
 	if err != nil {
 		return nil, err
@@ -605,6 +609,9 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	if stop := a.stopOnDestinationChange("backup", dest.checkRoot(), res.Files); stop != nil {
 		return nil, stop
 	}
+	if err := a.recheckDrive(volumeID, destDir, a.sourceFolders(collectionID), driveRead); err != nil {
+		return nil, err
+	}
 	if err := a.settleRecord(collectionID, vol, plan, unstored, refs); err != nil {
 		return nil, err
 	}
@@ -621,7 +628,7 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	}
 	counts := len(failed.owed) == 0
 	if len(refs) > 0 || counts && len(failed.skip) > 0 {
-		if err := a.mergeMirrorRefs(collectionID, vol, destDir, refs, counts); err != nil {
+		if err := a.mergeMirrorRefs(collectionID, vol, destDir, refs, counts, &driveUnconfirmed); err != nil {
 			return nil, err
 		}
 	}
@@ -670,7 +677,7 @@ func (a *App) recordBackupSession(collectionID int, vol *Volume, base, mode stri
 // reflects the FULL set of files now on that volume — the incremental analogue of
 // upsertMirrorChunk (which replaces wholesale for a full mirror). counts false only
 // lists the files: the mirror failed its check, and not all of it is known to be right.
-func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaRefs []ChunkFileRef, counts bool) error {
+func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaRefs []ChunkFileRef, counts bool, unconfirmed *bool) error {
 	now := time.Now().UTC()
 	ok := true
 	for _, c := range a.Store.Chunks(archiveID) {
@@ -717,7 +724,13 @@ func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaR
 			return err
 		}
 		if counts {
-			a.Store.RecordCopy(c, vol.ID, destDir, true)
+			// A delta wrote and read only its own files: it may set "drive not
+			// confirmed", and clears it only when that is the whole copy.
+			mark := unconfirmed
+			if mark != nil && !*mark && !holdsOnly(refs, deltaRefs) {
+				mark = nil
+			}
+			a.Store.RecordCopyMark(c, vol.ID, destDir, true, mark)
 			a.Store.AppendVerifyEvent(c, VerifyEvent{At: now, OK: true, Path: destDir, Note: "incremental mirror backup"})
 		}
 		a.Store.UpdateChunk(c)
@@ -725,8 +738,22 @@ func (a *App) mergeMirrorRefs(archiveID int, vol *Volume, destDir string, deltaR
 	}
 	// No mirror chunk on this volume yet — create one from the delta (same shape as a
 	// first full mirror).
-	_, err := a.upsertMirrorChunk(archiveID, vol, destDir, deltaRefs, "mirror")
+	_, err := a.upsertMirrorChunkMark(archiveID, vol, "", destDir, deltaRefs, "mirror", nil, unconfirmed)
 	return err
+}
+
+// holdsOnly reports whether every file of refs is one of written.
+func holdsOnly(refs, written []ChunkFileRef) bool {
+	ids := map[int]bool{}
+	for _, r := range written {
+		ids[r.FileID] = true
+	}
+	for _, r := range refs {
+		if !ids[r.FileID] {
+			return false
+		}
+	}
+	return true
 }
 
 // planDeltaPackages plans media-sized PLANNED packages from an explicit delta file
