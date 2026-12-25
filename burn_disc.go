@@ -715,7 +715,8 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 	}
 	w, end := a.beginBurnWait(q.ID)
 	defer end()
-	started := a.checkSeq.Add(1) // before anything is read
+	started := a.checkSeq.Add(1)             // before anything is read
+	where, lookup := locateBurnFolder(mount) // likewise: the drive may not answer after
 	l, _ := a.waitForDisc(c, vals, mount, mine, burnCheckWaitFor, w, progress)
 	end()
 
@@ -777,8 +778,7 @@ func (a *App) CheckBurnDisc(queueID, chunkID int, bv BurnVolume, progress func(f
 		if on == 0 {
 			on = unreg
 		}
-		where, _ := locateBurnFolder(mount)
-		prior.refused = func() bool { return a.burnWaits.overlapsFolder(where, started) }
+		prior.refused = func() bool { return a.burnWaits.overlapsRead(where, lookup, started) }
 		a.Store.recordWrittenCopy(c, on, mount, true, false, l.id, prior)
 		if !a.Store.copyIDKnown(l.id) {
 			return nil, errors.New("This disc does not count yet: " + burnOverlapText + ".")
@@ -900,7 +900,13 @@ type barTarget struct {
 func (b *burnWaits) bar(holds burnHolds, mount string) *burnBar {
 	x := &burnBar{ended: math.MaxInt64, copies: map[int]barTarget{}, failed: map[string]bool{}}
 	if mount != "" {
-		x.mount, _ = locateBurnFolder(mount)
+		var err error
+		if x.mount, err = locateBurnFolder(mount); err != nil { // not ready: go by its name
+			x.mount = gateFolder{canonical: mount}
+			if abs, aerr := filepath.Abs(mount); aerr == nil {
+				x.mount.canonical = abs
+			}
+		}
 	}
 	for _, h := range holds {
 		x.copies[h.ch.ID] = barTarget{h.ids, h.vol}
@@ -967,6 +973,17 @@ func (b *burnWaits) overlapsFolder(where gateFolder, started int64) bool {
 	return slices.ContainsFunc(b.bars, func(x *burnBar) bool {
 		return started < x.ended && x.mount.canonical != "" && where.overlaps(x.mount)
 	})
+}
+
+// overlapsRead is overlapsFolder for a folder that was looked up before it was read. One
+// that could not be found may be any folder, the burner's included.
+func (b *burnWaits) overlapsRead(where gateFolder, lookup error, started int64) bool {
+	if lookup == nil {
+		return b.overlapsFolder(where, started)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.ContainsFunc(b.bars, func(x *burnBar) bool { return started < x.ended && x.mount.canonical != "" })
 }
 
 // spoiled is whether an overlapping check found this copy bad.

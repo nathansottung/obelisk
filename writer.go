@@ -1070,6 +1070,9 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		row := map[string]any{"chunk": cd.c.Name, "ok": ok, "repairable": repairable, "path": cd.path, "level": VerifyB,
 			"credited": credited, "reason": adoptedAs.lostCredit(payloadOK, credited, why),
 			"status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())}
+		if ok && credited == 0 && row["reason"] == "" {
+			row["reason"] = why // good data and no credit: say why, and what to do
+		}
 		a.addRepairResult(row, repair, cd.c, payloadOK, credited, sideErr)
 		if herr != nil {
 			row["reason"], row["read_error"] = read.Text, read.SysErr

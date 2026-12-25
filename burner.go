@@ -536,7 +536,11 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 			if made > 0 {
 				a.Store.moveBurnCopy(c, disc.BurnedAt, made)
 			}
-			set(discUnread, "This disc does not count yet: "+burnOverlapText+".")
+			msg := "This disc does not count yet: " + burnOverlapText + "."
+			for _, h := range holds { // what the disc held before, as for any disc not read back
+				msg += " " + h.note(c)
+			}
+			set(discUnread, msg)
 			return nil, errors.New(disc.Detail)
 		}
 		a.Store.retireGivenUp(c, link.givenUp)

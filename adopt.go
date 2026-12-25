@@ -305,6 +305,7 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 	// `gpg -d` streaming. It never writes to the mount; only the catalog changes.
 	for i, cand := range cands {
 		progress(float64(i)/float64(len(cands)), "hashing "+cand.name)
+		where, lookup := locateBurnFolder(cand.dir) // before it is read: the drive may not answer after
 		st, serr := os.Stat(cand.payloadPath)
 		if serr != nil {
 			unreadable = append(unreadable, map[string]any{"name": cand.name, "error": serr.Error()})
@@ -450,9 +451,8 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 		if state != "ok" {
 			id = ""
 		}
-		where, _ := locateBurnFolder(cand.dir)
 		spoiled := a.Store.RecordAdoptedCopy(nc, volumeID, cand.dir, id, nc.VerifyOK, proof.Repairable,
-			func() bool { return a.burnWaits.overlapsFolder(where, started) })
+			func() bool { return a.burnWaits.overlapsRead(where, lookup, started) })
 		if driveUnconfirmed {
 			a.Store.SetCopyDriveMark(nc, volumeID, cand.dir, true)
 		}
