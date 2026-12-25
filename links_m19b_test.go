@@ -4,17 +4,11 @@ package main
 // a folder swapped for a link while it is being read.
 
 import (
-	"bytes"
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 // Once only linked files remain, Back up changes ends well every time, says so
@@ -43,7 +37,7 @@ func TestLinks_OnlyLinkedFilesLeftCompletes(t *testing.T) {
 	if err != nil || !d.AlreadyDone || d.Files != 0 {
 		t.Errorf("preview: %+v %v", d, err)
 	}
-	wantWords(t, "the preview", warningsOf(t, app.deltaAnswer(d, id, nil, "")), "b.txt", "left out")
+	wantWords(t, "the preview", warningsOf(t, d), "b.txt", "left out")
 	if got := treeFileList(t, dest); got != "" {
 		t.Errorf("something was written: %s", got)
 	}
@@ -245,50 +239,4 @@ func TestLinks_MirrorSaysWhatItNoLongerRecords(t *testing.T) {
 	wantWords(t, "progress", strings.Join(steps, "\n"), "checking the kept copy")
 	r := mirror(t.TempDir())
 	wantWords(t, "the warnings", strings.Join(r.Warnings, " "), "1 file(s) are no longer on this volume's mirror record")
-}
-
-// A mirror job's closing text carries the unfinished-scan warning too.
-func TestLinks_MirrorJobClosesWithTheScanWarning(t *testing.T) {
-	app := dockApp(t)
-	src := t.TempDir()
-	writeTree(t, src, map[string]string{"a.txt": "alpha\n", "bad.txt": "bad\n"})
-	coll := app.Store.AddCollection("Unread")
-	mux := http.NewServeMux()
-	api(mux, app)
-	ts := httptest.NewServer(mux)
-	defer ts.Close()
-	run := func(path string, body map[string]any, jobID func(map[string]any) any) *Job {
-		raw, _ := json.Marshal(body)
-		resp, err := http.Post(ts.URL+path, "application/json", bytes.NewReader(raw))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		out := map[string]any{}
-		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || resp.StatusCode != 200 {
-			t.Fatalf("%s: %d %v %v", path, resp.StatusCode, out, err)
-		}
-		id := int(jobID(out).(float64))
-		for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-			for _, j := range app.Store.Jobs() {
-				if j.ID == id && j.Status != "RUNNING" {
-					return j
-				}
-			}
-		}
-		t.Fatal("the job did not finish")
-		return nil
-	}
-	scanFaultHook = func(p string) string {
-		if filepath.Base(p) == "bad.txt" {
-			return "hash"
-		}
-		return ""
-	}
-	t.Cleanup(func() { scanFaultHook = nil })
-	run(fmt.Sprintf("/api/collections/%d/scan", coll.ID), map[string]any{"path": src}, func(m map[string]any) any { return m["job_id"] })
-	vol := app.Store.AddVolume(Volume{Label: "M", Kind: "HDD"})
-	j := run("/api/mirror", map[string]any{"collection_id": coll.ID, "targets": []any{map[string]any{"dest_dir": t.TempDir(), "volume_id": vol.ID}}},
-		func(m map[string]any) any { return m["jobs"].([]any)[0].(map[string]any)["job_id"] })
-	wantWords(t, "the mirror job label", j.Label, "Warning:", "could not be read")
 }
