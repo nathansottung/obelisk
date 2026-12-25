@@ -2111,3 +2111,70 @@ func TestB3_ARefusedReadBackSaysWhatTheDiscHeld(t *testing.T) {
 		t.Errorf("detail %q", d)
 	}
 }
+
+// Check this disc records a copy, so the drive rules hold there: another drive is
+// refused, and a drive that cannot be told is asked about once and marked.
+func TestB3_CheckThisDiscFollowsTheDriveRules(t *testing.T) {
+	// drive makes the verify folder read as the drive given, from now on.
+	unread := func(t *testing.T) (*b3rig, func(serial, part string)) {
+		r := b3new(t)
+		shelf := r.keep(t)
+		if _, err := r.next(); err == nil {
+			t.Fatal("want an error")
+		}
+		r.insert(t, shelf)
+		return r, func(serial, part string) {
+			rc1Identity(t, func(p string) (string, string) {
+				if rc1Under(p, r.drive) {
+					return serial, part
+				}
+				return "SER-SYSTEM", "PART-SYSTEM"
+			})
+		}
+	}
+	for name, on := range map[string][2]string{
+		"another volume's drive": {"SER-B", "PART-B"},
+		"the system disk":        {"SER-SYSTEM", "PART-SYSTEM"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, drive := unread(t)
+			r.app.Store.AddVolume(Volume{Label: "Passport B", Kind: "HDD", Serial: "SER-B", PartitionID: "PART-B"})
+			drive(on[0], on[1])
+			err := r.check(BurnVolume{})
+			if err == nil || !strings.Contains(err.Error(), "does not count yet") || !strings.Contains(err.Error(), "Settings") {
+				t.Fatalf("want a refusal that says what to do: %v", err)
+			}
+			r.b3want(t, discUnread, 0)
+			// Before the job: files on another volume's drive are refused. The system disk
+			// may be where the disc mounts, so that one is left to the check.
+			early := r.app.checkDiscDrive(r.qid, r.c.ID, BurnVolume{}, false)
+			if (early != nil) != (on[0] == "SER-B") {
+				t.Errorf("asked before the job: %v", early)
+			}
+		})
+	}
+	t.Run("a drive that cannot be told", func(t *testing.T) {
+		r, drive := unread(t)
+		hdd := r.app.Store.AddVolume(Volume{Label: "No serial", Kind: "HDD"}).ID
+		drive("", "")
+		bv := BurnVolume{ID: hdd}
+		var ask *driveRefusal
+		if err := r.app.checkDiscDrive(r.qid, r.c.ID, bv, false); !errors.As(err, &ask) || ask.code != driveCodeUnconfirmed {
+			t.Fatalf("want the question: %v", err)
+		}
+		if err := r.check(bv); !errors.As(err, &ask) || ask.code != driveCodeUnconfirmed {
+			t.Fatalf("not answered, so not counted: %v", err)
+		}
+		r.b3want(t, discUnread, 0)
+		if err := r.app.checkDiscDrive(r.qid, r.c.ID, bv, true); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.app.CheckBurnDisc(r.qid, r.c.ID, bv, noProg, true); err != nil {
+			t.Fatal(err)
+		}
+		r.b3want(t, "DONE", 1)
+		if cp := currentCopyAt(t, r.chunk(), r.drive); cp.VolumeID != hdd || !cp.DriveUnconfirmed {
+			t.Errorf("want it on the volume, marked: %+v", cp)
+		}
+	})
+}
