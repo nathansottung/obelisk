@@ -359,7 +359,8 @@ func (s *Store) ExtTally(collectionID int) (*extTally, error) {
 
 // mergeFileUpsert applies an upsert of f onto the stored record e: content that
 // changed moves the outgoing version into e.Versions (capped by keep, 0 =
-// unlimited), and media metadata is refreshed only when re-supplied. EventID is
+// unlimited). The capture date and camera serial are those of the new content;
+// for the same content they, and the role, change only when supplied. EventID is
 // never touched: membership is the operator's, not the scanner's, to change.
 func mergeFileUpsert(e *File, f File, now time.Time, keep int) {
 	if e.FirstSeen.IsZero() { // backfill legacy rows so history has a start date
@@ -377,7 +378,8 @@ func mergeFileUpsert(e *File, f File, now time.Time, keep int) {
 			// Forget only the OLDEST catalog pointers; the bytes remain on media.
 			e.Versions = append([]FileVersion(nil), e.Versions[len(e.Versions)-keep:]...)
 		}
-		e.FirstSeen = now // the new current version is first seen now
+		e.FirstSeen = now                          // the new current version is first seen now
+		e.ShotAt, e.CameraSerial = time.Time{}, "" // read from the old bytes
 	}
 	contentChanged := e.Hash != f.Hash
 	e.SizeBytes, e.HashAlg, e.Hash = f.SizeBytes, f.HashAlg, f.Hash
