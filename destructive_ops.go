@@ -382,6 +382,7 @@ func writeOverTargets(a *App, p map[string]any) ([]destructiveTarget, error) {
 		return nil, err
 	}
 	dir := filepath.Join(dest, c.Name)
+	defer a.awake.hold()() // the copy there is read and hashed, at prepare and at execute
 	if inspectWriteTarget(c, dir) == nil {
 		return nil, refuseDestructive(400, "%s holds nothing to write over; use a plain write", dir)
 	}

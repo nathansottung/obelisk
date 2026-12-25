@@ -67,6 +67,7 @@ func (a *App) beginCatalogUpgrade() (done <-chan struct{}) {
 // runCatalogUpgrade moves the catalog, opens the store on it and records the job,
 // or leaves the refusal for every request.
 func (a *App) runCatalogUpgrade(u *catalogUpgrade) {
+	defer a.awake.hold()()
 	start := time.Now()
 	log.Printf("upgrading the catalog in %s to the catalog database", a.DataDir)
 	res, err := migrateCatalogToDB(a.DataDir, catalogMigrateOptions{progress: u.progress})

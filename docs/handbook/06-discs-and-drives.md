@@ -48,7 +48,7 @@ You should now see a new queue with one square for each disc to burn. Each squar
 
 1. Put a blank disc of the right type into your burner.
 2. If the disc was used before, wait until its contents show in the verify folder (Settings) before you click. A blank disc shows nothing; that is fine. Take any other disc out. Click **Insert blank → Burn next disc**. A window asks which volume this disc is. Pick one, or give the disc a new volume of its own; discs with no volume of their own count as one copy, because Obelisk cannot tell them apart.
-3. Wait. The **Jobs** tab shows the progress bar and speed.
+3. Wait. The **Jobs** tab shows the progress bar and speed. On Windows, Obelisk keeps the PC awake until the job ends, including while your burning program waits for your answer. It cannot stop a closed lid, your own choice of Sleep, or a flat battery. Plug a laptop in: on battery, some laptops sleep anyway. On Mac and Linux, set the computer not to sleep during a burn.
 4. When the disc finishes, take it out and write on it, with a marker, the label the window showed: the volume's name, or the package name if you gave the disc no volume.
 5. Insert the next blank and repeat until every square is done.
 
