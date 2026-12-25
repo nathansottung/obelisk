@@ -112,10 +112,10 @@ Writing copies the built package onto your physical drive. A "Copy" is one packa
 
 5. Start the write.
    The package streams to the drive, then the app re-reads and verifies it.
-   On Windows, Obelisk keeps the PC awake while a job runs, such as this write; the screen may still turn off. It cannot stop a closed lid, your own choice of Sleep, or a flat battery. Plug a laptop in: on battery, some laptops sleep anyway. On Mac and Linux, set the computer not to sleep during a long write.
 
 6. Click the **Jobs** tab to watch.
    You should see live **MB/s** (megabytes per second — how fast it is writing) and an **ETA** (estimated time left).
+   On Windows, Obelisk keeps the PC awake while a job runs, such as this write; the screen may still turn off. It cannot stop a closed lid, your own choice of Sleep, or a flat battery. Plug a laptop in: on battery, some laptops sleep anyway. On Mac and Linux, set the computer not to sleep during a long write.
 
 7. Wait for the lifecycle rail to reach **VERIFIED**.
    When it says **VERIFIED**, the copy is trusted — the read-back matched. On some systems the read-back may be answered from the computer's memory, so run Verify later too.
