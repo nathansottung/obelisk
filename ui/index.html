@@ -2859,7 +2859,7 @@ function actions(c){
   const b=[];
   if(!c.adopted&&(c.status==='PLANNED'||c.status==='FAILED'||(c.status==='WRITTEN'&&c.verify_ok===false)))b.push(`<button class="btn" onclick="doBuild(${c.id})">Build package</button>`);
   if(c.spanned){
-    if(c.staged_dir&&c.status==='STAGED')b.push(`<button class="btn" data-call="spanWriteDlg" data-args="${callArgs(c.id,c.name)}">Write next segment →</button>`);
+    if(c.staged_dir&&(c.status==='STAGED'||(!['PLANNED','BUILDING','FAILED'].includes(c.status)&&(c.segments||[]).some(s=>s.status==='PENDING'||s.status==='FAILED'))))b.push(`<button class="btn" data-call="spanWriteDlg" data-args="${callArgs(c.id,c.name)}">Write next segment →</button>`);
   }else if(c.staged_dir&&c.status!=='PLANNED'&&c.status!=='BUILDING'){
     b.push(`<button class="btn" data-call="writeDlg" data-args="${callArgs(c.id,c.name,c.enc_bytes||c.data_bytes||0)}">Write to volume…</button>`);
   }
