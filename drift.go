@@ -154,19 +154,21 @@ func (a *App) ReconcileCollection(collectionID int, scopePrefix string, progress
 	var unreadShown []string // the same, as found, for the report (at most 200)
 	noteUnread := func(p string) {
 		unread = append(unread, HostPathRules().key(filepath.ToSlash(p)))
+		if _, link, _ := lstatSource(p); link {
+			p += " (a link, not followed)"
+		}
 		if len(unreadShown) < 200 {
 			unreadShown = append(unreadShown, p)
 		}
 	}
 	perFolder := map[string]int{}
-	links := map[int][]ScanProblem{} // by folder, as a scan reports them
 	for _, fo := range folders {
 		// Scoped rescan: skip a scanned root that can't intersect the prefix, and prune
 		// directories off the path to it — so a subfolder rescan stays cheap.
 		if !persist && !pathRelated(fo.Path, scopePrefix) {
 			continue
 		}
-		_ = filepath.WalkDir(fo.Path, func(p string, d os.DirEntry, err error) error {
+		_ = filepath.WalkDir(walkFrom(fo.Path), func(p string, d os.DirEntry, err error) error {
 			if err != nil {
 				// Not read: what it holds is unknown, not missing.
 				noteUnread(p)
@@ -215,17 +217,11 @@ func (a *App) ReconcileCollection(collectionID int, scopePrefix string, progress
 		}
 	}, func(p, kind, msg string) {
 		mu.Lock()
-		links[perFolder[p]] = append(links[perFolder[p]], ScanProblem{Path: p, Kind: kind, Err: msg})
 		noteUnread(p)
 		mu.Unlock()
 	})
 	if recordErr != nil {
 		return nil, fmt.Errorf("the catalog could not record a rescanned file: %w", recordErr)
-	}
-	for _, fo := range folders {
-		if err := a.forgetLinkRecords(collectionID, fo.ID, fo.Path, links[fo.ID]); err != nil {
-			return nil, err
-		}
 	}
 	if err := a.Store.FlushPending(); err != nil { // not batched: its save is reported here
 		return nil, fmt.Errorf("the rescan finished but the catalog could not be saved, so it is NOT recorded: %w", err)

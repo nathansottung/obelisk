@@ -663,6 +663,9 @@ func runJob(app *App, kind, label string, fn func(progress func(float64, string)
 		// WITH the terminal status, not after it, so the board never holds a completed
 		// job whose outputs are missing.
 		arts, _ := res["artifacts"].([]Artifact)
+		if closing, ok := res["closing"].(string); ok {
+			label += " — " + closing // shown on the Jobs page as the job ends
+		}
 		saveErr, serr := app.Store.CompleteJob(j.ID, gen, label, arts, res)
 		if serr != nil {
 			status := "COMPLETED"
@@ -1394,6 +1397,7 @@ func api(mux routeRegistrar, app *App) {
 				if mr != nil {
 					res = map[string]any{"mirrored": mr.Mirrored, "bytes": mr.Bytes, "sidecar": mr.Sidecar, "failed": mr.Failed, "dest": mr.Dest, "destination_notes": mr.DestinationNotes}
 					mr.KeptSummary.addTo(res)
+					mr.addWarnings(res)
 				}
 				return res, err
 			})
@@ -1532,6 +1536,9 @@ func api(mux routeRegistrar, app *App) {
 				"name": res.Name, "session_id": res.SessionID, "sidecar": res.Sidecar, "planned": res.Planned,
 				"message": res.Message, "dest": res.Dest, "changed": res.Changed, "failed": res.Failed, "destination_notes": res.DestinationNotes}
 			res.KeptSummary.addTo(out)
+			if len(res.Warnings) > 0 {
+				out["warnings"] = res.Warnings
+			}
 			return out, err
 		})
 		if jerr != nil {

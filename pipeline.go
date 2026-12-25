@@ -20,7 +20,6 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -776,7 +775,7 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 	}
 
 	var paths []string
-	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+	err = filepath.WalkDir(walkFrom(root), func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			addProblem(p, "walk", err.Error()) // record the unreadable entry, keep scanning
 			return nil
@@ -819,9 +818,7 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 	if recordErr != nil {
 		return int(scanned), problems, fmt.Errorf("the catalog could not record a scanned file: %w", recordErr)
 	}
-	if err := a.forgetLinkRecords(collectionID, folder.ID, root, problems); err != nil {
-		return int(scanned), problems, err
-	}
+	listAsUnsupported(problems)
 	a.Store.Flush() // its error is the batch's: the caller's EndBatch reports the final write
 	a.Store.Log("scan", fmt.Sprintf("archive %d: %s (%d files, %d problems)", collectionID, root, scanned, len(problems)))
 	return int(scanned), problems, nil
@@ -939,6 +936,9 @@ type PlanResult struct {
 	// Drive is set when the plan was made for a plugged-in drive: how the packages
 	// together compare with that drive's free space.
 	Drive *PlanDriveFit `json:"drive,omitempty"`
+	// Warnings names what the plan left out; LeftOut counts those files.
+	Warnings []string `json:"warnings,omitempty"`
+	LeftOut  int      `json:"files_left_out,omitempty"`
 }
 
 // PlanDriveFit compares a drive plan's packages with the drive's free space. Each
@@ -1005,6 +1005,8 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 
 	byRoot := map[int][]*File{}
 	var bigFiles []*File // exceed one medium -> each becomes a spanned chunk
+	var linked []*File   // now links: left out, and named in the result
+	seen := linkFinder{}
 	for _, f := range files {
 		if scopePrefix != "" {
 			full := filepath.ToSlash(filepath.Join(folders[f.FolderID], filepath.FromSlash(f.RelPath)))
@@ -1015,6 +1017,10 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 		if bh, ok := backedHash[f.ID]; ok && (bh == "" || bh == f.Hash) {
 			continue // genuinely backed up (or a legacy chunk with no recorded hash)
 		}
+		if root := folders[f.FolderID]; root != "" && seen.linked(root, f.RelPath) {
+			linked = append(linked, f)
+			continue
+		}
 		if cost(f) > payload {
 			bigFiles = append(bigFiles, f)
 			continue
@@ -1022,17 +1028,14 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 		byRoot[f.FolderID] = append(byRoot[f.FolderID], f)
 	}
 
-	toPack := slices.Clone(bigFiles) // before any package is made: none may be a link
-	for _, group := range byRoot {
-		toPack = append(toPack, group...)
-	}
-	if err := a.refuseLinked(collectionID, toPack, folders); err != nil {
-		return nil, err
+	warnings := linkWarnings(linked, folders)
+	if len(linked) > 0 && len(byRoot) == 0 && len(bigFiles) == 0 {
+		return nil, nothingButLinks(warnings)
 	}
 
 	namer := a.newPackageNamer(coll, planStem(coll.Name), "C")
 
-	res := &PlanResult{Payload: payload}
+	res := &PlanResult{Payload: payload, Warnings: warnings, LeftOut: len(linked)}
 	fids := make([]int, 0, len(byRoot))
 	for fid := range byRoot {
 		fids = append(fids, fid)

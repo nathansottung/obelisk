@@ -82,7 +82,7 @@ func addTarFile(tw *tar.Writer, p, name string) error {
 		return err
 	}
 	if link {
-		return fmt.Errorf("%s is a link, and Obelisk does not follow links: rescan the folder, then plan again", name)
+		return fmt.Errorf("%s is a link, and Obelisk does not follow links: plan again", name)
 	}
 	if !mode.IsRegular() {
 		return fmt.Errorf("%s is not a regular file", name)

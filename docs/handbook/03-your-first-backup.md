@@ -34,9 +34,9 @@ You can also back up one folder at a time: click the triangle at the start of an
 
 Scanning reads your files and records a "hash" for each one. A "hash" is a short fingerprint of a file's exact contents — if even one byte changes, the fingerprint changes. This lets Obelisk later check that your backup matches. Scanning **only reads** your files. It never changes them.
 
-**Links are skipped.** A scan does not follow or back up a link to a file or a folder (on Windows also a junction). The scan's job result names each one. To back up what a link points to, scan the real folder. Files that OneDrive keeps online only are not links: a scan reads them, which downloads them. Deduplicated files and hard links are read like any other file.
+**Links are skipped.** A scan does not follow or back up a link to a file or a folder (on Windows also a junction) inside the folder you chose. The scan's job result names each one. To back up what a link points to, add the real folder. The folder you choose may itself be a link. Files that OneDrive keeps online only are not links: a scan reads them, which downloads them. Deduplicated files and hard links are read like any other file.
 
-If a file Obelisk already knows becomes a link, **Plan packages**, **Mirror backup** or **Back up changes** says so and names it. If it was never backed up, run **Rescan & compare** and try again. If it was, put the real file back first; **Back up changes** leaves it out and copies the rest.
+If a file Obelisk already knows becomes a link, or a folder above it does, **Plan packages**, **Mirror backup** and **Back up changes** leave it out, name it and go on with the rest. It gets no new backup until you put the real file back, or add the folder it now lives in. It keeps the backups it already has. A package planned earlier that holds such a file does not build; plan again.
 
 1. On the `Family Photos` row, click **Scan folder…**.
    A dialog opens asking for a **"Folder to catalog (walked recursively; every file SHA-256 hashed)"**. "Walked recursively" just means it looks inside every subfolder too. "SHA-256" is the type of fingerprint it uses.

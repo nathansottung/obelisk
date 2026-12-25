@@ -144,6 +144,8 @@ type MirrorResult struct {
 	// DestinationNotes lists warnings the destination was accepted with and checks
 	// that could not run on its filesystem (for example on exFAT or FAT32).
 	DestinationNotes []string `json:"destination_notes,omitempty"`
+	// Warnings names the files left out.
+	Warnings []string `json:"warnings,omitempty"`
 	// What was kept instead of replaced (mirror_previous.go).
 	KeptSummary
 }
@@ -230,7 +232,16 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no cataloged files to mirror (scan a folder into the archive first, or widen the folder selection)")
 	}
-	if err := a.refuseLinked(collectionID, files, folderPath); err != nil {
+	files, linked := splitLinked(files, folderPath) // usedFolders, and so the layout, keep them
+	warnings := linkWarnings(linked, folderPath)
+	if len(files) == 0 {
+		return nil, nothingButLinks(warnings)
+	}
+	for _, f := range linked {
+		totalBytes -= f.SizeBytes
+	}
+	rec, err := a.mirrorRecordOn(collectionID, vol.ID) // before the run holds any of it
+	if err != nil {
 		return nil, err
 	}
 	if err := dest.CheckFileSizes(fileSizes(files)); err != nil {
@@ -249,7 +260,7 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		return nil, fmt.Errorf("destination too small: need %.1f GB, free %.1f GB", float64(totalBytes)/1e9, float64(free)/1e9)
 	}
 
-	res := &MirrorResult{VolumeID: vol.ID, Volume: vol.Label, Dest: destDir, DestinationNotes: dest.Notes()}
+	res := &MirrorResult{VolumeID: vol.ID, Volume: vol.Label, Dest: destDir, DestinationNotes: dest.Notes(), Warnings: warnings}
 	logDestinationNotes(a.Store, "mirror", dest, 0)
 	defer logDestinationNotes(a.Store, "mirror", dest, len(res.DestinationNotes))
 	th := &throttler{bps: throttleMbps * 1e6, start: time.Now()}
@@ -341,7 +352,7 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		}
 		// One confined landing: parent creation, staging, read-back, publication and
 		// failure cleanup all happen through the authorized handle, relative to mrel.
-		streamHash, n, cerr := copyVerifyKeeping(dest, plan, srcPath, mrel, f.ID, th, func(d int64) {
+		streamHash, n, cerr := copyVerifyKeeping(dest, plan, srcRoot, srcPath, mrel, f.ID, th, func(d int64) {
 			doneBytes += d
 			now := time.Now()
 			// Feed the Performance strip: a copy reads and writes the same bytes, so the
@@ -383,6 +394,8 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		res.Bytes += n
 	}
 
+	refs = append(refs, keptLinkedRefs(dest, rec, linked, label, multi, flushedDirs)...)
+
 	// The copies are recorded only if the destination is still the folder checked.
 	if stop := a.stopOnDestinationChange("mirror", dest.checkRoot(), res.Mirrored); stop != nil {
 		return nil, stop
@@ -422,7 +435,7 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	}
 	a.Store.Log("mirror", fmt.Sprintf("%s → %s (%s): %d files (%.1f GB), %d changed, %d failed, %d skipped, %d identical left alone; earlier versions kept: %d of Obelisk's own, %d other file(s), %s",
 		coll.Name, vol.Label, destDir, res.Mirrored, float64(res.Bytes)/1e9, res.Changed, res.Failed, res.Skipped, res.Identical, len(res.KeptOwn), len(res.KeptOther), humanBytes(res.KeptBytes)))
-	progress(1.0, fmt.Sprintf("mirrored %d file(s) to %s", res.Mirrored, vol.Label))
+	progress(1.0, strings.TrimSpace(fmt.Sprintf("mirrored %d file(s) to %s. %s", res.Mirrored, vol.Label, strings.Join(res.Warnings, " "))))
 	return res, nil
 }
 

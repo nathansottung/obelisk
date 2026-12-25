@@ -97,98 +97,73 @@ func (seen linkFinder) linked(root, rel string) bool {
 	return false
 }
 
-// storedFileIDs is the files of an archive that some package holds bytes of, or
-// may: every package but one that is only planned, or failed, and has no copy.
-func (a *App) storedFileIDs(collectionID int) (map[int]bool, error) {
-	ids := map[int]bool{}
-	for _, c := range a.Store.Chunks(collectionID) {
-		if len(c.Copies) == 0 && (c.Status == "PLANNED" || c.Status == "FAILED") {
-			continue
-		}
-		listed, err := a.Store.ChunkFiles(c.ID)
-		if err != nil {
-			return nil, err
-		}
-		unknown, err := a.Store.ChunkUnknownFiles(c.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, r := range append(listed, unknown...) {
-			ids[r.FileID] = true
-		}
+// walkFrom is the path to walk the chosen folder from. A chosen folder that is
+// itself a link is walked through it, since the user picked it: only links
+// inside it are skipped.
+func walkFrom(root string) string {
+	if _, link, _ := lstatSource(root); link {
+		return root + string(os.PathSeparator)
 	}
-	return ids, nil
+	return root
 }
 
-// linkNames lists up to ten paths for a refusal or a message.
+// listAsUnsupported lists each skipped link under the kind the problem list
+// already has for an entry a scan cannot record; its words say it is a link.
+func listAsUnsupported(problems []ScanProblem) {
+	for i := range problems {
+		if problems[i].Kind == "link" {
+			problems[i].Kind = "unsupported"
+		}
+	}
+}
+
+// splitLinked divides files about to be packed or copied into the plain ones and
+// the ones that are now links, or are below one. Those are left out: their
+// records stay as they are and nothing is credited to them.
+func splitLinked(files []*File, folders map[int]string) (plain, linked []*File) {
+	seen := linkFinder{}
+	for _, f := range files {
+		if root := folders[f.FolderID]; root != "" && seen.linked(root, f.RelPath) {
+			linked = append(linked, f)
+		} else {
+			plain = append(plain, f)
+		}
+	}
+	return plain, linked
+}
+
+// linkWarnings says which files were left out as links, and what to do. It is
+// nil when there are none.
+func linkWarnings(linked []*File, folders map[int]string) []string {
+	if len(linked) == 0 {
+		return nil
+	}
+	paths := make([]string, len(linked))
+	for i, f := range linked {
+		paths[i] = filepath.Join(folders[f.FolderID], filepath.FromSlash(f.RelPath))
+	}
+	return []string{fmt.Sprintf("%d file(s) were left out, because they are now links or are inside a folder that is now a link, and Obelisk does not follow links. Put the real file back, or add the folder it now lives in: %s", len(linked), linkNames(paths))}
+}
+
+// nothingButLinks refuses a run that leaving the links out leaves nothing to do.
+func nothingButLinks(warnings []string) error {
+	return fmt.Errorf("nothing is left to pack or copy. %s", strings.Join(warnings, " "))
+}
+
+func folderPaths(folders []*Folder) map[int]string {
+	paths := map[int]string{}
+	for _, f := range folders {
+		paths[f.ID] = f.Path
+	}
+	return paths
+}
+
+// linkNames lists up to ten paths.
 func linkNames(paths []string) string {
 	if len(paths) > 10 {
 		return fmt.Sprintf("%s and %d more", strings.Join(paths[:10], ", "), len(paths)-10)
 	}
 	return strings.Join(paths, ", ")
-}
-
-// splitLinked divides files about to be packed or copied: the ones that are
-// plain, and the paths of those that are now links although a backup holds them.
-// A file that is now a link and that no backup holds refuses the whole run,
-// before anything is written: a rescan drops its record.
-func (a *App) splitLinked(collectionID int, files []*File, folders map[int]string) (plain []*File, backedUp []string, err error) {
-	seen := linkFinder{}
-	var stored map[int]bool
-	var never []string
-	for _, f := range files {
-		root := folders[f.FolderID]
-		if root == "" || !seen.linked(root, f.RelPath) {
-			plain = append(plain, f)
-			continue
-		}
-		if stored == nil {
-			if stored, err = a.storedFileIDs(collectionID); err != nil {
-				return nil, nil, err
-			}
-		}
-		if p := filepath.Join(root, filepath.FromSlash(f.RelPath)); stored[f.ID] {
-			backedUp = append(backedUp, p)
-		} else {
-			never = append(never, p)
-		}
-	}
-	if len(never) > 0 {
-		return nil, nil, fmt.Errorf("%d file(s) are now links, or are inside a folder that is now a link. Obelisk does not follow links, so nothing was packed or copied. Rescan the folder (Rescan & compare), then try again: %s", len(never), linkNames(never))
-	}
-	return plain, backedUp, nil
-}
-
-// linkedBackedUpRefusal refuses a plan or a mirror that would have to read files
-// that became links after they were backed up.
-func linkedBackedUpRefusal(paths []string) error {
-	if len(paths) == 0 {
-		return nil
-	}
-	return fmt.Errorf("%d file(s) became links after they were backed up, so nothing was packed or copied. Put the real file back at that path, then rescan: %s", len(paths), linkNames(paths))
-}
-
-// refuseLinked refuses when any of files is now a link.
-func (a *App) refuseLinked(collectionID int, files []*File, folders map[int]string) error {
-	_, backedUp, err := a.splitLinked(collectionID, files, folders)
-	if err != nil {
-		return err
-	}
-	return linkedBackedUpRefusal(backedUp)
-}
-
-// leaveOutLinked is splitLinked for back up changes, which has a message to say
-// so in: a file a backup already holds is left out of the run and named.
-func (a *App) leaveOutLinked(collectionID int, files []*File) ([]*File, string, error) {
-	folders := map[int]string{}
-	for _, f := range a.Store.FoldersOf(collectionID) {
-		folders[f.ID] = f.Path
-	}
-	plain, backedUp, err := a.splitLinked(collectionID, files, folders)
-	if err != nil || len(backedUp) == 0 {
-		return plain, "", err
-	}
-	return plain, fmt.Sprintf(" Warning: %d file(s) are now links and were not copied: %s. Put the real file back, then rescan.", len(backedUp), linkNames(backedUp)), nil
 }
 
 // lstatSource is sourceEntry for a path; a path that cannot be looked at is left
@@ -199,6 +174,35 @@ func lstatSource(path string) (fs.FileMode, bool, error) {
 		return 0, false, nil
 	}
 	return sourceEntry(path, fi)
+}
+
+// keptLinkedRefs keeps the mirror record of a file that is left out as a link,
+// when the folder being mirrored to still holds the very bytes on record. Only
+// the drive is read.
+func keptLinkedRefs(dest *DestRoot, rec mirrorRecord, linked []*File, label map[int]string, multi bool, flushed map[string]bool) (kept []ChunkFileRef) {
+	for _, f := range linked {
+		prior, ok := rec.credited[f.ID]
+		if !ok {
+			continue
+		}
+		mrel := f.RelPath
+		if multi {
+			mrel = label[f.FolderID] + "/" + f.RelPath
+		}
+		if h, err := dest.HashRel(mrel); err == nil && h == prior.Hash && dest.flushPresent(mrel, flushed, true) == nil {
+			kept = append(kept, prior)
+		}
+	}
+	return kept
+}
+
+// addWarnings puts a mirror's warnings in its job result, and in the text the
+// job closes with.
+func (r *MirrorResult) addWarnings(res map[string]any) {
+	if len(r.Warnings) > 0 {
+		res["warnings"] = r.Warnings
+		res["closing"] = "Warning: " + strings.Join(r.Warnings, " ")
+	}
 }
 
 // refuseLinkedPackage is the check before a build reads anything.
@@ -213,64 +217,5 @@ func refuseLinkedPackage(root string, listed []ChunkFileRef) error {
 	if len(bad) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%d file(s) of this package are now links, or are inside a folder that is now a link. Obelisk does not follow links, so nothing was built. Rescan the folder, then plan again (or put the real file back): %s", len(bad), linkNames(bad))
-}
-
-// forgetLinkRecords drops the catalog records of files a scan found to be links,
-// or below one, that no backup holds: a catalog made before links were skipped,
-// or a file replaced by a link. Nothing on any drive or in any folder is touched.
-//
-// It then lists each link under the kind the problem list already has for an
-// entry a scan cannot record, "unsupported"; its words say it is a link.
-func (a *App) forgetLinkRecords(collectionID, folderID int, root string, problems []ScanProblem) error {
-	rules := HostPathRules()
-	var links []string
-	for i, p := range problems {
-		if p.Kind != "link" {
-			continue
-		}
-		problems[i].Kind = "unsupported"
-		if rel, err := filepath.Rel(root, p.Path); err == nil && rel != "." && filepath.IsLocal(rel) {
-			links = append(links, rules.key(filepath.ToSlash(rel)))
-		}
-	}
-	if len(links) == 0 {
-		return nil
-	}
-	stored, err := a.storedFileIDs(collectionID)
-	if err != nil {
-		return err
-	}
-	var ids []int
-	var names []string
-	for f, err := range a.Store.FilesOf(collectionID) {
-		if err != nil {
-			return err
-		}
-		if f.FolderID != folderID || stored[f.ID] {
-			continue
-		}
-		k := rules.key(f.RelPath)
-		for _, l := range links {
-			if k == l || strings.HasPrefix(k, l+"/") {
-				ids, names = append(ids, f.ID), append(names, f.RelPath)
-				break
-			}
-		}
-	}
-	return a.Store.forgetFiles(ids, fmt.Sprintf("archive %d: %d record(s) dropped, now links and never backed up: %s", collectionID, len(ids), linkNames(names)))
-}
-
-// forgetFiles removes the records ids and says why in the activity log.
-func (s *Store) forgetFiles(ids []int, why string) error {
-	if len(ids) == 0 { // a query with no IDs would match every file
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, err := s.deleteFilesLocked(fileQuery{IDs: ids}); err != nil {
-		return err
-	}
-	s.auditLocked("scan", why)
-	return s.save()
+	return fmt.Errorf("%d file(s) of this package are now links, or are inside a folder that is now a link. Obelisk does not follow links, so nothing was built; plan again to pack the rest. To include them, put the real file back, or add the folder it now lives in: %s", len(bad), linkNames(bad))
 }
