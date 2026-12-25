@@ -98,7 +98,7 @@ func burnCommandNote(cmd string) string {
 		if v, _ := value(named("/FILESYSTEM")); !strings.Contains(strings.ToUpper(v), "UDF") {
 			return "Your burn command does not choose UDF, so ImgBurn may stop and ask when a file is over 4 GB. Use the suggested command in Settings, with your drive letter."
 		}
-		if v, _ := value(named("/ROOTFOLDER")); !strings.EqualFold(v, "YES") {
+		if _, given := value(named("/ROOTFOLDER")); !given { // NO is an answer too
 			return "Your burn command does not answer ImgBurn's Root Folder question, so it may stop and ask. Use the suggested command in Settings, with your drive letter."
 		}
 	}

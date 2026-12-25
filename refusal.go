@@ -56,9 +56,16 @@ func refusalCannotPlan(drive, reason string) error {
 		fmt.Errorf("cannot plan for %s: %s; choose another medium or a custom size", drive, reason))
 }
 
-func refusalSpannedBurn(name string) error {
-	return refusal("This package can't be burned to a disc yet.", "It is one file split into parts, and a burn would not count as a copy.", "Choose a larger disc size, or write it to a drive.",
-		fmt.Errorf("package %s is one file split into parts and can't be burned yet; choose a larger disc size or write it to a drive", name))
+// refusalSpannedBurn refuses to burn packages split into parts. Planning them again
+// makes nothing, as their files are already packaged, so the advice is to write them.
+func refusalSpannedBurn(names ...string) error {
+	what, it := "Package "+names[0]+" can't be burned to a disc yet.", "It is one file split into parts"
+	if len(names) > 1 {
+		what, it = "These packages can't be burned to a disc yet: "+strings.Join(names, ", ")+".", "Each is one file split into parts"
+	}
+	return refusal(what, it+", and a burn would not count as a copy.",
+		"Write to drives or tapes with Write next segment on Packages. For a disc, a file this size has to be planned for a larger disc from the start.",
+		fmt.Errorf("package %s: one file split into parts can't be burned yet; write it to drives or tapes with Write next segment", strings.Join(names, ", ")))
 }
 
 func refusalVolumeExists(label string) error {

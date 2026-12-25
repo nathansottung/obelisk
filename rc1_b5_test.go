@@ -5,11 +5,14 @@ package main
 // rc1_b5_test.go: disc names and sizes on Windows.
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 var discLabelShape = regexp.MustCompile(`^[A-Z0-9_]+$`).MatchString
@@ -83,10 +86,13 @@ const __fail=[];
 const ck=(cond,msg)=>{if(!cond)__fail.push(msg)};
 const suggestion='"C:\\\\ImgBurn.exe" /SRC "{SRC}"';
 let note='NOTE-ABOUT-THE-SAVED-COMMAND';
-globalThis.__fetch=async(u)=>{
+let queues=null;
+globalThis.__fetch=async(u,o)=>{
   const out=u==='/api/config'?{config:{burn_command:'xorriso -map {SRC} / -commit'},burn_suggestion:suggestion,burn_note:note,
       optical_requirement:{target:'optical',label:'Blu-ray / DVD',need:'n',link_text:'Install ImgBurn',link_url:'https://www.imgburn.com/'}}
-    :u==='/api/burnqueues'?[{id:1,name:'Q',media_kind:'BD-R25',discs:[{chunk_id:7,status:'PENDING',result:'pending',can_check:false,label:'LABEL_7'}]}]
+    :u==='/api/burnqueues'&&(o&&o.method)==='POST'?{name:'Q',discs:[1],left_out:['SPAN-A']}
+    :u==='/api/collections'?[]
+    :u==='/api/burnqueues'?queues||[{id:1,name:'Q',media_kind:'BD-R25',discs:[{chunk_id:7,status:'PENDING',result:'pending',can_check:false,label:'LABEL_7'}]}]
     :u==='/api/chunks'?[{id:7,name:'PKG-7',data_bytes:1}]
     :u.startsWith('/api/chunks/')?{copies:[]}
     :u==='/api/volumes'||u==='/api/jobs'||u==='/api/profiles'?[]:u==='/api/integrity'?{presets:[{name:'ARCHIVAL'}],effective:{preset:'ARCHIVAL'}}:{};
@@ -105,6 +111,17 @@ globalThis.__fetch=async(u)=>{
   ck(h.includes('disc label <span class="mono">LABEL_7</span>'),'the next disc shows its label: '+h);
   await burnNextDlg(1,'PKG-7',7);
   ck((__el('#dlg').innerHTML+'').includes('LABEL_7'),'the burn dialog shows the label');
+  const split=(chunk_id,status,result,can_check)=>({chunk_id,status,result,can_check,split:true,detail:''});
+  queues=[{id:2,name:'Old',media_kind:'BD-R25',all_done:true,failed:1,discs:[split(7,'FAILED','split',false)]},
+    {id:3,name:'Unread',media_kind:'BD-R25',discs:[split(7,'UNREAD','not_read',true),split(7,'FAILED','burn_failed',true)]}];
+  await vBurn();h=__el('#view').innerHTML;
+  ck(h.includes('PKG-7 can&#39;t be burned to a disc yet')||h.includes("PKG-7 can't be burned to a disc yet"),'a split disc says why: '+h);
+  ck(!h.includes('Retry')&&!h.includes('Burn it again')&&!h.includes('data-call="burnAgain"'),'no dead end offered: '+h);
+  ck(h.includes('data-call="burnCheckDlg"'),'it can still be checked');
+  ck(h.includes('Packages split into parts were not burned'),'the finished queue says so');
+  let go;dlg=(x,f)=>{go=f};
+  await burnQueueDlg();await go();
+  ck(__toasts.some(t=>t.text.includes('SPAN-A')&&t.text.includes('split into parts')&&!t.text.includes('larger disc size')),'the toast names what was left out: '+JSON.stringify(__toasts.slice(-2)));
   note='';location.hash='#settings';await vSettings();
   ck(!__el('#view').innerHTML.includes('id="burnnote"'),'no note, no box');
   await startSetup(true);_setup.step=3;_setup.backup_targets=['optical'];renderSetup();
@@ -244,8 +261,80 @@ func TestB5SpannedPackageIsNotBurned(t *testing.T) {
 	if q, err := app2.CreateBurnQueue(0, "BD-R25", ""); err != nil || len(q.Discs) != 1 {
 		t.Errorf("the spanned one should be left out: %v %v", q, err)
 	}
-	if n := app2.spannedLeftOut(0, "BD-R25"); n != 1 {
-		t.Errorf("left out %d, want 1", n)
+	if n := app2.spannedLeftOut(0, "BD-R25"); len(n) != 1 || n[0] != "SPAN" {
+		t.Errorf("left out %v, want SPAN", n)
+	}
+	mux := http.NewServeMux()
+	api(mux, app2)
+	app2.Store.AddChunk(Chunk{Name: "WHOLE-2", Status: "STAGED", MediaKind: "BD-R25"})
+	app2.Store.AddChunk(Chunk{Name: "WHOLE-3", Status: "STAGED", MediaKind: "BD-R50"})
+	app2.Store.AddChunk(Chunk{Name: "SPAN-50", Status: "STAGED", MediaKind: "BD-R50", Spanned: true})
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/burnqueues", strings.NewReader(`{"media_kind":"BD-R50"}`)))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"left_out":["SPAN-50"]`) {
+		t.Errorf("POST answered %d %s", w.Code, w.Body)
+	}
+}
+
+// The advice must work: planning again finds nothing, writing the parts does.
+func TestB5SplitAdvice(t *testing.T) {
+	for _, names := range [][]string{{"ONE"}, {"ONE", "TWO"}} {
+		body := refusalBody(refusalSpannedBurn(names...))
+		all := body["what"] + body["why"] + body["todo"]
+		if strings.Contains(all, "larger disc size") || !strings.Contains(body["todo"], "Write next segment") || !strings.Contains(body["todo"], "from the start") {
+			t.Errorf("advice: %q", all)
+		}
+		want := "ONE"
+		if len(names) > 1 {
+			want = "These packages"
+		}
+		if !strings.Contains(body["what"], want) {
+			t.Errorf("what: %q", body["what"])
+		}
+	}
+}
+
+// A split package queued by an earlier version: no dead end, and nothing is lost.
+func TestB5SpannedDiscFromAnOlderQueue(t *testing.T) {
+	app, qid := b5BurnSetup(t, "SPAN-c0001")
+	c := app.Store.Chunks(0)[0]
+	c.Spanned = true
+	app.Store.UpdateChunk(c)
+	q := app.Store.BurnQueue(qid)
+	d := q.Discs[0]
+	view := func() (BurnQueueView, BurnDiscView) {
+		v := app.BurnQueueViews()[0]
+		return v, v.Discs[0]
+	}
+	at := time.Now().UTC()
+
+	// refused once: finished, not retried
+	if _, err := app.BurnNextOn(qid, BurnVolume{}, func(float64, string) {}); err == nil {
+		t.Fatal("burned")
+	}
+	if n, err := app.ResetBurnQueue(qid); err != nil || n != 0 {
+		t.Errorf("Retry put back %d, %v", n, err)
+	}
+	if v, dv := view(); !v.AllDone || dv.Result != "split" || !dv.Split {
+		t.Errorf("after the refusal: all done %v, %+v", v.AllDone, dv)
+	}
+
+	// an unread disc cannot be set to burn again, and can still be checked
+	d.Status, d.Detail, d.BurnedAt = discUnread, "not read", &at
+	if err := app.BurnDiscAgain(qid, c.ID); err == nil || refusalBody(err)["todo"] == "" {
+		t.Errorf("burn again: %v", err)
+	}
+	if _, dv := view(); dv.Status != discUnread || !dv.CanCheck || dv.BurnedAt == nil {
+		t.Errorf("after burn again: %+v", dv)
+	}
+
+	// one an earlier version already set to burn again keeps its burn
+	d.Status, d.Detail, d.BurnedAt = "PENDING", burnAgainDetail, &at
+	if _, err := app.BurnNextOn(qid, BurnVolume{}, func(float64, string) {}); err == nil {
+		t.Fatal("burned")
+	}
+	if _, dv := view(); dv.Status != discUnread || !dv.CanCheck || dv.BurnedAt == nil || !dv.BurnedAt.Equal(at) {
+		t.Errorf("the earlier burn was lost: %+v", dv)
 	}
 }
 
@@ -263,6 +352,7 @@ func TestB5BurnCommandNoteCases(t *testing.T) {
 		strings.Replace(img, `/FILESYSTEM "UDF"`, `/FILESYSTEM "ISO9660 + UDF"`, 1): false,
 		strings.Replace(img, `/FILESYSTEM "UDF"`, `/FILESYSTEM "ISO9660"`, 1):       true,
 		strings.Replace(img, " /ROOTFOLDER YES", "", 1):                             true,
+		strings.Replace(img, "/ROOTFOLDER YES", "/ROOTFOLDER NO", 1):                false,
 	} {
 		if got := burnCommandNote(cmd) != ""; got != noted {
 			t.Errorf("noted=%v, want %v: %s", got, noted, cmd)
