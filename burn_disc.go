@@ -81,19 +81,35 @@ type discLook struct {
 }
 
 // isStaging is whether dir is the package's own staged folder, by whatever name it
-// is reached. What is there is what was to be burned, not a disc or a copy. The
-// configured staging folder speaks only for a package with no staged folder on
-// record: a real copy may sit where the setting now points.
+// is reached: the one on record, or the one the staging setting names, where a moved
+// folder is found. What is there is what was to be burned, not a disc.
 func (a *App) isStaging(c *Chunk, dir string) bool {
-	own := c.StagedDir
-	if own == "" {
-		cfg, err := a.LoadConfig()
-		if err != nil || cfg.StagingDir == "" {
-			return false
-		}
-		own = filepath.Join(cfg.StagingDir, c.Name)
+	return isStagedDir(c, dir) || a.isConfiguredStaging(c, dir)
+}
+
+func isStagedDir(c *Chunk, dir string) bool {
+	return c.StagedDir != "" && sameRealFolder(dir, c.StagedDir)
+}
+
+func (a *App) isConfiguredStaging(c *Chunk, dir string) bool {
+	cfg, err := a.LoadConfig()
+	return err == nil && cfg.StagingDir != "" && sameRealFolder(dir, filepath.Join(cfg.StagingDir, c.Name))
+}
+
+// stagingRefusal is whether a check of at gives nothing: at is staging, so a copy ID
+// found there is another medium's. A copy on record in that very folder is the
+// exception: damage to it is recorded, and where the setting alone names the folder
+// it is a real copy and counts.
+func (a *App) stagingRefusal(c *Chunk, at CopyAt, ok bool) bool {
+	if at.IDState != "ok" {
+		return false
 	}
-	return sameRealFolder(dir, own)
+	staged := isStagedDir(c, at.Path)
+	if !staged && !a.isConfiguredStaging(c, at.Path) {
+		return false
+	}
+	p := a.Store.copyPathWithID(c, at.CopyID)
+	return p == "" || !sameRealFolder(p, at.Path) || staged && ok
 }
 
 // sameRealFolder is whether two paths are one folder: by the folder's identity, so a
@@ -287,6 +303,46 @@ type burnWaits struct {
 	queue   map[int]*burnWait
 	givenUp map[[2]int][]time.Time // queue and package -> burns given up for a new blank
 	links   map[string]burnLink    // by the new copy ID
+	barred  map[int]burnBar        // by package
+}
+
+// burnBar is which checks of a package may no longer give credit: those numbered
+// before a burner ended, for a copy that burn may have written over.
+type burnBar struct {
+	ids  map[string]int64 // by copy ID
+	noID int64            // for a folder with no copy ID, when a volume's copies were held
+}
+
+// bar keeps the check number at which a burner ended.
+func (b *burnWaits) bar(chunkID int, ids []string, onVolume bool, at int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.barred == nil {
+		b.barred = map[int]burnBar{}
+	}
+	x := b.barred[chunkID]
+	if x.ids == nil {
+		x.ids = map[string]int64{}
+	}
+	for _, id := range ids {
+		x.ids[id] = at
+	}
+	if onVolume {
+		x.noID = at
+	}
+	b.barred[chunkID] = x
+}
+
+// overlapped is whether the check numbered started began before a burner ended that
+// may have written over what it read.
+func (b *burnWaits) overlapped(chunkID int, at CopyAt, started int64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	x := b.barred[chunkID]
+	if at.IDState == "ok" {
+		return started < x.ids[at.CopyID]
+	}
+	return started < x.noID
 }
 
 // burnLink is what a burn may replace: the copy ID the drive showed before it, and

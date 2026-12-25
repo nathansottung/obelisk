@@ -18,6 +18,7 @@ import (
 type burnHold struct {
 	ch     *Chunk
 	ids    []string // IDs the disc may show for the copies held
+	vol    int      // the picked volume, whose copies are held too
 	credit *replacedCredit
 }
 
@@ -25,8 +26,9 @@ type burnHolds []*burnHold
 
 // holdDiscCredit finds what the disc at mount shows and holds the credit back. A
 // disc that is not in the verify folder yet shows nothing, so only the copies on the
-// picked volume can be held then.
-func (a *App) holdDiscCredit(c *Chunk, volumeID int, mount string) (holds burnHolds, onDisc string, err error) {
+// picked volume can be held then. all is every copy the burn may write over, and
+// holds those of them that had credit to hold back.
+func (a *App) holdDiscCredit(c *Chunk, volumeID int, mount string) (holds, all burnHolds, onDisc string, err error) {
 	add := func(ch *Chunk, id string, vol int) {
 		ids := []string{}
 		if id != "" {
@@ -36,7 +38,7 @@ func (a *App) holdDiscCredit(c *Chunk, volumeID int, mount string) (holds burnHo
 			_, onVol := a.Store.currentCopyIDs(ch, vol)
 			ids = append(ids, onVol...)
 		}
-		h := &burnHold{ch: ch, ids: ids}
+		h := &burnHold{ch: ch, ids: ids, vol: vol}
 		h.credit = &replacedCredit{s: a.Store, c: ch, status: func() {
 			// Another package's FAILED or WRITING state is not the burn's to change.
 			if ch.ID != c.ID && (ch.Status == "FAILED" || ch.Status == "WRITING") {
@@ -85,13 +87,27 @@ func (a *App) holdDiscCredit(c *Chunk, volumeID int, mount string) (holds burnHo
 	for _, h := range holds {
 		if err := h.credit.take(); err != nil {
 			holds.settle(nil)
-			return nil, "", err
+			return nil, nil, "", err
 		}
 		if len(h.credit.taken) > 0 { // nothing counted there: nothing was held, nothing to say
 			held = append(held, h)
 		}
 	}
-	return held, onDisc, nil
+	return held, holds, onDisc, nil
+}
+
+// burnerEnded runs once the burner has: all are the holds, since when they were
+// taken. A check that started before now may have read the disc before, during or
+// after the writing, so it gives no credit to a disc the burn may have written over:
+// what one already gave is cleared, and one still running is refused when it ends.
+func (a *App) burnerEnded(all burnHolds, since time.Time) {
+	for _, h := range all {
+		a.burnWaits.bar(h.ch.ID, h.ids, h.vol > 0, a.checkSeq.Add(1))
+		if a.Store.uncreditCheckedSince(h.ch, h.ids, h.vol, since) {
+			a.refreshChunkStatus(h.ch)
+			a.Store.UpdateChunk(h.ch)
+		}
+	}
 }
 
 // settle gives the credit back (ok to give back all), or, with only, just those held.

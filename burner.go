@@ -346,16 +346,21 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	// The disc in the drive is about to be written over: the credit of the copies it
 	// may hold is held back first (burn_hold.go).
 	mount := strings.TrimSpace(cfg.BurnVerifyMount)
-	holds, onDisc, herr := a.holdDiscCredit(c, bv.ID, mount)
+	heldAt := time.Now().UTC()
+	holds, mayOverwrite, onDisc, herr := a.holdDiscCredit(c, bv.ID, mount)
 	if herr != nil {
 		set("FAILED", "nothing was burned: "+herr.Error())
 		return nil, errors.New(disc.Detail)
 	}
 	prior := priorBuild{NotAPlace: true, CopyID: onDisc}
-	began := time.Now().UTC() // a medium checked from here on is not the one written over
-	if err := runBurnProgram(argv); err != nil {
-		var ns *burnNotStarted
-		if errors.As(err, &ns) { // the disc was not touched: the copies keep their credit
+	err = runBurnProgram(argv)
+	ended := time.Now().UTC() // a medium checked from here on is not the one written over
+	var ns *burnNotStarted
+	if !errors.As(err, &ns) {
+		a.burnerEnded(mayOverwrite, heldAt)
+	}
+	if err != nil {
+		if ns != nil { // the disc was not touched: the copies keep their credit
 			holds.settle(nil)
 			set("FAILED", "burn command failed: "+err.Error())
 			return nil, err
@@ -446,7 +451,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		}
 		a.Store.AppendVerifyEvent(c, VerifyEvent{At: time.Now().UTC(), OK: l.found == discGood, Path: l.payload, Note: note})
 		if l.found == discRepairLost {
-			gone := holds.retire(c, began) // the disc was burned and reads back: what it held is gone
+			gone := holds.retire(c, ended) // the disc was burned and reads back: what it held is gone
 			a.Store.settleBurnCopy(c, disc.BurnedAt, discRepairLost, 0, unreg, copyPath, prior)
 			recorded()
 			set("FAILED", strings.TrimSpace(burnRepairLostText(l.repair)+" "+gone))
@@ -473,7 +478,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	if verified {
 		a.Store.settleBurnCopy(c, disc.BurnedAt, discGood, made, unreg, copyPath, prior)
 		a.Store.retireGivenUp(c, link.givenUp)
-		gone = holds.retire(c, began) // the disc was read back as the new burn: what it held is gone
+		gone = holds.retire(c, ended) // the disc was read back as the new burn: what it held is gone
 		volumeNote = strings.TrimSpace(volumeNote + " " + gone)
 	} else {
 		if made > 0 {

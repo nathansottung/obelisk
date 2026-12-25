@@ -172,7 +172,8 @@ type App struct {
 	// upgradeStep is a test seam: nil in production. The first start's catalog
 	// upgrade tells it each step as it starts (catalog_upgrade.go).
 	upgradeStep func(step string)
-	burnWaits   burnWaits // waits for a burned disc to be readable (burn_disc.go)
+	burnWaits   burnWaits    // waits for a burned disc to be readable (burn_disc.go)
+	checkSeq    atomic.Int64 // orders checks against burns (burn_hold.go)
 }
 
 func (a *App) configPath() string { return filepath.Join(a.DataDir, "config.json") }

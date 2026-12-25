@@ -699,6 +699,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 		return nil, fmt.Errorf("payload for %s not found under %s (looked for %s, flat or in a %s/ folder)",
 			c.Name, base, strings.Join(payloadNameCandidates(c), " or "), c.Name)
 	}
+	started := a.checkSeq.Add(1)
 	var sums payloadSums
 	read := decideCheck(checkMeet{File: enc, Root: base, // whether the hash matches is decided below, with what the copy was written with
 		Read: func() (bool, error) {
@@ -771,7 +772,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	var credited int
 	var why string
 	unread := sideErr == nil && repair.unreadOnly()
-	who := a.creditedBy(c, func() { credited, why = a.creditCheck(c, at, ok, repairable, unread) })
+	who := a.creditedBy(c, func() { credited, why = a.creditCheck(c, at, ok, repairable, unread, started) })
 	if ok && credited > 0 {
 		c.VerifiedAt = &now
 	}
@@ -818,20 +819,20 @@ type restoreFinding struct {
 // rejoined in a folder without its whole par2 set changes no copy: the folder lacks
 // those files, which says nothing of the tape they are on.
 func (a *App) creditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool) (int, string) {
-	return a.creditCheck(c, at, ok, repairable, false)
+	return a.creditCheck(c, at, ok, repairable, false, a.checkSeq.Add(1))
 }
 
 // creditCheck is creditPackageCheck for a check that may not have read all it needed.
-func (a *App) creditCheck(c *Chunk, at CopyAt, ok, repairable, readErr bool) (int, string) {
+// started numbers the check from when it began reading.
+func (a *App) creditCheck(c *Chunk, at CopyAt, ok, repairable, readErr bool, started int64) (int, string) {
 	if c.Spanned && at.RepairLost {
 		return 0, "the repair files of this spanned set are not whole in this folder"
 	}
-	// A copy ID left in the staged folder is another medium's: nothing found there is
-	// about that copy, unless the copy is recorded in that very folder.
-	if at.IDState == "ok" && a.isStaging(c, at.Path) {
-		if p := a.Store.copyPathWithID(c, at.CopyID); ok || p == "" || !a.isStaging(c, p) {
-			return 0, "this folder is where Obelisk stages this package, not a copy of it"
-		}
+	if a.stagingRefusal(c, at, ok) {
+		return 0, "this folder is where Obelisk stages this package, not a copy of it"
+	}
+	if ok && a.burnWaits.overlapped(c.ID, at, started) {
+		return 0, "a disc was being burned while this was read, so it may not be what was read. Verify it again"
 	}
 	n, why := a.Store.CreditPackageCheck(c, at, ok, repairable)
 	checked := ""
@@ -929,6 +930,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			continue
 		}
 		// Package payloads are ALWAYS level B — full content hash, no option.
+		started := a.checkSeq.Add(1)
 		var sums payloadSums
 		read := decideCheck(checkMeet{File: cd.path, Root: destDir, // whether the hash matches is decided below
 			Read: func() (bool, error) {
@@ -1031,7 +1033,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		var credited int
 		var why string
 		unread := herr != nil || sideErr == nil && repair.unreadOnly()
-		who := a.creditedBy(cd.c, func() { credited, why = a.creditCheck(cd.c, at, ok, repairable, unread) })
+		who := a.creditedBy(cd.c, func() { credited, why = a.creditCheck(cd.c, at, ok, repairable, unread, started) })
 		if ok {
 			passed++
 		}

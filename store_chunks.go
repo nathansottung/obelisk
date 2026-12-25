@@ -1089,6 +1089,31 @@ func (s *Store) retireGivenUp(c *Chunk, burns []time.Time) {
 	_ = s.save()
 }
 
+// uncreditCheckedSince takes back the credit a check since t gave a copy a burn may
+// have written over: one with one of these IDs, or on the volume. It reports whether
+// anything changed.
+func (s *Store) uncreditCheckedSince(c *Chunk, ids []string, volumeID int, t time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	since := func(at *time.Time) bool { return at != nil && !at.Before(t) }
+	var idx []int
+	for i := range c.Copies {
+		cp := c.Copies[i]
+		if cp.Superseded || len(cp.Segments) > 0 || !since(cp.LastVerifiedAt) && !since(cp.LastCheckAt) {
+			continue
+		}
+		if cp.CopyID != "" && slices.Contains(ids, cp.CopyID) || volumeID > 0 && cp.VolumeID == volumeID {
+			idx = append(idx, i)
+		}
+	}
+	if len(idx) == 0 {
+		return false
+	}
+	clearCopyCredit(c, idx)
+	_ = s.save()
+	return true
+}
+
 // checkedSince is whether the copy with this ID was checked after t.
 func (s *Store) checkedSince(c *Chunk, copyID string, t time.Time) bool {
 	s.mu.Lock()
