@@ -666,6 +666,9 @@ on `C:` (the test file, the staged package and the restored copy) and takes a lo
 - [ ] Pass  - [ ] Fail
 - Notes: ______________________________________________
 
+A real burn here should also settle whether `UDF` alone is right or ImgBurn should write
+`ISO9660 + UDF`: note which this disc reads as on each PC you try.
+
 ### 13.4 Restore and compare
 
 - **Do:** In Obelisk, restore the package as in step 11.3, with **Package folder** set to

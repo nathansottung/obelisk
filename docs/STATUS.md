@@ -109,7 +109,7 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
 | CI: the Linux race job gets 75 minutes for `go test` and 95 for the job, after runs reached the old 50-minute limit | Platform | Merged | [#135](https://github.com/nathansottung/obelisk/pull/135) | 2026-12-25 |
 | Tests: the plan-during-scan and links tests answer the drive question the app now asks, so main passes with both changes in | Platform | In review | [#140](https://github.com/nathansottung/obelisk/pull/140) | 2026-12-25 |
 | No plan or copy while an archive is scanned: plan, build, mirror, back up changes, saved-plan compile and structure export are refused during a scan or rescan of that archive, and the reverse; plan answers carry the file count and a warning when a folder's last scan did not finish or could not read some files. The pages do not show the count yet | Safety | Merged | [#136](https://github.com/nathansottung/obelisk/pull/136) | 2026-12-25 |
-| Disc names and sizes on Windows: the suggested xorriso command turns Joliet on, a package name too long for a disc label gets a short unique one, ImgBurn is suggested on Windows and writes UDF, and an older saved command is pointed out. Not yet tried on a real disc | Safety | In review | #142 | 2026-12-25 |
+| Disc names and sizes on Windows: the suggested xorriso command turns Joliet on, a package name too long for a disc label gets a short unique one, ImgBurn is suggested on Windows and writes UDF, and an older saved command is pointed out. Not yet tried on a real disc | Safety | In review | [#142](https://github.com/nathansottung/obelisk/pull/142) | 2026-12-25 |
 
 ## Branches kept, not merged
 

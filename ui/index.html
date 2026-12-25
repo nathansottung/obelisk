@@ -3056,6 +3056,8 @@ function burnLeft(discs){
   return out.join(' · ')}
 // The warning a failed disc needs: what happened, why it matters, one thing to do.
 function burnWarning(name,d){
+  // A package split into parts is never burned (again), so nothing here says to.
+  if(d.split&&d.result!=='read_error')return wbox({what:name+' can\'t be burned to a disc yet.',why:'It is one file split into parts, and a burn would not count as a copy.',todo:'Write it to drives or tapes with Write next segment on Packages. For a disc, a file this size has to be planned for a larger disc from the start.',detail:d.detail||''},'small');
   const m={
     wrong:{what:name+' was read back and is not what was burned.',why:'It does not count as a copy.',todo:'Set that disc aside, then use Retry failed discs to burn a new blank.'},
     read_error:{what:name+': the disc could not be read whole.',why:'It does not count as a copy.',todo:'Clean the disc or try another drive, then use Check this disc.'},
@@ -3064,7 +3066,7 @@ function burnWarning(name,d){
   }[d.result]||(d.can_check? // an earlier version read the drive before the disc was back
     {what:name+' was marked failed.',why:'The disc may be good: the drive may only not have been ready.',todo:'Use Check this disc before you burn another.'}:
     {what:name+' failed.',why:'That disc was not burned.',todo:'Use Retry failed discs to burn it on a new blank.'});
-  const open=d.result==='read_error'? // the queue stays open for it
+  const open=d.result==='read_error'&&!d.split? // the queue stays open for it
     `<div class="dim" style="font-size:11.5px">Its package can't go into a new queue until this disc is checked or burned again.</div>`:'';
   return wbox({...m,detail:d.detail||''},'small')+open}
 let burnTimer;
@@ -3085,7 +3087,7 @@ async function vBurn(){
     const discs=q.discs||[];
     const good=discs.filter(d=>d.result==='verified').length;
     // A disc that can still be checked is not burned over by Retry; Burn it again asks.
-    const retry=discs.filter(d=>d.status==='FAILED'&&!d.can_check).length;
+    const retry=discs.filter(d=>d.status==='FAILED'&&!d.can_check&&!d.split).length;
     const active=discs.find(d=>d.status==='BURNING'||d.status==='VERIFYING');
     const next=discs.find(d=>d.status==='PENDING');
     const job=burnJob(jobs,q),busy=!!(active||job);
@@ -3102,7 +3104,7 @@ async function vBurn(){
       else if(d.detail&&(d.status==='DONE'||d.status==='UNREAD'))h+=`<div class="dim" style="font-size:11.5px;margin-top:4px">${esc(nm(d))}: ${esc(d.detail)}</div>`;
       const acts=[];
       if(!busy&&d.can_check)acts.push(`<button class="btn ghost" style="font-size:11px;padding:1px 8px" data-call="burnCheckDlg" data-args="${callArgs(q.id,d.chunk_id,nm(d),d.volume_id||0)}">Check this disc</button>`);
-      if(!busy&&(d.result==='not_read'||d.status==='FAILED'&&d.can_check))acts.push(`<button class="btn ghost" style="font-size:11px;padding:1px 8px" data-call="burnAgain" data-args="${callArgs(q.id,d.chunk_id,nm(d))}">Burn it again…</button>`);
+      if(!busy&&!d.split&&(d.result==='not_read'||d.status==='FAILED'&&d.can_check))acts.push(`<button class="btn ghost" style="font-size:11px;padding:1px 8px" data-call="burnAgain" data-args="${callArgs(q.id,d.chunk_id,nm(d))}">Burn it again…</button>`);
       if(acts.length)h+=`<div class="row" style="margin-top:4px">${esc(nm(d))}: ${acts.join(' ')}</div>`;
     }
     if(busy){
@@ -3116,7 +3118,7 @@ async function vBurn(){
       const left=burnLeft(discs);
       const all=q.all_done&&discs.every(d=>d.result==='verified');
       const noRecord=q.all_done&&discs.every(d=>d.result==='verified'||d.result==='done');
-      h+=`<div class="dim" style="margin-bottom:8px">${all?'All discs burned ✓':(noRecord?'':'Still to do: ')+esc(left||'see the discs above')}</div>`;
+      h+=`<div class="dim" style="margin-bottom:8px">${all?'All discs burned ✓':q.all_done&&discs.some(d=>d.result==='split')?'Finished. Packages split into parts were not burned.':(noRecord?'':'Still to do: ')+esc(left||'see the discs above')}</div>`;
     }
     if(retry&&!busy)h+=` <button class="btn ghost" data-call="doResetQueue" data-args="${callArgs(q.id,retry)}">Retry failed discs (${retry})</button>`;
     h+='</div>';
@@ -3165,7 +3167,7 @@ async function burnQueueDlg(){
   async()=>{if(!ask3({what:'A burn queue will be created.',why:'It gathers every eligible package of the chosen media kind.',todo:'Press OK to go on, or Cancel to stop.'}))return;
     const r=await api('POST','/api/burnqueues',{collection_id:parseInt($('#d1').value)||0,
       media_kind:$('#d2').value,name:$('#d3').value.trim()});
-    toast(`Queue “${r.name}” created — ${(r.discs||[]).length} disc(s)`+(r.left_out?`. Left out ${r.left_out} package(s) split into parts, which can't be burned yet: choose a larger disc size, or write them to a drive.`:''),r.left_out?'long':undefined);vBurn()});
+    toast(`Queue “${r.name}” created — ${(r.discs||[]).length} disc(s)`+(r.left_out?`. Left out ${r.left_out.join(', ')}: split into parts, which can't be burned yet. Write to drives or tapes with Write next segment on Packages.`:''),r.left_out?'long':undefined);vBurn()});
 }
 /* A disc can be given a volume of its own, an existing one or a new one made only once the burn
    is done. Without one it is recorded on "(unregistered)" and counts with the other such discs. */

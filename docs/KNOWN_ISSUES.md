@@ -64,7 +64,7 @@ A full Blu-ray holds one file far larger than 4 GB. On main (#142, after this bu
 
 **A package split into parts can't be burned.** A file too big for one disc is split into parts, and only a write to drives or tapes handles that. On main (#142, after this build) Obelisk leaves such a package out of a burn queue and says so.
 *In v0.9.2-beta.1:* the burn can end as verified, but the disc's `RESTORE.txt` does not match its files and it counts for nothing.
-*Until fixed:* choose a larger disc size, or write the package to a drive.
+*Until fixed:* write the package to drives or tapes with **Write next segment** on the Packages page. For a disc, a file this size has to be planned for a larger disc from the start.
 
 ### Messages and searches that mislead
 

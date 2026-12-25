@@ -110,7 +110,7 @@ func (a *App) CreateBurnQueue(collectionID int, mediaKind, name string) (*BurnQu
 	}
 	inOpen := a.Store.ChunksInOpenBurnQueues()
 	var discs []*BurnDisc
-	spanned := ""
+	var spanned []string
 	for _, c := range a.Store.Chunks(collectionID) {
 		if c.MediaKind != mediaKind || inOpen[c.ID] {
 			continue
@@ -118,14 +118,14 @@ func (a *App) CreateBurnQueue(collectionID int, mediaKind, name string) (*BurnQu
 		switch c.Status {
 		case "STAGED", "WRITTEN", "VERIFIED":
 			if c.Spanned { // a disc holds a whole package
-				spanned = c.Name
+				spanned = append(spanned, c.Name)
 				continue
 			}
 			discs = append(discs, &BurnDisc{ChunkID: c.ID, Status: "PENDING"})
 		}
 	}
-	if len(discs) == 0 && spanned != "" {
-		return nil, refusalSpannedBurn(spanned)
+	if len(discs) == 0 && len(spanned) > 0 {
+		return nil, refusalSpannedBurn(spanned...)
 	}
 	if len(discs) == 0 {
 		return nil, fmt.Errorf("no burnable %s packages (STAGED/WRITTEN/VERIFIED, not already queued) found", mediaKind)
@@ -138,16 +138,16 @@ func (a *App) CreateBurnQueue(collectionID int, mediaKind, name string) (*BurnQu
 	return q, nil
 }
 
-// spannedLeftOut is how many packages of a media kind a new burn queue leaves out
+// spannedLeftOut names the packages of a media kind that a new burn queue leaves out
 // because they are split into parts.
-func (a *App) spannedLeftOut(collectionID int, mediaKind string) int {
-	n := 0
+func (a *App) spannedLeftOut(collectionID int, mediaKind string) []string {
+	var names []string
 	for _, c := range a.Store.Chunks(collectionID) {
 		if c.Spanned && c.MediaKind == strings.TrimSpace(mediaKind) && (c.Status == "STAGED" || c.Status == "WRITTEN" || c.Status == "VERIFIED") {
-			n++
+			names = append(names, c.Name)
 		}
 	}
-	return n
+	return names
 }
 
 // moveManifestAside moves the plaintext manifest out of a folder being burned,
@@ -238,6 +238,15 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		return nil, fmt.Errorf("no PENDING discs left in %q%s", q.Name, waiting)
 	}
 	set := func(st, detail string) { a.Store.setBurnDisc(disc, st, detail) }
+	if c := a.Store.Chunk(disc.ChunkID); c != nil && c.Spanned { // queued by an earlier version
+		err := refusalSpannedBurn(c.Name)
+		st := "FAILED"
+		if disc.Detail == burnAgainDetail && disc.BurnedAt != nil {
+			st = discUnread // the disc burned before can still be checked
+		}
+		set(st, "nothing was burned: "+err.Error())
+		return nil, err
+	}
 	// A burn time from an earlier try at this disc says nothing about this one, except
 	// which disc the person gave up.
 	a.Store.mu.Lock()
@@ -258,11 +267,6 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		return nil, err
 	}
 	defer releasePackage()
-	if c.Spanned { // queued by an earlier version
-		err := refusalSpannedBurn(c.Name)
-		set("FAILED", "nothing was burned: "+err.Error())
-		return nil, err
-	}
 	// The same gate as a write: the package's last build succeeded and its payload
 	// and sidecars are in staging, unchanged.
 	err = a.stagedEmptyRefusal(c)
@@ -621,6 +625,9 @@ func (a *App) ResetBurnQueue(id int) (int, error) {
 	for _, d := range q.Discs {
 		// A disc that could not be read, or may only have been read too soon, is not
 		// burned again unless that is asked for.
+		if c := a.Store.Chunk(d.ChunkID); c != nil && c.Spanned {
+			continue // it would only be refused again
+		}
 		if d.Status == "FAILED" && !readFailed(d) && !checkableFailure(d) {
 			d.Status, d.Detail = "PENDING", "retry after reset"
 			n++
