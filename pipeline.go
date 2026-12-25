@@ -803,9 +803,9 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 		progress(float64(d)/float64(total), progStats(0, 0, int64(d), int64(total), "hashing source files"))
 	}, func(p, sha, b3 string, size int64, mtime time.Time) {
 		if rel, e := filepath.Rel(root, p); e == nil {
-			f := a.sourceFile(reg, cfg, p, rel, File{CollectionID: collectionID, FolderID: folder.ID,
+			f, metaRead := sourceFile(reg, cfg, p, rel, File{CollectionID: collectionID, FolderID: folder.ID,
 				SizeBytes: size, Hash: sha, Blake3: b3, ModTime: mtime}, true)
-			if _, err := a.Store.UpsertFileErr(f); err != nil {
+			if _, err := a.Store.UpsertScannedFile(f, metaRead); err != nil {
 				recordMu.Lock()
 				if recordErr == nil {
 					recordErr = err
@@ -831,14 +831,16 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 // field that comes from the file is set here. The role comes from the extension.
 // With readMeta, the capture date and camera serial are read from the file: EXIF
 // for images (one read of up to 1 MiB from the start), ffprobe for audio and
-// video when available. Both are best-effort and empty on failure.
-func (a *App) sourceFile(reg map[string]FormatEntry, cfg Config, path, rel string, f File, readMeta bool) File {
+// video when available. Both are best-effort and empty on failure; the bool is
+// true when they were read, so that what was found (or not) is what the file has.
+func sourceFile(reg map[string]FormatEntry, cfg Config, path, rel string, f File, readMeta bool) (File, bool) {
 	f.RelPath, f.HashAlg = filepath.ToSlash(rel), "SHA256"
 	f.Role, _ = classifyRole(reg, rel)
+	read := false
 	if readMeta {
-		f.ShotAt, f.CameraSerial = a.extractMediaMeta(path, f.Role, cfg)
+		f.ShotAt, f.CameraSerial, read = readMediaMeta(path, cfg)
 	}
-	return f
+	return f, read
 }
 
 // scanFaultHook is a test-only fault-injection seam (nil in production): when set,

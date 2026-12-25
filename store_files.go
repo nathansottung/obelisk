@@ -360,9 +360,11 @@ func (s *Store) ExtTally(collectionID int) (*extTally, error) {
 // mergeFileUpsert applies an upsert of f onto the stored record e: content that
 // changed moves the outgoing version into e.Versions (capped by keep, 0 =
 // unlimited). The capture date and camera serial are those of the new content;
-// for the same content they, and the role, change only when supplied. EventID is
-// never touched: membership is the operator's, not the scanner's, to change.
-func mergeFileUpsert(e *File, f File, now time.Time, keep int) {
+// for the same content they change only when supplied, or when metaRead says f's
+// were read from the file, so that none found clears them. The role changes only
+// when supplied. EventID is never touched: membership is the operator's, not the
+// scanner's, to change.
+func mergeFileUpsert(e *File, f File, now time.Time, keep int, metaRead bool) {
 	if e.FirstSeen.IsZero() { // backfill legacy rows so history has a start date
 		e.FirstSeen = now
 	}
@@ -392,13 +394,13 @@ func mergeFileUpsert(e *File, f File, now time.Time, keep int) {
 	if !f.ModTime.IsZero() {
 		e.ModTime = f.ModTime
 	}
-	if !f.ShotAt.IsZero() {
+	if !f.ShotAt.IsZero() || metaRead {
 		e.ShotAt = f.ShotAt
 	}
 	if f.Role != "" {
 		e.Role = f.Role
 	}
-	if f.CameraSerial != "" {
+	if f.CameraSerial != "" || metaRead {
 		e.CameraSerial = f.CameraSerial
 	}
 }
@@ -419,6 +421,13 @@ func (s *Store) UpsertFile(f File) *File {
 // UpsertFileErr replaces the prior entry for (collection, folder, rel_path), or
 // adds one, and returns a copy of the stored record.
 func (s *Store) UpsertFileErr(f File) (*File, error) {
+	return s.UpsertScannedFile(f, false)
+}
+
+// UpsertScannedFile is UpsertFileErr for a file just read from its source.
+// metaRead says f's capture date and camera serial were read from it, so an
+// empty one replaces a stored value.
+func (s *Store) UpsertScannedFile(f File, metaRead bool) (*File, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.heldLocked(); err != nil {
@@ -433,7 +442,7 @@ func (s *Store) UpsertFileErr(f File) (*File, error) {
 		}
 		if e != nil {
 			before := cloneFile(e)
-			mergeFileUpsert(e, f, now, s.versionsRetained)
+			mergeFileUpsert(e, f, now, s.versionsRetained, metaRead)
 			if reflect.DeepEqual(before, e) { // a rescan of an unchanged file writes nothing
 				return s.handOut(e), nil
 			}
@@ -461,7 +470,7 @@ func (s *Store) UpsertFileErr(f File) (*File, error) {
 	key := fileKey(f.CollectionID, f.FolderID, f.RelPath)
 	s.changedLocked()                  // a file change is a catalog change: EndBatch and FlushPending write it
 	if e := s.fileIdx[key]; e != nil { // O(1) replace of a prior entry
-		mergeFileUpsert(e, f, now, s.versionsRetained)
+		mergeFileUpsert(e, f, now, s.versionsRetained, metaRead)
 		return s.handOut(cloneFile(e)), nil
 	}
 	nf := f
