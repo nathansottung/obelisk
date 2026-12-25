@@ -40,11 +40,12 @@ type BurnQueue struct {
 	Discs     []*BurnDisc `json:"discs"`
 }
 
-// isOpen reports whether the queue still has work — any disc not yet DONE.
+// isOpen reports whether the queue still has work — any disc not yet DONE. A
+// package split into parts is never burned, so its disc is not work.
 // Chunks in open queues are excluded when gathering a new queue.
-func (q *BurnQueue) isOpen() bool {
+func (q *BurnQueue) isOpen(split map[int]bool) bool {
 	for _, d := range q.Discs {
-		if d.Status != "DONE" {
+		if d.Status != "DONE" && !split[d.ChunkID] {
 			return true
 		}
 	}
@@ -87,9 +88,14 @@ func (s *Store) UpdateBurnQueue(q *BurnQueue) { s.mu.Lock(); defer s.mu.Unlock()
 func (s *Store) ChunksInOpenBurnQueues() map[int]bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m := map[int]bool{}
+	m, split := map[int]bool{}, map[int]bool{}
+	for _, c := range s.c.Chunks {
+		if c.Spanned {
+			split[c.ID] = true
+		}
+	}
 	for _, q := range s.c.BurnQueues {
-		if !q.isOpen() {
+		if !q.isOpen(split) {
 			continue
 		}
 		for _, d := range q.Discs {

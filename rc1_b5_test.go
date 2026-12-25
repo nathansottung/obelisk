@@ -122,6 +122,10 @@ globalThis.__fetch=async(u,o)=>{
   let go;dlg=(x,f)=>{go=f};
   await burnQueueDlg();await go();
   ck(__toasts.some(t=>t.text.includes('SPAN-A')&&t.text.includes('split into parts')&&!t.text.includes('larger disc size')),'the toast names what was left out: '+JSON.stringify(__toasts.slice(-2)));
+  const segs=st=>[{index:1,status:st},{index:2,status:'PENDING',par2:true}];
+  for(const st of ['STAGED','WRITTEN','VERIFIED'])ck(actions({id:9,name:'S',spanned:true,staged_dir:'x',status:st,segments:segs('PENDING'),copies:[]}).includes('spanWriteDlg'),'parts still to write can be written, status '+st);
+  ck(!actions({id:9,name:'S',spanned:true,staged_dir:'x',status:'VERIFIED',segments:[{index:1,status:'VERIFIED'}],copies:[]}).includes('spanWriteDlg'),'nothing left to write, no button');
+  for(const st of ['PLANNED','BUILDING','FAILED'])ck(!actions({id:9,name:'S',spanned:true,staged_dir:'x',status:st,segments:segs('PENDING'),copies:[]}).includes('spanWriteDlg'),'not built, no button: '+st);
   note='';location.hash='#settings';await vSettings();
   ck(!__el('#view').innerHTML.includes('id="burnnote"'),'no note, no box');
   await startSetup(true);_setup.step=3;_setup.backup_targets=['optical'];renderSetup();
@@ -335,6 +339,29 @@ func TestB5SpannedDiscFromAnOlderQueue(t *testing.T) {
 	}
 	if _, dv := view(); dv.Status != discUnread || !dv.CanCheck || dv.BurnedAt == nil || !dv.BurnedAt.Equal(at) {
 		t.Errorf("the earlier burn was lost: %+v", dv)
+	}
+}
+
+// A split disc, whatever its state, does not hold its queue's other packages back
+// from a new queue.
+func TestB5SpannedDiscDoesNotHoldAQueueOpen(t *testing.T) {
+	app := newSetupApp(t)
+	split := app.Store.AddChunk(Chunk{Name: "SPAN", Status: "STAGED", MediaKind: "BD-R25", Spanned: true})
+	whole := app.Store.AddChunk(Chunk{Name: "WHOLE", Status: "STAGED", MediaKind: "BD-R25"})
+	for _, st := range []string{"FAILED", "PENDING", discUnread} {
+		q := app.Store.AddBurnQueue(BurnQueue{Name: "old", MediaKind: "BD-R25", Discs: []*BurnDisc{
+			{ChunkID: split.ID, Status: st}, {ChunkID: whole.ID, Status: "DONE"}}})
+		if app.Store.ChunksInOpenBurnQueues()[whole.ID] {
+			t.Errorf("a split disc that is %s holds the queue open", st)
+		}
+		q.Discs[1].Status = "PENDING"
+		if !app.Store.ChunksInOpenBurnQueues()[whole.ID] {
+			t.Errorf("an ordinary disc still to burn must hold the queue open (split disc %s)", st)
+		}
+		q.Discs[1].Status = "DONE"
+	}
+	if q, err := app.CreateBurnQueue(0, "BD-R25", ""); err != nil || len(q.Discs) != 1 {
+		t.Errorf("a second disc of the ordinary package: %v %v", q, err)
 	}
 }
 
