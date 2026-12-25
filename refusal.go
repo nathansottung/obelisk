@@ -56,6 +56,11 @@ func refusalCannotPlan(drive, reason string) error {
 		fmt.Errorf("cannot plan for %s: %s; choose another medium or a custom size", drive, reason))
 }
 
+func refusalSpannedBurn(name string) error {
+	return refusal("This package can't be burned to a disc yet.", "It is one file split into parts, and a burn would not count as a copy.", "Choose a larger disc size, or write it to a drive.",
+		fmt.Errorf("package %s is one file split into parts and can't be burned yet; choose a larger disc size or write it to a drive", name))
+}
+
 func refusalVolumeExists(label string) error {
 	label = strings.TrimSpace(label)
 	return refusal("A volume with that name already exists.", "Two volumes cannot share a name.", "Choose it from the list, or use another name.",

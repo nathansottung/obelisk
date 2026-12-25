@@ -304,11 +304,11 @@ Blu-ray writer's letter.
   **Advanced**, and find **Discs — burning & repair**. In **Disc-burning command**
   enter this on one line, with `Y:` changed to your writer's letter and the path
   changed if ImgBurn is somewhere else (**Use the suggested command** fills in the
-  same line with `E:`). The `/FILESYSTEM` and `/UDFREVISION` options have not been tried
-  on a real disc yet: write down anything ImgBurn says about them:
+  same line with `E:`). The `/FILESYSTEM`, `/UDFREVISION` and `/ROOTFOLDER` options have
+  not been tried on a real disc yet: write down anything ImgBurn says about them:
 
   ```
-  "C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST Y: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" /FILESYSTEM "UDF" /UDFREVISION "2.50" /START /CLOSESUCCESS /NOIMAGEDETAILS
+  "C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST Y: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" /FILESYSTEM "UDF" /UDFREVISION "2.50" /ROOTFOLDER YES /START /CLOSESUCCESS /NOIMAGEDETAILS
   ```
 
   In **Folder to re-read a burned disc from (optional)** type `Y:\`. Click **Save
@@ -625,7 +625,7 @@ instructions are in `RESTORE_RUNBOOK.md` (in the folder you unzipped) and in
 
 ## 13. A big disc (over 20 GB)
 
-This step puts one file of about 21 GB on a BD-R 25, to show that a file far over 4 GB
+This step puts one file of about 20 GB on a BD-R 25, to show that a file far over 4 GB
 burns, reads and restores on Windows. Use a second blank BD-R. It needs about 75 GB free
 on `C:` (the test file, the staged package and the restored copy) and takes a long time.
 
@@ -635,11 +635,11 @@ on `C:` (the test file, the staged package and the restored copy) and takes a lo
 
   ```powershell
   New-Item -ItemType Directory -Force -Path C:\ObeliskTest\big | Out-Null
-  $r = New-Object System.Random; $b = New-Object byte[] 64MB; $f = [System.IO.File]::Create('C:\ObeliskTest\big\big.bin'); 1..320 | ForEach-Object { $r.NextBytes($b); $f.Write($b, 0, $b.Length) }; $f.Close()
+  $r = New-Object System.Random; $b = New-Object byte[] 64MB; $f = [System.IO.File]::Create('C:\ObeliskTest\big\big.bin'); try { 1..300 | ForEach-Object { $r.NextBytes($b); $f.Write($b, 0, $b.Length) } } finally { $f.Close() }
   (Get-FileHash C:\ObeliskTest\big\big.bin -Algorithm SHA256).Hash | Set-Content C:\ObeliskTest\big-hash.txt
   ```
 
-- **Expect:** No red text. `big.bin` is 21,474,836,480 bytes.
+- **Expect:** No red text. `big.bin` is 20,132,659,200 bytes.
 - **Unexpected looks like:** An error about disk space.
 - [ ] Pass  - [ ] Fail
 - Notes: ______________________________________________
@@ -648,7 +648,7 @@ on `C:` (the test file, the staged package and the restored copy) and takes a lo
 
 - **Do:** As in steps 3.2 to 5.1, with an archive named `Big Test`, the folder
   `C:\ObeliskTest\big`, and **Blu-ray 25 GB**.
-- **Expect:** One package of about 21 GB, ending **STAGED**.
+- **Expect:** One package of about 20 GB, not split into parts, ending **STAGED**.
 - **Unexpected looks like:** More than one package, or **FAILED**.
 - [ ] Pass  - [ ] Fail
 - Notes: ______________________________________________
@@ -681,6 +681,9 @@ on `C:` (the test file, the staged package and the restored copy) and takes a lo
 - **Unexpected looks like:** A failed job, or `False`.
 - [ ] Pass  - [ ] Fail
 - Notes: ______________________________________________
+
+Once step 13 passes, you can remove `C:\ObeliskTest\big` and `C:\ObeliskTest\big-restored`
+to free the space.
 
 ## After the test
 

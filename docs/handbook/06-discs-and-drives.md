@@ -27,10 +27,10 @@ Obelisk uses a separate burning program on your computer to actually write discs
    On Windows the suggestion is **ImgBurn**:
 
    ```
-   "C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST E: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" /FILESYSTEM "UDF" /UDFREVISION "2.50" /START /CLOSESUCCESS /NOIMAGEDETAILS
+   "C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST E: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" /FILESYSTEM "UDF" /UDFREVISION "2.50" /ROOTFOLDER YES /START /CLOSESUCCESS /NOIMAGEDETAILS
    ```
 
-   The ImgBurn file system options (`/FILESYSTEM "UDF" /UDFREVISION "2.50"`) have not been tried on a real disc yet.
+   The ImgBurn file system options (`/FILESYSTEM "UDF" /UDFREVISION "2.50" /ROOTFOLDER YES`) have not been tried on a real disc yet.
 
    Elsewhere it is **xorriso** (install it with `apt install xorriso` on Linux or `brew install xorriso` on macOS):
 
@@ -38,7 +38,7 @@ Obelisk uses a separate burning program on your computer to actually write discs
    xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -joliet on -map "{SRC}" / -commit
    ```
 
-   `{SRC}` is the package's staged folder, and `{LABEL}` is the disc label: the package name, or a shorter one (A-Z, 0-9 and `_`) when the name is over 32 characters or not plain ASCII. The Burn tab shows it where it differs from the package name. Windows may show only its first 16 characters on a disc burned with xorriso (Joliet); files on the disc keep their full names. Obelisk fills both in for each disc.
+   `{SRC}` is the package's staged folder, and `{LABEL}` is the disc label: the package name, or a shorter one (A-Z, 0-9 and `_`) when the name is over 32 characters or not plain ASCII. The Burn tab shows it where it differs from the package name. Windows may show only its first 16 characters on a disc burned with xorriso (Joliet); files on the disc keep their full names, up to 64 characters. Obelisk fills both in for each disc.
 
    Other burners work too, such as **growisofs** on Linux. The burn command just needs to write the `{SRC}` folder to the disc and return success (exit code 0).
 

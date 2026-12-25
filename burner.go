@@ -110,14 +110,22 @@ func (a *App) CreateBurnQueue(collectionID int, mediaKind, name string) (*BurnQu
 	}
 	inOpen := a.Store.ChunksInOpenBurnQueues()
 	var discs []*BurnDisc
+	spanned := ""
 	for _, c := range a.Store.Chunks(collectionID) {
 		if c.MediaKind != mediaKind || inOpen[c.ID] {
 			continue
 		}
 		switch c.Status {
 		case "STAGED", "WRITTEN", "VERIFIED":
+			if c.Spanned { // a disc holds a whole package
+				spanned = c.Name
+				continue
+			}
 			discs = append(discs, &BurnDisc{ChunkID: c.ID, Status: "PENDING"})
 		}
+	}
+	if len(discs) == 0 && spanned != "" {
+		return nil, refusalSpannedBurn(spanned)
 	}
 	if len(discs) == 0 {
 		return nil, fmt.Errorf("no burnable %s packages (STAGED/WRITTEN/VERIFIED, not already queued) found", mediaKind)
@@ -128,6 +136,18 @@ func (a *App) CreateBurnQueue(collectionID int, mediaKind, name string) (*BurnQu
 	q := a.Store.AddBurnQueue(BurnQueue{Name: name, MediaKind: mediaKind, Discs: discs})
 	a.Store.Log("burnqueue", fmt.Sprintf("%s: %d disc(s) of %s", q.Name, len(discs), mediaKind))
 	return q, nil
+}
+
+// spannedLeftOut is how many packages of a media kind a new burn queue leaves out
+// because they are split into parts.
+func (a *App) spannedLeftOut(collectionID int, mediaKind string) int {
+	n := 0
+	for _, c := range a.Store.Chunks(collectionID) {
+		if c.Spanned && c.MediaKind == strings.TrimSpace(mediaKind) && (c.Status == "STAGED" || c.Status == "WRITTEN" || c.Status == "VERIFIED") {
+			n++
+		}
+	}
+	return n
 }
 
 // moveManifestAside moves the plaintext manifest out of a folder being burned,
@@ -238,6 +258,11 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		return nil, err
 	}
 	defer releasePackage()
+	if c.Spanned { // queued by an earlier version
+		err := refusalSpannedBurn(c.Name)
+		set("FAILED", "nothing was burned: "+err.Error())
+		return nil, err
+	}
 	// The same gate as a write: the package's last build succeeded and its payload
 	// and sidecars are in staging, unchanged.
 	err = a.stagedEmptyRefusal(c)

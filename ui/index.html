@@ -3192,7 +3192,7 @@ async function burnQueueDlg(){
   async()=>{if(!ask3({what:'A burn queue will be created.',why:'It gathers every eligible package of the chosen media kind.',todo:'Press OK to go on, or Cancel to stop.'}))return;
     const r=await api('POST','/api/burnqueues',{collection_id:parseInt($('#d1').value)||0,
       media_kind:$('#d2').value,name:$('#d3').value.trim()});
-    toast(`Queue “${r.name}” created — ${(r.discs||[]).length} disc(s)`);vBurn()});
+    toast(`Queue “${r.name}” created — ${(r.discs||[]).length} disc(s)`+(r.left_out?`. Left out ${r.left_out} package(s) split into parts, which can't be burned yet: choose a larger disc size, or write them to a drive.`:''),r.left_out?'long':undefined);vBurn()});
 }
 /* A disc can be given a volume of its own, an existing one or a new one made only once the burn
    is done. Without one it is recorded on "(unregistered)" and counts with the other such discs. */
@@ -4861,7 +4861,7 @@ async function vSettings(){
       <div class="help" style="margin-top:2px">${wants('optical')?'You chose Blu-ray/DVD as a backup target — configure your burner here.':'You didn\'t pick discs in setup; fill this in only if you write to Blu-ray/DVD. Tape and drive users can ignore it.'}</div>
       <label style="margin-top:8px">Disc-burning command</label>
       <input id="bc" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_command||'')}" placeholder="${esc(burnSuggestion)}">
-      <div class="help">The command Obelisk runs to burn a disc. <span class="mono dim">{SRC}</span> is the folder to burn and <span class="mono dim">{LABEL}</span> is a short disc label made from the package name. The suggested command for the computer Obelisk runs on uses <b>${burnSuggestion.includes('ImgBurn')?'ImgBurn':'xorriso'}</b>; set your own drive in it. <button class="btn ghost" style="font-size:10px;padding:1px 7px" data-cmd="${esc(burnSuggestion)}" onclick="document.getElementById('bc').value=this.dataset.cmd">Use the suggested command</button></div>
+      <div class="help">The command Obelisk runs to burn a disc. <span class="mono dim">{SRC}</span> is the folder to burn and <span class="mono dim">{LABEL}</span> is a short disc label made from the package name. The suggested command for the computer Obelisk runs on uses <b>${burnSuggestion.includes('ImgBurn')?'ImgBurn':'xorriso'}</b>. ${burnSuggestion.includes('ImgBurn')?'E: is only an example: change it to your disc burner\'s letter.':'Set your own drive in it.'} <button class="btn ghost" style="font-size:10px;padding:1px 7px" data-cmd="${esc(burnSuggestion)}" onclick="document.getElementById('bc').value=this.dataset.cmd">Use the suggested command</button></div>
       ${burnNote?`<div class="help" id="burnnote" style="color:var(--warn)">${esc(burnNote)}</div>`:''}
       <label style="margin-top:8px">Folder to re-read a burned disc from (optional)</label>
       <input id="bv" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_verify_mount||'')}" placeholder="E:\\ or /mnt/optical">${browseBtn('bv')}

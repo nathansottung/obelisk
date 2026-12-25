@@ -53,7 +53,7 @@ Fixed on main by #142, after this build: the suggested command turns Joliet on, 
 *Until fixed:* add `-joliet on` before `-map`. Discs already burned can be read with their real names on Linux.
 
 **8. Long package names stop xorriso.**
-Fixed on main by #142, after this build: a package name over 32 characters, or not plain ASCII, gets a shorter disc label, which the Burn tab shows. Files on the disc keep their full names. Windows may show only the first 16 characters of a label on a disc burned with xorriso.
+Fixed on main by #142, after this build: a package name over 32 characters, or not plain ASCII, gets a shorter disc label, which the Burn tab shows. Files on the disc keep their full names, up to 64 characters. Windows may show only the first 16 characters of a label on a disc burned with xorriso.
 *In v0.9.2-beta.1:* a disc label may have at most 32 characters. A longer package name makes the burn fail before it starts.
 *Until fixed:* use a short archive name.
 
@@ -61,6 +61,10 @@ Fixed on main by #142, after this build: a package name over 32 characters, or n
 A full Blu-ray holds one file far larger than 4 GB. On main (#142, after this build) the suggested ImgBurn command chooses UDF, which allows this, but it has not been tried on a real disc, so this stays open. A command you saved is not changed.
 *In v0.9.2-beta.1:* the suggested ImgBurn command does not choose a disc format that allows this, and ImgBurn may stop and ask.
 *Until proven:* watch the first burn, and choose UDF if ImgBurn asks.
+
+**A package split into parts can't be burned.** A file too big for one disc is split into parts, and only a write to drives or tapes handles that. On main (#142, after this build) Obelisk leaves such a package out of a burn queue and says so.
+*In v0.9.2-beta.1:* the burn can end as verified, but the disc's `RESTORE.txt` does not match its files and it counts for nothing.
+*Until fixed:* choose a larger disc size, or write the package to a drive.
 
 ### Messages and searches that mislead
 

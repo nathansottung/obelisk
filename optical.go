@@ -38,7 +38,9 @@ const xorrisoBurnCommand = `xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_
 // NOT YET TRIED ON A REAL DISC; change it here if a real burn says otherwise.
 const imgburnFileSystem = `/FILESYSTEM "UDF" /UDFREVISION "2.50"`
 
-const imgburnBurnCommand = `"C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST E: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" ` + imgburnFileSystem + ` /START /CLOSESUCCESS /NOIMAGEDETAILS`
+// /ROOTFOLDER YES answers ImgBurn's "Root Folder" question, so the folder's contents
+// are at the top of the disc, as with xorriso. Not yet tried on a real disc either.
+const imgburnBurnCommand = `"C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST E: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" ` + imgburnFileSystem + ` /ROOTFOLDER YES /START /CLOSESUCCESS /NOIMAGEDETAILS`
 
 // defaultBurnCommand is the default away from Windows.
 const defaultBurnCommand = xorrisoBurnCommand
@@ -62,27 +64,53 @@ func burnCommandNote(cmd string) string {
 	if err != nil {
 		return ""
 	}
-	has := func(match func(i int) bool) bool {
+	// value is the word after the last use of an option (the last one wins), and
+	// whether it was given.
+	value := func(is func(string) bool) (v string, given bool) {
 		for i := 1; i < len(args); i++ {
-			if match(i) {
-				return true
+			if is(args[i]) && i+1 < len(args) {
+				v, given = args[i+1], true
 			}
 		}
-		return false
+		return v, given
+	}
+	named := func(name string) func(string) bool {
+		return func(a string) bool { return strings.EqualFold(a, name) }
+	}
+	xorrisoCommand := func(name string) func(string) bool {
+		return func(a string) bool {
+			return strings.HasPrefix(a, "-") && strings.EqualFold(strings.TrimLeft(a, "-"), name)
+		}
 	}
 	switch burnPrograms[strings.TrimSuffix(strings.ToLower(burnProgramName(args[0])), ".exe")] {
 	case burnStyleXorriso:
-		if !has(func(i int) bool {
-			return strings.TrimLeft(args[i], "-") == "joliet" && i+1 < len(args) && strings.EqualFold(args[i+1], "on")
-		}) {
-			return "Your burn command does not turn on Joliet, so Windows may show changed file names on the discs. Add -joliet on before -map, or use the suggested command in Settings."
+		if _, cdrecord := value(xorrisoCommand("as")); cdrecord { // no -map to add it before
+			return ""
+		}
+		if v, _ := value(xorrisoCommand("joliet")); !strings.EqualFold(v, "on") {
+			use := "use the suggested command in Settings"
+			if burnGOOS == "windows" {
+				use = "switch to ImgBurn, a different program, with the suggested command in Settings"
+			}
+			return "Your burn command does not turn on Joliet, so Windows may show changed file names on the discs. Add -joliet on before -map, or " + use + "."
 		}
 	case burnStyleImgBurn:
-		if !has(func(i int) bool { return strings.EqualFold(args[i], "/FILESYSTEM") }) {
-			return "Your burn command does not choose a file system, so ImgBurn may stop and ask when a file is over 4 GB. Use the suggested command in Settings, with your drive letter."
+		if v, _ := value(named("/FILESYSTEM")); !strings.Contains(strings.ToUpper(v), "UDF") {
+			return "Your burn command does not choose UDF, so ImgBurn may stop and ask when a file is over 4 GB. Use the suggested command in Settings, with your drive letter."
+		}
+		if v, _ := value(named("/ROOTFOLDER")); !strings.EqualFold(v, "YES") {
+			return "Your burn command does not answer ImgBurn's Root Folder question, so it may stop and ask. Use the suggested command in Settings, with your drive letter."
 		}
 	}
 	return ""
+}
+
+// xorrisoAdds is what External tools says xorriso is for.
+func xorrisoAdds() string {
+	if burnGOOS == "windows" {
+		return "Burns Blu-ray/DVD discs. A free burner; on Windows the suggested one is ImgBurn."
+	}
+	return "Burns Blu-ray/DVD discs — the free default burner."
 }
 
 // dvdisasterAugmentHint documents the ALTERNATIVE manual flow: augment an ISO with
