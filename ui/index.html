@@ -1803,7 +1803,9 @@ const SETUP_Q5=[
 async function startSetup(fromSettings,cfg){
   // When re-run (no cfg handed in), prefill from the saved answers so the wizard
   // reflects the current configuration rather than blank defaults.
-  if(!cfg){try{const c=await api('GET','/api/config');cfg=(c&&c.config)||{};}catch(e){cfg={};}}
+  let c=null;try{c=await api('GET','/api/config');}catch(e){}
+  if(!cfg)cfg=(c&&c.config)||{};
+  if(c&&c.optical_requirement)SETUP_REQ.optical=c.optical_requirement;
   // A fresh first run opens on a "start fresh or restore" chooser (step 0); re-running
   // from Settings jumps straight to the questions (restore lives in Settings there).
   _setup={step:fromSettings?1:0,fromSettings:!!fromSettings,

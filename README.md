@@ -1427,7 +1427,7 @@ xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -joliet on -map "{SRC
 # Linux — growisofs (UDF, label from {LABEL})
 growisofs -Z /dev/sr0 -R -J -udf -V "{LABEL}" "{SRC}"
 ```
-`{SRC}` = the package's staged folder. `{LABEL}` is a short disc label made from the package name (at most 16 of A-Z, 0-9 and `_`, the number Windows shows); files on the disc keep their full names. The ImgBurn file system options (`/FILESYSTEM "UDF" /UDFREVISION "2.50"`) have not been tried on a real disc yet.
+`{SRC}` = the package's staged folder. `{LABEL}` is the disc label: the package name, or a shorter one (A-Z, 0-9 and `_`) when the name is over 32 characters or not plain ASCII. The Burn tab shows it where it differs from the package name. Windows may show only its first 16 characters on a disc burned with xorriso (Joliet); files on the disc keep their full names. The ImgBurn file system options (`/FILESYSTEM "UDF" /UDFREVISION "2.50"`) have not been tried on a real disc yet.
 Enter the
 command on one line, with `/DEST` set to your burner's drive letter; each
 burner accepts only its options for burning a disc. If a

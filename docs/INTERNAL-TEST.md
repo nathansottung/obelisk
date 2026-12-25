@@ -656,10 +656,10 @@ on `C:` (the test file, the staged package and the restored copy) and takes a lo
 ### 13.3 Burn and check
 
 - **Do:** Put the blank BD-R in the writer. Make a burn queue for **Big Test** as in step
-  7.2 and burn it as in step 7.3, with **Label** `TEST-BD-2`. Write down the disc label the
-  window shows.
+  7.2 and burn it as in step 7.3, with **Label** `TEST-BD-2`. The disc label is the package name
+  unless the **Burn** tab shows another.
 - **Expect:** ImgBurn burns without asking anything about file size or file system. The
-  square turns green. In File Explorer the disc shows that disc label, and the file names
+  square turns green. In File Explorer the disc is named with the disc label (Windows may show only its start), and the file names
   are the full ones, as in `RESTORE.txt`.
 - **Unexpected looks like:** ImgBurn stops with a question or an error: write down its
   exact words. Shortened names. A red square.

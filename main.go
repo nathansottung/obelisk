@@ -405,6 +405,8 @@ func configResponse(cfg Config, keystoreStatus map[string]any) map[string]any {
 		"keystore_status": keystoreStatus,
 		"burn_suggestion": suggestedBurnCommand(),
 		"burn_note":       burnCommandNote(cfg.BurnCommand),
+		// The disc burner to install depends on this computer, not the page's.
+		"optical_requirement": requirementFor(TargetOptical),
 	}
 }
 

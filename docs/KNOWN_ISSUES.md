@@ -53,7 +53,7 @@ Fixed on main by #TBD, after this build: the suggested command turns Joliet on, 
 *Until fixed:* add `-joliet on` before `-map`. Discs already burned can be read with their real names on Linux.
 
 **8. Long package names stop xorriso.**
-Fixed on main by #TBD, after this build: the disc gets a short label made from the package name, which the Burn tab shows. Files on the disc keep their full names.
+Fixed on main by #TBD, after this build: a package name over 32 characters, or not plain ASCII, gets a shorter disc label, which the Burn tab shows. Files on the disc keep their full names. Windows may show only the first 16 characters of a label on a disc burned with xorriso.
 *In v0.9.2-beta.1:* a disc label may have at most 32 characters. A longer package name makes the burn fail before it starts.
 *Until fixed:* use a short archive name.
 

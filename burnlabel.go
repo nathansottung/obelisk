@@ -7,20 +7,22 @@ import (
 	"strings"
 )
 
-// discLabelMax is how much of a label Windows shows: a Joliet volume name holds
-// 16 characters, though other disc file systems allow 32.
-const discLabelMax = 16
+// discLabelMax is the longest label xorriso takes.
+const discLabelMax = 32
 
-var validDiscLabel = regexp.MustCompile(`^[A-Z0-9_]{1,16}$`).MatchString
+// plainLabel is a name both burners take as it is: up to 32 printable ASCII
+// characters. UDF and Joliet hold fewer of anything else.
+var plainLabel = regexp.MustCompile(`^[ -~]{1,32}$`).MatchString
 var notLabelChars = regexp.MustCompile(`[^A-Z0-9]+`)
 
-// discLabel is the disc label of a package: at most 16 of A-Z, 0-9 and _, the
-// same every time. A name that already is one stays. Any other is a readable
-// start, the package number, and a short hash of the whole name, so long names
-// that begin alike still get different labels. Files on the disc keep their
-// full names.
+// discLabel is the disc label of a package, the same every time. A name of up to
+// 32 printable ASCII characters is used as it is. Any other becomes a readable
+// start, the package number and a short hash of the whole name (A-Z, 0-9 and _),
+// so long names that begin alike still get different labels. Files on the disc
+// keep their full names. Windows may show only the first 16 characters of a
+// label on a Joliet disc; the Burn page shows the whole label.
 func discLabel(name string) string {
-	if validDiscLabel(name) {
+	if plainLabel(name) {
 		return name
 	}
 	hash := strings.ToUpper(sha256Hex([]byte(name))[:6])

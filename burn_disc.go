@@ -558,7 +558,8 @@ type BurnDiscView struct {
 	CanCheck bool   `json:"can_check"`
 	// VolumeID is the volume the burn's copy is on; 0 for none of its own.
 	VolumeID int `json:"volume_id,omitempty"`
-	// Label is the disc label a burn of this package is given (discLabel).
+	// Label is the disc label a burn of this package is given (discLabel), when it
+	// is not the package name.
 	Label string `json:"label,omitempty"`
 }
 
@@ -629,7 +630,9 @@ func (a *App) BurnQueueViews() []BurnQueueView {
 				}
 			}
 			if c := chunks[d.ChunkID]; c != nil {
-				dv.Label = discLabel(c.Name)
+				if l := discLabel(c.Name); l != c.Name {
+					dv.Label = l
+				}
 			}
 			dv.VolumeID = s.burnVolumeLocked(chunks[d.ChunkID], d)
 			v.Discs = append(v.Discs, dv)

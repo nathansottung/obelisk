@@ -38,7 +38,7 @@ Obelisk uses a separate burning program on your computer to actually write discs
    xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -joliet on -map "{SRC}" / -commit
    ```
 
-   `{SRC}` is the package's staged folder, and `{LABEL}` is a short disc label made from the package name (at most 16 of A-Z, 0-9 and `_`, the number Windows shows); files on the disc keep their full names. Obelisk fills both in for each disc.
+   `{SRC}` is the package's staged folder, and `{LABEL}` is the disc label: the package name, or a shorter one (A-Z, 0-9 and `_`) when the name is over 32 characters or not plain ASCII. The Burn tab shows it where it differs from the package name. Windows may show only its first 16 characters on a disc burned with xorriso (Joliet); files on the disc keep their full names. Obelisk fills both in for each disc.
 
    Other burners work too, such as **growisofs** on Linux. The burn command just needs to write the `{SRC}` folder to the disc and return success (exit code 0).
 
