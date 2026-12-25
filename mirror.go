@@ -230,6 +230,9 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no cataloged files to mirror (scan a folder into the archive first, or widen the folder selection)")
 	}
+	if err := a.refuseLinked(collectionID, files, folderPath); err != nil {
+		return nil, err
+	}
 	if err := dest.CheckFileSizes(fileSizes(files)); err != nil {
 		return nil, err
 	}

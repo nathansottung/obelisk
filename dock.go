@@ -693,6 +693,8 @@ func fileScanReason(kind string) string {
 	switch kind {
 	case "unsupported":
 		return "not a regular file"
+	case "link":
+		return "a link, not followed"
 	case "stat":
 		return "cannot be opened"
 	}

@@ -159,6 +159,7 @@ func (a *App) ReconcileCollection(collectionID int, scopePrefix string, progress
 		}
 	}
 	perFolder := map[string]int{}
+	links := map[int][]ScanProblem{} // by folder, as a scan reports them
 	for _, fo := range folders {
 		// Scoped rescan: skip a scanned root that can't intersect the prefix, and prune
 		// directories off the path to it — so a subfolder rescan stays cheap.
@@ -215,10 +216,16 @@ func (a *App) ReconcileCollection(collectionID int, scopePrefix string, progress
 	}, func(p, kind, msg string) {
 		mu.Lock()
 		noteUnread(p)
+		links[perFolder[p]] = append(links[perFolder[p]], ScanProblem{Path: p, Kind: kind, Err: msg})
 		mu.Unlock()
 	})
 	if recordErr != nil {
 		return nil, fmt.Errorf("the catalog could not record a rescanned file: %w", recordErr)
+	}
+	for _, fo := range folders {
+		if err := a.forgetLinkRecords(collectionID, fo.ID, fo.Path, links[fo.ID]); err != nil {
+			return nil, err
+		}
 	}
 	if err := a.Store.FlushPending(); err != nil { // not batched: its save is reported here
 		return nil, fmt.Errorf("the rescan finished but the catalog could not be saved, so it is NOT recorded: %w", err)

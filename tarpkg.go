@@ -77,7 +77,14 @@ func addTarFile(tw *tar.Writer, p, name string) error {
 	if err != nil {
 		return err
 	}
-	if !lst.Mode().IsRegular() {
+	mode, link, err := sourceEntry(p, lst)
+	if err != nil {
+		return err
+	}
+	if link {
+		return fmt.Errorf("%s is a link, and Obelisk does not follow links: rescan the folder, then plan again", name)
+	}
+	if !mode.IsRegular() {
 		return fmt.Errorf("%s is not a regular file", name)
 	}
 	f, err := os.Open(p)
@@ -89,7 +96,7 @@ func addTarFile(tw *tar.Writer, p, name string) error {
 	if err != nil {
 		return err
 	}
-	if !st.Mode().IsRegular() || !os.SameFile(lst, st) {
+	if !(st.Mode() &^ fs.ModeIrregular).IsRegular() || !os.SameFile(lst, st) {
 		return fmt.Errorf("%s is not a regular file, or was replaced while it was opened", name)
 	}
 	hdr := &tar.Header{

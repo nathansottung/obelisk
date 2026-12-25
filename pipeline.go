@@ -20,6 +20,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -734,7 +735,7 @@ func (a *App) syncKeystores() (KeySyncReport, error) {
 
 // ScanProblem is one file the scan could not catalog, kept instead of silently
 // dropped so the scan/job result can tell the operator exactly what was skipped and
-// why. Kind ∈ walk|stat|hash|unsupported: a WalkDir traversal error, a failed
+// why. Kind ∈ walk|stat|hash|unsupported|link: a WalkDir traversal error, a failed
 // os.Stat, a failed content hash (e.g. unreadable/locked), or a non-regular file.
 type ScanProblem struct {
 	Path string `json:"path"`
@@ -818,6 +819,9 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 	if recordErr != nil {
 		return int(scanned), problems, fmt.Errorf("the catalog could not record a scanned file: %w", recordErr)
 	}
+	if err := a.forgetLinkRecords(collectionID, folder.ID, root, problems); err != nil {
+		return int(scanned), problems, err
+	}
 	a.Store.Flush() // its error is the batch's: the caller's EndBatch reports the final write
 	a.Store.Log("scan", fmt.Sprintf("archive %d: %s (%d files, %d problems)", collectionID, root, scanned, len(problems)))
 	return int(scanned), problems, nil
@@ -868,12 +872,17 @@ func parallelHash(paths []string, progress func(done int), fn func(path, sha, b3
 					fault = scanFaultHook(p)
 				}
 				st, e := os.Stat(p)
+				mode, link, le := lstatSource(p) // links are named, never followed
 				switch {
 				case fault == "stat":
 					report(p, "stat", "injected stat failure")
+				case link:
+					report(p, "link", linkReason(p))
+				case le != nil:
+					report(p, "stat", le.Error())
 				case e != nil:
 					report(p, "stat", e.Error())
-				case !st.Mode().IsRegular():
+				case !mode.IsRegular():
 					report(p, "unsupported", "not a regular file ("+st.Mode().String()+")")
 				case fault == "hash":
 					report(p, "hash", "injected hash failure")
@@ -1011,6 +1020,14 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 			continue
 		}
 		byRoot[f.FolderID] = append(byRoot[f.FolderID], f)
+	}
+
+	toPack := slices.Clone(bigFiles) // before any package is made: none may be a link
+	for _, group := range byRoot {
+		toPack = append(toPack, group...)
+	}
+	if err := a.refuseLinked(collectionID, toPack, folders); err != nil {
+		return nil, err
 	}
 
 	namer := a.newPackageNamer(coll, planStem(coll.Name), "C")
@@ -1414,6 +1431,12 @@ func (a *App) BuildChunk(id int, progress func(float64, string), opts ...Package
 		return err
 	} else if len(files) == 0 {
 		return fmt.Errorf("package %s lists no files, so there is nothing to build. Nothing was changed", c.Name)
+	} else if err := refuseLinkedPackage(c.SrcRoot, files); err != nil {
+		if c.Status == "PLANNED" || c.Status == "FAILED" { // FAILED: its files can be planned again
+			c.Status, c.Error = "FAILED", storedErrorText(err.Error())
+			return errors.Join(err, a.Store.UpdateChunkErr(c))
+		}
+		return err
 	}
 	releaseStaging, err := a.Store.reserveOutputPath(cfg.StagingDir)
 	if err != nil {

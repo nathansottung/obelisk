@@ -382,8 +382,20 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 		return nil, err
 	}
 	res := &BackupChangesResult{Base: base, Mode: mode, Dest: destDir}
+	files, linkNote, err := a.leaveOutLinked(collectionID, files)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { // on every message below
+		if out != nil {
+			out.Message += linkNote
+		}
+	}()
 	if len(files) == 0 {
 		res.Message = "Already current — nothing new to back up to " + vol.Label + "."
+		if linkNote != "" {
+			res.Message = "Nothing was copied to " + vol.Label + "."
+		}
 		progress(1.0, res.Message)
 		return res, nil
 	}

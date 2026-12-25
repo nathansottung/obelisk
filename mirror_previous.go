@@ -396,6 +396,9 @@ func (p *keepPlan) summary(dest *DestRoot) KeptSummary {
 // copy-then-verify discipline (copyVerifyToRootAs), and publishes it by the
 // plan: over nothing, or after keeping what is there.
 func copyVerifyKeeping(dest *DestRoot, p *keepPlan, srcPath, rel string, fileID int, th *throttler, onBytes func(int64)) (string, int64, error) {
+	if _, link, _ := lstatSource(srcPath); link { // since the run's own check
+		return "", 0, fmt.Errorf("%s is now a link, and Obelisk does not follow links: rescan the folder", srcPath)
+	}
 	return copyVerifyToRootAs(dest, srcPath, rel, "", nil, th, onBytes, func(tmpRel, v string) error {
 		return p.keepThenPublish(dest, tmpRel, v, fileID)
 	})
