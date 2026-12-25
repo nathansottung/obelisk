@@ -97,7 +97,9 @@ func TestDriveReplace_SpannedSegmentsByCopyID(t *testing.T) {
 			serial = "SER-A"
 			v.Serial = "SER-A"
 			app.Store.UpdateVolume(v)
-			app.markNotFoundOn(v)
+			if err := app.replaceDrive(v, *v); err != nil {
+				t.Fatal(err)
+			}
 			if got := app.Store.Chunk(c.ID).Copies[0].DriveUnconfirmed; got == intact {
 				t.Errorf("marked = %v", got)
 			}

@@ -988,6 +988,32 @@ func (s *Store) SetCopyDriveMark(c *Chunk, volumeID int, path string, unconfirme
 	}
 }
 
+// driveMarkOf names a current copy of c by its volume and place.
+type driveMarkOf struct {
+	c      *Chunk
+	volume int
+	path   string
+}
+
+// MarkDriveUnconfirmed marks the copies named "drive not confirmed", all in one write
+// that is on disk when it returns.
+func (s *Store) MarkDriveUnconfirmed(marks []driveMarkOf) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.heldLocked(); err != nil {
+		return err
+	}
+	for _, m := range marks {
+		for i := range m.c.Copies {
+			cp := &m.c.Copies[i]
+			if cp.VolumeID == m.volume && !cp.Superseded && normPath(cp.Path) == normPath(m.path) {
+				cp.DriveUnconfirmed = true
+			}
+		}
+	}
+	return s.saveNowLocked()
+}
+
 // judgeCheckedCopyLocked is what a check that read cp on the drive at says of the mark
 // "drive not confirmed" (the rules of drive_match.go). whole: the whole copy was read
 // and was right.

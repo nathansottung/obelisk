@@ -328,7 +328,9 @@ func (a *App) recheckDrive(volumeID int, folder string, sources []string, start 
 }
 
 // readAgain reads folder's drive once more and reports whether it is still the one read
-// as start. A read that lost a value is tried once more.
+// as start. A read that lost a value is tried once more. A start that read nothing
+// cannot be told from any drive; it is no evidence of a change. The caller records with
+// start, so such a job clears no mark and learns no drive.
 func readAgain(folder string, start DriveRead) (now DriveRead, same bool) {
 	now = readDrive(folder)
 	if start.Serial != "" && now.Serial == "" || start.Part != "" && now.Part == "" {
@@ -341,7 +343,7 @@ func readAgain(folder string, start DriveRead) (now DriveRead, same bool) {
 		}
 	}
 	d, _ := compareIdentity(start.Serial, start.Part, now.Serial, now.Part)
-	return now, sameRead(start, now) || d == driveSame
+	return now, !start.known() || sameRead(start, now) || d == driveSame
 }
 
 // driveChangedSkip is why a mirror read while its drive changed is not checked.

@@ -3165,12 +3165,15 @@ func (s *Store) VolumeByIdentity(serial, partition string) *Volume {
 func (s *Store) UpdateVolume(v *Volume) { s.mu.Lock(); defer s.mu.Unlock(); _ = s.save() }
 
 // SetVolumeIdentity writes the drive identity fields of from into v and nothing else,
-// so a change made to v while the drive was read stays.
-func (s *Store) SetVolumeIdentity(v *Volume, from Volume) {
+// so a change made to v while the drive was read stays. It is on disk when it returns.
+func (s *Store) SetVolumeIdentity(v *Volume, from Volume) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.heldLocked(); err != nil {
+		return err
+	}
 	v.Serial, v.PartitionID, v.Model, v.DeviceSize, v.DeviceNote, v.DeviceAt = from.Serial, from.PartitionID, from.Model, from.DeviceSize, from.DeviceNote, from.DeviceAt
-	_ = s.save()
+	return s.saveNowLocked()
 }
 
 // ---- locations ---------------------------------------------------------

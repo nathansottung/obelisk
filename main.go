@@ -565,6 +565,27 @@ func sealGuard(app *App, volumeID int) error {
 	return nil
 }
 
+// adoptFolderAsked is the archive and folder checks of adopt-folder; it answers the
+// request when one fails.
+func adoptFolderAsked(w http.ResponseWriter, app *App, id int, path string) (*Collection, bool) {
+	c := app.Store.Collection(id)
+	switch {
+	case c == nil:
+		jsonErr(w, 404, fmt.Errorf("archive not found"))
+	case path == "":
+		jsonErr(w, 400, fmt.Errorf("path (the drive/folder) required"))
+	case !c.IsSourceless():
+		jsonErr(w, 400, fmt.Errorf("archive %q is a sourced archive — adopt a loose folder only into a SOURCELESS archive (for sourced archives use scan / mirror / dock)", c.Name))
+	default:
+		if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+			jsonErr(w, 400, fmt.Errorf("cannot read folder %s", path))
+			break
+		}
+		return c, true
+	}
+	return nil, false
+}
+
 // resolveVolume returns the volume id for a write/burn/span request: an
 // existing volume_id, or a freshly registered volume from an inline new_volume
 // object, or 0 (which the write path maps to "(unregistered)").
@@ -1261,24 +1282,11 @@ func api(mux routeRegistrar, app *App) {
 	// Adopt a folder-"drive" of loose files into a SOURCELESS archive (union by hash).
 	register(mux, "POST /api/collections/{id}/adopt-folder", func(w http.ResponseWriter, r *http.Request) {
 		id := pathID(r)
-		c := app.Store.Collection(id)
-		if c == nil {
-			jsonErr(w, 404, fmt.Errorf("archive not found"))
-			return
-		}
 		b := body(r)
 		path := s(b, "path")
-		if path == "" {
-			jsonErr(w, 400, fmt.Errorf("path (the drive/folder) required"))
-			return
-		}
 		// The drive is asked about before a volume is made, so a refusal leaves none.
-		if !c.IsSourceless() {
-			jsonErr(w, 400, fmt.Errorf("archive %q is a sourced archive — adopt a loose folder only into a SOURCELESS archive (for sourced archives use scan / mirror / dock)", c.Name))
-			return
-		}
-		if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
-			jsonErr(w, 400, fmt.Errorf("cannot read folder %s", path))
+		c, ok := adoptFolderAsked(w, app, id, path)
+		if !ok {
 			return
 		}
 		vid, nl, nk := volumeAsked(b)
@@ -1300,8 +1308,7 @@ func api(mux routeRegistrar, app *App) {
 	register(mux, "POST /api/collections/{id}/adopt-folder/check", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)
 		path := s(b, "path")
-		if strings.TrimSpace(path) == "" {
-			jsonErr(w, 400, fmt.Errorf("path required"))
+		if _, ok := adoptFolderAsked(w, app, pathID(r), path); !ok {
 			return
 		}
 		vid, nl, nk := volumeAsked(b)
@@ -3135,11 +3142,19 @@ func api(mux routeRegistrar, app *App) {
 			}
 		}
 		if changed {
-			app.Store.SetVolumeIdentity(v, probe)
+			var err error
+			if replacing {
+				err = app.replaceDrive(v, probe)
+			} else {
+				err = app.Store.SetVolumeIdentity(v, probe)
+			}
+			if err != nil {
+				jsonErr(w, 503, err)
+				return
+			}
 			app.Store.Log("volume", fmt.Sprintf("%s: device identity resolved (serial=%q model=%q)", v.Label, v.Serial, v.Model))
 		}
 		if replacing {
-			app.markNotFoundOn(v)
 			if _, err := app.Store.RecomputeProtection(nil); err != nil {
 				log.Printf("refreshing the protection summary: %v", err) // a cached tally; the next refresh retries
 			}

@@ -314,14 +314,16 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		}
 		return a.assessDrive(discVol, readDrive(driveFolder(mount)), sources)
 	}
-	// A verify folder on another volume's drive stops the burn before a blank is used.
-	// One that reads as the system disk may be an empty mount folder: the check after
-	// the burn judges it.
-	if mount := strings.TrimSpace(cfg.BurnVerifyMount); mount != "" && discVol != nil && discVol.Label != "(unregistered)" {
-		r := readDrive(driveFolder(mount))
-		if _, other := judgeDrive(a.Store.Volumes(), discVol, r); other != nil && !onSystemOrSource(r, nil) {
-			set("FAILED", "nothing was burned: "+wrongDrive(discVol, other, false).Error())
-			return nil, errors.New(disc.Detail)
+	// A verify folder holding files on another volume's drive stops the burn before a
+	// blank is used, also when no volume is named for the disc. An empty folder, or one
+	// on the system disk, may be where the disc mounts: the check after the burn judges it.
+	if mount := strings.TrimSpace(cfg.BurnVerifyMount); mount != "" && discVol.Label != "(unregistered)" {
+		if files, err := os.ReadDir(mount); err == nil && len(files) > 0 {
+			r := readDrive(driveFolder(mount))
+			if _, other := judgeDrive(a.Store.Volumes(), discVol, r); other != nil && !onSystemOrSource(r, nil) {
+				set("FAILED", fmt.Sprintf("nothing was burned: the burn verify folder %s is on the drive of %s. Change the burn verify folder in Settings to your disc drive, then burn again", mount, other.Label))
+				return nil, errors.New(disc.Detail)
+			}
 		}
 	}
 	// The disc in the drive is about to be written over: the credit of the copies it

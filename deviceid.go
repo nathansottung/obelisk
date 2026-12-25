@@ -139,11 +139,21 @@ func replaceQuestion(v *Volume, id DeviceIdentity, d driveVerdict) error {
 		fmt.Errorf("%q is recorded as %s, and this folder is on %s", v.Label, driveWords(v.Serial, v.PartitionID), driveWords(id.Serial, id.Partition)))
 }
 
-// markNotFoundOn marks every current copy on v that is not shown, by its copy ID, to be
-// on the drive just recorded for v. A folder at the recorded place shows nothing, since
+// replaceDrive records the drive of to on v. Every mark is saved first and the drive
+// last, so a stop in between leaves too many marks and never too few, and Detect again
+// finishes the job.
+func (a *App) replaceDrive(v *Volume, to Volume) error {
+	if err := a.Store.MarkDriveUnconfirmed(a.notFoundOn(&to)); err != nil {
+		return err
+	}
+	return a.Store.SetVolumeIdentity(v, to)
+}
+
+// notFoundOn is every current copy on v that is not shown, by its copy ID, to be on the
+// drive v names. A folder at the recorded place shows nothing, since
 // drive letters are used again: a mirror, and a copy with no copy ID, are always marked.
 // A full check of such a copy on that drive clears the mark.
-func (a *App) markNotFoundOn(v *Volume) {
+func (a *App) notFoundOn(v *Volume) (out []driveMarkOf) {
 	run := &driveRun{}
 	holds := func(c *Chunk, dir, copyID string) bool {
 		if _, err := os.Stat(dir); err != nil || copyID == "" || compareDrive(v, run.read(dir)) != driveSame {
@@ -164,10 +174,11 @@ func (a *App) markNotFoundOn(v *Volume) {
 				}
 			}
 			if !found {
-				a.Store.SetCopyDriveMark(c, v.ID, cp.Path, true)
+				out = append(out, driveMarkOf{c, cp.VolumeID, cp.Path})
 			}
 		}
 	}
+	return out
 }
 
 // busCaveat returns the storage-industry caveat for a bus type: USB/1394 bridges

@@ -243,19 +243,22 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 	// read from, at the mount given or at the recorded folder, must not be another one
 	// (the rules of drive_match.go).
 	run := &driveRun{}
-	otherDrive := func(folder string) (DriveRead, error) {
-		r := run.read(driveFolder(folder))
+	wrongRead := func(folder string, r DriveRead) error {
 		if !drivesApart(vol) || !r.known() {
-			return r, nil
+			return nil
 		}
 		verdict, other := judgeDrive(a.Store.Volumes(), vol, r)
 		if other != nil && verdict != driveSame {
-			return r, fmt.Errorf("the drive at %s is %s, not %s", folder, other.Label, vol.Label)
+			return fmt.Errorf("the drive at %s is %s, not %s", folder, other.Label, vol.Label)
 		}
 		if verdict == driveDiffers {
-			return r, fmt.Errorf("the drive at %s is not %s (%s, recorded %s)", folder, vol.Label, driveWords(r.Serial, r.Part), driveWords(vol.Serial, vol.PartitionID))
+			return fmt.Errorf("the drive at %s is not %s (%s, recorded %s)", folder, vol.Label, driveWords(r.Serial, r.Part), driveWords(vol.Serial, vol.PartitionID))
 		}
-		return r, nil
+		return nil
+	}
+	otherDrive := func(folder string) (DriveRead, error) {
+		r := run.read(driveFolder(folder))
+		return r, wrongRead(folder, r)
 	}
 	if m := strings.TrimSpace(mount); m != "" {
 		if _, err := otherDrive(m); err != nil {
@@ -321,7 +324,16 @@ func (a *App) VerifyMirrorVolume(volumeID int, mount, level string, progress fun
 		}
 		m := checkMirror(listed, t.base, level)
 		// Read outside what the job keeps: the drive may have been swapped since.
-		if _, same := readAgain(driveFolder(t.base), live); !same {
+		later, same := readAgain(driveFolder(t.base), live)
+		if same && !live.known() { // the first read said nothing: the later one may name another drive
+			if werr = wrongRead(t.base, later); werr != nil {
+				unreadable++
+				results = append(results, map[string]any{"chunk": t.c.Name, "ok": false, "unreadable": true,
+					"skipped": "Not checked: " + werr.Error(), "level": level, "path": t.base, "volume_id": volumeID})
+				continue
+			}
+		}
+		if !same {
 			unreadable++
 			results = append(results, map[string]any{"chunk": t.c.Name, "ok": false, "unreadable": true,
 				"skipped": driveChangedSkip, "level": level, "path": t.base, "volume_id": volumeID})
