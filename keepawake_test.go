@@ -4,8 +4,11 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -57,6 +60,20 @@ func (c *awakeCount) waitReleases(t *testing.T, n int) {
 	t.Fatalf("%d releases, want %d", r, n)
 }
 
+// waitAtWork waits until n jobs hold the computer awake.
+func waitAtWork(t *testing.T, app *App, n int) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		app.awake.mu.Lock()
+		at := app.awake.jobs
+		app.awake.mu.Unlock()
+		if at == n {
+			return
+		}
+	}
+	t.Fatalf("the jobs at work never came to %d", n)
+}
+
 func awakeApp(t *testing.T) (*App, *awakeCount) {
 	t.Helper()
 	app, _ := newTestApp(t, map[string]string{})
@@ -100,7 +117,7 @@ func TestKeepAwake_ReleasedOnlyAfterTheLastJob(t *testing.T) {
 	c.want(t, "both running", 1, 0)
 	close(finishFirst)
 	waitTerminalJob(t, app.Store, first)
-	time.Sleep(50 * time.Millisecond) // the first job's goroutine ends
+	waitAtWork(t, app, 1)
 	c.want(t, "one still running", 1, 0)
 	close(finishSecond)
 	waitTerminalJob(t, app.Store, second)
@@ -214,7 +231,7 @@ func TestKeepAwake_AFailureToHoldDoesNotFailTheJobAndIsLoggedOnce(t *testing.T) 
 		if j := waitTerminalJob(t, app.Store, id); j.Status != "COMPLETED" {
 			t.Fatalf("job %q: %s", j.Status, j.Label)
 		}
-		time.Sleep(50 * time.Millisecond)
+		waitAtWork(t, app, 0) // the next job asks again
 	}
 	app.awake.mu.Lock() // orders this read after the last release
 	defer app.awake.mu.Unlock()
@@ -251,4 +268,75 @@ func TestKeepAwake_HeldWhileTheCatalogIsUpgraded(t *testing.T) {
 		t.Fatalf("the upgrade did not run (%d steps)", steps)
 	}
 	c.want(t, "upgraded", 1, 1)
+}
+
+// writtenForAwake is a built package with a copy written to a medium, and the
+// count of what is asked from here on.
+func writtenForAwake(t *testing.T) (app *App, c *Chunk, medium string, count *awakeCount) {
+	t.Helper()
+	app, _ = newTestApp(t, nativeTools(t))
+	c = builtTestChunk(t, app, "AWAKE")
+	medium = t.TempDir()
+	if _, err := app.WriteChunk(c.ID, medium, 0, 0, 0, 0, noProg); err != nil {
+		t.Fatal(err)
+	}
+	count = &awakeCount{}
+	app.awake.ask = count.ask
+	return app, app.Store.Chunk(c.ID), medium, count
+}
+
+// "Verify medium" reads the whole package inside the request, with no job.
+func TestKeepAwake_HeldWhileVerifyMediumReads(t *testing.T) {
+	app, c, medium, count := writtenForAwake(t)
+	reads := 0
+	readFault = func(string) error {
+		reads++
+		count.want(t, "reading", 1, 0)
+		return nil
+	}
+	defer func() { readFault = nil }()
+	code, body := apiPost(swapTestHandler(app), fmt.Sprintf("/api/chunks/%d/verify", c.ID), `{"dest_dir":`+jsonPath(medium)+`}`)
+	if code != 200 || reads == 0 {
+		t.Fatalf("verify: %d %s (%d reads)", code, body, reads)
+	}
+	count.want(t, "verified", 1, 1)
+}
+
+// A write first reads and hashes a copy already in its folder, inside the
+// request, before it refuses or starts a job.
+func TestKeepAwake_HeldWhileAWriteReadsWhatIsThere(t *testing.T) {
+	for _, route := range []string{"write", "span-write"} {
+		t.Run(route, func(t *testing.T) {
+			app, c, medium, count := writtenForAwake(t)
+			code, body := apiPost(swapTestHandler(app), fmt.Sprintf("/api/chunks/%d/%s", c.ID, route), `{"dest_dir":`+jsonPath(medium)+`}`)
+			if code != 409 || !strings.Contains(body, "write_over") {
+				t.Fatalf("%s over a copy: %d %s", route, code, body)
+			}
+			count.want(t, "refused", 1, 1)
+		})
+	}
+}
+
+// The overwrite gate reads and hashes the copy there too, before it asks.
+func TestKeepAwake_HeldWhileAnOverwriteIsPrepared(t *testing.T) {
+	for _, op := range []string{"write-over", "span-write-over"} {
+		t.Run(op, func(t *testing.T) {
+			app, c, medium, count := writtenForAwake(t)
+			req := httptest.NewRequest("POST", "/api/destructive/prepare",
+				strings.NewReader(fmt.Sprintf(`{"op":%q,"params":{"id":%d,"dest_dir":%s}}`, op, c.ID, jsonPath(medium))))
+			req.Header.Set(sessionHeader, testSession)
+			rec := httptest.NewRecorder()
+			swapTestHandler(app).ServeHTTP(rec, req)
+			if rec.Code != 200 {
+				t.Fatalf("prepare %s: %d %s", op, rec.Code, rec.Body.String())
+			}
+			count.want(t, "prepared", 1, 1)
+		})
+	}
+}
+
+// jsonPath is a folder path as a JSON string, backslashes and all.
+func jsonPath(p string) string {
+	b, _ := json.Marshal(p)
+	return string(b)
 }
