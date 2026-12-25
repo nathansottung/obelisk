@@ -40,9 +40,13 @@ tracked in the defect register, [development/OB_STATUS.md](development/OB_STATUS
     2. Open **Volumes**, choose the volume, then **Detect drive identity…** and pick a folder on the drive. Obelisk refuses the system disk and a drive already recorded on another volume, and says when it recorded nothing.
     3. Check the copies on that drive: for a mirror, **Re-verify mirror…** on the volume page at level B (leave the path blank if the drive is where it was when the mirror was written, else type the mirror's folder); for packages, **Verify a medium…**. The label goes away for each copy that reads correctly.
   - **A drive that gives a partition ID but no serial number** is recorded by **Detect drive identity…** only when every copy on the volume is found on it at its recorded place, so plug it in with the drive letter or mount path it had.
-  - **A spanned set on hard drives** keeps the label: a check does not remove it. It goes when the whole set is written again, which Obelisk does only after **Refill staging**, offered when the package's staging is missing or damaged. A mirror of the same source folders on another drive is a copy that can be confirmed.
+  - **A spanned set on hard drives** keeps the label: a check does not remove it. It goes when the whole set is written again, which Obelisk does only after **Refill staging**, offered when the package's staging is missing or damaged. If the package's staging is intact, there is currently no way to remove the label. A mirror of the same source folders on another drive is a copy that can be confirmed.
   - A drive that reports neither a serial number nor a partition ID cannot be confirmed: the label stays.
-  - **The wrong drive on record?** If you went on with another drive plugged in, a check can record that drive for the volume. Use **Detect drive identity…** with the right drive: it names both drives and asks before replacing. Copies not found on the new drive are labelled "drive not confirmed" until they are checked on it.
+  - **The wrong drive on record?** If you went on with another drive plugged in, a check can record that drive for the volume, and the right drive is then refused.
+    1. Plug in the right drive.
+    2. Open **Volumes**, choose the volume, then **Detect drive identity…** and pick a folder on the drive.
+    3. Obelisk names the recorded drive and this one, and asks. Choose **OK** to replace it. It asks the same way when it can't tell whether the two are one drive.
+    4. Every mirror on the volume is now labelled "drive not confirmed", and so is any copy not found on the drive by its copy ID. Check them on the drive as in the steps above; a full (level B) check removes the label. A spanned set that was labelled here follows the spanned rule above.
   - A volume without a drive identity is asked about on its next write.
   - The catalog format changes (`catalog.json` schema 10, database schema 3). Older builds will not write it.
 
