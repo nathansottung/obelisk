@@ -663,9 +663,6 @@ func runJob(app *App, kind, label string, fn func(progress func(float64, string)
 		// WITH the terminal status, not after it, so the board never holds a completed
 		// job whose outputs are missing.
 		arts, _ := res["artifacts"].([]Artifact)
-		if closing, ok := res["closing"].(string); ok {
-			label += " — " + closing // shown on the Jobs page as the job ends
-		}
 		saveErr, serr := app.Store.CompleteJob(j.ID, gen, label, arts, res)
 		if serr != nil {
 			status := "COMPLETED"

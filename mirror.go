@@ -233,7 +233,7 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		return nil, fmt.Errorf("no cataloged files to mirror (scan a folder into the archive first, or widen the folder selection)")
 	}
 	files, linked := splitLinked(files, folderPath) // usedFolders, and so the layout, keep them
-	warnings := linkWarnings(linked, folderPath)
+	warnings := linkAdvice(files, linked, folderPath)
 	if len(files) == 0 {
 		return nil, nothingButLinks(warnings)
 	}
@@ -394,7 +394,8 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		res.Bytes += n
 	}
 
-	refs = append(refs, keptLinkedRefs(dest, rec, linked, label, multi, flushedDirs)...)
+	kept, dropped := keptLinkedRefs(dest, rec, linked, label, multi, flushedDirs, report)
+	refs = append(refs, kept...)
 
 	// The copies are recorded only if the destination is still the folder checked.
 	if stop := a.stopOnDestinationChange("mirror", dest.checkRoot(), res.Mirrored); stop != nil {
@@ -419,6 +420,9 @@ func (a *App) MirrorToVolume(collectionID int, folderIDs []int, destDir string, 
 		}
 		if _, err := a.upsertMirrorChunkAt(collectionID, vol, "", destDir, refs, "mirror", unknown); err != nil {
 			return nil, err
+		}
+		if dropped > 0 {
+			res.Warnings = append(res.Warnings, droppedRecordWarning(dropped))
 		}
 	}
 

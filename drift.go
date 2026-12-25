@@ -161,6 +161,7 @@ func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress
 	var unread []string      // folders and files the rescan could not read (path-rule keys)
 	var unreadShown []string // the same, as found, for the report (at most 200)
 	noteUnread := func(p string) {
+		p = filepath.Clean(p) // the chosen folder, when a link, is walked with a separator
 		unread = append(unread, unreadPathKey(p))
 		if _, link, _ := lstatSource(p); link {
 			p += " (a link, not followed)"
@@ -210,7 +211,7 @@ func (a *App) reconcileCollection(collectionID int, scopePrefix string, progress
 	curByAbs := map[string]*cur{}
 	var mu sync.Mutex
 	var recordErr error // the first file the catalog could not record, under mu
-	parallelHash(paths, func(dd int) {
+	parallelHashBelow(func(p string) string { return folderPath[perFolder[p]] }, paths, func(dd int) {
 		if total > 0 {
 			progress(0.05+0.7*float64(dd)/float64(total), progStats(0, 0, int64(dd), int64(total), "hashing changed files"))
 		}

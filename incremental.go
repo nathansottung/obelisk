@@ -59,6 +59,8 @@ type BackupDelta struct {
 	FreeKnown    bool        `json:"free_known"`
 	Fits         bool        `json:"fits"`
 	AlreadyDone  bool        `json:"already_current"` // true when the delta is empty — nothing to do
+	LeftOut      int         `json:"files_left_out,omitempty"`
+	Warnings     []string    `json:"warnings,omitempty"` // the files left out
 }
 
 // normBase / normMode clamp to the known values (default: volume base, mirror mode).
@@ -212,6 +214,7 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 	}
 
 	gone := newGoneCheck(func(folderID int) string { return folderPath[folderID] })
+	links := linkList{}
 
 	var eligible func(f *File) bool
 	switch normBase(base) {
@@ -239,12 +242,13 @@ func (a *App) incrementalDelta(collectionID int, folderIDs []int, volumeID int, 
 			// Not at its own path on the volume. A file that has gone from its source
 			// (renamed or deleted; a scan never drops its record) whose exact bytes the
 			// volume holds under another path is backed up, and is not offered every run.
+			// The same goes for a file that is now a link or below one.
 			// A file still at its source is copied to its own path, whatever else the
 			// volume holds. "Gone" means the source is demonstrably there and the file is
 			// not (see goneCheck): a drive that is unplugged, a share that is unreachable
 			// or an empty mount folder says nothing about the file, which stays in the delta.
 			if content[contentKey{f.CollectionID, f.Hash, f.SizeBytes}] {
-				return !gone.has(f)
+				return !gone.has(f) && !links.linked(folderPath[f.FolderID], f.RelPath)
 			}
 			return true
 		}
@@ -310,8 +314,11 @@ func (a *App) BackupDeltaPreview(collectionID int, folderIDs []int, volumeID int
 	} else if strings.EqualFold(strings.TrimSpace(mode), ModePackage) {
 		resolvedMode = ModePackage
 	}
+	paths := folderPaths(a.Store.FoldersOf(collectionID))
+	files, linked := splitLinked(files, paths)
 	d := &BackupDelta{CollectionID: collectionID, VolumeID: volumeID, Base: normBase(base),
-		Mode: resolvedMode, Dest: destDir, Files: len(files)}
+		Mode: resolvedMode, Dest: destDir, Files: len(files),
+		LeftOut: len(linked), Warnings: linkWarnings(linked, paths)}
 	for _, f := range files {
 		d.Bytes += f.SizeBytes
 	}
@@ -386,9 +393,7 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	paths := folderPaths(a.Store.FoldersOf(collectionID))
 	all := files // the layout on the drive counts the folders of what is left out too
 	files, linked := splitLinked(files, paths)
-	if res.Warnings = linkWarnings(linked, paths); len(linked) > 0 && len(files) == 0 {
-		return nil, nothingButLinks(res.Warnings)
-	}
+	res.Warnings = linkWarnings(linked, paths)
 	defer func() { // on every message below
 		if out != nil && len(out.Warnings) > 0 {
 			out.Message += " Warning: " + strings.Join(out.Warnings, " ")
@@ -396,6 +401,9 @@ func (a *App) BackupChangesSized(mediaKind string, collectionID int, folderIDs [
 	}()
 	if len(files) == 0 {
 		res.Message = "Already current — nothing new to back up to " + vol.Label + "."
+		if len(linked) > 0 {
+			res.Message = "Nothing new to back up to " + vol.Label + "."
+		}
 		progress(1.0, res.Message)
 		return res, nil
 	}

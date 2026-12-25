@@ -196,10 +196,15 @@ func TestLinks_FolderSwappedDuringAScanIsNotFollowed(t *testing.T) {
 }
 
 func TestLinks_FolderSwappedDuringARescanIsNotFollowed(t *testing.T) {
-	app := dockApp(t)
+	app, _ := newTestApp(t, nativeTools(t))
 	src := t.TempDir()
 	writeTree(t, src, map[string]string{"sub/x.txt": "mine\n"})
 	id := scanned(t, app, src)
+	res, err := planAll(app, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buildAll(t, app, res)
 	swapDuringRead(t, filepath.Join(src, "sub"), map[string]string{"x.txt": "outside\n"})
 	if rep := rescanClean(t, app, id); rep.Counts["unknown"] != 1 {
 		t.Errorf("counts=%v unread=%v", rep.Counts, rep.Unread)

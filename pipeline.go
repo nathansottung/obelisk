@@ -794,7 +794,7 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 	reg := a.formatRegistry() // extension → role, for media metadata on still images
 	var recordMu sync.Mutex
 	var recordErr error // the first file the catalog could not record
-	parallelHash(paths, func(d int) {
+	parallelHashBelow(func(string) string { return root }, paths, func(d int) {
 		progress(float64(d)/float64(total), progStats(0, 0, int64(d), int64(total), "hashing source files"))
 	}, func(p, sha, b3 string, size int64, mtime time.Time) {
 		if rel, e := filepath.Rel(root, p); e == nil {
@@ -844,6 +844,12 @@ var scanFaultHook func(path string) string
 // which the scan surfaces as ScanProblems instead of dropping. onProblem may be
 // called concurrently; callers must make it safe.
 func parallelHash(paths []string, progress func(done int), fn func(path, sha, b3 string, size int64, mtime time.Time), onProblem ...func(path, kind, msg string)) {
+	parallelHashBelow(nil, paths, progress, fn, onProblem...)
+}
+
+// parallelHashBelow is parallelHash for files of source folders: rootOf names a
+// file's folder, and a file now behind a link below it is not read.
+func parallelHashBelow(rootOf func(path string) string, paths []string, progress func(done int), fn func(path, sha, b3 string, size int64, mtime time.Time), onProblem ...func(path, kind, msg string)) {
 	report := func(path, kind, msg string) {
 		if len(onProblem) > 0 && onProblem[0] != nil {
 			onProblem[0](path, kind, msg)
@@ -876,6 +882,8 @@ func parallelHash(paths []string, progress func(done int), fn func(path, sha, b3
 					report(p, "stat", "injected stat failure")
 				case link:
 					report(p, "link", linkReason(p))
+				case rootOf != nil && belowLink(rootOf(p), p):
+					report(p, "link", belowLinkReason)
 				case le != nil:
 					report(p, "stat", le.Error())
 				case e != nil:
@@ -886,7 +894,8 @@ func parallelHash(paths []string, progress func(done int), fn func(path, sha, b3
 					report(p, "hash", "injected hash failure")
 				default:
 					if sha, b3, e := hashSourceFile(p); e != nil {
-						report(p, "hash", e.Error())
+						kind, why := readFailure(p, e)
+						report(p, kind, why)
 					} else {
 						fn(p, sha, b3, st.Size(), st.ModTime().UTC())
 					}
@@ -1007,7 +1016,7 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 	byRoot := map[int][]*File{}
 	var bigFiles []*File // exceed one medium -> each becomes a spanned chunk
 	var linked []*File   // now links: left out, and named in the result
-	seen := linkFinder{}
+	seen := linkList{}
 	for _, f := range files {
 		if scopePrefix != "" {
 			full := filepath.ToSlash(filepath.Join(folders[f.FolderID], filepath.FromSlash(f.RelPath)))
@@ -1029,7 +1038,7 @@ func (a *App) planSized(collectionID int, mediaKind string, targetGB float64, pa
 		byRoot[f.FolderID] = append(byRoot[f.FolderID], f)
 	}
 
-	warnings := linkWarnings(linked, folders)
+	warnings := linkAdvice(files, linked, folders)
 	if len(linked) > 0 && len(byRoot) == 0 && len(bigFiles) == 0 {
 		return nil, nothingButLinks(warnings)
 	}

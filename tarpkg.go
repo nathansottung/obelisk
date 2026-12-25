@@ -48,6 +48,9 @@ func writePackageTar(tarPath, manifestPath, srcRoot string, files []ChunkFileRef
 		if err != nil {
 			return err
 		}
+		if (linkFinder{}).linked(srcRoot, name) {
+			return fmt.Errorf("%s is a link, or is below one, and Obelisk does not follow links: plan again", name)
+		}
 		if err := addTarFile(tw, filepath.Join(srcRoot, filepath.FromSlash(name)), name); err != nil {
 			return err
 		}

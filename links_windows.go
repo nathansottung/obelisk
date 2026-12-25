@@ -1,6 +1,16 @@
 package main
 
-import "golang.org/x/sys/windows"
+import (
+	"errors"
+
+	"golang.org/x/sys/windows"
+)
+
+// noProgramOpens reports whether err is Windows saying that the entry cannot be
+// opened at all.
+func noProgramOpens(err error) bool {
+	return errors.Is(err, windows.ERROR_CANT_ACCESS_FILE)
+}
 
 // reparseTag is the tag of the reparse point at path, the point itself. Go's
 // FileInfo does not carry it.

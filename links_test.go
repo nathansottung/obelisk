@@ -506,10 +506,15 @@ func TestLinks_WarningsReachTheAPI(t *testing.T) {
 // The chosen folder may itself be a link: what is inside it is not behind one.
 func TestLinks_ChosenFolderIsALink(t *testing.T) {
 	t.Run("its target gone", func(t *testing.T) {
-		app := dockApp(t)
+		app, _ := newTestApp(t, nativeTools(t))
 		chosen := filepath.Join(t.TempDir(), "photos")
 		outside := replaceWithLink(t, chosen, map[string]string{"a.txt": "alpha\n", "sub/b.txt": "bravo\n"})
 		id := scanned(t, app, chosen)
+		res, err := planAll(app, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buildAll(t, app, res)
 		if err := os.Rename(outside, outside+"-unplugged"); err != nil {
 			t.Fatal(err)
 		}
