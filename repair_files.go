@@ -187,6 +187,12 @@ func checkRepairFiles(c *Chunk, sidecars map[string]string, payload string) repa
 	return repairCheck{State: repairNone}
 }
 
+// unreadOnly is repair files that could not be read, with none shown to be missing or
+// damaged: they may read another time.
+func (r repairCheck) unreadOnly() bool {
+	return r.lost() && len(r.Missing) == 0 && len(r.Damaged) == 0
+}
+
 // problem is what is wrong with the files, in words.
 func (r repairCheck) problem() string {
 	var parts []string

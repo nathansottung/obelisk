@@ -13,11 +13,14 @@ package main
 // through a method; TestPackages_OnlyTheStoreTouchesCatalogRecords checks both.
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // The two listings of a package.
@@ -968,4 +971,209 @@ func (s *Store) packagesCovered(ids []int) map[int]bool {
 		out[id] = covered
 	}
 	return out
+}
+
+// ---- the copy of a burned disc (burn_disc.go) --------------------------
+
+// recordUnreadBurn records a disc that was burned and not yet read: a current copy
+// with its ID and no verify result, and the burn's time on the queued disc. Both are
+// written now, so they outlast a closed app.
+func (s *Store) recordUnreadBurn(c *Chunk, d *BurnDisc, volumeID int, path, copyID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now().UTC()
+	cp := Copy{VolumeID: volumeID, Path: path, WrittenAt: &now, CopyID: copyID}
+	c.stampCopy(&cp)
+	c.Copies = append(c.Copies, cp)
+	burned := now
+	d.BurnedAt = &burned
+	return s.saveNowLocked()
+}
+
+// dropBurnCopy takes back the record of a burn whose disc turned out not to be in the
+// folder it was read in. The disc is a new blank's job, so it loses its burn time.
+func (s *Store) dropBurnCopy(c *Chunk, d *BurnDisc) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := burnCopyIndexLocked(c, d.BurnedAt); i >= 0 {
+		c.Copies = slices.Delete(c.Copies, i, i+1)
+	}
+	d.BurnedAt = nil
+	_ = s.save()
+}
+
+// settleBurnCopy records on a burn's copy what reading its disc found. A good disc
+// is verified, on volumeID when one is given, and replaces the copy whose ID the
+// drive showed before the burn. A good one is not recorded, and false returned, when
+// overlapped says a burner may have written over it while it was read. A bad one is kept once for a place, on
+// unregistered, as each try would otherwise leave another.
+func (s *Store) settleBurnCopy(c *Chunk, burnedAt *time.Time, found, volumeID, unregistered int, path string, prior priorBuild, overlapped func(*Copy) bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := burnCopyIndexLocked(c, burnedAt)
+	if i < 0 {
+		return true
+	}
+	if found == discGood && overlapped != nil && overlapped(&c.Copies[i]) {
+		return false
+	}
+	now := time.Now().UTC()
+	cp := &c.Copies[i]
+	ok := found == discGood
+	cp.LastVerifiedAt, cp.VerifyOK, cp.Unidentified, cp.Repairable = &now, &ok, "", false
+	switch found {
+	case discGood:
+		cp.Path = path // where it was read, if the verify folder has been set since
+		cp.DriveUnconfirmed = prior.DriveUnconfirmed
+		if volumeID > 0 {
+			cp.VolumeID = volumeID
+		}
+	case discReadError: // may read another time: the copy keeps its ID and volume
+	case discRepairLost:
+		matched := true
+		cp.VolumeID = unregistered
+		cp.LastCheckAt, cp.LastCheckLevel, cp.LastCheckOK = &now, VerifyB, &matched // repairFilesLost
+	default:
+		cp.VolumeID, cp.CopyID = unregistered, ""
+	}
+	if !ok && found != discReadError {
+		for j := range c.Copies {
+			o := &c.Copies[j]
+			if j != i && !o.Superseded && o.VolumeID == unregistered && normPath(o.Path) == normPath(cp.Path) &&
+				o.VerifyOK != nil && !*o.VerifyOK && (found == discWrong || o.repairFilesLost()) {
+				c.Copies = slices.Delete(c.Copies, i, i+1)
+				_ = s.save()
+				return true
+			}
+		}
+	}
+	if found == discGood || found == discRepairLost {
+		sure, unsure := s.replacedByWriteLocked(c, cp.VolumeID, cp.Path, prior)
+		for _, j := range sure {
+			if j != i {
+				c.stampIfBare(&c.Copies[j])
+				c.Copies[j].Superseded = true
+			}
+		}
+		clearCopyCredit(c, unsure)
+	}
+	_ = s.save()
+	return true
+}
+
+// burnCheckRefusal is why the disc at at may not count for a burn's copy: what was
+// settled about two media with one ID holds here as it does for Verify.
+func (s *Store) burnCheckRefusal(c *Chunk, burnedAt *time.Time, at CopyAt) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := burnCopyIndexLocked(c, burnedAt)
+	if i < 0 {
+		return nil
+	}
+	cp := &c.Copies[i]
+	setAside := errors.New("this medium was set aside as a duplicate of the copy; write a new copy to it to give it its own ID")
+	if kept, decided := keptByDrive(cp, at); decided {
+		if kept {
+			return nil
+		}
+		return setAside
+	}
+	for _, l := range cp.SetAside {
+		if sameLocation(l, at) {
+			return setAside
+		}
+	}
+	if cp.Conflict != nil {
+		return errors.New("two media hold this copy's ID; choose which one is the copy")
+	}
+	return nil
+}
+
+// setUnreadToBurnAgain puts a disc not read back, or not read whole, in line for a
+// new blank. Its burn time stays until that burn starts, to say what was given up.
+func (s *Store) setUnreadToBurnAgain(d *BurnDisc) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d.Status != discUnread && !readFailed(d) && !checkableFailure(d) {
+		return fmt.Errorf("only a disc that has not been read back can be set to burn again")
+	}
+	d.Status, d.Detail = "PENDING", burnAgainDetail
+	return s.save()
+}
+
+// retireGivenUp makes history of the copies on discs the person gave up, now that
+// another disc has read good. One that was read good after all still counts.
+func (s *Store) retireGivenUp(c *Chunk, burns []time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, at := range burns {
+		if i := burnCopyIndexLocked(c, &at); i >= 0 {
+			if cp := &c.Copies[i]; cp.VerifyOK == nil || !*cp.VerifyOK {
+				c.stampIfBare(cp)
+				cp.Superseded = true
+			}
+		}
+	}
+	_ = s.save()
+}
+
+// uncreditCheckedSince takes back the credit a check since t gave a copy a burn may
+// have written over: one with one of these IDs, or on the volume. It reports whether
+// anything changed.
+func (s *Store) uncreditCheckedSince(c *Chunk, ids []string, volumeID int, t time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	since := func(at *time.Time) bool { return at != nil && !at.Before(t) }
+	var idx []int
+	for i := range c.Copies {
+		cp := c.Copies[i]
+		if cp.Superseded || len(cp.Segments) > 0 || !since(cp.LastVerifiedAt) && !since(cp.LastCheckAt) {
+			continue
+		}
+		if cp.CopyID != "" && slices.Contains(ids, cp.CopyID) || volumeID > 0 && cp.VolumeID == volumeID {
+			idx = append(idx, i)
+		}
+	}
+	if len(idx) == 0 {
+		return false
+	}
+	clearCopyCredit(c, idx)
+	_ = s.save()
+	return true
+}
+
+// checkedSince is whether the copy with this ID was checked after t.
+func (s *Store) checkedSince(c *Chunk, copyID string, t time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	after := func(at *time.Time) bool { return at != nil && at.After(t) }
+	return slices.ContainsFunc(c.Copies, func(cp Copy) bool {
+		return cp.CopyID == copyID && (after(cp.LastVerifiedAt) || after(cp.LastCheckAt))
+	})
+}
+
+// retireFailedBurnCopy makes history of the failed copy an earlier version recorded
+// for a disc at path: under "(unregistered)", with no copy ID.
+func (s *Store) retireFailedBurnCopy(c *Chunk, unregistered int, path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range c.Copies {
+		cp := &c.Copies[i]
+		if !cp.Superseded && len(cp.Segments) == 0 && cp.VolumeID == unregistered && cp.CopyID == "" &&
+			normPath(cp.Path) == normPath(path) && cp.VerifyOK != nil && !*cp.VerifyOK && !cp.repairFilesLost() {
+			c.stampIfBare(cp)
+			cp.Superseded = true
+		}
+	}
+	_ = s.save()
+}
+
+// moveBurnCopy records a burn's copy on the volume made for it.
+func (s *Store) moveBurnCopy(c *Chunk, burnedAt *time.Time, volumeID int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := burnCopyIndexLocked(c, burnedAt); i >= 0 {
+		c.Copies[i].VolumeID = volumeID
+		_ = s.save()
+	}
 }

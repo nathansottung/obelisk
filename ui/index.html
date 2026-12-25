@@ -147,6 +147,7 @@ tr:last-child td{border-bottom:none}
 .disc.done{background:var(--ok);border-color:var(--ok)}
 .disc.failed{background:var(--bad);border-color:var(--bad)}
 .disc.pending{background:var(--line-2)}
+.disc.unread{background:var(--line-2);border:3px solid var(--warn)}
 .disc.active{background:var(--warn);border-color:var(--warn);animation:tick 1.1s steps(2) infinite}
 
 .bar{height:6px;background:var(--line-2);border-radius:3px;overflow:hidden}
@@ -672,7 +673,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 // (input), and its arguments as JSON in data-args, built with callArgs (escaped
 // as an attribute value, so the browser hands back exactly the JSON). Only the
 // functions listed in UI_CALLS can be called this way.
-const UI_CALLS=new Set(['stagingCreate','burnNextDlg','setVolKindDlg','adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','sysPickCancel','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
+const UI_CALLS=new Set(['stagingCreate','burnNextDlg','burnCheckDlg','burnAgain','burnStopWait','doResetQueue','setVolKindDlg','adoptFolderDlg','assignDlgArchive','backupChangesDlg','backupHistoryDlg','bagExportDlg','bagPackageDlg','censusDlg','doReconcile','doRefill','doRewriteCopy','doSettleCopy','dockIngest','dockIngestAnyway','dockReverifyDlg','driveEncDlg','exploreGo','finalizeDlg','integrityArchiveDlg','mirrorDlg','overrideFile','parkFile','planDlg','planExecFromDock','planTree','prevExports','printLabel','readMediumDlg','removeDlg','removeExport','removeKeptRun','removeLeftover','restoreDlg','restoreFileVersion','retireDlg','rmPickExport','rmToggle','scanDlg','snapTree','spanWriteDlg','sysPickCancel','tmZoom','toolBrowse','unsealDlg','vDrift','verifyMirrorDlg','writeDlg']);
 const callArgs=(...a)=>esc(JSON.stringify(a));
 function _uiDispatch(attr,e){
   const el=e&&e.target&&e.target.closest?e.target.closest('['+attr+']'):null;if(!el)return;
@@ -704,7 +705,7 @@ const HELP={
   protection:['Protection — the 3-2-1 model, made explicit','The real 3-2-1 rule has THREE dimensions: how many copies, across how many distinct kinds of media, and how many offsite. A Profile expresses all three; you assign one to an Archive and, optionally, override it on any folder path (nearest-ancestor-wins). Every file then gets exactly one of six statuses — Unassigned, Not backed up, Partial, Complete, Over-complete, Out-of-policy — always shown as colour + icon + text. Only verified copies count toward requirements. Built-in profiles are immutable; duplicate one to start a custom policy.'],
   integrity:['Integrity — how hard each copy is proven','The app has many independent assurance knobs — build verification depth, par2 redundancy, routine verify level, the re-verify window, read-back. This panel unifies them into three presets: Most careful (ARCHIVAL) (prove everything — for anything irreplaceable), Balanced, and Fastest (FAST) (skip proving contents — only for re-creatable data, and flagged amber). Pick one globally or override per archive; every individual knob stays editable, at which point the preset reads "Custom". Read-back after every write is always on and cannot be disabled. Each package\'s manifest and each volume inventory record the effective settings used, so the media self-document how much assurance they were built with.'],
   packages:['Packages — the archival units','A Package is one self-contained, media-sized unit: a tar of files + par2 parity + manifest + RESTORE.txt (a self-describing archival bundle — an OAIS AIP, in plain English). The lifecycle rail reads PLANNED → BUILDING → STAGED → WRITING → WRITTEN → VERIFIED; red means FAILED. Build a package, then Write it to a volume with read-back verification. Packages too big for one medium are spanned across several, one tape at a time.'],
-  burn:['Burn — the optical disc queue','Optical media can\'t stream continuously, so discs are fed one at a time. A burn queue holds one disc per package and survives reboots (a disc caught mid-burn resets to pending — it may be a coaster). Click "Burn next disc", wait, then write the package name on the physical disc. Square colours: green = done, red = failed, amber = in progress, grey = pending.'],
+  burn:['Burn — the optical disc queue','Optical media can\'t stream continuously, so discs are fed one at a time. A burn queue holds one disc per package and survives reboots (a disc caught mid-burn resets to pending — it may be a coaster). Click "Burn next disc", wait, then write the package name on the physical disc. Square colours: green = read back and good, red = a problem (the text under the queue says which), moving amber = in progress, amber outline = burned but not read back, grey = not burned yet. A disc that was burned and is waiting to be read is kept through a restart: keep it and use "Check this disc".'],
   volumes:['Volumes — where the bytes physically live','A Volume is a physical medium you can hold: a tape, drive, or disc, with a barcode, kind, an Onsite/Offsite flag (the "1" in 3-2-1), and free-text location ("office safe"). Each Copy records which package sits on which volume and when it last verified. Scan a barcode into the lookup box to jump straight to a medium\'s contents — no mounting needed. When a volume is done, Finalize seals it: it enforces preconditions (recent verify, free-space buffer, SMART), writes a seal record + inventory onto the medium, marks it SEALED (further writes need an audit-logged unseal), and opens the printable label — the "close the box and label it" moment.'],
   cardcheck:['Check a card — how many backup copies does it have?','Plug in an SD/CF card or a drive and Obelisk reads it (never writes, never adds it as a source) and looks up every file BY CONTENT. For each file it shows how many backup copies exist, where each one lives, and when each was last verified. A copy counts only when it is a package or adopted backup copy on a different drive from the card, and its last verification passed. A file the catalog knows only from a scan or a drive snapshot shows as recorded, with no backup copy. Matching is by SHA-256, whatever the file is called on the card. Obelisk reports copies and dates; what you do with the card is your decision.'],
   dock:['Dock — inventory a stack of legacy drives, one at a time','Pick the Archive(s) to compare against, then dock drives one by one. Obelisk watches for each newly-inserted drive, and on one click does everything hands-off: identifies the drive by serial, hashes every file and matches it by CONTENT against your archives, records the matches as verified copies, and writes an inventory sidecar onto the drive itself. It is strictly read-only toward your sources — NAS folders are only ever hashed. A re-inserted drive is recognized by serial and re-verified, not re-adopted. The session survives closing the app; resume it days later.'],
@@ -3025,10 +3026,48 @@ function restoreDlg(id,name){dlg(`<h1>Restore ${esc(name)}</h1>
     toast('Restore started — see Jobs');loc('jobs')});}
 
 /* ---------------- Burn ---------------- */
-const DISC_CLS={DONE:'done',FAILED:'failed',BURNING:'active',VERIFYING:'active',PENDING:'pending'};
+const DISC_CLS={DONE:'done',FAILED:'failed',BURNING:'active',VERIFYING:'active',PENDING:'pending',UNREAD:'unread'};
+// What a disc came to (the server's "result"): its square and the words for it.
+const DISC_RESULT={pending:['pending','not burned yet'],burning:['active','in progress'],verified:['done','read back and good'],
+  not_read:['unread','burned, not read back'],burned_unchecked:['unread','burned, not read back'],done:['unread','burned, no record of a read'],
+  read_error:['failed','could not be read whole'],wrong:['failed','read back and wrong'],burn_failed:['failed','the burn failed'],
+  check_failed:['failed','failed a later check'],not_recorded:['failed','burned, not recorded']};
+const discLook=d=>DISC_RESULT[d.result]||[DISC_CLS[d.status]||'pending',String(d.status||'').toLowerCase()];
+// The running burn or check job of a queue, and what it says it is doing.
+function burnJob(jobs,q){
+  const j=(Array.isArray(jobs)?jobs:[]).find(x=>q.job_id&&x.id===q.job_id&&x.status==='RUNNING');
+  if(!j)return null;
+  // The label is what was asked for, then " — " and what it is doing now.
+  for(const p of ['Burn next disc in ','Check a disc in ']){const l=p+q.name;
+    if(String(j.label).startsWith(l))return {text:String(j.label).slice(l.length+3)}}
+  return {text:''}}
+// What is left to do in a queue with nothing more to burn.
+function burnLeft(discs){
+  const n=r=>discs.filter(d=>r.includes(d.result)).length,out=[];
+  const say=(k,t)=>{if(k)out.push(k+' '+t)};
+  const old=discs.filter(d=>d.result==='burn_failed'&&d.can_check).length; // may be good
+  say(n(['not_read','burned_unchecked'])+old,'to check');
+  say(n(['read_error']),'to clean and check');
+  say(n(['wrong','burn_failed','not_recorded'])-old,'to burn again');
+  say(n(['check_failed']),'failed a later check');
+  say(n(['done']),'with no record of a read');
+  return out.join(' · ')}
+// The warning a failed disc needs: what happened, why it matters, one thing to do.
+function burnWarning(name,d){
+  const m={
+    wrong:{what:name+' was read back and is not what was burned.',why:'It does not count as a copy.',todo:'Set that disc aside, then use Retry failed discs to burn a new blank.'},
+    read_error:{what:name+': the disc could not be read whole.',why:'It does not count as a copy.',todo:'Clean the disc or try another drive, then use Check this disc.'},
+    not_recorded:{what:name+' was burned but not recorded.',why:'That is because the verify folder is not the disc drive.',todo:'In Settings, set the verify folder to the disc drive.'},
+    check_failed:{what:name+' failed a later check.',why:'It no longer counts as a copy.',todo:'Create a new burn queue to burn its package on a new blank.'}
+  }[d.result]||(d.can_check? // an earlier version read the drive before the disc was back
+    {what:name+' was marked failed.',why:'The disc may be good: the drive may only not have been ready.',todo:'Use Check this disc before you burn another.'}:
+    {what:name+' failed.',why:'That disc was not burned.',todo:'Use Retry failed discs to burn it on a new blank.'});
+  const open=d.result==='read_error'? // the queue stays open for it
+    `<div class="dim" style="font-size:11.5px">Its package can't go into a new queue until this disc is checked or burned again.</div>`:'';
+  return wbox({...m,detail:d.detail||''},'small')+open}
 let burnTimer;
 async function vBurn(){
-  const [qs,cs]=await Promise.all([api('GET','/api/burnqueues'),api('GET','/api/chunks')]);
+  const [qs,cs,jobs]=await Promise.all([api('GET','/api/burnqueues'),api('GET','/api/chunks'),api('GET','/api/jobs').catch(()=>[])]);
   const cmap={};for(const c of (cs||[]))cmap[c.id]=c;
   const nm=d=>{const c=cmap[d.chunk_id];return c?c.name:'package#'+d.chunk_id};
   const sz=d=>{const c=cmap[d.chunk_id];return c?GB(c.enc_bytes||c.data_bytes):'?'};
@@ -3040,35 +3079,74 @@ async function vBurn(){
   if(!list.length)h+='<div class="panel"><div class="empty">No burn queues yet — a queue bundles packages of one media kind, one disc each.<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="burnQueueDlg()">Create burn queue…</button></div></div></div>';
   for(const q of list){
     const discs=q.discs||[];
-    const done=discs.filter(d=>d.status==='DONE').length;
-    const failed=discs.filter(d=>d.status==='FAILED').length;
+    const good=discs.filter(d=>d.result==='verified').length;
+    // A disc that can still be checked is not burned over by Retry; Burn it again asks.
+    const retry=discs.filter(d=>d.status==='FAILED'&&!d.can_check).length;
     const active=discs.find(d=>d.status==='BURNING'||d.status==='VERIFYING');
     const next=discs.find(d=>d.status==='PENDING');
-    if(active)anyActive=true;
+    const job=burnJob(jobs,q),busy=!!(active||job);
+    if(busy)anyActive=true;
     h+=`<div class="panel"><div class="row" style="justify-content:space-between">
       <div><b>${esc(q.name)}</b> <span class="chip">${esc(q.media_kind)}</span></div>
-      <div class="dim mono">${done}/${discs.length} burned${failed?` · ${failed} failed`:''}</div></div>`;
+      <div class="dim mono">${good} of ${discs.length} read back and good${q.waiting_to_read?` · ${q.waiting_to_read} waiting to be read`:''}${q.failed?` · ${q.failed} failed`:''}</div></div>`;
     h+='<div class="discs">';
-    for(const d of discs)h+=`<div class="disc ${DISC_CLS[d.status]||'pending'}" role="img" aria-label="disc ${esc(nm(d))} ${esc(d.status)}" title="${esc(nm(d))} — ${esc(d.status)}${d.detail?': '+esc(d.detail):''}"></div>`;
+    for(const d of discs){const [cls,word]=discLook(d);
+      h+=`<div class="disc ${cls}" role="img" aria-label="disc ${esc(nm(d))} ${esc(word)}" title="${esc(nm(d))} — ${esc(word)}${d.detail?': '+esc(d.detail):''}"></div>`}
     h+='</div>';
-    for(const d of discs.filter(d=>d.status==='FAILED'))h+=wbox({what:nm(d)+' failed.',why:'That disc was not burned.',todo:'Reset failed discs to burn it again.',detail:d.detail||'failed'},'small');
-    for(const d of discs.filter(d=>d.status==='DONE'&&d.detail))h+=`<div class="dim" style="font-size:11.5px;margin-top:4px">${esc(nm(d))}: ${esc(d.detail)}</div>`;
-    if(active){
-      h+=`<div class="dim">Burning <b>${esc(nm(active))}</b> — ${esc(active.status.toLowerCase())}… watch Jobs for progress.</div>`;
+    for(const d of discs){
+      if(d.status==='FAILED'||d.result==='check_failed')h+=burnWarning(nm(d),d);
+      else if(d.detail&&(d.status==='DONE'||d.status==='UNREAD'))h+=`<div class="dim" style="font-size:11.5px;margin-top:4px">${esc(nm(d))}: ${esc(d.detail)}</div>`;
+      const acts=[];
+      if(!busy&&d.can_check)acts.push(`<button class="btn ghost" style="font-size:11px;padding:1px 8px" data-call="burnCheckDlg" data-args="${callArgs(q.id,d.chunk_id,nm(d),d.volume_id||0)}">Check this disc</button>`);
+      if(!busy&&(d.result==='not_read'||d.status==='FAILED'&&d.can_check))acts.push(`<button class="btn ghost" style="font-size:11px;padding:1px 8px" data-call="burnAgain" data-args="${callArgs(q.id,d.chunk_id,nm(d))}">Burn it again…</button>`);
+      if(acts.length)h+=`<div class="row" style="margin-top:4px">${esc(nm(d))}: ${acts.join(' ')}</div>`;
+    }
+    if(busy){
+      h+=`<div class="dim" style="margin-top:6px">${active?`<b>${esc(nm(active))}</b> — `:''}${esc((job&&job.text)||'in progress')}. Watch Jobs for progress.</div>`;
+      if(!active||active.status==='VERIFYING')h+=` <button class="btn ghost" data-call="burnStopWait" data-args="${callArgs(q.id)}">Stop waiting</button>`;
     }else if(next){
       const pos=discs.indexOf(next)+1;
       h+=`<div class="dim" style="margin:2px 0 10px">Next: <b>${esc(nm(next))}</b> (${sz(next)} GB). After it burns, <b>write its label on the disc</b> with a marker before moving on. Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>
         <button class="btn" data-call="burnNextDlg" data-args="${callArgs(q.id,nm(next),next.chunk_id)}">Insert blank → Burn next disc (${pos}/${discs.length})</button>`;
     }else{
-      h+=`<div class="dim" style="margin-bottom:8px">All discs burned ✓</div>`;
+      const left=burnLeft(discs);
+      const all=q.all_done&&discs.every(d=>d.result==='verified');
+      const noRecord=q.all_done&&discs.every(d=>d.result==='verified'||d.result==='done');
+      h+=`<div class="dim" style="margin-bottom:8px">${all?'All discs burned ✓':(noRecord?'':'Still to do: ')+esc(left||'see the discs above')}</div>`;
     }
-    if(failed)h+=` <button class="btn ghost" onclick="doResetQueue(${q.id})">Retry failed discs (${failed})</button>`;
+    if(retry&&!busy)h+=` <button class="btn ghost" data-call="doResetQueue" data-args="${callArgs(q.id,retry)}">Retry failed discs (${retry})</button>`;
     h+='</div>';
   }
   $('#view').innerHTML=h;
   clearTimeout(burnTimer);
   if(anyActive)burnTimer=setTimeout(()=>{if(location.hash==='#burn')vBurn()},1500);
 }
+/* Check this disc: read a disc that was burned and not read back. The volume it is already
+   recorded on is chosen for it. A drive that cannot be told apart is asked about (driveRetry). */
+async function burnCheckDlg(qid,chunkID,name,volumeID){
+  const [all,chk]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/chunks/'+chunkID).catch(()=>null)]);
+  const vols=(all||[]).filter(r=>{const v=r.volume||r;return v.label!=='(unregistered)'&&(v.id===volumeID||isDiscKind(v.kind))});
+  dlg(`<h1>Check this disc: ${esc(name)}</h1>
+    <div class="dim" style="margin-bottom:6px">Put the burned disc in the drive and close the tray.</div>
+    ${volPicker(vols,chk?heldVolumes(chk):[],{none:'No volume of its own (counts with other such discs)'})}
+    <div class="row"><button class="btn" onclick="go()">Check this disc</button></div>`,
+  async()=>{const body=volChoice();
+    if(body.new_volume&&!body.new_volume.kind)throw Object.assign(new Error('Choose a kind for the new volume.'),{shape:{what:'The new volume has no kind.',why:'Its kind decides how Obelisk writes to it.',todo:'Choose a kind, then go on.'}});
+    const r=await driveRetry(body,b=>api('POST',`/api/burnqueues/${qid}/discs/${chunkID}/check`,b));
+    if(!r)return;
+    toast('Check started — see Jobs');vBurn();
+    if(r.job_id)waitJob(r.job_id).then(()=>vBurn()).catch(e=>{toast(e,1);vBurn()})});
+  const sel=$('#vol');if(sel)sel.value=volumeID?String(volumeID):'none';
+  const k=$('#nvkind');if(k)k.value='OPTICAL';
+}
+async function burnAgain(qid,chunkID,name){
+  if(!ask3({what:name+' will be burned again on a new blank.',why:'The disc already burned is not counted unless it is read.',todo:'Press OK to go on, or Cancel to stop.'}))return;
+  try{await api('POST',`/api/burnqueues/${qid}/discs/${chunkID}/again`,{});vBurn()}catch(e){toast(e,1)}}
+async function burnStopWait(qid){
+  try{const r=await api('POST',`/api/burnqueues/${qid}/stop-waiting`,{});
+    if(r&&r.stopped)toast('Stopped waiting. The disc is kept as not read back.','long');
+    else toast({what:'The disc is already being read.',why:'A read can\'t be stopped part way.',todo:'Wait for the job to finish.'},1);
+    vBurn()}catch(e){toast(e,1)}}
 async function burnQueueDlg(){
   const cs=await api('GET','/api/collections')||[];
   const opts=cs.filter(c=>!c.retired).map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
@@ -3116,7 +3194,7 @@ function burnLabelSync(){const el=document.querySelector('#burnlabel');if(!el)re
 async function burnStart(id,body,label){await api('POST',`/api/burnqueues/${id}/next`,body||{});
   toast('Burn started — see Jobs. When it finishes, write “'+(label||'the package name')+'” on the disc.','long');vBurn()}
 async function doBurnNext(id,body,label){try{await burnStart(id,body,label)}catch(e){toast(e,1)}}
-async function doResetQueue(id){if(!ask3({what:'Every failed disc in this queue goes back to pending.',why:'Each one will be burned again.',todo:'Press OK to go on, or Cancel to stop.'}))return;
+async function doResetQueue(id,n){if(!ask3({what:(n===1?'1 failed disc':n+' failed discs')+' in this queue will go back to pending.',why:'Each will be burned again on a new blank.',todo:'Press OK to go on, or Cancel to stop.'}))return;
   try{const r=await api('POST',`/api/burnqueues/${id}/reset`);
   toast(`Reset ${r.reset} failed disc(s) to pending`);vBurn()}catch(e){toast(e,1)}}
 
@@ -4739,8 +4817,8 @@ async function vSettings(){
       <label>Discs — burning &amp; repair</label>
       <div class="help" style="margin-top:2px">${wants('optical')?'You chose Blu-ray/DVD as a backup target — configure your burner here.':'You didn\'t pick discs in setup; fill this in only if you write to Blu-ray/DVD. Tape and drive users can ignore it.'}</div>
       <label style="margin-top:8px">Disc-burning command</label>
-      <input id="bc" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_command||'')}" placeholder='xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit -eject'>
-      <div class="help">The command Obelisk runs to burn a disc. <span class="mono dim">{SRC}</span> is the folder to burn and <span class="mono dim">{LABEL}</span> is the disc name. <b>xorriso</b> is the recommended free burner (point at it in External Tools). <button class="btn ghost" style="font-size:10px;padding:1px 7px" onclick="document.getElementById('bc').value='xorriso -outdev /dev/sr0 -volid \\'{LABEL}\\' -blank as_needed -map \\'{SRC}\\' / -commit -eject'">Use xorriso default</button></div>
+      <input id="bc" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_command||'')}" placeholder='xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit'>
+      <div class="help">The command Obelisk runs to burn a disc. <span class="mono dim">{SRC}</span> is the folder to burn and <span class="mono dim">{LABEL}</span> is the disc name. <b>xorriso</b> is the recommended free burner (point at it in External Tools). <button class="btn ghost" style="font-size:10px;padding:1px 7px" onclick="document.getElementById('bc').value='xorriso -outdev /dev/sr0 -volid \\'{LABEL}\\' -blank as_needed -map \\'{SRC}\\' / -commit'">Use xorriso default</button></div>
       <label style="margin-top:8px">Folder to re-read a burned disc from (optional)</label>
       <input id="bv" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_verify_mount||'')}" placeholder="E:\\ or /mnt/optical">${browseBtn('bv')}
       <div class="help">After burning, Obelisk re-reads the disc here and confirms it matches what it wrote. Leave blank to skip.</div>

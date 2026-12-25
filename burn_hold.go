@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // burn_hold.go — the credit of the copies a burn may replace. A burn writes over the
@@ -17,6 +18,7 @@ import (
 type burnHold struct {
 	ch     *Chunk
 	ids    []string // IDs the disc may show for the copies held
+	vol    int      // the picked volume, whose copies are held too
 	credit *replacedCredit
 }
 
@@ -24,8 +26,9 @@ type burnHolds []*burnHold
 
 // holdDiscCredit finds what the disc at mount shows and holds the credit back. A
 // disc that is not in the verify folder yet shows nothing, so only the copies on the
-// picked volume can be held then.
-func (a *App) holdDiscCredit(c *Chunk, volumeID int, mount string) (holds burnHolds, onDisc string, err error) {
+// picked volume can be held then. all is every copy the burn may write over, and
+// holds those of them that had credit to hold back.
+func (a *App) holdDiscCredit(c *Chunk, volumeID int, mount string) (holds, all burnHolds, onDisc string, err error) {
 	add := func(ch *Chunk, id string, vol int) {
 		ids := []string{}
 		if id != "" {
@@ -35,7 +38,7 @@ func (a *App) holdDiscCredit(c *Chunk, volumeID int, mount string) (holds burnHo
 			_, onVol := a.Store.currentCopyIDs(ch, vol)
 			ids = append(ids, onVol...)
 		}
-		h := &burnHold{ch: ch, ids: ids}
+		h := &burnHold{ch: ch, ids: ids, vol: vol}
 		h.credit = &replacedCredit{s: a.Store, c: ch, status: func() {
 			// Another package's FAILED or WRITING state is not the burn's to change.
 			if ch.ID != c.ID && (ch.Status == "FAILED" || ch.Status == "WRITING") {
@@ -84,13 +87,27 @@ func (a *App) holdDiscCredit(c *Chunk, volumeID int, mount string) (holds burnHo
 	for _, h := range holds {
 		if err := h.credit.take(); err != nil {
 			holds.settle(nil)
-			return nil, "", err
+			return nil, nil, "", err
 		}
 		if len(h.credit.taken) > 0 { // nothing counted there: nothing was held, nothing to say
 			held = append(held, h)
 		}
 	}
-	return held, onDisc, nil
+	return held, holds, onDisc, nil
+}
+
+// barBurner runs before the burner does: all are the holds, taken at since. It bars
+// every check of what may be written over (burn_disc.go), and takes back what a check
+// gave between the hold and the bar.
+func (a *App) barBurner(all burnHolds, mount string, since time.Time) *burnBar {
+	x := a.burnWaits.bar(all, mount)
+	for _, h := range all {
+		if a.Store.uncreditCheckedSince(h.ch, h.ids, h.vol, since) {
+			a.refreshChunkStatus(h.ch)
+			a.Store.UpdateChunk(h.ch)
+		}
+	}
+	return x
 }
 
 // settle gives the credit back (ok to give back all), or, with only, just those held.
@@ -130,14 +147,17 @@ func (a *App) holdIntact(h *burnHold, mount string) bool {
 // afterFailure settles a burn that ran and failed: the credit of each copy comes back
 // only if its disc is read and found unchanged. It returns what to add to the
 // message about the copies that stay held, "" when there are none.
-func (a *App) afterFailure(holds burnHolds, c *Chunk, mount string) string {
+func (a *App) afterFailure(x *burnBar, all burnHolds, c *Chunk, mount string) string {
 	var notes []string
-	for _, h := range holds {
+	for _, h := range all {
 		if a.holdIntact(h, mount) {
 			h.credit.settle(nil)
+			a.burnWaits.lift(x, h.ch.ID) // not written over: a check still running may count
 			continue
 		}
-		notes = append(notes, h.note(c))
+		if len(h.credit.taken) > 0 {
+			notes = append(notes, h.note(c))
+		}
 	}
 	if len(notes) == 0 {
 		return ""
@@ -164,15 +184,16 @@ func (h burnHolds) heldNotes(c *Chunk) string {
 	return strings.Join(notes, " ")
 }
 
-// retire makes history of the held copies after a burn that was read back. It says
+// retire makes history of the held copies after a burn that was read back, except
+// one checked since the burner ended: that medium is not the one written over. A copy
+// spoiled names, found bad only by a check that overlapped the burner, goes too. It says
 // of each copy of another package that it no longer counts, for the disc line and the log.
-func (h burnHolds) retire(c *Chunk) string {
+func (h burnHolds) retire(c *Chunk, since time.Time, spoiled func(copyID string) bool) string {
 	var notes []string
 	for _, x := range h {
-		if x.ch.ID != c.ID && len(x.credit.taken) > 0 {
+		if x.credit.retireTaken(since, spoiled) > 0 && x.ch.ID != c.ID {
 			notes = append(notes, fmt.Sprintf("The disc held a copy of %s, which no longer counts.", x.ch.Name))
 		}
-		x.credit.retireTaken()
 	}
 	return strings.Join(notes, " ")
 }

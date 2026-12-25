@@ -249,6 +249,7 @@ func (a *App) onRecordAt(cand adoptCand, volumeID int) *Chunk {
 // deep=true enumerates manifest-less payloads via `tar -tvf` where possible.
 // answered is set by the route when the person confirmed a drive that cannot be told.
 func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool, progress func(float64, string), answered ...bool) (res map[string]any, err error) {
+	started := a.checkSeq.Add(1) // before anything is read (burn_disc.go)
 	if strings.TrimSpace(mountPath) == "" {
 		return nil, fmt.Errorf("mount_path required")
 	}
@@ -304,6 +305,7 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 	// `gpg -d` streaming. It never writes to the mount; only the catalog changes.
 	for i, cand := range cands {
 		progress(float64(i)/float64(len(cands)), "hashing "+cand.name)
+		where, lookup := locateBurnFolder(cand.dir) // before it is read: the drive may not answer after
 		st, serr := os.Stat(cand.payloadPath)
 		if serr != nil {
 			unreadable = append(unreadable, map[string]any{"name": cand.name, "error": serr.Error()})
@@ -449,9 +451,16 @@ func (a *App) AdoptMedia(mountPath string, collectionID, volumeID int, deep bool
 		if state != "ok" {
 			id = ""
 		}
-		a.Store.RecordAdoptedCopy(nc, volumeID, cand.dir, id, nc.VerifyOK, proof.Repairable)
+		spoiled := a.Store.RecordAdoptedCopy(nc, volumeID, cand.dir, id, nc.VerifyOK, proof.Repairable,
+			func() bool { return a.burnWaits.overlapsRead(where, lookup, started) })
 		if driveUnconfirmed {
 			a.Store.SetCopyDriveMark(nc, volumeID, cand.dir, true)
+		}
+		if spoiled {
+			a.Store.UpdateChunk(nc)
+			counts[proof.State]--
+			proof = adoptProof{State: adoptUnverified, Reason: "a disc was being burned while this was read", Next: "Verify it again"}
+			counts[proof.State]++
 		}
 		// A payload nothing could check neither passed nor failed: its event is advisory.
 		a.Store.AppendVerifyEvent(nc, VerifyEvent{At: now, OK: proof.State != adoptDamaged, Path: cand.payloadPath,

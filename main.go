@@ -2914,8 +2914,9 @@ func api(mux routeRegistrar, app *App) {
 
 	// burn queues — persistent, reboot-resumable optical burning
 	mux.HandleFunc("GET /api/burnqueues", func(w http.ResponseWriter, r *http.Request) {
-		jsonOut(w, app.Store.BurnQueues())
+		jsonOut(w, app.BurnQueueViews())
 	})
+	burnRoutes(mux, app)
 	mux.HandleFunc("POST /api/burnqueues", func(w http.ResponseWriter, r *http.Request) {
 		b := body(r)
 		q, err := app.CreateBurnQueue(int(f(b, "collection_id")), s(b, "media_kind"), s(b, "name"))
@@ -2953,9 +2954,9 @@ func api(mux routeRegistrar, app *App) {
 				return
 			}
 		}
-		startedOn(w).write(runJob(app, "burn", "Burn next disc in "+q.Name, func(p func(float64, string)) (map[string]any, error) {
+		startedOn(w).write(app.burnJobStarted(id)(runJob(app, "burn", "Burn next disc in "+q.Name, func(p func(float64, string)) (map[string]any, error) {
 			return app.BurnNextOn(id, bv, p)
-		}))
+		})))
 	})
 	mux.HandleFunc("POST /api/burnqueues/{id}/reset", func(w http.ResponseWriter, r *http.Request) {
 		n, err := app.ResetBurnQueue(pathID(r))

@@ -1715,7 +1715,9 @@ func (s *Store) finishOpen(readFile func(string) ([]byte, error)) (*Store, error
 	recovered := false
 	for _, q := range s.c.BurnQueues {
 		for _, d := range q.Discs {
-			if d.Status == "BURNING" || d.Status == "VERIFYING" {
+			if unreadAfterRestart(d) { // burned; only the read-back was cut short
+				recovered = true
+			} else if d.Status == "BURNING" || d.Status == "VERIFYING" {
 				d.Detail = "reset to PENDING after restart (was " + d.Status + ") — the disc may be a coaster; re-burn on a fresh blank"
 				d.Status = "PENDING"
 				recovered = true
@@ -3885,10 +3887,11 @@ func (s *Store) RecordCopyMark(c *Chunk, volumeID int, path string, verifiedOK b
 // knows it (0 when not), and the serial and partition ID of the drive actually
 // read when they could be found ("" when not).
 type CopyAt struct {
-	Path      string
-	VolumeID  int
-	Serial    string
-	Partition string
+	overlapped func(cp *Copy, ok bool) bool // burn_disc.go; asked under the store's lock
+	Path       string
+	VolumeID   int
+	Serial     string
+	Partition  string
 	// Hash is the payload hash the check read, when it read one. It tells apart two
 	// builds that both fit a remounted drive.
 	Hash string

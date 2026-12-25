@@ -1206,7 +1206,7 @@ name). The **documented default is [xorriso](https://www.gnu.org/software/xorris
 command line rather than clicks in a GUI:
 
 ```
-xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit -eject
+xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit
 ```
 
 (growisofs on Linux and ImgBurn on Windows still work; the Settings page has a
@@ -1426,8 +1426,10 @@ growisofs -Z /dev/sr0 -R -J -udf -V "{LABEL}" "{SRC}"
 `{SRC}` = the package's staged folder, `{LABEL}` = the package name. Enter the
 command on one line, with `/DEST` set to your burner's drive letter; each
 burner accepts only its options for burning a disc. If a
-**burn verify mount** is set, Obelisk read-back hashes the burned disc
-against the package's `enc_hash` before marking it DONE.
+**burn verify mount** is set, Obelisk waits for the drive to show the burned
+disc (close the tray if it asks) and hashes it against the package's `enc_hash`
+before marking it DONE. A disc that cannot be read in that time is kept as
+burned and not read back, unverified, until a check reads it.
 
 ## API notes (backward compatibility)
 The REST API keeps its original paths, with OAIS-named aliases added:

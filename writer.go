@@ -717,6 +717,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 		return nil, fmt.Errorf("payload for %s not found under %s (looked for %s, flat or in a %s/ folder)",
 			c.Name, base, strings.Join(payloadNameCandidates(c), " or "), c.Name)
 	}
+	started := a.checkSeq.Add(1)
 	var sums payloadSums
 	read := decideCheck(checkMeet{File: enc, Root: base, // whether the hash matches is decided below, with what the copy was written with
 		Read: func() (bool, error) {
@@ -737,7 +738,7 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 		// Locked, refused, the drive pulled: it was not read, so nothing is recorded.
 		return nil, fmt.Errorf("the payload of %s %s: %s", c.Name, couldNotRead, read.SysErr)
 	case read.Failed(): // the drive reported an error reading the data
-		credited, why, who, saveErr := a.driveReadFailure(c, at, enc, "media verify", read)
+		credited, why, who, saveErr := a.driveReadFailure(c, at, enc, "media verify", read, started)
 		res := map[string]any{"chunk": c.Name, "path": enc, "verify_ok": false, "repairable": false, "credited": credited, "not_credited": why,
 			"reason": read.Text, "read_error": read.SysErr, "status": c.Status, "verified_copies": c.verifiedPlaces(a.volumesByID())}
 		addCopyRef(res, who)
@@ -788,8 +789,9 @@ func (a *App) VerifyChunk(id int, destDir string) (map[string]any, error) {
 	// credits nothing.
 	var credited int
 	var why string
+	unread := sideErr == nil && repair.unreadOnly()
 	run := &driveRun{}
-	who := a.creditedBy(c, func() { credited, why = a.creditPackageCheck(c, at, ok, repairable, run) })
+	who := a.creditedBy(c, func() { credited, why = a.creditCheck(c, at, ok, repairable, unread, started, run) })
 	if ok && credited > 0 {
 		c.VerifiedAt = &now
 	}
@@ -837,12 +839,27 @@ type restoreFinding struct {
 // rejoined in a folder without its whole par2 set changes no copy: the folder lacks
 // those files, which says nothing of the tape they are on.
 func (a *App) creditPackageCheck(c *Chunk, at CopyAt, ok, repairable bool, run *driveRun) (int, string) {
+	return a.creditCheck(c, at, ok, repairable, false, a.checkSeq.Add(1), run)
+}
+
+// creditCheck is creditPackageCheck for a check that may not have read all it needed.
+// started numbers the check from when it began reading.
+func (a *App) creditCheck(c *Chunk, at CopyAt, ok, repairable, readErr bool, started int64, run *driveRun) (int, string) {
 	if c.Spanned && at.RepairLost {
 		return 0, "the repair files of this spanned set are not whole in this folder"
 	}
+	if a.stagingRefusal(c, at, ok) {
+		return 0, "this folder is where Obelisk stages this package, not a copy of it"
+	}
+	at.overlapped = func(cp *Copy, ok bool) bool { return a.burnWaits.overlaps(c.ID, cp, ok, started) }
 	a.checkFacts(c, &at, run)
 	n, why := a.Store.CreditPackageCheck(c, at, ok, repairable)
 	a.noteLearned(at, run)
+	checked := ""
+	if n > 0 {
+		checked = at.CopyID
+	}
+	a.Store.resolveUnreadDiscs(c, checked, readErr) // a burned disc waiting may be the one read
 	return n, why
 }
 
@@ -934,6 +951,7 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 			continue
 		}
 		// Package payloads are ALWAYS level B — full content hash, no option.
+		started := a.checkSeq.Add(1)
 		var sums payloadSums
 		read := decideCheck(checkMeet{File: cd.path, Root: destDir, // whether the hash matches is decided below
 			Read: func() (bool, error) {
@@ -1035,7 +1053,8 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		// campaign does not fail a package with other verified copies).
 		var credited int
 		var why string
-		who := a.creditedBy(cd.c, func() { credited, why = a.creditPackageCheck(cd.c, at, ok, repairable, run) })
+		unread := herr != nil || sideErr == nil && repair.unreadOnly()
+		who := a.creditedBy(cd.c, func() { credited, why = a.creditCheck(cd.c, at, ok, repairable, unread, started, run) })
 		if ok {
 			passed++
 		}
@@ -1051,6 +1070,9 @@ func (a *App) VerifyCampaign(destDir, level string, progress func(float64, strin
 		row := map[string]any{"chunk": cd.c.Name, "ok": ok, "repairable": repairable, "path": cd.path, "level": VerifyB,
 			"credited": credited, "reason": adoptedAs.lostCredit(payloadOK, credited, why),
 			"status": cd.c.Status, "verified_copies": cd.c.verifiedPlaces(a.volumesByID())}
+		if ok && credited == 0 && row["reason"] == "" {
+			row["reason"] = why // good data and no credit: say why, and what to do
+		}
 		a.addRepairResult(row, repair, cd.c, payloadOK, credited, sideErr)
 		if herr != nil {
 			row["reason"], row["read_error"] = read.Text, read.SysErr

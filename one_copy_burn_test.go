@@ -409,7 +409,7 @@ func TestPackages_FirstBurnSaysNothingAboutAnEarlierOne(t *testing.T) {
 			if strings.Contains(d, "earlier burn") || strings.Contains(d, "not known to be good") || strings.Contains(d, "Verify the disc") {
 				t.Errorf("nothing was held, so nothing should be said: %q", d)
 			}
-			if has := strings.Contains(d, "This burn was not read back, so it is not counted. Set the verify folder in Settings and burn it again."); has != tc.wantUnread {
+			if has := strings.Contains(d, "This burn was not read back, so it is not counted. Set the verify folder in Settings, then check this disc."); has != tc.wantUnread {
 				t.Errorf("not-read-back note present=%v: %q", has, d)
 			}
 		})
