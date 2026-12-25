@@ -36,6 +36,7 @@ const warned=h=>h.includes('Warning:</b>')&&h.includes('var(--warn)')&&h.include
   const many=Array.from({length:8},(_,i)=>'Folder '+i+' was not read. Check the drive.');
   h=planNotes('',many);
   ck(h.includes('And 3 more warnings')&&h.indexOf('And 3 more')>h.indexOf('Folder 4')&&h.indexOf('Folder 5')>h.indexOf('And 3 more'),'first five, then the rest folded: '+h);
+  ck(foldWarnings(['one']).includes('And 1 more warning<'),'one more: '+foldWarnings(['one']));
 
   // a long path does not push the point of the sentence into a fold
   const long='The last scan of D:\\My Photos\\'+'Summer Holiday With The Whole Family\\'.repeat(4)+'raw files did not finish, so files may be missing. Run Rescan & compare, then try again.';
