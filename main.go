@@ -403,6 +403,10 @@ func configResponse(cfg Config, keystoreStatus map[string]any) map[string]any {
 		"config":          redactConfig(cfg),
 		"auth_token_set":  cfg.AuthToken != "",
 		"keystore_status": keystoreStatus,
+		"burn_suggestion": suggestedBurnCommand(),
+		"burn_note":       burnCommandNote(cfg.BurnCommand),
+		// The disc burner to install depends on this computer, not the page's.
+		"optical_requirement": requirementFor(TargetOptical),
 	}
 }
 
@@ -1481,7 +1485,7 @@ func api(mux routeRegistrar, app *App) {
 				label = fmt.Sprintf("Mirror %s — %s → %s", coll.Name, scopeDisp, dest)
 			}
 			// One job per volume — they run concurrently (v1's multi-volume copy).
-			resp, jerr := hold.runJob("mirror", label, func(p func(float64, string)) (map[string]any, error) {
+			resp, jerr := hold.runCopy("mirror", label, vol, func(p func(float64, string)) (map[string]any, error) {
 				mr, err := app.MirrorToVolume(cid, folderIDs, dest, vol, throttle, scope, p)
 				var res map[string]any
 				if mr != nil {
@@ -1645,7 +1649,13 @@ func api(mux routeRegistrar, app *App) {
 		if disp := app.Store.scopeDisplay(id, scope); disp != "" {
 			label = fmt.Sprintf("Back up changes — %s → %s", disp, volLabel)
 		}
-		resp, jerr := hold.runJob("incremental", label, func(p func(float64, string)) (map[string]any, error) {
+		run := hold.runJob
+		if normMode(mode, app.Store.Volume(vol)) == ModeMirror { // package mode copies nothing
+			run = func(kind, label string, fn func(func(float64, string)) (map[string]any, error)) (map[string]any, error) {
+				return hold.runCopy(kind, label, vol, fn)
+			}
+		}
+		resp, jerr := run("incremental", label, func(p func(float64, string)) (map[string]any, error) {
 			res, err := app.BackupChangesSized(s(b, "media_kind"), id, folderIDs, vol, base, mode, dest, throttle, scope, p)
 			if res == nil {
 				return nil, err
@@ -2924,7 +2934,10 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, err)
 			return
 		}
-		jsonOut(w, q)
+		jsonOut(w, struct {
+			*BurnQueue
+			LeftOut int `json:"left_out,omitempty"` // packages split into parts
+		}{q, app.spannedLeftOut(int(f(b, "collection_id")), s(b, "media_kind"))})
 	})
 	mux.HandleFunc("POST /api/burnqueues/{id}/next", func(w http.ResponseWriter, r *http.Request) {
 		id := pathID(r)

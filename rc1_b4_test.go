@@ -68,7 +68,7 @@ func (g *b4Rig) obj(method, path string, body any) (int, map[string]any) {
 // ok is a request that must succeed.
 func (g *b4Rig) ok(method, path string, body any) map[string]any {
 	g.t.Helper()
-	code, m := g.obj(method, path, body)
+	code, m := g.obj(method, path, confirmDriveForTests(method, path, body))
 	if code != http.StatusOK {
 		g.t.Fatalf("%s %s: %d %v", method, path, code, m)
 	}

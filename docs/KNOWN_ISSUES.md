@@ -48,16 +48,23 @@ Fixed on main by [#137](https://github.com/nathansottung/obelisk/pull/137), afte
 *In v0.9.2-beta.1:* **Verify a medium…** can read the disc and find it good, but the copy still gets no credit, and **Retry failed discs** burns a new blank. There is no way round this. The files on the disc are still good to restore by hand, so keep it.
 
 **7. Discs from the suggested xorriso command show changed names on Windows.**
-Windows does not read the kind of long names that command writes. `Name.tar.vol000+200.par2` becomes `NAME_TAR_VOL000_.PAR`, so the steps in `RESTORE.txt` don't match the disc.
+Fixed on main by #142, after this build: the suggested command turns Joliet on, and Obelisk warns about a saved command that does not. A command you saved is not changed: use the suggested one in Settings. Not yet tried on a real disc.
+*In v0.9.2-beta.1:* Windows does not read the kind of long names that command writes. `Name.tar.vol000+200.par2` becomes `NAME_TAR_VOL000_.PAR`, so the steps in `RESTORE.txt` don't match the disc.
 *Until fixed:* add `-joliet on` before `-map`. Discs already burned can be read with their real names on Linux.
 
 **8. Long package names stop xorriso.**
-A disc label may have at most 32 characters. A longer package name makes the burn fail before it starts.
+Fixed on main by #142, after this build: a package name over 32 characters, or not plain ASCII, gets a shorter disc label, which the Burn tab shows. Files on the disc keep their full names, up to 64 characters. Windows may show only the first 16 characters of a label on a disc burned with xorriso.
+*In v0.9.2-beta.1:* a disc label may have at most 32 characters. A longer package name makes the burn fail before it starts.
 *Until fixed:* use a short archive name.
 
 **9. Big packages on discs are not proven on Windows.**
-A full Blu-ray holds one file far larger than 4 GB. The suggested ImgBurn command does not choose a disc format that allows this, and ImgBurn may stop and ask.
-*Until fixed:* watch the first burn, and choose UDF if ImgBurn asks.
+A full Blu-ray holds one file far larger than 4 GB. On main (#142, after this build) the suggested ImgBurn command chooses UDF, which allows this, but it has not been tried on a real disc, so this stays open. A command you saved is not changed.
+*In v0.9.2-beta.1:* the suggested ImgBurn command does not choose a disc format that allows this, and ImgBurn may stop and ask.
+*Until proven:* watch the first burn, and choose UDF if ImgBurn asks.
+
+**A package split into parts can't be burned.** A file too big for one disc is split into parts, and only a write to drives or tapes handles that. On main (#142, after this build) Obelisk leaves such a package out of a burn queue and says so.
+*In v0.9.2-beta.1:* the burn can end as verified, but the disc's `RESTORE.txt` does not match its files and it counts for nothing.
+*Until fixed:* choose a larger disc size, or write the package to a drive.
 
 ### Messages and searches that mislead
 
@@ -69,7 +76,9 @@ A full Blu-ray holds one file far larger than 4 GB. The suggested ImgBurn comman
 
 **13. An unencrypted package may say "decrypt round-trip".** Nothing was encrypted. The content check beside it is real.
 
-**14. "Recognized backups" can praise a drive that holds only a few files,** or one with a failed copy. *Until fixed:* go by the Health list.
+**14. "Recognized backups" can praise a drive that holds only a few files,** or one with a failed copy.
+Fixed on main by #TBD, after this build: the panel says how many of the archive's files the drive holds, calls a partial set partial, and leaves out a drive whose copy of that archive failed its check or whose last **Mirror backup** or **Back up changes** job did not finish cleanly. A job that failed before this fix did not record its drive, so it cannot be seen.
+*In v0.9.2-beta.1:* go by the Health list.
 
 **15. Skipped files are not shown after a scan or a plan.** A scan skips links and files it cannot read, and a plan leaves out files that are now links. The results name them, but the pages show only counts. *Until fixed:* run **Rescan & compare**. Its list headed "Some files could not be read" names the links, each marked as a link, and the files that cannot be read, 200 entries at most.
 
@@ -112,7 +121,7 @@ Say what you did, what you expected and what you saw, with your system and the v
 - Every restore checks the data against its recorded hash ([#83](https://github.com/nathansottung/obelisk/pull/83)). One exception: a package adopted by an older version and never verified can still be restored when the hash differs. Unless its own records confirm the data, the job warns.
 - An adopted package whose data is an empty build no longer passes Verify, and cannot be refilled or written ([#96](https://github.com/nathansottung/obelisk/pull/96)). An empty copy that nothing has read yet still counts until it is read.
 - A copy counts for a file only when it holds the file's current bytes, whatever name it lists them under ([#128](https://github.com/nathansottung/obelisk/pull/128)). An edited file no longer keeps credit from the copy of its older version, and a renamed file keeps the copies that hold its bytes. **Back up changes** with **Everything not yet on this volume** now picks files by path: a file whose bytes are already on the drive under another name is copied to its own path. With **Everything not fully protected**, a renamed file, or a file whose bytes another copy already holds, counts as protected and is not copied to its own path. A file that is clearly gone from its source is skipped once the drive holds its bytes. The first run after the upgrade copies files that were wrongly skipped before. See [Upgrade notes](STATUS.md#upgrade-notes).
-- An archive is no longer planned or copied while it is scanned ([#136](https://github.com/nathansottung/obelisk/pull/136)). Plan, build, mirror, **Back up changes**, compiling a saved plan and the structure export are refused until a scan or **Rescan & compare** of that archive ends, and a scan or rescan is refused until they end. A plan's answer now carries how many of the archive's files it holds, and a warning when the last scan of a folder did not finish or could not read some files. The pages do not show the count or the warning yet. Writing a package already built is not held.
+- An archive is no longer planned or copied while it is scanned ([#136](https://github.com/nathansottung/obelisk/pull/136)). Plan, build, mirror, **Back up changes**, compiling a saved plan and the structure export are refused until a scan or **Rescan & compare** of that archive ends, and a scan or rescan is refused until they end. A plan's answer now carries how many of the archive's files it holds, and a warning when the last scan of a folder did not finish or could not read some files. The pages show the count and the warnings after **Plan**, in the **Back up changes** preview, on a saved plan and on a finished job, and a clicked structure export refused for a scan says so on the page. Writing a package already built is not held.
 
 ## Keys since PR #42
 

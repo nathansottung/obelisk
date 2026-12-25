@@ -1201,16 +1201,17 @@ optical need no LTFS.
 ### Optical burning *(optional)*
 Discs can't stream through the RAM buffer, so the **Burn** tab drives your
 burner via a command template (`{SRC}` = staged folder, `{LABEL}` = package
-name). The **documented default is [xorriso](https://www.gnu.org/software/xorriso/)**
-— free, maintained, cross-platform, scriptable, and it leaves an auditable
-command line rather than clicks in a GUI:
+name; see [Optical burn queue](#optical-burn-queue)). The suggested burner is
+**ImgBurn on Windows** and **[xorriso](https://www.gnu.org/software/xorriso/)**
+elsewhere. The xorriso command:
 
 ```
-xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit
+xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -joliet on -map "{SRC}" / -commit
 ```
 
-(growisofs on Linux and ImgBurn on Windows still work; the Settings page has a
-one-click "Use xorriso default".) See [Optical burn queue](#optical-burn-queue).
+(growisofs on Linux works too; the Settings page has a one-click "Use the
+suggested command" for the computer Obelisk runs on.) See
+[Optical burn queue](#optical-burn-queue).
 
 **Why discs get two kinds of repair data.** A disc can lose data two different
 ways, so it earns two different layers. **par2** (already beside every payload)
@@ -1418,12 +1419,16 @@ disc" shells out to your command template:
 
 ```
 # Windows — ImgBurn
-"C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST E: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" /START /CLOSESUCCESS /NOIMAGEDETAILS
+"C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST E: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" /FILESYSTEM "UDF" /UDFREVISION "2.50" /ROOTFOLDER YES /START /CLOSESUCCESS /NOIMAGEDETAILS
+
+# Linux or macOS — xorriso (-joliet on lets Windows see the full file names)
+xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -joliet on -map "{SRC}" / -commit
 
 # Linux — growisofs (UDF, label from {LABEL})
 growisofs -Z /dev/sr0 -R -J -udf -V "{LABEL}" "{SRC}"
 ```
-`{SRC}` = the package's staged folder, `{LABEL}` = the package name. Enter the
+`{SRC}` = the package's staged folder. `{LABEL}` is the disc label: the package name, or a shorter one (A-Z, 0-9 and `_`) when the name is over 32 characters or not plain ASCII. The Burn tab shows it where it differs from the package name. Windows may show only its first 16 characters on a disc burned with xorriso (Joliet); files on the disc keep their full names, up to 64 characters. The ImgBurn file system options (`/FILESYSTEM "UDF" /UDFREVISION "2.50" /ROOTFOLDER YES`) have not been tried on a real disc yet.
+Enter the
 command on one line, with `/DEST` set to your burner's drive letter; each
 burner accepts only its options for burning a disc. If a
 **burn verify mount** is set, Obelisk waits for the drive to show the burned

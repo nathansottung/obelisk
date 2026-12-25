@@ -558,6 +558,9 @@ type BurnDiscView struct {
 	CanCheck bool   `json:"can_check"`
 	// VolumeID is the volume the burn's copy is on; 0 for none of its own.
 	VolumeID int `json:"volume_id,omitempty"`
+	// Label is the disc label a burn of this package is given (discLabel), when it
+	// is not the package name.
+	Label string `json:"label,omitempty"`
 }
 
 // BurnQueueView is a burn queue with its counts.
@@ -624,6 +627,11 @@ func (a *App) BurnQueueViews() []BurnQueueView {
 							dv.Detail = "A later check of this disc failed, so it no longer counts as a copy. Burn the package again on a new blank."
 						}
 					}
+				}
+			}
+			if c := chunks[d.ChunkID]; c != nil {
+				if l := discLabel(c.Name); l != c.Name {
+					dv.Label = l
 				}
 			}
 			dv.VolumeID = s.burnVolumeLocked(chunks[d.ChunkID], d)

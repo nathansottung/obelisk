@@ -78,7 +78,7 @@ func (a *App) ToolsView() ([]ToolInfo, error) {
 			"https://github.com/qarmin/czkawka/releases", "https://github.com/qarmin/czkawka/releases"),
 		generic("rclone", false, "Syncs a verified copy to a cloud provider as an extra offsite copy.",
 			"https://rclone.org/downloads/", "https://rclone.org/downloads/", "https://rclone.org/downloads/"),
-		generic("xorriso", false, "Burns Blu-ray/DVD discs — the free default burner.",
+		generic("xorriso", false, xorrisoAdds(),
 			"https://www.gnu.org/software/xorriso/", "https://www.gnu.org/software/xorriso/",
 			"https://www.gnu.org/software/xorriso/"),
 	)

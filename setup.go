@@ -197,10 +197,15 @@ func requirementFor(target string) SetupRequirement {
 			LinkText: "Get a free LTFS driver", LinkURL: "https://github.com/LinearTapeFileSystem/ltfs",
 			ChecklistStep: "Install the LTFS driver"}
 	case TargetOptical:
-		return SetupRequirement{Target: target, Label: "Blu-ray / DVD",
+		r := SetupRequirement{Target: target, Label: "Blu-ray / DVD",
 			Need:     "Needs a disc-burning tool (xorriso is the free default; ImgBurn on Windows).",
 			LinkText: "Install xorriso", LinkURL: "https://www.gnu.org/software/xorriso/",
 			ChecklistStep: "Install a disc burner"}
+		if burnGOOS == "windows" {
+			r.Need = "Needs a disc-burning tool (ImgBurn is the suggested one on Windows)."
+			r.LinkText, r.LinkURL = "Install ImgBurn", "https://www.imgburn.com/"
+		}
+		return r
 	case TargetCloud:
 		return SetupRequirement{Target: target, Label: "Cloud",
 			Need:     "Needs rclone to sync a copy to your cloud provider.",

@@ -495,8 +495,24 @@ function showTokenSignIn(){
 function mediaURL(u){return u;}
 async function openMedia(u){const w=window.open('about:blank','_blank');
   if(!w){toast({what:'Your browser blocked the new tab.',why:'The file or page cannot open without it.',todo:'Allow pop-ups for Obelisk, then try again.'},1);return}
-  try{const r=await api('POST','/api/session/ticket',{url:u});w.location=r.url}
+  try{
+    if(u.includes('/structure-export?')){
+      const box=$('#exporterr');box.innerHTML='';
+      const no=await exportRefusal(u);
+      if(no){w.close();box.innerHTML=errBox(no);box.scrollIntoView({block:'nearest'});return}}
+    const r=await api('POST','/api/session/ticket',{url:u});w.location=r.url}
   catch(e){w.close();toast(e,1)}}
+// A structure export is refused while its archive is scanned, which a new tab would show as raw
+// text. So the page asks first, and stops at the answer's status: the file itself is left to the
+// tab, which saves it as it arrives. A 401 is left to the ticket request, which asks to sign in.
+async function exportRefusal(u){
+  const stop=new AbortController();
+  let r;
+  try{r=await fetch(u,{headers:{'X-Requested-By':'obelisk-ui','X-Obelisk-Page-Key':pageKey()},signal:stop.signal})}
+  catch(e){throw await connectionError(e,'GET',u)}
+  if(r.ok||r.status===401){stop.abort();return null}
+  const j=await r.json().catch(()=>({}));
+  const e=new Error(j.error||r.statusText);e.body=j;return e}
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href^="/api/"]');
   if(!a)return;e.preventDefault();openMedia(a.getAttribute('href'))});
 // _sid names this page's session. A delete/overwrite confirmation is issued to it
@@ -661,6 +677,16 @@ function warnHtml(m,cls,def){
 // A warning or refusal shown inline, in the page. cls: 'warn' for amber, 'small' for a smaller type.
 const wbox=(m,cls,def)=>warnHtml(m,'inline'+(cls?' '+cls:''),def);
 const errBox=e=>wbox(e);
+// The file count and warnings the server sends with a plan, a preview or a finished job. A
+// warning is shown whole: cut short, a long path would hide what happened. The first five show
+// and fold() shows the rest.
+function warnLine(w){return `<div class="wbox inline warn small" role="alert" style="overflow-wrap:anywhere"><p class="w1" style="font-weight:400"><b style="color:var(--warn)">Warning:</b> ${esc(String(w).replace(/^Warning:\s*/,''))}</p></div>`}
+const foldWarnings=rest=>`<details style="font-size:12px;margin-top:4px"><summary>And ${rest.length} more warning${rest.length===1?'':'s'}</summary>${rest.map(warnLine).join('')}</details>`;
+function planNotes(filesText,warnings,fold=foldWarnings){
+  const w=(warnings||[]).filter(Boolean);
+  return (filesText?`<div style="font-size:12.5px;margin-top:6px">${esc(filesText)}</div>`:'')
+    +w.slice(0,5).map(warnLine).join('')
+    +(w.length>5?fold(w.slice(5)):'')}
 // A native confirm or prompt cannot fold, so it keeps the same three lines and sets any detail apart below them.
 const ask3=(s,type)=>{const t=[s.what,s.why,s.todo].join('\n')+(s.detail?'\n\n'+s.detail:'');return type?prompt(t,''):confirm(t)};
 const toast=(m,bad)=>{const d=document.createElement('div');
@@ -1602,12 +1628,12 @@ async function vHome(){
 
   // (4) Incremental-backup recognition — adopted drives characterized against archives.
   if(inc.length){
-    h+=`<div class="panel"><h2>Recognized backups</h2>
-      <div class="dim" style="font-size:11.5px;margin-bottom:8px">Adopted drives whose contents match one of your archives — characterized automatically, so your drive stack reads correctly without any extra tooling.</div>`;
+    h+=`<div class="panel"><h2>${inc.some(e=>e.partial)?'Drives holding your files':'Recognized backups'}</h2>
+      <div class="dim" style="font-size:11.5px;margin-bottom:8px">Drives whose contents match one of your archives, and how many of the archive's files each one holds. A drive with a failed copy of an archive is not listed for it.</div>`;
     for(const e of inc){
       h+=`<div class="row" style="align-items:center;border-bottom:1px solid var(--line);padding:7px 0">
         <div style="flex:1"><b>${esc(e.label)}</b> <span class="etag enc">${esc(e.badge)}</span>
-          <div class="dim" style="font-size:11px">${e.contain_pct}% of its content (${commaN(e.match_files)} files) is in ${esc(e.archive_name)}${e.as_of?` · newest file dated ${esc(e.as_of)}`:''}</div></div>
+          <div class="dim" style="font-size:11px">${commaN(e.archive_held)} of ${commaN(e.archive_files)} file${e.archive_files===1?'':'s'} in ${esc(e.archive_name)} ${e.archive_held===1?'is':'are'} on this drive${e.partial?' · only part of the archive':''}${e.as_of?` · newest file dated ${esc(e.as_of)}`:''}</div></div>
         <a class="btn ghost" href="#volumes">View drive</a></div>`;
     }
     h+='</div>';
@@ -1803,7 +1829,9 @@ const SETUP_Q5=[
 async function startSetup(fromSettings,cfg){
   // When re-run (no cfg handed in), prefill from the saved answers so the wizard
   // reflects the current configuration rather than blank defaults.
-  if(!cfg){try{const c=await api('GET','/api/config');cfg=(c&&c.config)||{};}catch(e){cfg={};}}
+  let c=null;try{c=await api('GET','/api/config');}catch(e){}
+  if(!cfg)cfg=(c&&c.config)||{};
+  if(c&&c.optical_requirement)SETUP_REQ.optical=c.optical_requirement;
   // A fresh first run opens on a "start fresh or restore" chooser (step 0); re-running
   // from Settings jumps straight to the questions (restore lives in Settings there).
   _setup={step:fromSettings?1:0,fromSettings:!!fromSettings,
@@ -1989,7 +2017,7 @@ async function vVault(){
     ${activeCs.length?`<table><tr><th>Archive</th><th>Structure export</th></tr>${activeCs.map(c=>`<tr><td>${esc(c.name)}</td><td>
       <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=json')}" target="_blank">JSON</a>
       <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=csv')}" target="_blank">CSV</a>
-      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=md')}" target="_blank">Markdown</a></td></tr>`).join('')}</table>`:'<div class="dim">No archives yet.</div>'}</div>`;
+      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=md')}" target="_blank">Markdown</a></td></tr>`).join('')}</table>`:'<div class="dim">No archives yet.</div>'}<div id="exporterr"></div></div>`;
   h+='<div class="panel"><h2>Archives</h2><div class="dim" style="font-size:11.5px;margin:-4px 0 10px">2 copies on different drives survive one failing. 3, with one kept somewhere else, also survive a fire or theft. Obelisk warns when a package has fewer verified copies than the goal in Settings ('+required+'); an archive\'s own profile can ask for more.</div>';
   if(!cs.length) h+='<div class="empty">No archives yet. Create one, then scan a folder into it.</div>';
   else if(!activeCs.length) h+='<div class="empty">No active archives — all are retired (see below).</div>';
@@ -2437,7 +2465,7 @@ function bcPreview(){clearTimeout(_bcT);_bcT=setTimeout(async()=>{
 },250);}
 const BC_ROLE={ORIGINALS:'Originals',DELIVERABLES:'Deliverables',SIDECARS:'Sidecars','PROJECT-FILES':'Project files',OTHER:'Other'};
 function bcPreviewHTML(d){
-  const w=(d.warnings||[]).map(x=>`<div style="margin-top:6px;font-size:12px">${esc(x)}</div>`).join('');
+  const w=planNotes(d.files_text,d.warnings);
   if(!d.files)return (d.already_current?'<div>No files to copy, judged from the last scan.</div>':'<div>Nothing new to back up.</div>')+w;
   let h=`<div style="font-size:14px"><b>${commaN(d.files)}</b> file(s) · <b>${GB(d.bytes)} GB</b> to copy <span class="dim">· as ${d.mode==='package'?'media-sized packages (tape/optical)':'plain files (mirror)'}</span></div>`;
   if((d.roles||[]).length)h+=`<div class="dim" style="font-size:11.5px;margin-top:4px">${d.roles.map(r=>`${BC_ROLE[r.role]||r.role}: ${commaN(r.files)} (${GB(r.bytes)} GB)`).join(' · ')}</div>`;
@@ -2778,6 +2806,7 @@ function renderPlanResult(r,adv){
       :wbox({what:'These packages do not fit on one drive together.',why:r.drive.packages+' packages need about '+GB(r.drive.total_bytes)+' GB.',todo:'Write them to different drives.',detail:planDriveText({label:r.drive.label,path:r.drive.path,free_bytes:r.drive.free_bytes})+'. Each is sized for the whole drive.'},'small')):''}
     ${stagingNeedHTML(adv&&adv.staging_dir, adv&&adv.staging_free_bytes, pl.largest_staging_peak_bytes, pl.verdict)}
     ${sp.length?`<div class="dim" style="margin-top:6px">${sp.length} oversized file(s) will span multiple media.</div>`:''}
+    ${planNotes(r.files_text,r.warnings)}
     <div class="row" style="margin-top:12px"><button class="btn" onclick="loc('packages')">Go to Packages →</button>
       <button class="btn ghost" onclick="loc('vault')">← Archives</button></div>
   </div>`;
@@ -3067,13 +3096,15 @@ function burnWarning(name,d){
   return wbox({...m,detail:d.detail||''},'small')+open}
 let burnTimer;
 async function vBurn(){
-  const [qs,cs,jobs]=await Promise.all([api('GET','/api/burnqueues'),api('GET','/api/chunks'),api('GET','/api/jobs').catch(()=>[])]);
+  const [qs,cs,jobs,conf]=await Promise.all([api('GET','/api/burnqueues'),api('GET','/api/chunks'),api('GET','/api/jobs').catch(()=>[]),api('GET','/api/config').catch(()=>null)]);
+  window._discLabels={};for(const q of (qs||[]))for(const d of (q.discs||[]))if(d.label)window._discLabels[d.chunk_id]=d.label;
   const cmap={};for(const c of (cs||[]))cmap[c.id]=c;
   const nm=d=>{const c=cmap[d.chunk_id];return c?c.name:'package#'+d.chunk_id};
   const sz=d=>{const c=cmap[d.chunk_id];return c?GB(c.enc_bytes||c.data_bytes):'?'};
   let h=`${hdr('Burn','optical discs · one blank at a time · queue survives reboots','burn')}
   <div class="panel"><div class="row"><button class="btn" onclick="burnQueueDlg()">Create burn queue…</button>
     <span class="dim">Gathers every staged/written/verified package of one media kind, one disc each.</span></div></div>`;
+  if(conf&&conf.burn_note)h+=`<div class="panel" style="color:var(--warn)">${esc(conf.burn_note)}</div>`;
   const list=(qs||[]).sort((a,b)=>b.id-a.id);
   let anyActive=false;
   if(!list.length)h+='<div class="panel"><div class="empty">No burn queues yet — a queue bundles packages of one media kind, one disc each.<div class="row" style="justify-content:center;margin-top:12px"><button class="btn" onclick="burnQueueDlg()">Create burn queue…</button></div></div></div>';
@@ -3106,7 +3137,7 @@ async function vBurn(){
       if(!active||active.status==='VERIFYING')h+=` <button class="btn ghost" data-call="burnStopWait" data-args="${callArgs(q.id)}">Stop waiting</button>`;
     }else if(next){
       const pos=discs.indexOf(next)+1;
-      h+=`<div class="dim" style="margin:2px 0 10px">Next: <b>${esc(nm(next))}</b> (${sz(next)} GB). After it burns, <b>write its label on the disc</b> with a marker before moving on. Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>
+      h+=`<div class="dim" style="margin:2px 0 10px">Next: <b>${esc(nm(next))}</b> (${sz(next)} GB${next.label?`, disc label <span class="mono">${esc(next.label)}</span>`:''}). After it burns, <b>write its label on the disc</b> with a marker before moving on. Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>
         <button class="btn" data-call="burnNextDlg" data-args="${callArgs(q.id,nm(next),next.chunk_id)}">Insert blank → Burn next disc (${pos}/${discs.length})</button>`;
     }else{
       const left=burnLeft(discs);
@@ -3127,7 +3158,7 @@ async function burnCheckDlg(qid,chunkID,name,volumeID){
   const [all,chk]=await Promise.all([api('GET','/api/volumes'),api('GET','/api/chunks/'+chunkID).catch(()=>null)]);
   const vols=(all||[]).filter(r=>{const v=r.volume||r;return v.label!=='(unregistered)'&&(v.id===volumeID||isDiscKind(v.kind))});
   dlg(`<h1>Check this disc: ${esc(name)}</h1>
-    <div class="dim" style="margin-bottom:6px">Put the burned disc in the drive and close the tray.</div>
+    <div class="dim" style="margin-bottom:6px">Put the burned disc in the drive and close the tray.${discLabelLine(chunkID)}</div>
     ${volPicker(vols,chk?heldVolumes(chk):[],{none:'No volume of its own (counts with other such discs)'})}
     <div class="row"><button class="btn" onclick="go()">Check this disc</button></div>`,
   async()=>{const body=volChoice();
@@ -3161,7 +3192,7 @@ async function burnQueueDlg(){
   async()=>{if(!ask3({what:'A burn queue will be created.',why:'It gathers every eligible package of the chosen media kind.',todo:'Press OK to go on, or Cancel to stop.'}))return;
     const r=await api('POST','/api/burnqueues',{collection_id:parseInt($('#d1').value)||0,
       media_kind:$('#d2').value,name:$('#d3').value.trim()});
-    toast(`Queue “${r.name}” created — ${(r.discs||[]).length} disc(s)`);vBurn()});
+    toast(`Queue “${r.name}” created — ${(r.discs||[]).length} disc(s)`+(r.left_out?`. Left out ${r.left_out} package(s) split into parts, which can't be burned yet: choose a larger disc size, or write them to a drive.`:''),r.left_out?'long':undefined);vBurn()});
 }
 /* A disc can be given a volume of its own, an existing one or a new one made only once the burn
    is done. Without one it is recorded on "(unregistered)" and counts with the other such discs. */
@@ -3173,7 +3204,7 @@ async function burnNextDlg(qid,name,chunkID){
   const vols=(all||[]).filter(r=>{const v=r.volume||r;return v.label!=='(unregistered)'&&isDiscKind(v.kind)});
   window._burnName=name;
   dlg(`<h1>Burn next disc: ${esc(name)}</h1>
-    <div class="dim" style="margin-bottom:6px">Insert a blank disc.</div>
+    <div class="dim" style="margin-bottom:6px">Insert a blank disc.${discLabelLine(chunkID)}</div>
     ${volPicker(vols,chk?heldVolumes(chk):[],{none:'No volume of its own (counts with other such discs)'})}
     <div class="dim" style="font-size:11.5px;margin:6px 0">Discs without a volume of their own count as one copy, because Obelisk cannot tell them apart. Give each disc its own volume to count it.</div>
     <div id="burnlabel" class="panel" style="margin:8px 0">Write on the disc: <b>${esc(name)}</b></div>
@@ -3183,6 +3214,8 @@ async function burnNextDlg(qid,name,chunkID){
     await burnStart(qid,body,burnLabelText())});
   const k=$('#nvkind');if(k)k.value='OPTICAL';
 }
+// The label the computer shows for this package's disc, to tell discs apart.
+function discLabelLine(chunkID){const l=(window._discLabels||{})[chunkID];return l?` The computer shows this disc as <span class="mono">${esc(l)}</span>.`:''}
 function burnLabelText(){const sel=document.querySelector('#vol');
   let l=window._burnName||'';
   if(sel&&sel.value==='new'){l=(((document.querySelector('#nvlabel')||{}).value)||'').trim()||l}
@@ -4002,6 +4035,15 @@ function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j
   if((j.kind==='write'||j.kind==='burn')&&r.repair_set)return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.repair_set)}</div>`;
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
+// What a finished build, mirror or back-up job says about the files it holds. shown is the text
+// of the job that the view already has on screen; a warning in it is not repeated. The Jobs list
+// is redrawn while any job runs, which would close a fold, so it links to the job for the rest;
+// the job's own page (all) shows every warning.
+function jobRunNotes(j,shown,all){const r=(j&&j.result)||{};
+  if(!['build','mirror','incremental'].includes(j.kind))return '';
+  const more=all?rest=>rest.map(warnLine).join('')
+    :rest=>`<div style="font-size:12px;margin-top:4px"><a href="#job/${j.id}" style="color:var(--act)">And ${rest.length} more warning${rest.length===1?'':'s'}</a></div>`;
+  return planNotes(r.files_text,(r.warnings||[]).filter(w=>!shown.includes(w)),more)}
 // A finished restore says how many files it placed, and where.
 function restoredLine(r){return r&&r.output&&typeof r.files==='number'?`<div style="font-size:11.5px;margin-top:3px">Restored ${r.files} file${r.files===1?'':'s'} to <span class="mono">${esc(r.output)}</span>.</div>`:''}
 // A restore that repaired a damaged copy says so, and that the copy itself was not changed.
@@ -4060,7 +4102,7 @@ async function vJobs(){
   let h=`${hdr('Jobs','long operations run in the background — safe to navigate away','jobs')}<div class="panel">`;
   if(!js.length)h+='<div class="empty">No jobs yet — scans, builds, writes and verifies report their progress here.</div>';
   else{h+='<table><tr><th style="width:52%">Job</th><th>Progress</th><th>State</th></tr>';
-    for(const j of js)h+=`<tr><td><a href="#job/${j.id}" style="color:var(--act);font-weight:600">${esc(jobLabel(j))}</a>${jobArtifact(j)}${jobLaterNote(j)}${destNotes(j)}${jobWrites(j,cfg)}${jobRecordingNote(j)}</td>
+    for(const j of js)h+=`<tr><td><a href="#job/${j.id}" style="color:var(--act);font-weight:600">${esc(jobLabel(j))}</a>${jobArtifact(j)}${jobRunNotes(j,(j.label||'')+'\n'+((j.result&&j.result.message)||''))}${jobLaterNote(j)}${destNotes(j)}${jobWrites(j,cfg)}${jobRecordingNote(j)}</td>
       <td><div class="bar"><div style="width:${Math.round((j.progress||0)*100)}%"></div></div>${jobTelemetry(j)}</td>
       <td><span class="stamp ${jobStamp(j)}">${esc(jobStampText(j))}</span></td></tr>`;
     h+='</table>'}
@@ -4219,7 +4261,7 @@ async function vJobDetail(id){
         <div><span class="stamp ${jobStamp(j)}">${esc(jobStampText(j))}</span> <span class="dim" style="font-size:12px;margin-left:6px">${esc(j.kind)}</span></div>
         <button class="btn ghost" style="font-size:11px;padding:2px 12px" onclick="loc('jobs')">← All jobs</button></div>
       <div class="dim" style="font-size:12px;margin-top:8px">Started ${esc((j.created_at||'').slice(0,19).replace('T',' '))} UTC${dur?` · ${running?'running for':'took'} ${dur}`:''}</div>
-      ${(['adopt','verify','restore'].includes(j.kind)&&jobArtifact(j))||jobSkippedNote(j)}${jobLaterNote(j)}${jobRecordingNote(j)}
+      ${(['adopt','verify','restore'].includes(j.kind)&&jobArtifact(j))||jobSkippedNote(j)}${jobRunNotes(j,j.label||'',true)}${jobLaterNote(j)}${jobRecordingNote(j)}
       ${jobWrites(j,cfg)}
       ${running?`<div style="margin-top:10px"><div class="bar"><div style="width:${Math.round((j.progress||0)*100)}%"></div></div>${jobTelemetry(j)}</div>
       <div id="perfstrip" class="perfstrip" style="margin-top:12px;margin-bottom:0"></div>`:''}`;
@@ -4641,6 +4683,7 @@ function ccRender(res,path,job){
 async function vSettings(){
   const [c,ivdata,prof]=await Promise.all([api('GET','/api/config'),api('GET','/api/integrity'),api('GET','/api/profiles').catch(()=>[])]);
   const cfg=c.config||{};const ks=c.keystore_status||{};const tokSet=!!c.auth_token_set;
+  const burnSuggestion=c.burn_suggestion||'',burnNote=c.burn_note||'';
   _ivPresets={};for(const q of (ivdata.presets||[]))_ivPresets[q.name]=q;
   _ivEff=ivdata.effective||ivdata.global||{};
   const wants=t=>(cfg.backup_targets||['drives']).some(x=>String(x).toLowerCase()===t);
@@ -4817,8 +4860,9 @@ async function vSettings(){
       <label>Discs — burning &amp; repair</label>
       <div class="help" style="margin-top:2px">${wants('optical')?'You chose Blu-ray/DVD as a backup target — configure your burner here.':'You didn\'t pick discs in setup; fill this in only if you write to Blu-ray/DVD. Tape and drive users can ignore it.'}</div>
       <label style="margin-top:8px">Disc-burning command</label>
-      <input id="bc" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_command||'')}" placeholder='xorriso -outdev /dev/sr0 -volid "{LABEL}" -blank as_needed -map "{SRC}" / -commit'>
-      <div class="help">The command Obelisk runs to burn a disc. <span class="mono dim">{SRC}</span> is the folder to burn and <span class="mono dim">{LABEL}</span> is the disc name. <b>xorriso</b> is the recommended free burner (point at it in External Tools). <button class="btn ghost" style="font-size:10px;padding:1px 7px" onclick="document.getElementById('bc').value='xorriso -outdev /dev/sr0 -volid \\'{LABEL}\\' -blank as_needed -map \\'{SRC}\\' / -commit'">Use xorriso default</button></div>
+      <input id="bc" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_command||'')}" placeholder="${esc(burnSuggestion)}">
+      <div class="help">The command Obelisk runs to burn a disc. <span class="mono dim">{SRC}</span> is the folder to burn and <span class="mono dim">{LABEL}</span> is a short disc label made from the package name. The suggested command for the computer Obelisk runs on uses <b>${burnSuggestion.includes('ImgBurn')?'ImgBurn':'xorriso'}</b>. ${burnSuggestion.includes('ImgBurn')?'E: is only an example: change it to your disc burner\'s letter.':'Set your own drive in it.'} <button class="btn ghost" style="font-size:10px;padding:1px 7px" data-cmd="${esc(burnSuggestion)}" onclick="document.getElementById('bc').value=this.dataset.cmd">Use the suggested command</button></div>
+      ${burnNote?`<div class="help" id="burnnote" style="color:var(--warn)">${esc(burnNote)}</div>`:''}
       <label style="margin-top:8px">Folder to re-read a burned disc from (optional)</label>
       <input id="bv" class="full" style="font:12px var(--mono)" value="${esc(cfg.burn_verify_mount||'')}" placeholder="E:\\ or /mnt/optical">${browseBtn('bv')}
       <div class="help">After burning, Obelisk re-reads the disc here and confirms it matches what it wrote. Leave blank to skip.</div>
@@ -5685,7 +5729,7 @@ async function vPlanDetail(id){if(location.hash!=='#plans')location.hash='#plans
     <div class="dim" style="font-size:12px;margin-top:4px">${rep.unrouted||0} unrouted · ${rep.parked||0} parked · ${rep.conflicts||0} unresolved conflict(s)${rep.dedupe_files?` · ${commaN(rep.dedupe_files)} de-duped by overlap (${GB(rep.dedupe_bytes)} GB saved)`:''}</div>`;
   if(rep.conflicts>0)h+=wbox({what:'The plan has open conflicts.',why:'It cannot be compiled while they are open.',todo:'Resolve them first.',link:{href:'#conflicts',text:'Open Conflicts →'}},'small');
   for(const n of (rep.notes||[]))h+=`<div class="dim mono" style="font-size:11px">${esc(n)}</div>`;
-  h+='</div>';
+  h+=planNotes(d.files_text,d.warnings)+'</div>';
   // Coverage (compiled/executing)
   if(cov)h+=`<div class="panel"><h2>Coverage</h2><div style="font-size:15px;font-weight:600">${cov.pct}% — ${cov.satisfied}/${cov.total} placed</div>
     ${cov.remaining>0?`<div class="dim" style="margin-top:4px">${cov.remaining} remaining · live on: <b>${(cov.remaining_drives||[]).map(esc).join(', ')||'—'}</b></div>`:'<div class="dim" style="margin-top:4px">Complete.</div>'}</div>`;
