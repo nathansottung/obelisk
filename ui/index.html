@@ -3034,18 +3034,22 @@ const DISC_RESULT={pending:['pending','not burned yet'],burning:['active','in pr
 const discLook=d=>DISC_RESULT[d.result]||[DISC_CLS[d.status]||'pending',String(d.status||'').toLowerCase()];
 // The running burn or check job of a queue, and what it says it is doing.
 function burnJob(jobs,q){
-  for(const j of Array.isArray(jobs)?jobs:[]){if(j.kind!=='burn'||j.status!=='RUNNING')continue;
-    for(const p of ['Burn next disc in ','Check a disc in ']){const l=p+q.name;
-      if(j.label===l||String(j.label).startsWith(l+' — '))return {text:String(j.label).slice(l.length+3)}}}
-  return null}
+  const j=(Array.isArray(jobs)?jobs:[]).find(x=>q.job_id&&x.id===q.job_id&&x.status==='RUNNING');
+  if(!j)return null;
+  // The label is what was asked for, then " — " and what it is doing now.
+  for(const p of ['Burn next disc in ','Check a disc in ']){const l=p+q.name;
+    if(String(j.label).startsWith(l))return {text:String(j.label).slice(l.length+3)}}
+  return {text:''}}
 // What is left to do in a queue with nothing more to burn.
 function burnLeft(discs){
   const n=r=>discs.filter(d=>r.includes(d.result)).length,out=[];
   const say=(k,t)=>{if(k)out.push(k+' '+t)};
-  say(n(['not_read','burned_unchecked']),'to check');
+  const old=discs.filter(d=>d.result==='burn_failed'&&d.can_check).length; // may be good
+  say(n(['not_read','burned_unchecked'])+old,'to check');
   say(n(['read_error']),'to clean and check');
-  say(n(['wrong','burn_failed','not_recorded']),'to burn again');
+  say(n(['wrong','burn_failed','not_recorded'])-old,'to burn again');
   say(n(['check_failed']),'failed a later check');
+  say(n(['done']),'with no record of a read');
   return out.join(' · ')}
 // The warning a failed disc needs: what happened, why it matters, one thing to do.
 function burnWarning(name,d){
@@ -3075,7 +3079,8 @@ async function vBurn(){
   for(const q of list){
     const discs=q.discs||[];
     const good=discs.filter(d=>d.result==='verified').length;
-    const retry=discs.filter(d=>d.status==='FAILED'&&d.result!=='read_error').length;
+    // A disc that can still be checked is not burned over by Retry; Burn it again asks.
+    const retry=discs.filter(d=>d.status==='FAILED'&&!d.can_check).length;
     const active=discs.find(d=>d.status==='BURNING'||d.status==='VERIFYING');
     const next=discs.find(d=>d.status==='PENDING');
     const job=burnJob(jobs,q),busy=!!(active||job);
@@ -3092,7 +3097,7 @@ async function vBurn(){
       else if(d.detail&&(d.status==='DONE'||d.status==='UNREAD'))h+=`<div class="dim" style="font-size:11.5px;margin-top:4px">${esc(nm(d))}: ${esc(d.detail)}</div>`;
       const acts=[];
       if(!busy&&d.can_check)acts.push(`<button class="btn ghost" style="font-size:11px;padding:1px 8px" data-call="burnCheckDlg" data-args="${callArgs(q.id,d.chunk_id,nm(d),d.volume_id||0)}">Check this disc</button>`);
-      if(!busy&&(d.result==='not_read'||d.result==='read_error'))acts.push(`<button class="btn ghost" style="font-size:11px;padding:1px 8px" data-call="burnAgain" data-args="${callArgs(q.id,d.chunk_id,nm(d))}">Burn it again…</button>`);
+      if(!busy&&(d.result==='not_read'||d.status==='FAILED'&&d.can_check))acts.push(`<button class="btn ghost" style="font-size:11px;padding:1px 8px" data-call="burnAgain" data-args="${callArgs(q.id,d.chunk_id,nm(d))}">Burn it again…</button>`);
       if(acts.length)h+=`<div class="row" style="margin-top:4px">${esc(nm(d))}: ${acts.join(' ')}</div>`;
     }
     if(busy){
@@ -3104,7 +3109,9 @@ async function vBurn(){
         <button class="btn" data-call="burnNextDlg" data-args="${callArgs(q.id,nm(next),next.chunk_id)}">Insert blank → Burn next disc (${pos}/${discs.length})</button>`;
     }else{
       const left=burnLeft(discs);
-      h+=`<div class="dim" style="margin-bottom:8px">${q.all_done&&!left?'All discs burned ✓':'Still to do: '+esc(left||'see the discs above')}</div>`;
+      const all=q.all_done&&discs.every(d=>d.result==='verified');
+      const noRecord=q.all_done&&discs.every(d=>d.result==='verified'||d.result==='done');
+      h+=`<div class="dim" style="margin-bottom:8px">${all?'All discs burned ✓':(noRecord?'':'Still to do: ')+esc(left||'see the discs above')}</div>`;
     }
     if(retry&&!busy)h+=` <button class="btn ghost" data-call="doResetQueue" data-args="${callArgs(q.id,retry)}">Retry failed discs (${retry})</button>`;
     h+='</div>';

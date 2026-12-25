@@ -305,6 +305,53 @@ type burnWaits struct {
 	givenUp map[[2]int][]time.Time // queue and package -> burns given up for a new blank
 	links   map[string]burnLink    // by the new copy ID
 	bars    []*burnBar
+	jobs    map[int]int // queue -> the job last started on it
+}
+
+// runningJobs are the IDs of the jobs still going.
+func (s *Store) runningJobs() map[int]bool {
+	out := map[int]bool{}
+	for _, j := range s.Jobs() {
+		if j.Status == "RUNNING" {
+			out[j.ID] = true
+		}
+	}
+	return out
+}
+
+// burnJobStarted notes the job just started on a queue, so the page matches it by queue
+// and not by name. A second one, refused because the first is going, does not replace it.
+// What it returns takes runJob's answer and passes it on.
+func (a *App) burnJobStarted(queueID int) func(map[string]any, error) (map[string]any, error) {
+	return func(res map[string]any, err error) (map[string]any, error) {
+		a.noteBurnJob(queueID, res)
+		return res, err
+	}
+}
+
+func (a *App) noteBurnJob(queueID int, res map[string]any) {
+	if id, ok := res["job_id"].(int); ok {
+		running := a.Store.runningJobs()
+		b := &a.burnWaits
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if !running[b.jobs[queueID]] {
+			if b.jobs == nil {
+				b.jobs = map[int]int{}
+			}
+			b.jobs[queueID] = id
+		}
+	}
+}
+
+// jobOf is the running job of a queue, else 0.
+func (b *burnWaits) jobOf(queueID int, running map[int]bool) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if id := b.jobs[queueID]; running[id] {
+		return id
+	}
+	return 0
 }
 
 // burnLink is what a burn may replace: the copy ID the drive showed before it, and
@@ -534,12 +581,13 @@ func (a *App) BurnQueueViews() []BurnQueueView {
 		chunks[c.ID] = c
 	}
 	s := a.Store
+	running := s.runningJobs()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := []BurnQueueView{}
 	for _, q := range s.c.BurnQueues {
 		v := BurnQueueView{ID: q.ID, Name: q.Name, MediaKind: q.MediaKind, CreatedAt: q.CreatedAt,
-			AllDone: !q.isOpen(), Discs: []BurnDiscView{}}
+			AllDone: !q.isOpen(), Discs: []BurnDiscView{}, JobID: a.burnWaits.jobOf(q.ID, running)}
 		for _, d := range q.Discs {
 			dv := BurnDiscView{BurnDisc: *d}
 			switch d.Status {

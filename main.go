@@ -2896,9 +2896,9 @@ func api(mux routeRegistrar, app *App) {
 				return
 			}
 		}
-		startedOn(w).write(runJob(app, "burn", "Burn next disc in "+q.Name, func(p func(float64, string)) (map[string]any, error) {
+		startedOn(w).write(app.burnJobStarted(id)(runJob(app, "burn", "Burn next disc in "+q.Name, func(p func(float64, string)) (map[string]any, error) {
 			return app.BurnNextOn(id, bv, p)
-		}))
+		})))
 	})
 	mux.HandleFunc("POST /api/burnqueues/{id}/reset", func(w http.ResponseWriter, r *http.Request) {
 		n, err := app.ResetBurnQueue(pathID(r))

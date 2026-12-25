@@ -431,33 +431,36 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 	}
 	recorded()
 
-	volumeNote := ""
-	newVolume := func() int { // the volume named for this disc, made now; 0 for none
-		if bv.New == nil {
-			return 0
-		}
+	// The volume named for this disc is made now, so it is kept if Obelisk is closed
+	// while it waits. One made for a disc that then proves wrong, or is not recorded, is
+	// taken away again.
+	volumeNote, made := "", 0
+	if bv.New != nil {
 		nv := *bv.New
 		nv.Notes = nonEmpty(nv.Notes, "a disc burned by Obelisk")
-		v, err := a.Store.AddVolumeNamed(nv)
-		if err != nil { // the name was taken meanwhile: the good burn is still recorded
+		if v, err := a.Store.AddVolumeNamed(nv); err != nil { // the name was taken meanwhile: the disc is still recorded
 			volumeNote = fmt.Sprintf("The disc is recorded on (unregistered), because %v.", err)
-			return 0
+		} else {
+			made = v.ID
+			a.Store.moveBurnCopy(c, disc.BurnedAt, made)
+			_ = a.Store.SaveNow() // a save that fails leaves the disc recorded as it was
+			recorded()
 		}
-		return v.ID
+	}
+	unmake := func() {
+		if made > 0 && a.Store.removeUnusedVolume(made) {
+			made = 0
+		}
 	}
 
 	verified, started := false, int64(0)
 	if mount != "" {
 		unreadText := func(why string) string {
 			msg := fmt.Sprintf("The disc was burned but has not been read back: %s. It does not count as a copy until it is. Keep this disc: close the tray, then use Check this disc.", why)
-			if bv.New != nil { // the disc is kept, so the volume named for it is made
-				if made := newVolume(); made > 0 {
-					a.Store.moveBurnCopy(c, disc.BurnedAt, made)
-					recorded()
-					msg += fmt.Sprintf(" It is recorded on the new volume %q, not verified.", strings.TrimSpace(bv.New.Label))
-				} else {
-					msg += " " + volumeNote
-				}
+			if made > 0 {
+				msg += fmt.Sprintf(" It is recorded on the new volume %q, not verified.", strings.TrimSpace(bv.New.Label))
+			} else if volumeNote != "" {
+				msg += " " + volumeNote
 			}
 			for _, h := range holds {
 				msg += " " + h.note(c)
@@ -475,6 +478,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 			unconfirmed, err := discDrive(mount)
 			if err != nil {
 				a.Store.dropBurnCopy(c, disc)
+				unmake()
 				recorded()
 				return nil, notRecorded()
 			}
@@ -491,6 +495,9 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 			return nil, errors.New(disc.Detail)
 		case discWrong, discReadError:
 			a.Store.settleBurnCopy(c, disc.BurnedAt, l.found, 0, unreg, copyPath, prior, nil)
+			if l.found == discWrong {
+				unmake() // one not read whole keeps its copy, and so its volume
+			}
 			recorded()
 			set("FAILED", burnWrongText(l, c.EncHash)+a.afterFailure(bar, mayOverwrite, c, mount))
 			why := "burn verify: hash mismatch"
@@ -508,6 +515,7 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		if l.found == discRepairLost {
 			gone := holds.retire(c, ended, spoiled) // the disc was burned and reads back: what it held is gone
 			a.Store.settleBurnCopy(c, disc.BurnedAt, discRepairLost, 0, unreg, copyPath, prior, nil)
+			unmake()
 			recorded()
 			set("FAILED", strings.TrimSpace(burnRepairLostText(l.repair)+" "+gone))
 			if gone != "" {
@@ -528,7 +536,6 @@ func (a *App) BurnNextOn(id int, bv BurnVolume, progress func(float64, string)) 
 		}
 	}
 
-	made := newVolume()
 	gone := ""
 	if verified {
 		overlapped := func(cp *Copy) bool { return a.burnWaits.overlaps(c.ID, cp, true, started) }
@@ -589,8 +596,9 @@ func (a *App) ResetBurnQueue(id int) (int, error) {
 	}
 	n := 0
 	for _, d := range q.Discs {
-		// A disc the drive could not read is not burned again unless that is asked for.
-		if d.Status == "FAILED" && !readFailed(d) {
+		// A disc that could not be read, or may only have been read too soon, is not
+		// burned again unless that is asked for.
+		if d.Status == "FAILED" && !readFailed(d) && !checkableFailure(d) {
 			d.Status, d.Detail = "PENDING", "retry after reset"
 			n++
 		}

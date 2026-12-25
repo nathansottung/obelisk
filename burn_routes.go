@@ -35,9 +35,9 @@ func burnRoutes(mux routeRegistrar, app *App) {
 			driveErr(w, err, nil)
 			return
 		}
-		startedOn(w).write(runJob(app, "burn", "Check a disc in "+q.Name, func(p func(float64, string)) (map[string]any, error) {
+		startedOn(w).write(app.burnJobStarted(id)(runJob(app, "burn", "Check a disc in "+q.Name, func(p func(float64, string)) (map[string]any, error) {
 			return app.CheckBurnDisc(id, chunk, bv, p, confirmed)
-		}))
+		})))
 	})
 	mux.HandleFunc("POST /api/burnqueues/{id}/discs/{chunk}/again", func(w http.ResponseWriter, r *http.Request) {
 		if err := app.BurnDiscAgain(pathID(r), discChunkID(r)); err != nil {
