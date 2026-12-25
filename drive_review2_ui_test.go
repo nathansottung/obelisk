@@ -23,7 +23,7 @@ globalThis.__fetch=async(u,o)=>{
   if(u==='/api/volumes/3')return reply(200,{volume:{id:3,label:'Old A',kind:'HDD'},chunks:[]});
   if(u==='/api/locations')return reply(200,[]);
   if(u==='/api/collections')return reply(200,[{id:1,name:'A'}]);
-  if(u==='/api/collections/1/adopt-folder'||u==='/api/adopt'){
+  if(u==='/api/collections/1/adopt-folder'||u==='/api/collections/1/adopt-folder/check'||u==='/api/adopt'){
     if(!body.confirm_drive)return reply(409,{code:'drive_unconfirmed',error:'x',what:'Obelisk can\'t tell.',why:'w',todo:'t'});
     return reply(200,{job_id:1})}
   if(u==='/api/volumes/3/identify'){const r=identify(body);return reply(r.status,r.body)}
@@ -37,7 +37,15 @@ const posts=u=>sent.filter(x=>x.u===u);
   go();await tick();await tick();
   ck(posts('/api/volumes')[0]&&posts('/api/volumes')[0].body.mount_path==='C:/old','the new drive is registered without its folder: '+JSON.stringify(posts('/api/volumes')));
   let p=posts('/api/collections/1/adopt-folder');
-  ck(asked===1&&p.length===2&&p[1].body.confirm_drive===true,'adopt a drive: asked '+asked+', sent '+JSON.stringify(p));
+  ck(asked===1&&p.length===1&&p[0].body.confirm_drive===true,'adopt a drive: asked '+asked+', sent '+JSON.stringify(p));
+
+  // a no in the Adopt drive window makes no volume
+  asked=0;sent.length=0;driveOffer=async()=>{asked++;return false};
+  await adoptFolderDlg(1,'A');
+  __el('#afpath').value='C:/old';__el('#afvol').value='new';__el('#afkind').value='HDD';__el('#afvlabel').value='One';
+  go();await tick();await tick();
+  ck(asked===1&&posts('/api/volumes').length===0&&posts('/api/collections/1/adopt-folder').length===0,'a no left something behind: '+JSON.stringify(sent));
+  driveOffer=async()=>{asked++;return true};
 
   asked=0;sent.length=0;
   await adoptDlg(1);
