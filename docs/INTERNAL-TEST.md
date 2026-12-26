@@ -303,10 +303,12 @@ Blu-ray writer's letter.
 - **Do:** Put the blank BD-R in the writer. Open **Settings**, scroll to
   **Advanced**, and find **Discs — burning & repair**. In **Disc-burning command**
   enter this on one line, with `Y:` changed to your writer's letter and the path
-  changed if ImgBurn is somewhere else:
+  changed if ImgBurn is somewhere else (**Use the suggested command** fills in the
+  same line with `E:`). The `/FILESYSTEM`, `/UDFREVISION` and `/ROOTFOLDER` options have
+  not been tried on a real disc yet: write down anything ImgBurn says about them:
 
   ```
-  "C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST Y: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" /START /CLOSESUCCESS /NOIMAGEDETAILS
+  "C:\Program Files (x86)\ImgBurn\ImgBurn.exe" /MODE BUILD /BUILDOUTPUTMODE DEVICE /BUILDINPUTMODE STANDARD /DEST Y: /SRC "{SRC}" /VOLUMELABEL "{LABEL}" /FILESYSTEM "UDF" /UDFREVISION "2.50" /ROOTFOLDER YES /START /CLOSESUCCESS /NOIMAGEDETAILS
   ```
 
   In **Folder to re-read a burned disc from (optional)** type `Y:\`. Click **Save
@@ -621,6 +623,71 @@ instructions are in `RESTORE_RUNBOOK.md` (in the folder you unzipped) and in
 - [ ] Pass  - [ ] Fail
 - Notes: ______________________________________________
 
+## 13. A big disc (over 20 GB)
+
+This step puts one file of about 20 GB on a BD-R 25, to show that a file far over 4 GB
+burns, reads and restores on Windows. Use a second blank BD-R. It needs about 75 GB free
+on `C:` (the test file, the staged package and the restored copy) and takes a long time.
+
+### 13.1 Make the big test data
+
+- **Do:** In PowerShell. The file is random bytes and holds nothing of yours:
+
+  ```powershell
+  New-Item -ItemType Directory -Force -Path C:\ObeliskTest\big | Out-Null
+  $r = New-Object System.Random; $b = New-Object byte[] 64MB; $f = [System.IO.File]::Create('C:\ObeliskTest\big\big.bin'); try { 1..300 | ForEach-Object { $r.NextBytes($b); $f.Write($b, 0, $b.Length) } } finally { $f.Close() }
+  (Get-FileHash C:\ObeliskTest\big\big.bin -Algorithm SHA256).Hash | Set-Content C:\ObeliskTest\big-hash.txt
+  ```
+
+- **Expect:** No red text. `big.bin` is 20,132,659,200 bytes.
+- **Unexpected looks like:** An error about disk space.
+- [ ] Pass  - [ ] Fail
+- Notes: ______________________________________________
+
+### 13.2 Scan, plan and build
+
+- **Do:** As in steps 3.2 to 5.1, with an archive named `Big Test`, the folder
+  `C:\ObeliskTest\big`, and **Blu-ray 25 GB**.
+- **Expect:** One package of about 20 GB, not split into parts, ending **STAGED**.
+- **Unexpected looks like:** More than one package, or **FAILED**.
+- [ ] Pass  - [ ] Fail
+- Notes: ______________________________________________
+
+### 13.3 Burn and check
+
+- **Do:** Put the blank BD-R in the writer. Make a burn queue for **Big Test** as in step
+  7.2 and burn it as in step 7.3, with **Label** `TEST-BD-2`. The disc label is the package name
+  unless the **Burn** tab shows another.
+- **Expect:** ImgBurn burns without asking anything about file size or file system. The
+  square turns green. In File Explorer the disc is named with the disc label (Windows may show only its start), and the file names
+  are the full ones, as in `RESTORE.txt`.
+- **Unexpected looks like:** ImgBurn stops with a question or an error: write down its
+  exact words. Shortened names. A red square.
+- [ ] Pass  - [ ] Fail
+- Notes: ______________________________________________
+
+A real burn here should also settle whether `UDF` alone is right or ImgBurn should write
+`ISO9660 + UDF`: note which this disc reads as on each PC you try.
+
+### 13.4 Restore and compare
+
+- **Do:** In Obelisk, restore the package as in step 11.3, with **Package folder** set to
+  the folder on the disc that holds `RESTORE.txt` (`Y:\` or `Y:\<package name>`) and
+  **Restore into** `C:\ObeliskTest\big-restored`. Then in PowerShell:
+
+  ```powershell
+  (Get-FileHash C:\ObeliskTest\big-restored\big.bin -Algorithm SHA256).Hash -eq (Get-Content C:\ObeliskTest\big-hash.txt)
+  ```
+
+- **Expect:** The job ends **COMPLETED** and PowerShell prints `True`. If `big.bin` is in
+  a folder under `big-restored`, change the path to match.
+- **Unexpected looks like:** A failed job, or `False`.
+- [ ] Pass  - [ ] Fail
+- Notes: ______________________________________________
+
+Once step 13 passes, you can remove `C:\ObeliskTest\big` and `C:\ObeliskTest\big-restored`
+to free the space.
+
 ## After the test
 
 Leave `C:\ObeliskTest` and the drives as they are until the results are read.
@@ -640,7 +707,7 @@ build for real backups, and do not point it at any other account's `.obelisk`.
 | PC 2 (make, Windows version) | |
 | USB drive (make, size, exFAT confirmed) | |
 | Blu-ray writer (make) | |
-| BD-R disc (make, size) | |
+| BD-R discs (make, size) | |
 | Steps that failed | |
 | Anything unexpected that did not fail a step | |
 

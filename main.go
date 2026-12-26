@@ -403,6 +403,10 @@ func configResponse(cfg Config, keystoreStatus map[string]any) map[string]any {
 		"config":          redactConfig(cfg),
 		"auth_token_set":  cfg.AuthToken != "",
 		"keystore_status": keystoreStatus,
+		"burn_suggestion": suggestedBurnCommand(),
+		"burn_note":       burnCommandNote(cfg.BurnCommand),
+		// The disc burner to install depends on this computer, not the page's.
+		"optical_requirement": requirementFor(TargetOptical),
 	}
 }
 
@@ -2924,7 +2928,10 @@ func api(mux routeRegistrar, app *App) {
 			jsonErr(w, 400, err)
 			return
 		}
-		jsonOut(w, q)
+		jsonOut(w, struct {
+			*BurnQueue
+			LeftOut []string `json:"left_out,omitempty"` // packages split into parts
+		}{q, app.spannedLeftOut(int(f(b, "collection_id")), s(b, "media_kind"))})
 	})
 	mux.HandleFunc("POST /api/burnqueues/{id}/next", func(w http.ResponseWriter, r *http.Request) {
 		id := pathID(r)

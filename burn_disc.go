@@ -553,11 +553,17 @@ type BurnDiscView struct {
 	// Result is pending, burning, verified, burned_unchecked (no verify folder),
 	// not_recorded (the verify folder was not the disc drive),
 	// check_failed (a later check of the disc failed), done (no record to tell which),
-	// not_read, read_error (the drive could not read it all), wrong or burn_failed.
+	// not_read, read_error (the drive could not read it all), wrong, burn_failed or
+	// split (a package split into parts, which is not burned).
 	Result   string `json:"result"`
 	CanCheck bool   `json:"can_check"`
 	// VolumeID is the volume the burn's copy is on; 0 for none of its own.
 	VolumeID int `json:"volume_id,omitempty"`
+	// Label is the disc label a burn of this package is given (discLabel), when it
+	// is not the package name.
+	Label string `json:"label,omitempty"`
+	// Split marks a package split into parts: it is never burned (again).
+	Split bool `json:"split,omitempty"`
 }
 
 // BurnQueueView is a burn queue with its counts.
@@ -587,7 +593,7 @@ func (a *App) BurnQueueViews() []BurnQueueView {
 	out := []BurnQueueView{}
 	for _, q := range s.c.BurnQueues {
 		v := BurnQueueView{ID: q.ID, Name: q.Name, MediaKind: q.MediaKind, CreatedAt: q.CreatedAt,
-			AllDone: !q.isOpen(), Discs: []BurnDiscView{}, JobID: a.burnWaits.jobOf(q.ID, running)}
+			AllDone: true, Discs: []BurnDiscView{}, JobID: a.burnWaits.jobOf(q.ID, running)}
 		for _, d := range q.Discs {
 			dv := BurnDiscView{BurnDisc: *d}
 			switch d.Status {
@@ -625,6 +631,21 @@ func (a *App) BurnQueueViews() []BurnQueueView {
 						}
 					}
 				}
+			}
+			if c := chunks[d.ChunkID]; c != nil {
+				if l := discLabel(c.Name); l != c.Name {
+					dv.Label = l
+				}
+			}
+			if c := chunks[d.ChunkID]; c != nil && c.Spanned {
+				dv.Split = true
+				if d.Status == "FAILED" && !dv.CanCheck {
+					dv.Result = "split"
+				}
+			}
+			// Nothing more can be done with a split package's failed disc.
+			if d.Status != "DONE" && dv.Result != "split" {
+				v.AllDone = false
 			}
 			dv.VolumeID = s.burnVolumeLocked(chunks[d.ChunkID], d)
 			v.Discs = append(v.Discs, dv)
@@ -684,6 +705,9 @@ func (a *App) BurnDiscAgain(queueID, chunkID int) error {
 		return err
 	}
 	defer release()
+	if c := a.Store.Chunk(chunkID); c != nil && c.Spanned {
+		return refusalSpannedBurn(c.Name)
+	}
 	if err := a.Store.setUnreadToBurnAgain(d); err != nil {
 		return err
 	}
