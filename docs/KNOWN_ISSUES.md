@@ -241,6 +241,9 @@ Fixed on main by [#128](https://github.com/nathansottung/obelisk/pull/128), afte
 
 ## Found while dogfooding, not fixed yet
 
+- A file you deleted or renamed on purpose comes back in **Review changes…** after every rescan. There is no way yet to say you meant it.
+- Sizes are shown only in GB, so a small file reads 0.00 GB.
+- A package planned for one disc size can't be planned again for another: its files already belong to a package, and there is no button to remove one. Choose the disc size before you plan.
 - Restoring from a damaged copy does not check for free space before it repairs, and does not say that it repaired.
 - An earlier "verified" can still be shown after a later check of the copy failed. Go by the newest check.
 - The Verify results do not say whether a damaged package can be repaired with its `par2` files. The copy's line in Archives does.
@@ -262,6 +265,7 @@ Each of these was found by reading the code, and none is fixed. The advice under
 
 ## Being fixed
 
+- "Recognized backups" that praise a drive holding a few files ([#144](https://github.com/nathansottung/obelisk/pull/144), a draft)
 - Creating the first keystores from the Keys page, key backups, and recognising a put-away keystore drive
 - Interrupted moves and upgrades
 - What the screens claim about a damaged copy

@@ -5,6 +5,8 @@
 - **Phase** — Safety work before the beta
 - **Next** — the release candidate (D124 in [DECISIONS.md](DECISIONS.md)): hard drives, flash drives and discs, unencrypted, on Windows. The plan is in [handoff/RC1.md](handoff/RC1.md). Tape and encryption come after it.
 - **Required before the beta** — recognise a put-away keystore drive ([#43](https://github.com/nathansottung/obelisk/issues/43)). It is now the last step of M5 Encryption. Which milestone ships as the beta is not decided.
+- **Where it stands** — [handoff/2026-12-25.md](handoff/2026-12-25.md): what is merged, what is open and in which order, what is left, and the questions for the owner. Of the five blockers, B1 to B4 are merged. B5 is in [#142](https://github.com/nathansottung/obelisk/pull/142).
+- **Main fails six tests** until [#140](https://github.com/nathansottung/obelisk/pull/140) is merged. The tests are out of date, not the app.
 - **In review** — [open pull requests](https://github.com/nathansottung/obelisk/pulls)
 - **Finished runs** — [RUNLOG.md](RUNLOG.md)
 
