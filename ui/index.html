@@ -495,8 +495,24 @@ function showTokenSignIn(){
 function mediaURL(u){return u;}
 async function openMedia(u){const w=window.open('about:blank','_blank');
   if(!w){toast({what:'Your browser blocked the new tab.',why:'The file or page cannot open without it.',todo:'Allow pop-ups for Obelisk, then try again.'},1);return}
-  try{const r=await api('POST','/api/session/ticket',{url:u});w.location=r.url}
+  try{
+    if(u.includes('/structure-export?')){
+      const box=$('#exporterr');box.innerHTML='';
+      const no=await exportRefusal(u);
+      if(no){w.close();box.innerHTML=errBox(no);box.scrollIntoView({block:'nearest'});return}}
+    const r=await api('POST','/api/session/ticket',{url:u});w.location=r.url}
   catch(e){w.close();toast(e,1)}}
+// A structure export is refused while its archive is scanned, which a new tab would show as raw
+// text. So the page asks first, and stops at the answer's status: the file itself is left to the
+// tab, which saves it as it arrives. A 401 is left to the ticket request, which asks to sign in.
+async function exportRefusal(u){
+  const stop=new AbortController();
+  let r;
+  try{r=await fetch(u,{headers:{'X-Requested-By':'obelisk-ui','X-Obelisk-Page-Key':pageKey()},signal:stop.signal})}
+  catch(e){throw await connectionError(e,'GET',u)}
+  if(r.ok||r.status===401){stop.abort();return null}
+  const j=await r.json().catch(()=>({}));
+  const e=new Error(j.error||r.statusText);e.body=j;return e}
 document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href^="/api/"]');
   if(!a)return;e.preventDefault();openMedia(a.getAttribute('href'))});
 // _sid names this page's session. A delete/overwrite confirmation is issued to it
@@ -661,6 +677,16 @@ function warnHtml(m,cls,def){
 // A warning or refusal shown inline, in the page. cls: 'warn' for amber, 'small' for a smaller type.
 const wbox=(m,cls,def)=>warnHtml(m,'inline'+(cls?' '+cls:''),def);
 const errBox=e=>wbox(e);
+// The file count and warnings the server sends with a plan, a preview or a finished job. A
+// warning is shown whole: cut short, a long path would hide what happened. The first five show
+// and fold() shows the rest.
+function warnLine(w){return `<div class="wbox inline warn small" role="alert" style="overflow-wrap:anywhere"><p class="w1" style="font-weight:400"><b style="color:var(--warn)">Warning:</b> ${esc(String(w).replace(/^Warning:\s*/,''))}</p></div>`}
+const foldWarnings=rest=>`<details style="font-size:12px;margin-top:4px"><summary>And ${rest.length} more warning${rest.length===1?'':'s'}</summary>${rest.map(warnLine).join('')}</details>`;
+function planNotes(filesText,warnings,fold=foldWarnings){
+  const w=(warnings||[]).filter(Boolean);
+  return (filesText?`<div style="font-size:12.5px;margin-top:6px">${esc(filesText)}</div>`:'')
+    +w.slice(0,5).map(warnLine).join('')
+    +(w.length>5?fold(w.slice(5)):'')}
 // A native confirm or prompt cannot fold, so it keeps the same three lines and sets any detail apart below them.
 const ask3=(s,type)=>{const t=[s.what,s.why,s.todo].join('\n')+(s.detail?'\n\n'+s.detail:'');return type?prompt(t,''):confirm(t)};
 const toast=(m,bad)=>{const d=document.createElement('div');
@@ -1991,7 +2017,7 @@ async function vVault(){
     ${activeCs.length?`<table><tr><th>Archive</th><th>Structure export</th></tr>${activeCs.map(c=>`<tr><td>${esc(c.name)}</td><td>
       <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=json')}" target="_blank">JSON</a>
       <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=csv')}" target="_blank">CSV</a>
-      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=md')}" target="_blank">Markdown</a></td></tr>`).join('')}</table>`:'<div class="dim">No archives yet.</div>'}</div>`;
+      <a class="btn ghost" style="font-size:11px" href="${mediaURL('/api/collections/'+c.id+'/structure-export?format=md')}" target="_blank">Markdown</a></td></tr>`).join('')}</table>`:'<div class="dim">No archives yet.</div>'}<div id="exporterr"></div></div>`;
   h+='<div class="panel"><h2>Archives</h2><div class="dim" style="font-size:11.5px;margin:-4px 0 10px">2 copies on different drives survive one failing. 3, with one kept somewhere else, also survive a fire or theft. Obelisk warns when a package has fewer verified copies than the goal in Settings ('+required+'); an archive\'s own profile can ask for more.</div>';
   if(!cs.length) h+='<div class="empty">No archives yet. Create one, then scan a folder into it.</div>';
   else if(!activeCs.length) h+='<div class="empty">No active archives — all are retired (see below).</div>';
@@ -2439,7 +2465,7 @@ function bcPreview(){clearTimeout(_bcT);_bcT=setTimeout(async()=>{
 },250);}
 const BC_ROLE={ORIGINALS:'Originals',DELIVERABLES:'Deliverables',SIDECARS:'Sidecars','PROJECT-FILES':'Project files',OTHER:'Other'};
 function bcPreviewHTML(d){
-  const w=(d.warnings||[]).map(x=>`<div style="margin-top:6px;font-size:12px">${esc(x)}</div>`).join('');
+  const w=planNotes(d.files_text,d.warnings);
   if(!d.files)return (d.already_current?'<div>No files to copy, judged from the last scan.</div>':'<div>Nothing new to back up.</div>')+w;
   let h=`<div style="font-size:14px"><b>${commaN(d.files)}</b> file(s) · <b>${GB(d.bytes)} GB</b> to copy <span class="dim">· as ${d.mode==='package'?'media-sized packages (tape/optical)':'plain files (mirror)'}</span></div>`;
   if((d.roles||[]).length)h+=`<div class="dim" style="font-size:11.5px;margin-top:4px">${d.roles.map(r=>`${BC_ROLE[r.role]||r.role}: ${commaN(r.files)} (${GB(r.bytes)} GB)`).join(' · ')}</div>`;
@@ -2780,6 +2806,7 @@ function renderPlanResult(r,adv){
       :wbox({what:'These packages do not fit on one drive together.',why:r.drive.packages+' packages need about '+GB(r.drive.total_bytes)+' GB.',todo:'Write them to different drives.',detail:planDriveText({label:r.drive.label,path:r.drive.path,free_bytes:r.drive.free_bytes})+'. Each is sized for the whole drive.'},'small')):''}
     ${stagingNeedHTML(adv&&adv.staging_dir, adv&&adv.staging_free_bytes, pl.largest_staging_peak_bytes, pl.verdict)}
     ${sp.length?`<div class="dim" style="margin-top:6px">${sp.length} oversized file(s) will span multiple media.</div>`:''}
+    ${planNotes(r.files_text,r.warnings)}
     <div class="row" style="margin-top:12px"><button class="btn" onclick="loc('packages')">Go to Packages →</button>
       <button class="btn ghost" onclick="loc('vault')">← Archives</button></div>
   </div>`;
@@ -4010,6 +4037,15 @@ function jobArtifact(j){if(j.status!=='COMPLETED'||!j.result)return '';const r=j
   if((j.kind==='write'||j.kind==='burn')&&r.repair_set)return `<div class="dim" style="font-size:11.5px;margin-top:3px">${esc(r.repair_set)}</div>`;
   if(j.kind==='scan'&&r.files!=null)return ` <span class="dim" style="font-size:10.5px">${r.files} file(s) cataloged</span>`;
   return ''}
+// What a finished build, mirror or back-up job says about the files it holds. shown is the text
+// of the job that the view already has on screen; a warning in it is not repeated. The Jobs list
+// is redrawn while any job runs, which would close a fold, so it links to the job for the rest;
+// the job's own page (all) shows every warning.
+function jobRunNotes(j,shown,all){const r=(j&&j.result)||{};
+  if(!['build','mirror','incremental'].includes(j.kind))return '';
+  const more=all?rest=>rest.map(warnLine).join('')
+    :rest=>`<div style="font-size:12px;margin-top:4px"><a href="#job/${j.id}" style="color:var(--act)">And ${rest.length} more warning${rest.length===1?'':'s'}</a></div>`;
+  return planNotes(r.files_text,(r.warnings||[]).filter(w=>!shown.includes(w)),more)}
 // A finished restore says how many files it placed, and where.
 function restoredLine(r){return r&&r.output&&typeof r.files==='number'?`<div style="font-size:11.5px;margin-top:3px">Restored ${r.files} file${r.files===1?'':'s'} to <span class="mono">${esc(r.output)}</span>.</div>`:''}
 // A restore that repaired a damaged copy says so, and that the copy itself was not changed.
@@ -4068,7 +4104,7 @@ async function vJobs(){
   let h=`${hdr('Jobs','long operations run in the background — safe to navigate away','jobs')}<div class="panel">`;
   if(!js.length)h+='<div class="empty">No jobs yet — scans, builds, writes and verifies report their progress here.</div>';
   else{h+='<table><tr><th style="width:52%">Job</th><th>Progress</th><th>State</th></tr>';
-    for(const j of js)h+=`<tr><td><a href="#job/${j.id}" style="color:var(--act);font-weight:600">${esc(jobLabel(j))}</a>${jobArtifact(j)}${jobLaterNote(j)}${destNotes(j)}${jobWrites(j,cfg)}${jobRecordingNote(j)}</td>
+    for(const j of js)h+=`<tr><td><a href="#job/${j.id}" style="color:var(--act);font-weight:600">${esc(jobLabel(j))}</a>${jobArtifact(j)}${jobRunNotes(j,(j.label||'')+'\n'+((j.result&&j.result.message)||''))}${jobLaterNote(j)}${destNotes(j)}${jobWrites(j,cfg)}${jobRecordingNote(j)}</td>
       <td><div class="bar"><div style="width:${Math.round((j.progress||0)*100)}%"></div></div>${jobTelemetry(j)}</td>
       <td><span class="stamp ${jobStamp(j)}">${esc(jobStampText(j))}</span></td></tr>`;
     h+='</table>'}
@@ -4227,7 +4263,7 @@ async function vJobDetail(id){
         <div><span class="stamp ${jobStamp(j)}">${esc(jobStampText(j))}</span> <span class="dim" style="font-size:12px;margin-left:6px">${esc(j.kind)}</span></div>
         <button class="btn ghost" style="font-size:11px;padding:2px 12px" onclick="loc('jobs')">← All jobs</button></div>
       <div class="dim" style="font-size:12px;margin-top:8px">Started ${esc((j.created_at||'').slice(0,19).replace('T',' '))} UTC${dur?` · ${running?'running for':'took'} ${dur}`:''}</div>
-      ${(['adopt','verify','restore'].includes(j.kind)&&jobArtifact(j))||jobSkippedNote(j)}${jobLaterNote(j)}${jobRecordingNote(j)}
+      ${(['adopt','verify','restore'].includes(j.kind)&&jobArtifact(j))||jobSkippedNote(j)}${jobRunNotes(j,j.label||'',true)}${jobLaterNote(j)}${jobRecordingNote(j)}
       ${jobWrites(j,cfg)}
       ${running?`<div style="margin-top:10px"><div class="bar"><div style="width:${Math.round((j.progress||0)*100)}%"></div></div>${jobTelemetry(j)}</div>
       <div id="perfstrip" class="perfstrip" style="margin-top:12px;margin-bottom:0"></div>`:''}`;
@@ -5695,7 +5731,7 @@ async function vPlanDetail(id){if(location.hash!=='#plans')location.hash='#plans
     <div class="dim" style="font-size:12px;margin-top:4px">${rep.unrouted||0} unrouted · ${rep.parked||0} parked · ${rep.conflicts||0} unresolved conflict(s)${rep.dedupe_files?` · ${commaN(rep.dedupe_files)} de-duped by overlap (${GB(rep.dedupe_bytes)} GB saved)`:''}</div>`;
   if(rep.conflicts>0)h+=wbox({what:'The plan has open conflicts.',why:'It cannot be compiled while they are open.',todo:'Resolve them first.',link:{href:'#conflicts',text:'Open Conflicts →'}},'small');
   for(const n of (rep.notes||[]))h+=`<div class="dim mono" style="font-size:11px">${esc(n)}</div>`;
-  h+='</div>';
+  h+=planNotes(d.files_text,d.warnings)+'</div>';
   // Coverage (compiled/executing)
   if(cov)h+=`<div class="panel"><h2>Coverage</h2><div style="font-size:15px;font-weight:600">${cov.pct}% — ${cov.satisfied}/${cov.total} placed</div>
     ${cov.remaining>0?`<div class="dim" style="margin-top:4px">${cov.remaining} remaining · live on: <b>${(cov.remaining_drives||[]).map(esc).join(', ')||'—'}</b></div>`:'<div class="dim" style="margin-top:4px">Complete.</div>'}</div>`;
