@@ -29,7 +29,7 @@ func TestLinks_WarningsReachTheAPI(t *testing.T) {
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
 	post := func(path string, body map[string]any) map[string]any {
-		raw, _ := json.Marshal(body)
+		raw, _ := json.Marshal(confirmDriveForTests("POST", path, body))
 		resp, err := http.Post(ts.URL+path, "application/json", bytes.NewReader(raw))
 		if err != nil {
 			t.Fatal(err)
@@ -105,7 +105,7 @@ func TestLinks_MirrorJobClosesWithTheScanWarning(t *testing.T) {
 	ts := httptest.NewServer(mux)
 	defer ts.Close()
 	run := func(path string, body map[string]any, jobID func(map[string]any) any) *Job {
-		raw, _ := json.Marshal(body)
+		raw, _ := json.Marshal(confirmDriveForTests("POST", path, body))
 		resp, err := http.Post(ts.URL+path, "application/json", bytes.NewReader(raw))
 		if err != nil {
 			t.Fatal(err)
