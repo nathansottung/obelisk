@@ -803,14 +803,9 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 		progress(float64(d)/float64(total), progStats(0, 0, int64(d), int64(total), "hashing source files"))
 	}, func(p, sha, b3 string, size int64, mtime time.Time) {
 		if rel, e := filepath.Rel(root, p); e == nil {
-			// Media metadata: classify the role, and pull a capture/created date +
-			// camera serial — EXIF for images, ffprobe for audio/video when available
-			// (bounded, best-effort; empty on failure, never an error).
-			role, _ := classifyRole(reg, rel)
-			f := File{CollectionID: collectionID, FolderID: folder.ID,
-				RelPath: filepath.ToSlash(rel), SizeBytes: size, HashAlg: "SHA256", Hash: sha, Blake3: b3, ModTime: mtime, Role: role}
-			f.ShotAt, f.CameraSerial = a.extractMediaMeta(p, role, cfg)
-			if _, err := a.Store.UpsertFileErr(f); err != nil {
+			f, metaRead := sourceFile(reg, cfg, p, rel, File{CollectionID: collectionID, FolderID: folder.ID,
+				SizeBytes: size, Hash: sha, Blake3: b3, ModTime: mtime}, true)
+			if _, err := a.Store.UpsertScannedFile(f, metaRead); err != nil {
 				recordMu.Lock()
 				if recordErr == nil {
 					recordErr = err
@@ -828,6 +823,24 @@ func (a *App) ScanFolder(collectionID int, root string, progress func(float64, s
 	a.Store.Flush() // its error is the batch's: the caller's EndBatch reports the final write
 	a.Store.Log("scan", fmt.Sprintf("archive %d: %s (%d files, %d problems)", collectionID, root, scanned, len(problems)))
 	return int(scanned), problems, nil
+}
+
+// sourceFile completes the record of a source file that was just hashed: f holds
+// its archive, folder, size, hashes and modification time. A scan and a rescan
+// both make their records here, so the two give a file the same fields; a new
+// field that comes from the file is set here. The role comes from the extension.
+// With readMeta, the capture date and camera serial are read from the file: EXIF
+// for images (one read of up to 1 MiB from the start), ffprobe for audio and
+// video when available. Both are best-effort and empty on failure; the bool is
+// true when they were read, so that what was found (or not) is what the file has.
+func sourceFile(reg map[string]FormatEntry, cfg Config, path, rel string, f File, readMeta bool) (File, bool) {
+	f.RelPath, f.HashAlg = filepath.ToSlash(rel), "SHA256"
+	f.Role, _ = classifyRole(reg, rel)
+	read := false
+	if readMeta {
+		f.ShotAt, f.CameraSerial, read = readMediaMeta(path, cfg)
+	}
+	return f, read
 }
 
 // scanFaultHook is a test-only fault-injection seam (nil in production): when set,
